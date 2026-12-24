@@ -17,26 +17,30 @@ const members = ({ type, carrier }: Row) =>
 
 export default function OverviewPanel() {
   const results = useStore((s) => s.results);
-  return results ? <Overview /> : <p className="panel muted">{NoResults}</p>;
+  const network = useStore((s) => s.session?.network.id);
+  return results ? <Overview key={network} /> : <p className="panel muted">{NoResults}</p>;
 }
 
 function Overview() {
-  const data = useResult("get_statistics");
+  const { data } = useResult("get_statistics");
   if (!data) return null;
   const { carriers, prices, objective, total_cost, outdated } = data;
   const demand = carriers.filter((row) => row.type === "Load");
   const used = demand.reduce((sum, row) => sum + (number(row.withdrawn) ?? 0), 0);
   const energy = readable([used], "MWh");
+  const cost = number(total_cost) ?? 0;
+  // The objective leaves out the capital cost of capacity that exists already.
+  const isMore = Math.abs(cost - (number(objective) ?? 0)) > 1e-3 * Math.abs(cost);
   return (
     <div className="panel overview">
       <dl>
-        <Fact label="Total cost" value={formatShort(number(total_cost) ?? number(objective) ?? 0)} />
+        <Fact label={`Total cost${isMore ? ", with existing capacity" : ""}`} value={formatShort(cost)} />
         {prices.map(({ bus_carrier, price }) => (
           <Fact
             key={bus_carrier}
             label={`Mean price${prices.length > 1 ? `, ${bus_carrier}` : ""}`}
-            value={price === null ? "–" : format(number(price) ?? 0, 2)}
-            unit="per MWh"
+            value={price === null ? "unknown" : format(number(price) ?? 0, 2)}
+            unit={price === null ? "with whole units" : "per MWh"}
           />
         ))}
         <Fact label="Demand" value={formatShort(used / energy.factor)} unit={energy.unit} />

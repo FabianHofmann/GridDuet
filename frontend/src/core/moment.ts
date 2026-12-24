@@ -6,17 +6,22 @@ import { EVERYTHING, showError, useStore } from "./store";
 /** Raised with each request, so that a late answer cannot replace a newer one. */
 let latest = 0;
 
-/** Show the results of one snapshot in all views, or of the whole period with null. */
-export async function showMoment(index: number | null): Promise<void> {
+/** Show one snapshot in all views, or the whole period with null. False if that failed. */
+export async function showMoment(index: number | null): Promise<boolean> {
   const request = ++latest;
-  if (index === null) return useStore.setState({ moment: null });
-  const { results } = useStore.getState();
+  if (index === null) {
+    useStore.setState({ moment: null });
+    return true;
+  }
+  const { resultsId } = useStore.getState();
   try {
     const moment = await callAction("get_snapshot", { index, limit: EVERYTHING });
-    const isCurrent = request === latest && useStore.getState().results === results;
+    const isCurrent = request === latest && useStore.getState().resultsId === resultsId;
     if (isCurrent && "branches" in moment) useStore.setState({ moment });
+    return true;
   } catch (error) {
     if (request === latest) showError(error);
+    return false;
   }
 }
 

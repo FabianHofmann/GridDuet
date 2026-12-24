@@ -27,7 +27,7 @@ export function TimeBar() {
       let next = (moment?.index ?? -1) + 1;
       while (current) {
         const pause = new Promise((resolve) => setTimeout(resolve, PACE));
-        await showMoment(next % count);
+        if (!(await showMoment(next % count))) return setPlaying(false);
         await pause;
         next = (useStore.getState().moment?.index ?? next) + 1;
       }
@@ -37,7 +37,7 @@ export function TimeBar() {
     };
   }, [playing]);
 
-  if (!results || count < 2) return null;
+  if (!results || count < 2) return null; // One snapshot is the whole period.
   return (
     <div className="time-bar">
       <button
@@ -57,6 +57,7 @@ export function TimeBar() {
         value={index}
         onChange={(e) => {
           const next = Number(e.target.value);
+          setPlaying(false);
           setWanted(next);
           void showMoment(next);
         }}

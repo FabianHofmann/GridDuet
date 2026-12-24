@@ -64,7 +64,8 @@ def get_statistics(s: Session, step: Step = None) -> Statistics:
     """Sum up the last optimization by carrier: start here to explain a result.
 
     Gives capacities, energy, curtailment, costs and market values of each carrier,
-    and the mean price for each kind of bus.
+    and the mean price for each kind of bus. `total_cost` includes the capital cost of
+    existing capacity, which the objective leaves out.
     """
     results, head = solved(s, step)
     return cast(Statistics, head | statistics.statistics(results, s.network))

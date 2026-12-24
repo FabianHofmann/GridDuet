@@ -11,8 +11,7 @@ from pypsa_gui.core.session import Session
 @pytest.fixture
 def results(call: Any) -> Any:
     """The example network after a run."""
-    call("optimize")
-    call.wait_for_run()
+    solve(call)
     return call
 
 
@@ -89,8 +88,7 @@ def test_energy_carriers_are_kept_apart(call: Any, session: Session) -> None:
         p_nom=50,
     )
     session.replace_network(n, None)
-    call("optimize")
-    call.wait_for_run()
+    solve(call)
 
     # The highest demand comes first.
     power = call("get_dispatch")
@@ -100,6 +98,100 @@ def test_energy_carriers_are_kept_apart(call: Any, session: Session) -> None:
     heat = call("get_dispatch", bus_carrier="heat")
     assert heat["price"] == pytest.approx([10 / 3] * 3)
     assert heat["supply"][0]["values"] == pytest.approx([30] * 3)
+
+
+def one_bus(session: Session, hours: tuple[float, ...] = (1, 1)) -> pypsa.Network:
+    n = pypsa.Network(snapshots=range(len(hours)))
+    n.snapshot_weightings.loc[:] = np.array(hours)[:, None]
+    n.add("Bus", "a")
+    n.add("Generator", "gas", bus="a", carrier="gas", p_nom=100, marginal_cost=10)
+    session.replace_network(n, None)
+    return session.network
+
+
+def solve(call: Any) -> None:
+    call("optimize")
+    call.wait_for_run()
+    assert call.session.run.status == "solved", call.session.run.message
+
+
+def test_a_run_with_unit_commitment_has_no_prices(call: Any, session: Session) -> None:
+    n = one_bus(session)
+    n.add("Load", "town", bus="a", p_set=40)
+    n.generators.committable = True
+    solve(call)
+    found = call("get_statistics")
+    assert [price["price"] for price in found["prices"]] == [None]
+    assert found["carriers"][0]["market_value"] is None
+    dispatch = call("get_dispatch")
+    assert dispatch["price"] == [None, None]
+    assert dispatch["mean_price"] is None
+    assert call("get_dispatch", points=1)["price"] == [None]
+    assert call("get_snapshot", index=0)["buses"][0]["price"] is None
+    assert call("get_results", type="Bus", name="a")["series"] == {}
+
+
+def test_free_energy_has_a_price_of_zero(call: Any, session: Session) -> None:
+    n = one_bus(session)
+    n.add("Load", "town", bus="a", p_set=40)
+    n.generators.marginal_cost = 0.0
+    n.add("Generator", "oil", bus="a", carrier="oil", p_nom=100, marginal_cost=100)
+    solve(call)
+    assert [price["price"] for price in call("get_statistics")["prices"]] == [0]
+    assert call("get_dispatch")["price"] == [0, 0]
+
+
+def test_means_respect_how_long_a_snapshot_lasts(call: Any, session: Session) -> None:
+    n = one_bus(session, hours=(8000, 760))
+    n.add("Generator", "oil", bus="a", carrier="oil", p_nom=100, marginal_cost=100)
+    n.add("Load", "town", bus="a", p_set=[10, 190])
+    solve(call)
+    found = call("get_dispatch")
+    assert found["mean_demand"] == pytest.approx((10 * 8000 + 190 * 760) / 8760)
+    price = (10 * 8000 + 100 * 760) / 8760
+    assert found["mean_price"] == pytest.approx(price)
+    # The same price everywhere, so that the panels agree.
+    assert call("get_statistics")["prices"][0]["price"] == pytest.approx(price)
+    buses = call("get_results")["tables"][0]["rows"]
+    assert buses[0]["mean_price"] == pytest.approx(price)
+
+
+def test_a_process_in_reverse_has_a_negative_flow(call: Any, session: Session) -> None:
+    n = one_bus(session)
+    n.add("Bus", "consumer")
+    n.add("Load", "town", bus="consumer", p_set=40)
+    n.add("Process", "pump", bus0="consumer", bus1="a", rate0=1, rate1=-0.5, p_nom=100)
+    solve(call)
+    flow = call("get_snapshot", index=0)["branches"][0]
+    assert flow["power"] == pytest.approx(-40)
+    assert flow["loading"] == pytest.approx(0.4)
+
+
+def test_an_idle_type_supplies_zero(call: Any, session: Session) -> None:
+    n = one_bus(session)
+    n.add("Load", "town", bus="a", p_set=40)
+    n.add("Bus", "b")
+    n.add("Link", "idle", bus0="a", bus1="b", carrier="DC", p_nom=10)
+    n.links_t.p_max_pu["idle"] = [0.5, 1.0]
+    solve(call)
+    rows = {row["type"]: row for row in call("get_statistics")["carriers"]}
+    assert rows["Link"]["supplied"] == 0
+    assert rows["Link"]["curtailed"] == pytest.approx(15)
+
+
+def test_only_a_new_run_changes_the_identity_of_the_results(
+    results: Any, session: Session
+) -> None:
+    before = session.summary(0)["results"]
+    assert before
+    change = {"type": "Load", "name": "Munich load", "values": {"p_set": 1}}
+    results("update_components", components=[change])
+    assert session.summary(0)["results"] == before | {"outdated": True}
+    results("undo")
+    assert session.summary(0)["results"] == before
+    solve(results)
+    after = session.summary(0)["results"]
+    assert after and after["id"] == before["id"] + 1
 
 
 @pytest.mark.parametrize(

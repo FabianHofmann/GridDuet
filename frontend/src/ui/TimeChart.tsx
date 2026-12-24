@@ -78,7 +78,12 @@ export function TimeChart(props: Props) {
   const [bottom, top] = [marks[0]!, marks.at(-1)!];
   const x = (i: number) => LEFT + (i / Math.max(1, count - 1)) * (width - LEFT - RIGHT);
   const y = (v: number) => TOP + ((top - v) / (top - bottom)) * (height - TOP - BOTTOM);
-  const path = (points: number[][]) => points.map(([i, v]) => `${x(i!)},${y(v!)}`).join(" ");
+  const path = (values: number[], backwards = false) => {
+    const points = values.map((value, i) => `${x(i)},${y(value)}`);
+    // A single value fills the whole width.
+    if (count === 1) points.push(`${width - RIGHT},${y(values[0]!)}`);
+    return (backwards ? points.reverse() : points).join(" ");
+  };
 
   const indexAt = (event: PointerEvent<SVGSVGElement>) => {
     const left = event.clientX - event.currentTarget.getBoundingClientRect().left;
@@ -117,12 +122,13 @@ export function TimeChart(props: Props) {
           className="area"
           fill={color}
           data-dimmed={focus != null && focus !== key}
-          points={`${path(edges.map(([, to], i) => [i, to]))} ${path(
-            edges.map(([from], i) => [i, from]).reverse(),
+          points={`${path(edges.map(([, to]) => to))} ${path(
+            edges.map(([from]) => from),
+            true,
           )}`}
         />
       ))}
-      {line && <polyline className="line" points={path(line.map((v, i) => [i, v]))} />}
+      {line && <polyline className="line" points={path(line)} />}
       {cursor !== null && (
         <line className="cursor" x1={x(cursor)} x2={x(cursor)} y1={TOP} y2={height - BOTTOM} />
       )}

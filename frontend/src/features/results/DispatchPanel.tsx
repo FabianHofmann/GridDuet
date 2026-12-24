@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Dispatch } from "../../core/generated";
-import { showMoment } from "../../core/moment";
+import { showMoment, useFlows } from "../../core/moment";
 import { useStore } from "../../core/store";
 import { formatShort, readable, shortTime } from "../../ui/scale";
 import { TimeChart } from "../../ui/TimeChart";
@@ -12,11 +12,14 @@ const POINTS = 400;
 const HOURS = { Year: 8760, Month: 730, Week: 168, Day: 24 };
 type Span = keyof typeof HOURS | "All";
 
-const numbers = (values: Dispatch["demand"]) =>
-  values.map((value) => (typeof value === "number" ? value : 0));
+const number = (value: Dispatch["mean_demand"]) => (typeof value === "number" ? value : 0);
+const numbers = (values: Dispatch["demand"]) => values.map(number);
+
+const ISO_DATE = /^\d{4}-\d\d-\d\d/;
 
 /** How many snapshots each span has, for the spans that are shorter than the whole. */
 function spans({ count, first, last }: { count: number; first: string; last: string }) {
+  if (!ISO_DATE.test(first) || !ISO_DATE.test(last)) return [];
   const hours = (Date.parse(last) - Date.parse(first)) / 3_600_000 / (count - 1);
   if (!(hours > 0)) return [];
   return Object.entries(HOURS)
@@ -26,7 +29,8 @@ function spans({ count, first, last }: { count: number; first: string; last: str
 
 export default function DispatchPanel() {
   const results = useStore((s) => s.results);
-  return results ? <DispatchView /> : <p className="panel muted">{NoResults}</p>;
+  const network = useStore((s) => s.session?.network.id);
+  return results ? <DispatchView key={network} /> : <p className="panel muted">{NoResults}</p>;
 }
 
 function DispatchView() {
@@ -36,20 +40,27 @@ function DispatchView() {
   const [span, setSpan] = useState<Span>("All");
   const [busCarrier, setBusCarrier] = useState<string>();
   const [onlyBus, setOnlyBus] = useState(false);
-  const only = selection.length === 1 && selection[0]!.type === "Bus" ? selection[0]!.name : null;
+  const { prices } = useFlows();
+  const selected = selection.length === 1 ? selection[0]! : null;
+  // A bus that is newer than the results has none.
+  const only = selected?.type === "Bus" && prices.has(selected.name) ? selected.name : null;
   const bus = onlyBus ? only : null;
 
   const choices = useMemo(() => spans(snapshots), [snapshots.count, snapshots.first, snapshots.last]);
   const length = choices.find(([name]) => name === span)?.[1];
   // The window moves in whole steps, so that playing does not reload it each time.
   const start = length ? Math.floor((moment?.index ?? 0) / length) * length : 0;
-  const data = useResult("get_dispatch", {
+  const { data, failed } = useResult("get_dispatch", {
     bus,
     bus_carrier: bus ? null : busCarrier,
     start,
     count: length,
     points: POINTS,
   });
+  // The chosen kind of bus may be gone after a new run.
+  useEffect(() => {
+    if (failed) setBusCarrier(undefined);
+  }, [failed]);
   if (!data) return null;
 
   return (
@@ -99,7 +110,7 @@ function Charts({ data }: { data: Dispatch }) {
   const [hover, setHover] = useState<number | null>(null);
   const [focus, setFocus] = useState<string | null>(null);
 
-  const { areas, demand, unit } = useMemo(() => {
+  const { areas, demand, meanDemand, unit } = useMemo(() => {
     const raw = data.supply.map((area) => numbers(area.values));
     const { factor, unit } = readable([...raw.flat(), ...numbers(data.demand)], "MW");
     const scale = (values: number[]) => values.map((value) => value / factor);
@@ -109,12 +120,17 @@ function Charts({ data }: { data: Dispatch }) {
         label: area.label,
         color: area.color,
         values: scale(raw[i]!),
+        mean: number(area.mean) / factor,
       })),
       demand: scale(numbers(data.demand)),
+      meanDemand: number(data.mean_demand) / factor,
       unit,
     };
   }, [data]);
-  const price = useMemo(() => numbers(data.price), [data]);
+  const price = useMemo(
+    () => (data.mean_price === null ? null : numbers(data.price)),
+    [data],
+  );
 
   // Use the height of the panel, which the user can enlarge.
   const box = useRef<HTMLDivElement>(null);
@@ -131,14 +147,17 @@ function Charts({ data }: { data: Dispatch }) {
     moment && moment.index >= data.start && moment.index < data.positions[last]! + step;
   const cursor = isShown ? Math.floor((moment.index - data.start) / step) : null;
   const at = hover ?? cursor;
-  const mean = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length;
-  const read = (values: number[]) => formatShort(at === null ? mean(values) : (values[at] ?? 0));
+  const read = (values: number[], mean: number) =>
+    formatShort(at === null ? mean : (values[at] ?? 0));
   const shared = {
     labels: data.snapshots,
     hover,
     onHover: setHover,
     cursor,
-    onPick: (index: number) => void showMoment(data.positions[index]!),
+    onPick: (index: number) => {
+      // One snapshot is the whole period, so there is nothing to choose.
+      if (last > 0 || data.start > 0) void showMoment(data.positions[index]!);
+    },
   };
 
   return (
@@ -156,7 +175,18 @@ function Charts({ data }: { data: Dispatch }) {
           {...shared}
         />
         <h3>Price, per MWh</h3>
-        <TimeChart title="Price, per MWh" height={Math.max(52, (height - 48) * 0.32)} line={price} {...shared} />
+        {price ? (
+          <TimeChart
+            title="Price, per MWh"
+            height={Math.max(52, (height - 48) * 0.32)}
+            line={price}
+            {...shared}
+          />
+        ) : (
+          <p className="muted">
+            Unknown. A run finds no prices if units are on or off, or built as a whole.
+          </p>
+        )}
       </div>
       <table className="key">
         <thead>
@@ -166,24 +196,26 @@ function Charts({ data }: { data: Dispatch }) {
           </tr>
         </thead>
         <tbody onPointerLeave={() => setFocus(null)}>
-          {areas.map(({ key, label, color, values }) => (
+          {areas.map(({ key, label, color, values, mean }) => (
             <tr key={key} onPointerEnter={() => setFocus(key)}>
               <td>
                 <i className="dot" style={{ background: color }} /> {label}
               </td>
-              <td className="number">{read(values)}</td>
+              <td className="number">{read(values, mean)}</td>
             </tr>
           ))}
           <tr>
             <td>
               <i className="stroke" /> Demand
             </td>
-            <td className="number">{read(demand)}</td>
+            <td className="number">{read(demand, meanDemand)}</td>
           </tr>
-          <tr>
-            <td>Price, per MWh</td>
-            <td className="number">{read(price)}</td>
-          </tr>
+          {price && (
+            <tr>
+              <td>Price, per MWh</td>
+              <td className="number">{read(price, number(data.mean_price))}</td>
+            </tr>
+          )}
         </tbody>
       </table>
     </div>

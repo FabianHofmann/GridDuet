@@ -272,6 +272,7 @@ export type Area = {
   label: string;
   color: string;
   values: Array<number | "inf" | "-inf" | null>;
+  mean: number | "inf" | "-inf" | null;
 };
 
 export type Attribute = {
@@ -349,7 +350,9 @@ export type Dispatch = {
   snapshots: Array<string>;
   supply: Array<Area>;
   demand: Array<number | "inf" | "-inf" | null>;
+  mean_demand: number | "inf" | "-inf" | null;
   price: Array<number | "inf" | "-inf" | null>;
+  mean_price: number | "inf" | "-inf" | null;
 };
 
 export type GetComponentsArgs = {
@@ -471,6 +474,7 @@ export type ResultTables = {
 };
 
 export type ResultsInfo = {
+  id: number;
   objective: number | "inf" | "-inf" | null;
   outdated: boolean;
 };

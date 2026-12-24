@@ -1,5 +1,6 @@
 """Sum up a solved network by carrier, with PyPSA's own statistics."""
 
+import re
 from typing import TypedDict, cast
 
 import numpy as np
@@ -9,7 +10,7 @@ import pypsa
 from pypsa_gui.core.catalogue import CATALOGUE, ComponentType
 from pypsa_gui.core.grid import ActionError, Amount, Json, components, to_json
 from pypsa_gui.features.results import carriers
-from pypsa_gui.features.results.tables import Head, output
+from pypsa_gui.features.results.tables import Head, output, time_mean
 
 GRID = ("Line", "Transformer")
 MOST_SERIES = 9
@@ -41,8 +42,9 @@ class Price(TypedDict):
 
 class Statistics(Head):
     total_cost: Amount
+    """Unlike the objective, it includes the capital cost of existing capacity."""
     prices: list[Price]
-    """Mean prices, weighted by demand."""
+    """Means over time and all buses of a kind. None if a run has whole units."""
     carriers: list[CarrierRow]
 
 
@@ -52,6 +54,7 @@ class Area(TypedDict):
     label: str
     color: str
     values: list[Amount]
+    mean: Amount
 
 
 class Dispatch(Head):
@@ -65,7 +68,10 @@ class Dispatch(Head):
     supply: list[Area]
     """Negative values are withdrawals, for example while a battery charges."""
     demand: list[Amount]
+    mean_demand: Amount
     price: list[Amount]
+    """None if the run has whole units, because it has no prices then."""
+    mean_price: Amount
 
 
 class BranchState(TypedDict):
@@ -88,7 +94,18 @@ class SnapshotState(Head):
     buses: list[BusState]
 
 
+def add_zeros(n: pypsa.Network) -> None:
+    """Give PyPSA the series back that are zero throughout, see `output`."""
+    for type_, info in CATALOGUE.items():
+        c = components(n, type_)
+        ports = [attr for attr in c.dynamic if re.fullmatch(r"p\d*", attr)]
+        for attr in {*info.result_series, *ports}:
+            c.dynamic[attr] = output(n, type_, attr)
+
+
 def statistics(n: pypsa.Network, colors: pypsa.Network) -> Json:
+    add_zeros(n)
+    prices = time_mean(n, output(n, "Bus", "marginal_price"))
     by_carrier = {"nice_names": False, "drop_zero": False}
     s = n.statistics
     columns = {
@@ -116,7 +133,7 @@ def statistics(n: pypsa.Network, colors: pypsa.Network) -> Json:
             values["capacity"] = values["capacity_added"] = None
         if not varies(n, type_, carrier):
             values["curtailed"] = None
-        if type_ != "Generator":
+        if type_ != "Generator" or prices.isna().all():
             values["market_value"] = None
         rows.append(
             {
@@ -129,14 +146,15 @@ def statistics(n: pypsa.Network, colors: pypsa.Network) -> Json:
             }
         )
     rows.sort(key=lambda row: (row["type"] in GRID, -(row["supplied"] or 0)))
-    prices = n.statistics.prices(groupby="bus_carrier")
     return {
         "total_cost": to_json(
             float(table[["capital_cost", "operating_cost"]].sum().sum())
         ),
         "prices": [
             {"bus_carrier": str(carrier), "price": to_json(price)}
-            for carrier, price in prices.items()
+            for carrier, price in prices.groupby(n.buses.carrier, sort=False)
+            .mean()
+            .items()
         ],
         "carriers": rows,
     }
@@ -192,15 +210,20 @@ def dispatch(
 
     window = slice(start, None if count is None else start + count)
     weights = n.snapshot_weightings.objective.iloc[window]
+    total = weights.sum()
     size = max(1, -(-len(weights) // points))
     bins = np.arange(len(weights)) // size
+
+    def mean(series: pd.Series) -> Amount:
+        return to_json(float((series.iloc[window] * weights).sum(skipna=False) / total))
 
     def values(series: pd.Series) -> list[Amount]:
         """Mean of the snapshots that share a point."""
         part = series.iloc[window]
         if size > 1:
-            total = (part * weights).groupby(bins).sum()
-            part = total / weights.groupby(bins).sum()
+            # A sum over a group would turn unknown prices into zeros.
+            part = (part * weights).groupby(bins).sum(min_count=1)
+            part = part / weights.groupby(bins).sum()
         return [to_json(float(v)) for v in part]
 
     main = largest(supply)
@@ -211,14 +234,16 @@ def dispatch(
             "label": carriers.label(n, type_, carrier),
             "color": carriers.color(colors, carrier),
             "values": values(row),
+            "mean": mean(row),
         }
         for (type_, carrier), row in main.items()
     ]
     if len(supply) > len(main):
         rest = supply.drop(index=list(main)).sum()
-        areas.append(extra("Other", carriers.OTHER, values(rest)))
+        areas.append(extra("Other", carriers.OTHER, values(rest), mean(rest)))
     if bus is not None:
-        areas.append(extra("Net import", "#d8cbbb", values(demand - supply.sum())))
+        traded = demand - supply.sum()
+        areas.append(extra("Net import", "#d8cbbb", values(traded), mean(traded)))
     first = np.arange(len(weights))[::size] + start
     return {
         "bus": bus,
@@ -229,7 +254,9 @@ def dispatch(
         "snapshots": [str(to_json(n.snapshots[i])) for i in first],
         "supply": areas,
         "demand": values(demand),
+        "mean_demand": mean(demand),
         "price": values(prices),
+        "mean_price": mean(prices),
     }
 
 
@@ -243,13 +270,14 @@ def largest(supply: pd.DataFrame) -> dict[tuple[str, str], pd.Series]:
     return {key: supply.loc[key] for key in keep}
 
 
-def extra(label: str, color: str, values: list[Amount]) -> Json:
+def extra(label: str, color: str, values: list[Amount], mean: Amount) -> Json:
     return {
         "type": None,
         "carrier": "",
         "label": label,
         "color": color,
         "values": values,
+        "mean": mean,
     }
 
 
@@ -263,9 +291,11 @@ def snapshot_state(n: pypsa.Network, index: int, limit: int) -> Json:
         c = components(n, type_)
         if c.static.empty:
             continue
-        power = output(n, type_, info.measure[1]).iloc[index]
+        # The power at bus0 tells the direction, also if a process runs in reverse.
+        power = output(n, type_, "p0").iloc[index]
+        used = output(n, type_, info.measure[1]).iloc[index]
         capacity = c.static[f"{info.capacity}_opt"]
-        loading = power.abs() / capacity.where(capacity > 0)
+        loading = used.abs() / capacity.where(capacity > 0)
         branches += [
             {
                 "type": type_,

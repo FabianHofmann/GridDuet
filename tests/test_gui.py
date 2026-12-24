@@ -244,6 +244,50 @@ def test_the_time_slider_moves_all_views(server: Any, page: Page) -> None:
     expect(ends).to_have_count(0)
 
 
+def test_another_network_shows_its_own_results(server: Any, page: Page) -> None:
+    heat = pypsa.Network(snapshots=["now"])
+    heat.add("Bus", ["power", "warmth"], carrier=["AC", "heat"])
+    heat.add(
+        "Generator", "boiler", bus="warmth", carrier="boiler", p_nom=9, marginal_cost=1
+    )
+    heat.add("Load", ["town", "homes"], bus=["power", "warmth"], p_set=[5, 4])
+    heat.add("Generator", "gas", bus="power", carrier="gas", p_nom=9, marginal_cost=1)
+    power = pypsa.Network(snapshots=range(6))
+    power.add("Bus", "power", carrier="AC")
+    power.add("Load", "town", bus="power", p_set=5)
+    power.add(
+        "Generator",
+        "coal",
+        bus="power",
+        carrier="coal",
+        p_nom=9,
+        marginal_cost=1,
+        committable=True,
+    )
+    for name, n in {"heat": heat, "power": power}.items():
+        n.optimize(solver_name="highs")
+        n.export_to_netcdf(server.session.workspace / f"{name}.nc")
+
+    in_thread(use_tool, server, "load_network", path="heat.nc")
+    page.get_by_role("tab", name="Dispatch").click()
+    page.get_by_label("Kind of bus").select_option("heat")
+    expect(page.get_by_role("cell", name="boiler")).to_be_visible()
+    # With one snapshot there is no time to choose, but the area is visible.
+    expect(page.get_by_role("slider", name="Snapshot")).to_have_count(0)
+    area = page.get_by_role("img", name="Supply and demand").locator(".area")
+    box = area.bounding_box()
+    assert box and box["width"] > 100
+
+    in_thread(use_tool, server, "load_network", path="power.nc")
+    expect(page.get_by_role("cell", name="coal")).to_be_visible()
+    expect(page.get_by_text("A run finds no prices")).to_be_visible()
+    expect(page.get_by_role("cell", name="boiler")).to_have_count(0)
+    expect(page.get_by_role("group", name="Time span")).to_have_count(0)
+    page.get_by_role("tab", name="Results").click()
+    expect(page.get_by_text("with whole units")).to_be_visible()
+    expect(page.get_by_role("row", name="coal Generator")).to_be_visible()
+
+
 def test_terminal_runs_in_the_gui(page: Page) -> None:
     page.get_by_role("tab", name="Terminal").click()
     expect(page.locator(".xterm-rows")).to_contain_text(re.compile(r"[#$]"))
