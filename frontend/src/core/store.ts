@@ -102,20 +102,29 @@ async function loadPreview(version: number | null) {
 const resultsKey = (s: SessionState | null) =>
   s?.results ? `${s.state_id}/${JSON.stringify(s.results)}` : "";
 
+/** Changes when the inputs that the views show may have changed. */
+export const inputsVersion = (session: SessionState) =>
+  `${session.state_id}/${session.parts.scenario}`;
+
 async function receive(session: SessionState) {
   const previous = get().session;
   set({ session });
   if (previous && previous.network.id !== session.network.id) set({ draft: null });
-  const isCurrent = () => get().session?.state_id === session.state_id;
+  const inputs = inputsVersion(session);
+  const isCurrent = () => {
+    const now = get().session;
+    return now !== null && inputsVersion(now) === inputs;
+  };
+  const isNew = previous === null || inputsVersion(previous) !== inputs;
   try {
-    if (previous?.state_id !== session.state_id) {
+    if (isNew) {
       const { items } = await callAction("get_components", {
         limit: EVERYTHING,
       });
       if (isCurrent()) set({ items, itemsOf: session.network.id });
     }
     const version = session.proposal?.version ?? null;
-    if (version !== (previous?.proposal?.version ?? null)) await loadPreview(version);
+    if (version !== (previous?.proposal?.version ?? null) || (isNew && version !== null)) await loadPreview(version);
     if (resultsKey(previous) !== resultsKey(session)) {
       const results = session.results
         ? await callAction("get_results", { limit: EVERYTHING })

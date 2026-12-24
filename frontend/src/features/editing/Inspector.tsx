@@ -1,7 +1,8 @@
 import { MousePointerClick } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { callAction } from "../../core/api";
-import { act, loadSchema, select, showError, useStore } from "../../core/store";
+import { act, inputsVersion, loadSchema, select, showError, useStore } from "../../core/store";
+import { editedScenario } from "../../core/parts";
 import { CATALOGUE, isBranch, isBusAttribute } from "../../core/catalogue";
 import {
   editDraft,
@@ -97,7 +98,7 @@ function hintFor(type: ComponentType): string | null {
 /** Shows an existing component by its name, or a new one with a draft. */
 function Editor({ type, name, draft }: { type: ComponentType; name?: string; draft?: Draft }) {
   const schema = useStore((s) => s.schemas[type]);
-  const stateId = useStore((s) => s.session!.state_id);
+  const version = useStore((s) => inputsVersion(s.session!));
   const items = useStore((s) => s.items);
   const buses = useMemo(() => items.filter((i) => i.type === "Bus"), [items]);
   const [item, setItem] = useState<Item | null>(null);
@@ -108,7 +109,7 @@ function Editor({ type, name, draft }: { type: ComponentType; name?: string; dra
     [draft, items],
   );
 
-  useEffect(() => void loadSchema(type), [type, stateId]);
+  useEffect(() => void loadSchema(type), [type, version]);
   useEffect(() => {
     if (name === undefined) return;
     let current = true;
@@ -118,7 +119,7 @@ function Editor({ type, name, draft }: { type: ComponentType; name?: string; dra
     return () => {
       current = false;
     };
-  }, [type, name, stateId]);
+  }, [type, name, version]);
 
   if (!schema || (name !== undefined && !item)) return <aside aria-label="Inspector" />;
 
@@ -207,7 +208,7 @@ function Editor({ type, name, draft }: { type: ComponentType; name?: string; dra
     );
     if (name !== undefined) {
       const component = { type, name, values, ...(newName ? { new_name: String(newName) } : {}) };
-      if (await act("update_components", { components: [component] })) setEdits({});
+      if (await act("update_components", { scenario: editedScenario(), components: [component] })) setEdits({});
       return;
     }
     const component = { type, name: String(newName ?? suggestion), values };

@@ -8,10 +8,12 @@ export function ticks(low: number, high: number, count = 3): number[] {
   return Array.from({ length: last - first + 1 }, (_, i) => (first + i) * step);
 }
 
-/** The month, day and hour of a snapshot, or its name if it has no date. */
+/** The month, day and hour of a snapshot, or its name if it has no date.
+    With an investment period, that comes first. */
 export function shortTime(snapshot: string): string {
-  const [, date, clock] = /^\d{4}-(\d\d-\d\d)T(\d\d:\d\d)/.exec(snapshot) ?? [];
-  return date ? `${date} ${clock}` : snapshot;
+  const [, period = "", date, clock] =
+    /^(\d+ )?\d{4}-(\d\d-\d\d)T(\d\d:\d\d)/.exec(snapshot) ?? [];
+  return date ? `${period}${date} ${clock}` : snapshot;
 }
 
 /** Bring values to the largest unit that keeps them readable, such as GWh for MWh. */

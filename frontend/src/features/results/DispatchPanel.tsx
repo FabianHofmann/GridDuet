@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useResultSnapshots } from "../../core/parts";
 import type { Dispatch } from "../../core/generated";
 import { showMoment, useFlows } from "../../core/moment";
 import { useRequest } from "../../core/opened";
@@ -36,7 +37,7 @@ export default function DispatchPanel() {
 
 function DispatchView() {
   const selection = useStore((s) => s.session!.selection);
-  const snapshots = useStore((s) => s.session!.network.snapshots);
+  const snapshots = useResultSnapshots();
   const moment = useStore((s) => s.moment);
   const [span, setSpan] = useState<Span>("All");
   const [busCarrier, setBusCarrier] = useState<string>();

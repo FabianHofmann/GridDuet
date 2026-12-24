@@ -8,6 +8,7 @@ import pandas as pd
 import pypsa
 from pypsa.descriptors import _update_ports_component_attrs
 
+from pypsa_gui.core import parts
 from pypsa_gui.core.catalogue import CATALOGUE, ComponentType
 
 pypsa.options.future.string_dtype = True
@@ -53,8 +54,21 @@ def to_json(value: Any) -> Any:
     return None if value is pd.NA else value
 
 
+def snapshot_label(snapshot: Any) -> str:
+    """The time, with the investment period before it if there are any."""
+    if isinstance(snapshot, tuple):
+        return " ".join(str(to_json(level)) for level in snapshot)
+    return str(to_json(snapshot))
+
+
 def components(n: pypsa.Network, type_: ComponentType) -> Any:
     return n.c[CATALOGUE[type_].plural]
+
+
+def names(n: pypsa.Network, type_: ComponentType) -> pd.Index:
+    """The names of all components of a type, which every scenario has."""
+    index = components(n, type_).static.index
+    return index.unique("name") if n.has_scenarios else index
 
 
 def inputs(n: pypsa.Network, type_: ComponentType) -> pd.DataFrame:
@@ -83,7 +97,7 @@ def describe(n: pypsa.Network, type_: ComponentType) -> list[Attribute]:
 
 
 def require(n: pypsa.Network, type_: ComponentType, name: str) -> None:
-    if name not in components(n, type_).static.index:
+    if name not in names(n, type_):
         raise ActionError(f"{type_} '{name}' does not exist.")
 
 
@@ -136,14 +150,26 @@ def coerce(attr: str, kind: str, value: Any) -> Any:
 
 
 def set_values(
+    n: pypsa.Network,
+    type_: ComponentType,
+    changes: dict[str, Json],
+    scenario: str | None = None,
+) -> None:
+    """Set the values of many components at once: `{name: {attribute: value}}`.
+
+    In one scenario, or in all of them with None.
+    """
+    add_ports(n, type_, {attr: None for new in changes.values() for attr in new})
+    parts.change(n, type_, scenario, lambda part: set_in_part(part, type_, changes))
+
+
+def set_in_part(
     n: pypsa.Network, type_: ComponentType, changes: dict[str, Json]
 ) -> None:
-    """Set the values of many components at once: `{name: {attribute: value}}`."""
     by_attr: dict[str, Json] = {}
     for name, values in changes.items():
         for attr, value in values.items():
             by_attr.setdefault(attr, {})[name] = value
-    add_ports(n, type_, by_attr)
     c = components(n, type_)
     attrs = inputs(n, type_).drop("name")
     for attr, given in by_attr.items():
@@ -182,8 +208,28 @@ def shift_values(
     names: list[str],
     change: Literal["multiply", "add"],
     value: Any,
+    scenario: str | None = None,
 ) -> None:
-    """Multiply or add to numbers, also to those in time series."""
+    """Multiply or add to numbers, also to those in time series.
+
+    In one scenario, or in all of them with None.
+    """
+    parts.change(
+        n,
+        type_,
+        scenario,
+        lambda part: shift_in_part(part, type_, attr, names, change, value),
+    )
+
+
+def shift_in_part(
+    n: pypsa.Network,
+    type_: ComponentType,
+    attr: str,
+    names: list[str],
+    change: Literal["multiply", "add"],
+    value: Any,
+) -> None:
     c = components(n, type_)
     attrs = inputs(n, type_)
     if attr not in attrs.index or value_kind(attrs.at[attr, "dtype"]) != "number":
@@ -255,11 +301,12 @@ def check_buses(n: pypsa.Network, type_: ComponentType, names: list[str]) -> Non
 def create(n: pypsa.Network, type_: ComponentType, name: str, values: Json) -> None:
     if not name.strip():
         raise ActionError("A component needs a name.")
-    if name in components(n, type_).static.index:
+    if name in names(n, type_):
         raise ActionError(f"{type_} '{name}' already exists.")
     add_ports(n, type_, values)
     buses = {k: values[k] for k in bus_attributes(n, type_) if values.get(k)}
-    unknown = [b for b in buses.values() if b not in n.buses.index]
+    known = names(n, "Bus")
+    unknown = [b for b in buses.values() if b not in known]
     if unknown:
         raise ActionError(f"{type_} '{name}': bus {unknown[0]!r} does not exist.")
     n.add(type_, name, **buses)
@@ -271,7 +318,7 @@ def rename(n: pypsa.Network, type_: ComponentType, old: str, new: str) -> None:
         raise ActionError("A component needs a name.")
     probe = n.copy()
     probe.remove(type_, old)
-    if new in components(probe, type_).static.index:
+    if new in names(probe, type_):
         raise ActionError(f"{type_} '{new}' already exists.")
     no_buses: Json = dict.fromkeys(bus_columns(components(n, type_)), "")
     probe.add(type_, new, **no_buses)
@@ -290,7 +337,9 @@ def attached(n: pypsa.Network, buses: list[str]) -> list[tuple[str, str]]:
         columns = bus_columns(c)
         if columns:
             hit = c.static[columns].isin(buses).any(axis=1)
-            found += [(c.name, name) for name in c.static.index[hit]]
+            index = c.static.index[hit]
+            hits = index.unique("name") if n.has_scenarios else index
+            found += [(c.name, name) for name in hits]
     return found
 
 
@@ -301,7 +350,7 @@ def count_users(n: pypsa.Network, carriers: list[str]) -> int:
 
 def drop_results(n: pypsa.Network) -> None:
     if len(n.sub_networks):
-        n.remove("SubNetwork", n.sub_networks.index)
+        n.remove("SubNetwork", n.sub_networks.index.unique("name"))
     for c in n.components:
         outputs = c.defaults[c.defaults.status.str.startswith("Output")]
         for attr in outputs.index.intersection(list(c.dynamic)):
@@ -309,8 +358,3 @@ def drop_results(n: pypsa.Network) -> None:
         for attr in outputs.index.intersection(c.static.columns):
             c.static[attr] = outputs.at[attr, "default"]
     n._objective = None
-
-
-def is_supported(n: pypsa.Network) -> None:
-    if n.has_scenarios or n.has_investment_periods:
-        raise ActionError("Scenarios and investment periods are not supported yet.")

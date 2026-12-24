@@ -2,6 +2,7 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { callAction } from "../../core/api";
 import type { Actions, Attribute, ComponentType, Item } from "../../core/generated";
 import { act, showError } from "../../core/store";
+import { editedScenario } from "../../core/parts";
 import { toValue } from "./cells";
 import { chooseCsv } from "./series";
 
@@ -37,7 +38,7 @@ export function BulkBar(props: Props) {
     const value = toValue(text, attribute);
     if (value === undefined) return showError(new Error("Write true or false."));
     const names = targets.map((item) => item.name);
-    if (await act("change_many", { type, names, attribute: name, change: kind, value }))
+    if (await act("change_many", { type, names, attribute: name, change: kind, value, scenario: editedScenario() }))
       onNote(`Changed ${names.length}.`);
   };
   const importCsv = async () => {
@@ -48,6 +49,7 @@ export function BulkBar(props: Props) {
         type,
         attribute: name,
         csv,
+        scenario: editedScenario(),
       });
       const rest = ignored.length ? ` Not in the network: ${ignored.slice(0, 5).join(", ")}` : "";
       const more = ignored.length > 5 ? ` and ${ignored.length - 5} more` : "";

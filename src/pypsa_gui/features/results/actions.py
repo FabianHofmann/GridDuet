@@ -34,15 +34,16 @@ Step = Annotated[
 
 
 def solved(s: Session, step: str | None) -> tuple[pypsa.Network, Head]:
-    results = s.results if step is None else s.step_results.get(step)
+    results = s.solved if step is None else s.step_results.get(step)
     if results is None and step is not None:
         raise ActionError(f"There are no results of a step '{step}'.")
     if results is None:
         raise ActionError("There are no results. Call optimize first.")
-    return results, {
+    head: Head = {
         "outdated": s.results_outdated,
         "objective": grid.to_json(results.objective),
     }
+    return s.shown_results(results), head
 
 
 @action()
@@ -76,7 +77,7 @@ def get_statistics(s: Session, step: Step = None) -> Statistics:
     existing capacity, which the objective leaves out.
     """
     results, head = solved(s, step)
-    return cast(Statistics, head | statistics.statistics(results, s.network))
+    return cast(Statistics, head | statistics.statistics(results, s.inputs))
 
 
 @action()
@@ -98,7 +99,7 @@ def get_dispatch(
     """Get supply by carrier, demand and price over time, in MW and per MWh."""
     results, head = solved(s, step)
     found = statistics.dispatch(
-        results, s.network, bus, bus_carrier, start, count, points
+        results, s.inputs, bus, bus_carrier, start, count, points
     )
     return cast(Dispatch, head | found)
 
@@ -140,7 +141,7 @@ GroupBy = Annotated[
 def get_analysis_choices(s: Session, step: Step = None) -> AnalysisChoices:
     """List what get_analysis can show: metrics, groupings and values to filter by."""
     results, _ = solved(s, step)
-    return analysis.choices(results, s.network)
+    return analysis.choices(results, s.inputs)
 
 
 @action()
@@ -166,7 +167,7 @@ def get_analysis(
     """
     results, head = solved(s, step)
     found = analysis.analyze(
-        results, s.network, metric, group_by, split_by, where, components, limit
+        results, s.inputs, metric, group_by, split_by, where, components, limit
     )
     return cast(Analysis, head | found)
 
@@ -192,7 +193,7 @@ def get_analysis_over_time(
     results, head = solved(s, step)
     found = analysis.over_time(
         results,
-        s.network,
+        s.inputs,
         metric,
         split_by,
         where,
@@ -223,7 +224,7 @@ def get_day_pattern(
     """Show how one part changes over the day and the year: rows are times of day."""
     results, head = solved(s, step)
     found = analysis.day_pattern(
-        results, s.network, metric, split_by, part, where, components, columns
+        results, s.inputs, metric, split_by, part, where, components, columns
     )
     return cast(DayPattern, head | found)
 

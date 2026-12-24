@@ -1,6 +1,7 @@
 import { Pause, Play } from "lucide-react";
 import { useEffect, useState } from "react";
 import { showMoment } from "../../core/moment";
+import { useResultSnapshots } from "../../core/parts";
 import { useStore } from "../../core/store";
 import { shortTime } from "../../ui/scale";
 import "./results.css";
@@ -11,7 +12,7 @@ const PACE = 250;
 /** Moves the map and the schematic through time. */
 export function TimeBar() {
   const results = useStore((s) => s.results);
-  const count = useStore((s) => s.session!.network.snapshots.count);
+  const count = useResultSnapshots().count;
   const moment = useStore((s) => s.moment);
   const [playing, setPlaying] = useState(false);
   /** Where the slider is, while the server still reads that snapshot. */

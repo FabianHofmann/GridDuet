@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 import pypsa
 
-from pypsa_gui.core import grid
+from pypsa_gui.core import grid, parts
 from pypsa_gui.core.catalogue import CATALOGUE, ComponentType
 from pypsa_gui.core.grid import Json, Value
 
@@ -116,7 +116,28 @@ class Proposal:
 
 
 def compare(old: pypsa.Network, new: pypsa.Network) -> list[Change]:
-    """What differs in the input values. A renamed component is removed and added."""
+    """What differs in the input values. A renamed component is removed and added.
+
+    What differs in several scenarios counts once, with the values of the first.
+    """
+    found: dict[tuple[str, str, str], Change] = {}
+    for name in new.scenarios if new.has_scenarios else [None]:
+        a, b = parts.one_scenario(old, name), parts.one_scenario(new, name)
+        for change in compare_simple(a, b):
+            key = change["kind"], change["type"], change["name"]
+            found.setdefault(key, change)
+    return list(found.values())
+
+
+def same_parts(old: pypsa.Network, new: pypsa.Network) -> bool:
+    return (
+        parts.scenarios(old) == parts.scenarios(new)
+        and parts.periods(old) == parts.periods(new)
+        and old.snapshots.equals(new.snapshots)
+    )
+
+
+def compare_simple(old: pypsa.Network, new: pypsa.Network) -> list[Change]:
     changes: list[Change] = []
     for type_ in CATALOGUE:
         before = grid.components(old, type_).static.index
@@ -154,7 +175,11 @@ def changed_values(
         b, b_series = column(new, type_, attr, names, default, varying)
         differs = ~same(a, b)
         both = a_series.columns.intersection(b_series.columns)
-        moved = ~same(a_series[both], b_series[both]).all(axis=0)
+        if a_series.index.equals(b_series.index):
+            moved = ~same(a_series[both], b_series[both]).all(axis=0)
+        else:
+            # New investment periods repeat the series, which does not change them.
+            moved = ~np.isclose(a_series[both].mean(), b_series[both].mean())
         in_a, in_b = names.isin(a_series.columns), names.isin(b_series.columns)
         # The constant value does not count where there is a time series.
         differs = np.where(in_a & in_b, names.isin(both[moved]), differs)

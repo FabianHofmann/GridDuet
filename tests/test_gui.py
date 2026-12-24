@@ -702,3 +702,36 @@ def test_marks_go_away_with_the_proposal_while_offline(server: Any, page: Page) 
     expect(schematic(page).get_by_text("Berlin", exact=True)).to_be_visible()
     expect(card).to_have_count(0)
     assert len(sockets) == 2
+
+
+def test_scenarios_and_periods(server: Any, page: Page) -> None:
+    page.get_by_role("button", name="Scenarios and periods").click()
+    page.get_by_label("First year of each period").fill("2030, 2040")
+    page.get_by_role("button", name="Set periods").click()
+    page.get_by_role("button", name="Scenarios and periods").click()
+    page.get_by_role("button", name="Set scenarios").click()
+
+    scenario = page.get_by_role("group", name="Scenario")
+    expect(scenario.get_by_role("button", name="low")).to_have_attribute(
+        "aria-pressed", "true"
+    )
+    page.get_by_role("button", name="only low").click()
+    page.get_by_role("tab", name="Table").click()
+    page.get_by_label("Component type").select_option("Generator")
+    cell = page.get_by_role("table").first.get_by_label("p_nom of Hamburg wind")
+    before = cell.input_value()
+    cell.fill("77")
+    cell.press("Enter")
+    scenario.get_by_role("button", name="high").click()
+    expect(cell).to_have_value(before)
+    scenario.get_by_role("button", name="low").click()
+    expect(cell).to_have_value("77")
+
+    page.get_by_role("button", name="Optimize").click()
+    period = page.get_by_role("group", name="Results of")
+    period.get_by_role("button", name="2040").click()
+    expect(period.get_by_role("button", name="2040")).to_have_attribute(
+        "aria-pressed", "true"
+    )
+    page.get_by_role("tab", name="Dispatch").click()
+    expect(page.get_by_role("slider", name="Snapshot")).to_have_attribute("max", "23")

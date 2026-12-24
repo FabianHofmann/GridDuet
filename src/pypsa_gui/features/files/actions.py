@@ -8,7 +8,7 @@ import pandas as pd
 import pypsa
 from pydantic import Field
 
-from pypsa_gui.core import grid
+from pypsa_gui.core import parts
 from pypsa_gui.core.example import build_example
 from pypsa_gui.core.grid import ActionError, Json
 from pypsa_gui.core.registry import action
@@ -69,8 +69,7 @@ def load_network(s: Session, path: str) -> NetworkInfo:
     file = s.file(path)
     if not file.is_file():
         raise ActionError(f"The file '{path}' does not exist.")
-    network = pypsa.Network(file)
-    grid.is_supported(network)
+    network = parts.load(file)
     s.replace_network(network, str(file.relative_to(s.workspace)))
     return s.summary(0)["network"]
 
@@ -100,7 +99,7 @@ def save_network(s: Session, path: str | None = None) -> Json:
     """
     file = s.file(save_path(s, path))
     file.parent.mkdir(parents=True, exist_ok=True)
-    current = s.results if not s.results_outdated and s.results else s.network
+    current = s.solved if not s.results_outdated and s.solved else s.network
     partial = file.with_name(f".{file.stem}.partial.nc")
     try:
         current.export_to_netcdf(partial)

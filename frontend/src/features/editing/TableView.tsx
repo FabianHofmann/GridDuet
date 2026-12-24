@@ -12,7 +12,8 @@ import { flushSync } from "react-dom";
 import { CATALOGUE, isBusAttribute, TYPES } from "../../core/catalogue";
 import type { Attribute, ComponentType, Item } from "../../core/generated";
 import { useRequest } from "../../core/opened";
-import { act, loadSchema, select, useStore } from "../../core/store";
+import { act, inputsVersion, loadSchema, select, useStore } from "../../core/store";
+import { editedScenario } from "../../core/parts";
 import { BulkBar } from "./BulkBar";
 import { compare, parseBlock, toValue, valueOf } from "./cells";
 import { openSeries } from "./series";
@@ -74,13 +75,13 @@ export default function TableView() {
 
 function Table({ type, query }: { type: ComponentType; query: string }) {
   const items = useStore((s) => s.items);
-  const stateId = useStore((s) => s.session!.state_id);
+  const version = useStore((s) => inputsVersion(s.session!));
   const schema = useStore((s) => s.schemas[type]);
   const selection = useStore((s) => s.session!.selection);
   const [added, setAdded] = useState<string[]>([]);
   const [sorting, setSorting] = useState<Sorting | null>(null);
   const [note, setNote] = useState("");
-  useEffect(() => void loadSchema(type), [type, stateId]);
+  useEffect(() => void loadSchema(type), [type, version]);
 
   const own = useMemo(() => items.filter((item) => item.type === type), [items, type]);
   const columns = useMemo(() => {
@@ -163,6 +164,7 @@ interface GridProps {
 }
 
 function Grid({ type, columns, rows, chosen, sorting, onSort, onNote }: GridProps) {
+  const scenario = useStore((s) => s.session!.parts.scenario);
   const box = useRef<HTMLDivElement>(null);
   const [view, setView] = useState({ top: 0, height: 600 });
   /** The row with the cursor stays in the page, also when it is out of sight. */
@@ -219,7 +221,7 @@ function Grid({ type, columns, rows, chosen, sorting, onSort, onNote }: GridProp
       return cells.length ? [{ type, name: item.name, values: Object.fromEntries(cells) }] : [];
     });
     if (components.length === 0) return true;
-    const isDone = await act("update_components", { components });
+    const isDone = await act("update_components", { scenario: editedScenario(), components });
     if (isDone) onNote(replaced ? `Replaced ${replaced} time series by one value each.` : "");
     return isDone;
   };
@@ -294,7 +296,8 @@ function Grid({ type, columns, rows, chosen, sorting, onSort, onNote }: GridProp
               </span>
               {columns.map((attribute, column) => (
                 <Cell
-                  key={attribute.name}
+                  // What is typed belongs to one scenario.
+                  key={`${scenario}/${attribute.name}`}
                   id={`${index}/${column}`}
                   item={item}
                   attribute={attribute}

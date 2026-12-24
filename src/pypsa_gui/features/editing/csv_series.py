@@ -20,7 +20,37 @@ MatchedBy = Literal["time", "order"]
 
 
 def read(text: str, snapshots: pd.Index) -> tuple[pd.DataFrame, MatchedBy]:
-    """The columns of the text, with one row for each snapshot."""
+    """The columns of the text, with one row for each snapshot.
+
+    With investment periods, the text has a column for them, or the rows of one.
+    """
+    if not isinstance(snapshots, pd.MultiIndex):
+        return read_rows(text, snapshots)
+    steps = {
+        str(period): snapshots[snapshots.get_level_values(0) == period].droplevel(0)
+        for period in snapshots.unique(0)
+    }
+    lines = text.removeprefix("\ufeff").strip("\r\n").splitlines()
+    given = dict.fromkeys(steps, text)
+    if lines and (header := re.match(r'"?period"?[;,\t]', lines[0], re.IGNORECASE)):
+        separator = header[0][-1]
+        rows = [line.partition(separator) for line in lines[1:]]
+        for period in steps:
+            own = [rest for year, _, rest in rows if year.strip(' "') == period]
+            given[period] = "\n".join([lines[0][header.end() :], *own])
+        if len(rows) > sum(map(len, steps.values())):
+            raise ActionError("The CSV file has more rows than there are snapshots.")
+    found = {}
+    matched_by: MatchedBy = "time"
+    for period, rest in given.items():
+        try:
+            found[period], matched_by = read_rows(rest, steps[period])
+        except ActionError as error:
+            raise ActionError(f"Investment period {period}: {error}") from error
+    return pd.concat(found.values()).set_axis(snapshots, axis=0), matched_by
+
+
+def read_rows(text: str, snapshots: pd.Index) -> tuple[pd.DataFrame, MatchedBy]:
     # A tab at the start belongs to the header of the first column.
     text = text.removeprefix("\ufeff").strip("\r\n")
     if not text.strip():

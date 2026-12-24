@@ -12,11 +12,12 @@ from typing import Literal, TypedDict
 
 import pypsa
 
-from pypsa_gui.core import grid
+from pypsa_gui.core import grid, parts
 from pypsa_gui.core.catalogue import CATALOGUE, ComponentType
 from pypsa_gui.core.example import build_example
 from pypsa_gui.core.grid import ActionError, Amount, Json
 from pypsa_gui.core.panels import PanelName
+from pypsa_gui.core.parts import Parts
 from pypsa_gui.core.proposal import Decision, Proposal, ProposalInfo
 from pypsa_gui.core.runs import Actor, Event, Run, RunProcess, Step, StepPlan
 
@@ -74,9 +75,15 @@ class NetworkInfo(TypedDict):
 
 class ResultsInfo(TypedDict):
     id: int
-    """Changes with each run and each opened network, but not when one is edited."""
+    """Changes with each run, each opened network and each shown part, but not when
+    a network is edited."""
     objective: Amount
     outdated: bool
+    snapshots: Snapshots
+    scenarios: list[str]
+    periods: list[int]
+    period: int | None
+    """The one that all results show."""
 
 
 class Opened(TypedDict):
@@ -94,6 +101,7 @@ class SessionState(TypedDict):
     state_id: int
     network: NetworkInfo
     workspace: str
+    parts: Parts
     selection: list[Selected]
     optimization: Run | None
     results: ResultsInfo | None
@@ -116,6 +124,18 @@ class UndoStep:
     """An agent may not repeat it without the human either."""
 
 
+Shown = tuple[str | None, int | None]
+"""A scenario and an investment period."""
+
+
+def snapshots(n: pypsa.Network) -> Snapshots:
+    return {
+        "count": len(n.snapshots),
+        "first": grid.snapshot_label(n.snapshots[0]),
+        "last": grid.snapshot_label(n.snapshots[-1]),
+    }
+
+
 @dataclass
 class Session:
     workspace: Path
@@ -135,10 +155,14 @@ class Session:
     """The last one about a proposal."""
     opened: Opened | None = None
     run: Run | None = None
-    results: pypsa.Network | None = None
+    solved: pypsa.Network | None = None
+    """The results of all scenarios and periods."""
     results_state_id: int | None = None
     results_id: int = 0
     step_results: dict[str, pypsa.Network] = field(default_factory=dict)
+    scenario: str | None = None
+    """What the human or the agent has chosen last. It may not exist any more."""
+    period: int | None = None
     network_id: int = 0
     state_id: int = 0
     saved_state_id: int = 0
@@ -153,6 +177,51 @@ class Session:
         self._proposal_ids = count(1)
         self._process: RunProcess | None = None
         self._solver_log = ""
+        self._inputs: tuple[pypsa.Network, int, str | None, pypsa.Network] | None = None
+        self._results: list[tuple[pypsa.Network, Shown, pypsa.Network]] = []
+
+    @property
+    def inputs(self) -> pypsa.Network:
+        """The network in the shown scenario, only to read."""
+        n, scenario = self.network, self.shown_in(self.network)[0]
+        if scenario is None:
+            return n
+        known = self._inputs
+        if (
+            known is None
+            or known[0] is not n
+            or known[1:3] != (self.state_id, scenario)
+        ):
+            part = parts.one_scenario(n, scenario)
+            known = self._inputs = (n, self.state_id, scenario, part)
+        return known[3]
+
+    @property
+    def results(self) -> pypsa.Network | None:
+        """The results of the shown scenario and period."""
+        return None if self.solved is None else self.shown_results(self.solved)
+
+    def shown_results(self, n: pypsa.Network) -> pypsa.Network:
+        shown = self.shown_in(n)
+        if shown == (None, None):
+            return n
+        for solved, part, found in self._results:
+            if solved is n and part == shown:
+                return found
+        found = parts.results(n, *shown)
+        # Going back and forth between two or three parts should be fast.
+        self._results = [*self._results[-2:], (n, shown, found)]
+        return found
+
+    def shown_in(self, n: pypsa.Network) -> Shown:
+        """The chosen scenario and period, or the first ones if they do not exist."""
+        scenario = period = None
+        if n.has_scenarios:
+            found = self.scenario in n.scenarios
+            scenario = self.scenario if found else str(n.scenarios[0])
+        if n.has_periods:
+            period = self.period if self.period in n.periods else int(n.periods[0])
+        return scenario, period
 
     @property
     def dirty(self) -> bool:
@@ -179,7 +248,7 @@ class Session:
         self.selection = [
             ref
             for ref in self.selection
-            if ref["name"] in grid.components(self.network, ref["type"]).static.index
+            if ref["name"] in grid.names(self.network, ref["type"])
         ]
 
     def start_proposal(self) -> Proposal:
@@ -209,15 +278,16 @@ class Session:
             self.network, self.state_id = real
 
     def replace_network(self, network: pypsa.Network, path: str | None) -> None:
-        self.results = network if network.is_solved else None
+        self.solved = network if network.is_solved else None
+        self._results = []
         self.network = network.copy() if network.is_solved else network
-        if self.results is not None:
+        if self.solved is not None:
             grid.drop_results(self.network)
         self.network_id += 1
         self.results_id += 1
         self.mark_changed()
         self.saved_state_id = self.state_id
-        self.results_state_id = self.state_id if self.results is not None else None
+        self.results_state_id = self.state_id if self.solved is not None else None
         self.path = path
         self.selection = []
         if self.proposal is not None:
@@ -302,11 +372,12 @@ class Session:
         if event.file is None:
             return
         try:
-            result = pypsa.Network(folder / event.file)
+            result = parts.load(folder / event.file)
         except Exception as error:
             step.status, step.message = "failed", f"Cannot read the results: {error}"
             return
-        self.step_results[step.name] = self.results = result
+        self.step_results[step.name] = self.solved = result
+        self._results = []
         self.results_state_id = run.state_id
         self.results_id += 1
 
@@ -326,8 +397,10 @@ class Session:
 
     def summary(self, log_limit: int) -> SessionState:
         n = self.network
+        results = self.results
+        scenario, period = self.shown_in(n)
         others = {
-            c.name: len(c.static)
+            c.name: len(c.names)
             for c in n.components
             if len(c.static)
             and c.name not in CATALOGUE
@@ -340,23 +413,29 @@ class Session:
                 "name": n.name,
                 "path": self.path,
                 "unsaved_changes": self.dirty,
-                "counts": {t: len(grid.components(n, t).static) for t in CATALOGUE},
+                "counts": {t: len(grid.names(n, t)) for t in CATALOGUE},
                 "other_components": others,
-                "snapshots": {
-                    "count": len(n.snapshots),
-                    "first": str(n.snapshots[0]),
-                    "last": str(n.snapshots[-1]),
-                },
+                "snapshots": snapshots(self.network),
             },
             "workspace": str(self.workspace),
+            "parts": {
+                "scenarios": parts.scenarios(n),
+                "periods": parts.periods(n),
+                "scenario": scenario,
+                "period": period,
+            },
             "selection": self.selection,
             "optimization": self.run,
             "results": None
-            if self.results is None
+            if self.solved is None or results is None
             else {
                 "id": self.results_id,
-                "objective": grid.to_json(self.results.objective),
+                "objective": grid.to_json(self.solved.objective),
                 "outdated": self.results_outdated,
+                "snapshots": snapshots(results),
+                "scenarios": [s["name"] for s in parts.scenarios(self.solved)],
+                "periods": [p["year"] for p in parts.periods(self.solved)],
+                "period": self.shown_in(self.solved)[1],
             },
             "waiting_for_confirmation": list(self.pending.values()),
             "preview": self.preview,

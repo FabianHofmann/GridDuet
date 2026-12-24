@@ -15,6 +15,7 @@ from pypsa_gui.core.grid import (
     bus_attributes,
     components,
     require,
+    snapshot_label,
     to_json,
 )
 
@@ -118,7 +119,7 @@ def result_series(n: pypsa.Network, type_: ComponentType, name: str) -> Json:
         attr: output(n, type_, attr)[name] for attr in output_names(n, type_, name)
     }
     return {
-        "snapshots": [str(to_json(s)) for s in n.snapshots],
+        "snapshots": [snapshot_label(s) for s in n.snapshots],
         "series": {
             attr: {
                 "unit": None if pd.isna(units[attr]) else units[attr],

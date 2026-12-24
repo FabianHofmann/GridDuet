@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { callAction } from "../../core/api";
 import type { Attribute } from "../../core/generated";
-import { loadSchema, showError, useStore } from "../../core/store";
+import { inputsVersion, loadSchema, showError, useStore } from "../../core/store";
+import { editedScenario } from "../../core/parts";
 import { formatShort, shortTime } from "../../ui/scale";
 import { TimeChart } from "../../ui/TimeChart";
 import { chooseCsv, openSeries, parseSeries, repeat, seriesText, useSeries, type SeriesRef } from "./series";
@@ -24,7 +25,7 @@ export function SeriesEditor() {
 
 function Series({ of }: { of: SeriesRef }) {
   const { type, name, attribute } = of;
-  const stateId = useStore((s) => s.session!.state_id);
+  const version = useStore((s) => inputsVersion(s.session!));
   const schema = useStore((s) => s.schemas[type])?.find((a) => a.name === attribute);
   const [labels, setLabels] = useState<string[]>([]);
   const [text, setText] = useState("");
@@ -51,7 +52,7 @@ function Series({ of }: { of: SeriesRef }) {
     return () => {
       current = false;
     };
-  }, [stateId, schema?.name]);
+  }, [version, schema?.name]);
 
   const { values, wrong } = useMemo(() => parseSeries(text), [text]);
   const count = labels.length;
@@ -76,7 +77,7 @@ function Series({ of }: { of: SeriesRef }) {
   const save = async () => {
     const value = values.length === 1 ? values[0]! : values;
     const component = { type, name, values: { [attribute]: value } };
-    if (await attempt(() => callAction("update_components", { components: [component] })))
+    if (await attempt(() => callAction("update_components", { scenario: editedScenario(), components: [component] })))
       openSeries(null);
   };
   const importCsv = async () => {
@@ -87,7 +88,7 @@ function Series({ of }: { of: SeriesRef }) {
     setText(known.current);
     if (
       !(await attempt(() =>
-        callAction("import_time_series", { type, attribute, csv, names: [name] }),
+        callAction("import_time_series", { type, attribute, csv, names: [name], scenario: editedScenario() }),
       ))
     )
       setText(before);
