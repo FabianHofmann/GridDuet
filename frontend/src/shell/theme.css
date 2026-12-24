@@ -1,0 +1,22 @@
+/* The look of the application: change colours, corners and shadows here.
+   Colours that the map draws are in core/colors.ts, those of the component types
+   in core/catalogue.py. */
+:root {
+  --ink: #2c2521;
+  --muted: #766a61;
+  --line: #ece4da;
+  --page: #f8f4ee;
+  --surface: #ffffff;
+  --soft: #f6f0e8;
+  --accent: #c2491d;
+  --accent-hover: #a83c15;
+  --accent-soft: #fdeee6;
+  --danger: #b3261e;
+  --radius: 14px;
+  --radius-small: 8px;
+  --shadow: 0 1px 2px #5a3a1a0f, 0 6px 20px #5a3a1a0d;
+  --gap: 10px;
+  color: var(--ink);
+  background: var(--page);
+  font: 14px/1.45 "Figtree Variable", system-ui, sans-serif;
+}

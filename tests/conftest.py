@@ -1,3 +1,4 @@
+import json
 import socket
 import threading
 import time
@@ -12,10 +13,15 @@ from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
 from websockets.sync.client import connect
 
-from pypsa_gui import registry
-from pypsa_gui.security import Access
-from pypsa_gui.server import build_app
-from pypsa_gui.session import Actor, Session
+from pypsa_gui.core import registry
+from pypsa_gui.core.catalogue import CATALOGUE
+from pypsa_gui.core.runs import Actor
+from pypsa_gui.core.session import Session
+from pypsa_gui.features import load_features
+from pypsa_gui.transport.security import Access
+from pypsa_gui.transport.server import build_app
+
+load_features()
 
 
 class Caller:
@@ -23,11 +29,26 @@ class Caller:
         self.session = session
 
     def __call__(self, action: str, /, actor: Actor = "human", **arguments: Any) -> Any:
-        return registry.call(self.session, action, arguments, actor)
+        response = registry.call(self.session, action, arguments, actor)
+        waits = isinstance(response, dict) and "confirmation_id" in response
+        if not waits:
+            # The frontend relies on the declared types.
+            result = registry.ACTIONS[action].result
+            result.validate_json(json.dumps(response), strict=True)
+        return response
 
     def confirm(self, response: Any, approve: bool = True) -> Any:
         assert response["status"] == "waiting_for_confirmation"
         return registry.resolve(self.session, response["confirmation_id"], approve)
+
+    def names(self, type_: str) -> set[str]:
+        return set(self.session.network.c[CATALOGUE[type_].plural].static.index)
+
+    def wait_for_run(self) -> None:
+        deadline = time.monotonic() + 60
+        while self.session.run and self.session.run.status == "running":
+            assert time.monotonic() < deadline
+            time.sleep(0.05)
 
 
 @pytest.fixture

@@ -92,7 +92,27 @@ Agent ── /mcp ────────────────────�
 GUI ◄──────────── /ws/events: every change ──────────┘
 ```
 
-Each function exists once, in `actions.py`. The HTTP route and the MCP tool both come from it. To add one, write an action:
+Each function exists once, as an action. The HTTP route, the MCP tool and the TypeScript types all come from it.
+
+The code has three layers in the backend and four in the frontend. Each may use only the ones below it, and a feature may not use another feature. CI checks both.
+
+| `src/pypsa_gui` | Content |
+| --- | --- |
+| `cli.py`, `worker.py`, `typescript.py` | Start, the process that optimizes, and the TypeScript types |
+| `transport/` | The ways in: HTTP, WebSocket, MCP and the terminal, with the access checks |
+| `features/<name>/` | Actions |
+| `core/` | Session, undo, log, runs, action registry, component catalogue |
+
+| `frontend/src` | Content |
+| --- | --- |
+| `shell/` | Layout. It finds the features by itself |
+| `features/<name>/` | Panels |
+| `ui/` | Shared parts, such as the line chart |
+| `core/` | API client, store, generated types, component catalogue |
+
+### Add a feature
+
+Write an action in `src/pypsa_gui/features/<name>/actions.py`, beside an empty `__init__.py`:
 
 ```python
 @action(summary=lambda s, factor: f"Scale loads by {factor}", edits_network=True)
@@ -102,16 +122,27 @@ def scale_loads(s: Session, factor: float) -> Json:
     return {"factor": factor}
 ```
 
-The agent can use it at once, with undo and a log entry. A button in the GUI calls `act("scale_loads", { factor: 1.1 })`.
+The agent can use it at once, with undo and a log entry. Update the TypeScript types with `uv run python -m pypsa_gui.typescript`.
 
-| File in `src/pypsa_gui` | Content |
-| --- | --- |
-| `actions.py` | All actions |
-| `registry.py` | Checks, confirms, runs and logs an action |
-| `session.py` | The shared state and the optimization process |
-| `grid.py` | Reads and changes the PyPSA network |
-| `mcp.py`, `server.py` | The two ways in |
-| `security.py`, `terminal.py`, `cli.py` | Access checks, terminal, start |
+For the GUI, add `frontend/src/features/<name>/index.ts`. The panel appears without any other change:
+
+```ts
+export default defineFeature({
+  panels: [{ id: "scaling", title: "Scaling", slot: "bottom", order: 40, component: Scaling }],
+});
+```
+
+In the component, `act("scale_loads", { factor: 1.1 })` calls the action. The slots are listed in `core/panels.ts`. Tests go to `tests/features/<name>/`.
+
+The look is in `shell/theme.css`: colours, corners and shadows. Colours on the map are in `core/colors.ts`, and those of the component types in the catalogue.
+
+### Add a component type
+
+Add an entry to `core/catalogue.py` and update the TypeScript types. The type then appears in the explorer, the inspector, the schematic and the map, and the agent can edit it. The result tables in `features/results` are still written for each type.
+
+### Add a step to a run
+
+A run is a list of steps, each with its own status and result. The GUI starts runs with one step, `optimize`. Register another kind with `@step` in a feature, see `features/optimization/steps.py`.
 
 The desktop app in `desktop` adds no functions. It starts the Python server on a free port, shows its page in a window, and stops it at the end. The page gets no access to Tauri commands.
 
@@ -120,7 +151,8 @@ The desktop app in `desktop` adds no functions. It starts the Python server on a
 ```bash
 uv run playwright install chromium
 uv run pytest
-uv run ruff check . && uv run mypy
+uv run ruff check . && uv run mypy && uv run lint-imports
+npm --prefix frontend run check
 ```
 
 The browser tests need the built frontend. `uv run pytest -m "not e2e"` skips them. Set `CHROMIUM_PATH` to use a Chromium you already have.

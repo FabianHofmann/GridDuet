@@ -1,5 +1,6 @@
 import json
 import os
+import signal
 import socket
 import subprocess
 import sys
@@ -38,6 +39,7 @@ def test_start_prints_access_and_stop_cleans_up(tmp_path: Path, stop: str) -> No
     else:
         process.stdin.close()
     process.wait(15)
+    assert process.returncode != -signal.SIGABRT
     assert not config.exists()
 
 
