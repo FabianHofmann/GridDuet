@@ -51,7 +51,8 @@ def main() -> None:
         *("--invalidation-mode", "unchecked-hash", "-x", "lib2to3|/tests?/data/"),
         RUNTIME / "python" / "lib" / f"python{PYTHON_VERSION}",
     )
-    run(python, "-I", "-c", "import pypsa_gui.server as s; assert s.FRONTEND.is_dir()")
+    check = "from pypsa_gui.transport.server import FRONTEND; assert FRONTEND.is_dir()"
+    run(python, "-I", "-c", check)
 
 
 if __name__ == "__main__":

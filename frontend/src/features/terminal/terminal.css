@@ -1,0 +1,4 @@
+.terminal { flex: 1; min-height: 0; background: #111827; padding: 6px; position: relative; }
+.terminal[hidden] { display: none; }
+.terminal > div { height: 100%; }
+.terminal > button { position: absolute; right: 16px; bottom: 12px; }

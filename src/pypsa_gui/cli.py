@@ -16,10 +16,11 @@ from pathlib import Path
 
 import uvicorn
 
-from pypsa_gui.registry import call
-from pypsa_gui.security import Access
-from pypsa_gui.server import FRONTEND, build_app
-from pypsa_gui.session import Session
+from pypsa_gui.core.registry import call
+from pypsa_gui.core.session import Session
+from pypsa_gui.features import load_features
+from pypsa_gui.transport.security import Access
+from pypsa_gui.transport.server import FRONTEND, build_app
 
 HOST = "127.0.0.1"
 
@@ -93,6 +94,7 @@ def main() -> None:
     args = parse_arguments()
     if not args.workspace.is_dir():
         raise SystemExit(f"The workspace '{args.workspace}' is not a folder.")
+    load_features()
     session = Session(args.workspace)
     if args.file:
         call(session, "load_network", {"path": args.file}, "human")

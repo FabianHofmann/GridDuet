@@ -1,0 +1,5 @@
+.legend { margin-left: auto; color: var(--muted); font-size: 12px; }
+.ramp { display: inline-block; width: 70px; height: 8px; border-radius: 4px; background: linear-gradient(90deg, #b6d5f8, #0e3d7e); }
+.results { display: flex; gap: 36px; align-items: flex-start; }
+.results > * { flex: none; }
+.results p { margin: 0 0 6px; }

@@ -1,0 +1,2 @@
+.run { margin-left: 10px; color: var(--muted); }
+.run.failed { color: #b02a2d; }

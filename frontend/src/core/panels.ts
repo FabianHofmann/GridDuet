@@ -1,0 +1,34 @@
+import type { ComponentType as ReactComponent } from "react";
+
+/**
+ * Where the shell shows a panel. Panels in `main` and `bottom` get a tab each.
+ * The others are always visible, side by side.
+ */
+export type Slot =
+  | "toolbar"
+  | "left"
+  | "main"
+  | "main-status"
+  | "right"
+  | "bottom"
+  | "bottom-status"
+  | "overlay";
+
+export interface Panel {
+  id: string;
+  title: string;
+  slot: Slot;
+  /** Position within the slot, lowest first. */
+  order: number;
+  /** Wrap it in `lazy` to load its code only when it is shown. */
+  component: ReactComponent<{ visible: boolean }>;
+  /** Keep a `bottom` panel alive while another tab is open. It must hide itself. */
+  keepAlive?: boolean;
+}
+
+/** The default export of `features/<name>/index.ts`. */
+export interface Feature {
+  panels: Panel[];
+}
+
+export const defineFeature = (feature: Feature) => feature;

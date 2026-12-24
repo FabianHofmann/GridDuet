@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 from playwright.sync_api import Page, expect, sync_playwright
 
-from pypsa_gui.server import FRONTEND
+from pypsa_gui.transport.server import FRONTEND
 
 pytestmark = pytest.mark.e2e
 expect.set_options(timeout=20_000)

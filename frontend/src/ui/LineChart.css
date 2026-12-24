@@ -1,0 +1,8 @@
+figure { margin: 0 0 14px; width: 440px; }
+figcaption { display: flex; justify-content: space-between; gap: 10px; }
+.readout { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+figure svg text { font-size: 11px; fill: var(--muted); }
+figure svg .grid { stroke: var(--line); }
+figure svg .cursor { stroke: var(--muted); }
+figure svg .series { fill: none; stroke: #257de0; stroke-width: 2; stroke-linejoin: round; }
+figure svg circle { fill: #257de0; stroke: #fff; stroke-width: 2; }

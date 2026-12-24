@@ -1,0 +1,45 @@
+import { useEffect } from "react";
+import { hasToken } from "../core/api";
+import { connect, useStore } from "../core/store";
+import { BottomPanel } from "./BottomPanel";
+import { MainArea } from "./MainArea";
+import { Slot } from "./Slot";
+import { TopBar } from "./TopBar";
+
+export function App() {
+  const { connected, session, error } = useStore();
+  useEffect(() => (hasToken ? connect() : undefined), []);
+
+  const unsaved = session?.network.unsaved_changes;
+  const title = session?.network.name || "Unnamed network";
+  useEffect(() => {
+    if (session) document.title = `${unsaved ? "● " : ""}${title} – PyPSA GUI`;
+  }, [title, unsaved, session === null]);
+
+  if (!hasToken)
+    return (
+      <p className="notice">
+        This page needs a token. Open the address that <code>pypsa-gui</code> printed at
+        its start.
+      </p>
+    );
+  if (!session) return <p className="notice">Connecting to the backend …</p>;
+
+  return (
+    <div className="app">
+      <TopBar />
+      {!connected && <div className="banner">Connection lost. Trying again …</div>}
+      {error && (
+        <div className="banner" role="alert">
+          {error}
+          <button onClick={() => useStore.setState({ error: null })}>Close</button>
+        </div>
+      )}
+      <Slot name="left" />
+      <MainArea />
+      <Slot name="right" />
+      <BottomPanel />
+      <Slot name="overlay" />
+    </div>
+  );
+}

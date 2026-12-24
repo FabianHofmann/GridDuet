@@ -21,7 +21,17 @@ dependencies = [
 pypsa-gui = "pypsa_gui.cli:main"
 
 [dependency-groups]
-dev = ["pytest", "pytest-xdist", "playwright", "ruff", "mypy", "httpx", "pandas-stubs", "websockets"]
+dev = [
+    "pytest",
+    "pytest-xdist",
+    "playwright",
+    "ruff",
+    "mypy",
+    "httpx",
+    "pandas-stubs",
+    "websockets",
+    "import-linter>=2.18",
+]
 
 [tool.uv.sources]
 pypsa = { git = "https://github.com/PyPSA/PyPSA.git", rev = "ac2161aaf6c6f3315b45cba55982a2262e6b251a" }
@@ -43,3 +53,20 @@ ignore = ["ANN401"]
 packages = ["pypsa_gui"]
 mypy_path = "src"
 ignore_missing_imports = true
+
+[tool.importlinter]
+root_package = "pypsa_gui"
+
+[[tool.importlinter.contracts]]
+name = "Layers"
+type = "layers"
+layers = [
+    "pypsa_gui.cli | pypsa_gui.worker | pypsa_gui.typescript",
+    "pypsa_gui.transport | pypsa_gui.features",
+    "pypsa_gui.core",
+]
+
+[[tool.importlinter.contracts]]
+name = "Features do not use each other"
+type = "independence"
+modules = ["pypsa_gui.features.*"]

@@ -1,0 +1,8 @@
+nav summary { display: flex; align-items: center; gap: 6px; padding: 8px 0 4px; font-weight: 600; cursor: pointer; }
+nav summary button { margin-left: auto; padding: 0 8px; }
+.item { display: block; width: 100%; border: 0; text-align: left; padding: 3px 8px; overflow-wrap: anywhere; }
+.item[aria-pressed="true"] { background: #fbe7ef; box-shadow: inset 3px 0 var(--accent); }
+.field { margin-bottom: 8px; }
+.field label { display: block; }
+aside details { margin-top: 10px; }
+aside details summary { cursor: pointer; margin-bottom: 8px; }
