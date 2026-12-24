@@ -1,6 +1,5 @@
 """Sum up a solved network by carrier, with PyPSA's own statistics."""
 
-import re
 from typing import TypedDict, cast
 
 import numpy as np
@@ -10,9 +9,10 @@ import pypsa
 from pypsa_gui.core.catalogue import CATALOGUE, ComponentType
 from pypsa_gui.core.grid import ActionError, Amount, Json, components, to_json
 from pypsa_gui.features.results import carriers
-from pypsa_gui.features.results.tables import Head, output, time_mean
+from pypsa_gui.features.results.facts import GRID, facts
+from pypsa_gui.features.results.tables import Head, output
 
-GRID = ("Line", "Transformer")
+SEPARATOR = "\n"
 MOST_SERIES = 9
 """More areas than this are hard to tell apart, so the smallest ones are summed up."""
 
@@ -94,48 +94,38 @@ class SnapshotState(Head):
     buses: list[BusState]
 
 
-def add_zeros(n: pypsa.Network) -> None:
-    """Give PyPSA the series back that are zero throughout, see `output`."""
-    for type_, info in CATALOGUE.items():
-        c = components(n, type_)
-        ports = [attr for attr in c.dynamic if re.fullmatch(r"p\d*", attr)]
-        for attr in {*info.result_series, *ports}:
-            c.dynamic[attr] = output(n, type_, attr)
-
-
 def statistics(n: pypsa.Network, colors: pypsa.Network) -> Json:
-    add_zeros(n)
-    prices = time_mean(n, output(n, "Bus", "marginal_price"))
-    by_carrier = {"nice_names": False, "drop_zero": False}
-    s = n.statistics
-    columns = {
-        "capacity": s.optimal_capacity(**by_carrier),
-        "capacity_added": s.expanded_capacity(**by_carrier),
-        "supplied": s.supply(groupby="carrier", **by_carrier),
-        "withdrawn": s.withdrawal(groupby="carrier", **by_carrier),
-        "capacity_factor": s.capacity_factor(**by_carrier),
-        "curtailed": s.curtailment(**by_carrier),
-        "capital_cost": s.capex(**by_carrier),
-        "operating_cost": s.opex(**by_carrier),
-        "market_value": s.market_value(**by_carrier),
-    }
-    table = pd.DataFrame({k: v for k, v in columns.items() if len(v)})
-    table = table.reindex(columns=list(columns))
-    rows: list[Json] = []
+    known = facts(n)
+    rows = known.rows
+    keys = [rows.type.to_numpy(), rows.carrier.fillna("").to_numpy()]
+
+    def total(values: pd.Series) -> pd.Series:
+        return values.groupby(keys).sum(min_count=1)
+
+    capacity = total(known.capacity)
+    table = pd.DataFrame(
+        {
+            "capacity": capacity,
+            "capacity_added": total(known.capacity_added),
+            "supplied": total(known.supply),
+            "withdrawn": total(known.withdrawal),
+            "capacity_factor": total(known.operation) / capacity,
+            "curtailed": total(known.curtailment),
+            "capital_cost": total(known.capital_cost),
+            "operating_cost": total(known.operating_cost),
+            "market_value": total(known.revenue) / total(known.operated_energy),
+        }
+    ).dropna(how="all")
+    has_prices = not known.price[rows.type == "Bus"].isna().all()
+    found: list[Json] = []
     for key, row in table.iterrows():
         type_, carrier = cast(tuple[str, str], key)
-        if type_ not in CATALOGUE:
-            continue
         values = {str(k): to_json(v) for k, v in row.items()}
-        capacity = CATALOGUE[type_].capacity
-        unit = components(n, type_).defaults.unit[capacity] if capacity else None
-        if capacity is None:
-            values["capacity"] = values["capacity_added"] = None
-        if not varies(n, type_, carrier):
-            values["curtailed"] = None
-        if type_ != "Generator" or prices.isna().all():
+        size = CATALOGUE[type_].capacity
+        unit = components(n, type_).defaults.unit[size] if size else None
+        if type_ != "Generator" or not has_prices:
             values["market_value"] = None
-        rows.append(
+        found.append(
             {
                 "type": type_,
                 "carrier": carrier,
@@ -145,27 +135,18 @@ def statistics(n: pypsa.Network, colors: pypsa.Network) -> Json:
                 **values,
             }
         )
-    rows.sort(key=lambda row: (row["type"] in GRID, -(row["supplied"] or 0)))
+    found.sort(key=lambda row: (row["type"] in GRID, -(row["supplied"] or 0)))
+    prices = known.price[rows.type == "Bus"]
     return {
-        "total_cost": to_json(
-            float(table[["capital_cost", "operating_cost"]].sum().sum())
-        ),
+        "total_cost": to_json(float(known.total_cost.sum())),
         "prices": [
             {"bus_carrier": str(carrier), "price": to_json(price)}
-            for carrier, price in prices.groupby(n.buses.carrier, sort=False)
+            for carrier, price in prices.groupby(n.buses.carrier.to_numpy(), sort=False)
             .mean()
             .items()
         ],
-        "carriers": rows,
+        "carriers": found,
     }
-
-
-def varies(n: pypsa.Network, type_: ComponentType, carrier: str) -> bool:
-    c = components(n, type_)
-    if "p_max_pu" not in c.dynamic or "carrier" not in c.static:
-        return False
-    members = c.static.index[c.static.carrier == carrier]
-    return bool(members.isin(c.dynamic["p_max_pu"].columns).any())
 
 
 def dispatch(
@@ -181,29 +162,28 @@ def dispatch(
         raise ActionError(f"Bus '{bus}' is not part of these results.")
     if start >= len(n.snapshots):
         raise ActionError(f"There are only {len(n.snapshots)} snapshots.")
-    levels = ["bus", "carrier"] if bus else ["bus_carrier", "carrier"]
-    balance = n.statistics.energy_balance(
-        groupby=levels, groupby_time=False, nice_names=False
-    ).fillna(0.0)
-
-    known = list(dict.fromkeys(n.buses.carrier))
+    known = facts(n)
+    rows = known.rows[known.rows.type != "Bus"]
+    kinds = list(dict.fromkeys(n.buses.carrier))
     if bus is not None:
         bus_carrier = str(n.buses.at[bus, "carrier"])
         # What the bus does not produce itself comes over lines and transformers.
-        balance = at_level(balance, "bus", bus)
+        rows = rows[rows.bus == bus]
     else:
-        demand = balance[balance.index.get_level_values("component") == "Load"]
-        by_demand = demand.sum(axis=1).groupby(level="bus_carrier").sum()
         if bus_carrier is None:
-            bus_carrier = str(by_demand.idxmin()) if len(by_demand) else known[0]
-        if bus_carrier not in known:
+            bus_carrier = main_kind(n)
+        if bus_carrier not in kinds:
             raise ActionError(f"There is no bus with the carrier '{bus_carrier}'.")
-        balance = at_level(balance, "bus_carrier", bus_carrier)
+        rows = rows[rows.bus_carrier == bus_carrier]
 
+    rows = rows[~rows.type.isin(GRID)]
+    names = rows.type + SEPARATOR + rows.carrier.fillna("")
+    balance = known.over_time("power", names).T
+    keys = [tuple(str(name).split(SEPARATOR)) for name in balance.index]
+    balance.index = pd.MultiIndex.from_tuples(keys, names=["component", "carrier"])
     is_load = balance.index.get_level_values("component") == "Load"
-    is_grid = balance.index.get_level_values("component").isin(GRID)
     demand = -balance[is_load].sum()
-    supply = balance[~is_load & ~is_grid]
+    supply = balance[~is_load]
     supply = supply[supply.abs().sum(axis=1) > 1e-3]
     buses = [bus] if bus else n.buses.index[n.buses.carrier == bus_carrier]
     prices = output(n, "Bus", "marginal_price")[buses].mean(axis=1)
@@ -248,7 +228,7 @@ def dispatch(
     return {
         "bus": bus,
         "bus_carrier": bus_carrier,
-        "bus_carriers": known,
+        "bus_carriers": kinds,
         "start": start,
         "positions": first.tolist(),
         "snapshots": [str(to_json(n.snapshots[i])) for i in first],
@@ -260,8 +240,12 @@ def dispatch(
     }
 
 
-def at_level(balance: pd.DataFrame, level: str, value: str) -> pd.DataFrame:
-    return balance[balance.index.get_level_values(level) == value].droplevel(level)
+def main_kind(n: pypsa.Network) -> str:
+    """The kind of bus with the highest demand."""
+    known = facts(n)
+    loads = known.rows.type == "Load"
+    demand = known.balance[loads].groupby(known.rows.bus_carrier[loads]).sum()
+    return str(demand.idxmin() if len(demand) else n.buses.carrier.iloc[0])
 
 
 def largest(supply: pd.DataFrame) -> dict[tuple[str, str], pd.Series]:

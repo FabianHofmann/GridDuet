@@ -1,0 +1,329 @@
+"""Each statistic once per component, so that any grouping of it takes milliseconds.
+
+PyPSA's `n.statistics` goes through all time series on every call, also if only the
+grouping changes. Here it runs once per statistic, for each component and each of its
+buses. What the user asks for is then a sum over a small table.
+"""
+
+import re
+import weakref
+from functools import cached_property
+from typing import Any, Literal
+
+import numpy as np
+import pandas as pd
+import pypsa
+
+from pypsa_gui.core.catalogue import CATALOGUE
+from pypsa_gui.core.grid import components, is_bus
+from pypsa_gui.features.results.tables import output, time_mean
+
+GRID = ("Line", "Transformer")
+"""They pass on the energy of others."""
+KEY = ["type", "name", "port"]
+KNOWN_ELSEWHERE = {"carrier", "type", "unit", "control", "generator", "sub_network"}
+"""Texts of a bus that say nothing about where it is."""
+
+Quantity = Literal["power", "price", "stored"]
+STORED = {"Store": "e", "StorageUnit": "state_of_charge"}
+SERIES = {"price": {"Bus": "marginal_price"}, "stored": STORED}
+OPERATING_COSTS = (
+    "marginal_cost",
+    "marginal_cost_dispatch",
+    "marginal_cost_store",
+    "marginal_cost_storage",
+    "marginal_cost_quadratic",
+    "spill_cost",
+    "start_up_cost",
+    "shut_down_cost",
+    "stand_by_cost",
+    "ramp_up_cost",
+    "ramp_down_cost",
+)
+Direction = Literal["both", "supply", "withdrawal"]
+
+
+def by_port(n: pypsa.Network, c: str, port: str = "", **_: Any) -> list[pd.Series]:
+    """Group a statistic by component and port, which keeps every row apart."""
+    names = n.c[c].static.index
+    return [
+        pd.Series(names, index=names, name="name"),
+        pd.Series(port, index=names, name="port"),
+    ]
+
+
+def regions(n: pypsa.Network) -> list[str]:
+    """Columns with which the network groups its buses, such as `country`."""
+    static = n.buses
+    defaults = components(n, "Bus").defaults.index
+    found = []
+    for column in static.columns:
+        if column in KNOWN_ELSEWHERE or (column in defaults and column != "location"):
+            continue
+        values = static[column]
+        is_text = pd.api.types.is_string_dtype(values)
+        if is_text and 1 < values[values != ""].nunique() < len(values):
+            found.append(str(column))
+    return found
+
+
+class Facts:
+    """The statistics of one solved network, each computed when it is first needed."""
+
+    def __init__(self, n: pypsa.Network) -> None:
+        add_zeros(n)
+        # Not the network itself, or neither of them could be forgotten.
+        self._network = weakref.ref(n)
+        self.regions = regions(n)
+
+    @property
+    def n(self) -> pypsa.Network:
+        n = self._network()
+        assert n is not None
+        return n
+
+    @cached_property
+    def rows(self) -> pd.DataFrame:
+        """One row for each component and each of its buses, with what groups them."""
+        n = self.n
+        parts = []
+        for type_ in CATALOGUE:
+            c = components(n, type_)
+            if c.static.empty:
+                continue
+            names = c.static.index
+            if type_ == "Bus":
+                parts.append(
+                    pd.DataFrame(
+                        {
+                            "type": type_,
+                            "name": names,
+                            "port": "",
+                            "bus": names,
+                            "carrier": c.static.carrier.to_numpy(),
+                        }
+                    )
+                )
+            for attr in filter(is_bus, c.static.columns):
+                carrier = c.static.carrier if "carrier" in c.static else ""
+                part = pd.DataFrame(
+                    {
+                        "type": type_,
+                        "name": names,
+                        "port": attr[3:],
+                        "bus": c.static[attr].to_numpy(),
+                    }
+                )
+                part["carrier"] = np.asarray(carrier) if len(names) else ""
+                parts.append(part[part.bus.isin(n.buses.index)])
+        columns = [*KEY, "bus", "carrier"]
+        table = (
+            pd.concat(parts, ignore_index=True)
+            if parts
+            else pd.DataFrame(columns=columns)
+        )
+        table = table.astype({column: object for column in columns})
+        buses = n.buses.reindex(table.bus)
+        table["bus_carrier"] = buses.carrier.to_numpy(object)
+        for region in self.regions:
+            table[region] = buses[region].to_numpy(object)
+        return table.set_index(KEY, drop=False).rename_axis(["_type", "_name", "_port"])
+
+    def _statistic(self, name: str, **options: Any) -> pd.Series:
+        """One of PyPSA's statistics for each row, and NaN where it has none."""
+        values = getattr(self.n.statistics, name)(
+            groupby=by_port, nice_names=False, drop_zero=False, round=0, **options
+        )
+        if values.empty:
+            return pd.Series(np.nan, index=self.rows.index)
+        return values.reindex(self.rows.index)
+
+    @cached_property
+    def balance(self) -> pd.Series:
+        return self._statistic("energy_balance", at_port="all")
+
+    @cached_property
+    def supply(self) -> pd.Series:
+        return self._statistic("supply", at_port="all")
+
+    @cached_property
+    def withdrawal(self) -> pd.Series:
+        # The same as the statistic, without another way through the time series.
+        return (self.supply - self.balance).clip(lower=0)
+
+    @cached_property
+    def revenue(self) -> pd.Series:
+        return self._statistic("revenue", at_port="all")
+
+    @cached_property
+    def capacity(self) -> pd.Series:
+        return self._statistic("optimal_capacity")
+
+    @cached_property
+    def capacity_at_ports(self) -> pd.Series:
+        """What reaches each bus: negative where a component takes power."""
+        return self._statistic("optimal_capacity", at_port="all")
+
+    @cached_property
+    def capacity_added(self) -> pd.Series:
+        return self._statistic("expanded_capacity")
+
+    @cached_property
+    def storage_capacity(self) -> pd.Series:
+        return self._statistic("optimal_capacity", storage=True)
+
+    @cached_property
+    def operation(self) -> pd.Series:
+        """The mean over time of what a component does, regardless of its direction."""
+        factor = self._statistic("capacity_factor")
+        return factor.where(self.capacity != 0, 0.0) * self.capacity
+
+    @cached_property
+    def operated_energy(self) -> pd.Series:
+        return self.operation * self.n.snapshot_weightings.generators.sum()
+
+    @cached_property
+    def capital_cost(self) -> pd.Series:
+        return self._statistic("capex")
+
+    @cached_property
+    def operating_cost(self) -> pd.Series:
+        # PyPSA multiplies a cost with all time series also if it is zero everywhere.
+        used = [name for name in OPERATING_COSTS if self._is_used(name)]
+        if not used:
+            return self.capital_cost * 0.0
+        return self._statistic("opex", cost_types=used)
+
+    def _is_used(self, attr: str) -> bool:
+        for type_ in CATALOGUE:
+            c = components(self.n, type_)
+            if attr in c.static and (c.static[attr].fillna(0) != 0).any():
+                return True
+            if attr in c.dynamic and not c.dynamic[attr].empty:
+                return True
+            extra = c.dynamic.get(f"{attr}_piecewise_opt")
+            if extra is not None and not extra.empty:
+                return True
+        return False
+
+    @cached_property
+    def total_cost(self) -> pd.Series:
+        parts = pd.concat([self.capital_cost, self.operating_cost], axis=1)
+        return parts.sum(axis=1, min_count=1)
+
+    @cached_property
+    def curtailment(self) -> pd.Series:
+        """Only for components whose availability changes over time, like wind.
+
+        The formula of PyPSA, which also goes through all others.
+        """
+        n, found = self.n, []
+        for type_ in CATALOGUE:
+            c = components(n, type_)
+            if "p_max_pu" not in c.dynamic or "p" not in c.dynamic:
+                continue
+            names = c.dynamic["p_max_pu"].columns.intersection(c.static.index)
+            if names.empty:
+                continue
+            available = c.dynamic["p_max_pu"][names].to_numpy()
+            available = available * c.static.p_nom_opt[names].to_numpy()
+            unused = np.clip(available - c.dynamic["p"][names].to_numpy(), 0, None)
+            port = "0" if type_ in n.branch_components else ""
+            index = pd.MultiIndex.from_product([[type_], names, [port]])
+            hours = n.snapshot_weightings.generators.to_numpy()
+            found.append(pd.Series(hours @ unused, index=index))
+        if not found:
+            return pd.Series(np.nan, index=self.rows.index)
+        return pd.concat(found).reindex(self.rows.index)
+
+    @cached_property
+    def price(self) -> pd.Series:
+        means = time_mean(self.n, output(self.n, "Bus", "marginal_price"))
+        index = pd.MultiIndex.from_product([["Bus"], means.index, [""]])
+        return pd.Series(means.to_numpy(), index=index).reindex(self.rows.index)
+
+    @cached_property
+    def stored(self) -> pd.Series:
+        """The mean energy in stores."""
+        found = [pd.Series(dtype=float)]
+        for type_, attr in STORED.items():
+            level = components(self.n, type_).dynamic[attr]
+            if not level.empty:
+                index = pd.MultiIndex.from_product([[type_], level.columns, [""]])
+                means = time_mean(self.n, level)
+                found.append(pd.Series(means.to_numpy(), index=index))
+        found = [part for part in found if len(part)]
+        if not found:
+            return pd.Series(np.nan, index=self.rows.index)
+        return pd.concat(found).reindex(self.rows.index)
+
+    def over_time(
+        self,
+        quantity: Quantity,
+        groups: pd.Series,
+        direction: Direction = "both",
+    ) -> pd.DataFrame:
+        """Add up the time series of the rows in each group, one column per group.
+
+        `groups` has the index of some rows. As a product of two matrices, this takes
+        a fraction of the time that pandas needs.
+        """
+        names, codes = np.unique(groups.to_numpy(str), return_inverse=True)
+        n = self.n
+        total = np.zeros((len(n.snapshots), len(names)))
+        index = groups.index
+        types = index.get_level_values(0).to_numpy()
+        ports = index.get_level_values(2).to_numpy()
+        for type_, port in dict.fromkeys(zip(types, ports, strict=True)):
+            chosen = np.flatnonzero((types == type_) & (ports == port))
+            attr = f"p{port}" if quantity == "power" else SERIES[quantity].get(type_)
+            c = components(n, type_)
+            if attr is None or attr not in c.dynamic:
+                continue
+            members = index.get_level_values(1)[chosen]
+            series = c.dynamic[attr]
+            at = series.columns.get_indexer(members)
+            values = series.to_numpy()
+            if len(at) < len(series.columns) or (at != np.arange(len(at))).any():
+                values = values[:, at]
+            sign: Any = 1.0
+            if quantity == "power" and type_ in n.branch_components:
+                sign = -1.0
+            elif quantity == "power" and "sign" in c.static:
+                sign = c.static.sign[members].to_numpy(float)
+            if direction != "both":
+                values = np.clip(values * sign, 0, None)
+                if direction == "withdrawal":
+                    values = values - series.to_numpy()[:, at] * sign
+                sign = 1.0
+            # PyPSA leaves out what it does not know.
+            if quantity != "price" and np.isnan(values).any():
+                values = np.nan_to_num(values)
+            weights = np.zeros((len(chosen), len(names)))
+            weights[np.arange(len(chosen)), codes[chosen]] = sign
+            total += values @ weights
+        return pd.DataFrame(total, index=n.snapshots, columns=names)
+
+
+def add_zeros(n: pypsa.Network) -> None:
+    """Give PyPSA the series back that are zero throughout, see `output`."""
+    for type_, info in CATALOGUE.items():
+        c = components(n, type_)
+        ports = [attr for attr in c.dynamic if re.fullmatch(r"p\d*", attr)]
+        for attr in {*info.result_series, *ports}:
+            c.dynamic[attr] = output(n, type_, attr)
+
+
+_known: dict[int, Facts] = {}
+
+
+def facts(n: pypsa.Network) -> Facts:
+    """The statistics of a network, kept as long as the network itself.
+
+    Results do not change once they are there, so nothing has to be computed again.
+    """
+    key = id(n)
+    if key not in _known:
+        _known[key] = Facts(n)
+        weakref.finalize(n, _known.pop, key, None)
+    return _known[key]

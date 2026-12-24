@@ -252,6 +252,8 @@ function Canvas({ network, positions }: { network: Network; positions: Positions
 
   const moved = useRef(false);
   const start = useRef<string>(null);
+  /** The buses inside the box that the user draws. */
+  const boxed = useRef<Item[]>([]);
   return (
     <ReactFlow
       nodes={nodes}
@@ -281,7 +283,18 @@ function Canvas({ network, positions }: { network: Network; positions: Positions
       }}
       deleteKeyCode={null}
       multiSelectionKeyCode={null}
-      selectionKeyCode={null}
+      selectionKeyCode="Shift"
+      onSelectionStart={() => {
+        boxed.current = [];
+      }}
+      onSelectionChange={({ nodes }) => {
+        boxed.current = nodes.map((node) => (node as BusNode).data.bus);
+      }}
+      onSelectionEnd={(e) => {
+        pick(boxed.current, e.ctrlKey || e.metaKey);
+        // The library marks what is inside a box by itself. The selection does that here.
+        setNodes((old) => old.map((node) => ({ ...node, selected: false })));
+      }}
       onlyRenderVisibleElements
       fitView
       minZoom={0.01}

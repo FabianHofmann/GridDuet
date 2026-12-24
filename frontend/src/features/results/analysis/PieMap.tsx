@@ -1,0 +1,208 @@
+import type { Map as MapLibre } from "maplibre-gl";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { connections, isBranch } from "../../../core/catalogue";
+import { branchColor, css } from "../../../core/colors";
+import type { Analysis } from "../../../core/generated";
+import { useStore } from "../../../core/store";
+import { createMap } from "../../../ui/basemap";
+import { number, scaleOf, show, slice, slices } from "./numbers";
+import type { OnPick, OnTip } from "./parts";
+
+const LARGEST = 34;
+const SMALLEST = 2.5;
+const PLAIN = 9;
+
+type Position = [number, number];
+const isDegrees = ([x, y]: Position) => Math.abs(x) <= 180 && Math.abs(y) <= 85;
+
+interface Props {
+  data: Analysis;
+  /** Lines connect buses, but not whole regions. */
+  withLines: boolean;
+  focus: string | null;
+  onPick: OnPick;
+  onTip: OnTip;
+}
+
+/** A pie for each place, as large as its value. Means and ratios have a colour instead. */
+export default function PieMap({ data, withLines, focus, onPick, onTip }: Props) {
+  const container = useRef<HTMLDivElement>(null);
+  const drawing = useRef<SVGGElement>(null);
+  const map = useRef<MapLibre>(null);
+  /** Changes when the map has come to rest, to draw everything in its new place. */
+  const [rest, setRest] = useState(0);
+  const items = useStore((s) => s.items);
+
+  const places = useMemo(
+    () =>
+      data.groups.flatMap((group) => {
+        const place = group.place as Position | null;
+        if (!place || !isDegrees(place)) return [];
+        const values = group.values.map((value) => number(value) ?? 0);
+        return [{ group, place, total: number(group.total), values, ...slices(values) }];
+      }),
+    [data],
+  );
+  const lines = useMemo(() => {
+    if (!withLines) return [];
+    const buses = new Map(
+      items
+        .filter((item) => item.type === "Bus")
+        .map(({ name, values }) => [name, [Number(values.x ?? 0), Number(values.y ?? 0)] as Position]),
+    );
+    return items
+      .filter((item) => isBranch(item.type))
+      .flatMap(connections)
+      .flatMap(({ from, to }) => {
+        const ends = [buses.get(from), buses.get(to)];
+        return ends.every((end) => end && isDegrees(end)) ? [ends as [Position, Position]] : [];
+      });
+  }, [items, withLines]);
+  const isUnplaced =
+    places.length === 0 || (places.length > 1 && places.every(({ place: [x, y] }) => !x && !y));
+
+  useEffect(() => {
+    const { map: view, remove } = createMap(container.current!);
+    map.current = view;
+    // While the map moves, the drawing moves with it as a whole, which is fast.
+    let [origin, zoom] = [view.getCenter(), view.getZoom()];
+    const settle = () => {
+      [origin, zoom] = [view.getCenter(), view.getZoom()];
+      drawing.current?.removeAttribute("transform");
+      setRest((count) => count + 1);
+    };
+    view.on("move", () => {
+      const { x, y } = view.project(origin);
+      const { clientWidth, clientHeight } = view.getContainer();
+      const scale = 2 ** (view.getZoom() - zoom);
+      const shift = `translate(${x} ${y}) scale(${scale})`;
+      const middle = `translate(${-clientWidth / 2} ${-clientHeight / 2})`;
+      drawing.current?.setAttribute("transform", `${shift} ${middle}`);
+    });
+    view.on("moveend", settle);
+    view.on("resize", settle);
+    return () => {
+      map.current = null;
+      remove();
+    };
+  }, []);
+
+  const outline = JSON.stringify(
+    places.length === 0
+      ? null
+      : [0, 1].map((axis) => {
+          const all = places.map(({ place }) => place[axis]!);
+          return [all.reduce((a, b) => Math.min(a, b)), all.reduce((a, b) => Math.max(a, b))];
+        }),
+  );
+  useEffect(() => {
+    const box = JSON.parse(outline) as [Position, Position] | null;
+    if (!box) return;
+    const [[west, east], [south, north]] = box;
+    map.current?.fitBounds([west, south, east, north], { padding: 60, maxZoom: 8, animate: false });
+  }, [outline]);
+
+  const isPie = data.is_sum;
+  const totals = places.map(({ total }) => total ?? 0);
+  const low = totals.reduce((a, b) => Math.min(a, b), Infinity);
+  const high = totals.reduce((a, b) => Math.max(a, b), -Infinity);
+  const most = places.reduce((a, { size }) => Math.max(a, size), 0) || 1;
+  const { factor, unit } = scaleOf(isPie ? places.map(({ size }) => size) : [low, high], data.unit);
+  // Smaller if many places share the map.
+  const box = container.current;
+  const space = Math.sqrt(((box?.clientWidth || 600) * (box?.clientHeight || 500)) / Math.max(1, places.length));
+  const largest = Math.max(14, Math.min(LARGEST, 0.35 * space));
+  const plain = Math.max(5, Math.min(PLAIN, 0.2 * space));
+  const shade = (value: number | null) =>
+    value === null ? "#b9aea3" : css(branchColor("Line", high > low ? (value - low) / (high - low) : 0));
+
+  const shapes = useMemo(() => {
+    const view = map.current;
+    if (!view) return null;
+    const at = (place: Position) => view.project(place);
+    const strokes = lines.map(([from, to]) => {
+      const [a, b] = [at(from), at(to)];
+      return `M${a.x.toFixed(1)} ${a.y.toFixed(1)}L${b.x.toFixed(1)} ${b.y.toFixed(1)}`;
+    });
+    return {
+      strokes: strokes.join(""),
+      // Small ones are drawn last, so that they stay visible.
+      spots: [...places]
+        .sort((a, b) => b.size - a.size)
+        .map((place) => ({ ...place, at: at(place.place) })),
+    };
+  }, [places, lines, rest]);
+
+  return (
+    <div className="pie-map">
+      <div ref={container} className="map" />
+      <svg aria-label={`${data.label} on the map`} role="group">
+        <g ref={drawing}>
+          <path className="grid-lines" d={shapes?.strokes} />
+          {!isUnplaced &&
+            shapes?.spots.map(({ group, at, size, slices, values, total }) => {
+              const radius = isPie ? Math.max(SMALLEST, largest * Math.sqrt(size / most)) : plain;
+              const rows = isPie
+                ? slices
+                    .map(({ part }) => ({ ...data.parts[part]!, amount: values[part]! }))
+                    .sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount))
+                    .map(({ color, label, amount }) => ({
+                      color,
+                      label,
+                      value: `${show(amount, factor)} ${unit}`,
+                    }))
+                : [{ color: shade(total), label: data.label, value: `${show(total, factor)} ${unit}` }];
+              return (
+                <g
+                  key={group.key}
+                  className="spot"
+                  transform={`translate(${at.x} ${at.y})`}
+                  role="button"
+                  aria-label={group.label}
+                  onPointerMove={(e) => onTip(e, { title: group.label, rows })}
+                  onPointerLeave={() => onTip(null)}
+                  onClick={(e) => onPick(group.key, null, e.ctrlKey || e.metaKey)}
+                >
+                  {/* Easy to hit, also if the pie is tiny. */}
+                  <circle r={Math.max(radius, 8)} className="target" />
+                  {isPie ? (
+                    slices.map(({ part, from, to }) => (
+                      <path
+                        key={part}
+                        d={slice(radius, from, to)}
+                        fill={data.parts[part]!.color}
+                        data-dimmed={focus !== null && focus !== data.parts[part]!.key}
+                      />
+                    ))
+                  ) : (
+                    <circle r={radius} fill={shade(total)} />
+                  )}
+                </g>
+              );
+            })}
+        </g>
+      </svg>
+      {isUnplaced && (
+        <p className="unplaced-note">
+          The buses have no coordinates in degrees, so there is no map of them.
+        </p>
+      )}
+      {!isUnplaced && (
+        <p className="map-scale">
+          {isPie ? (
+            <>
+              <svg width={2 * largest + 2} height={2 * largest + 2} aria-hidden>
+                <circle cx={largest + 1} cy={largest + 1} r={largest} />
+              </svg>
+              {show(most, factor)} {unit}
+            </>
+          ) : (
+            <>
+              {show(low, factor)} <i className="ramp" /> {show(high, factor)} {unit}
+            </>
+          )}
+        </p>
+      )}
+    </div>
+  );
+}

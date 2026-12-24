@@ -1,38 +1,36 @@
 import { useState } from "react";
 import type { Panel } from "../core/panels";
 import { panelsIn } from "./features";
+import { setBottom, useLayout } from "./layout";
 import { Show, Slot } from "./Slot";
 
-/** One view per panel, and one that shows the first two side by side. */
-function views(): { title: string; panels: Panel[] }[] {
-  const single = panelsIn("main").map((panel) => ({ title: panel.title, panels: [panel] }));
-  const [first, second, ...others] = single;
-  if (!first || !second) return single;
-  const both = { title: "Both", panels: [...first.panels, ...second.panels] };
-  return [first, both, second, ...others];
-}
-const VIEWS = views();
+const PANELS = panelsIn("main");
 
 export function MainArea() {
-  const [open, setOpen] = useState(VIEWS.find((v) => v.panels.length > 1) ?? VIEWS[0]);
+  const [open, setOpen] = useState(PANELS[0]);
+  const show = (panel: Panel) => {
+    if (panel.isWide && !open?.isWide) setBottom("folded");
+    // Back to normal, unless the user has opened it in the meantime.
+    if (!panel.isWide && open?.isWide && useLayout.getState().bottom === "folded")
+      setBottom("normal");
+    setOpen(panel);
+  };
   return (
     <main>
       <div className="tabs" role="tablist" aria-label="View">
-        {VIEWS.map((view) => (
+        {PANELS.map((panel) => (
           <button
-            key={view.title}
+            key={panel.id}
             role="tab"
-            aria-selected={view === open}
-            onClick={() => setOpen(view)}
+            aria-selected={panel === open}
+            onClick={() => show(panel)}
           >
-            {view.title}
+            {panel.title}
           </button>
         ))}
-        <Slot name="main-status" />
+        {!open?.isWide && <Slot name="main-status" />}
       </div>
-      <div className="views">
-        {open?.panels.map((panel) => <Show key={panel.id} panel={panel} />)}
-      </div>
+      <div className="views">{open && <Show key={open.id} panel={open} />}</div>
       <Slot name="main-footer" />
     </main>
   );

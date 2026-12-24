@@ -1,9 +1,7 @@
 import type { PickingInfo } from "@deck.gl/core";
 import { LineLayer, ScatterplotLayer, TextLayer } from "@deck.gl/layers";
 import { MapboxOverlay } from "@deck.gl/mapbox";
-import { Map as MapLibre, NavigationControl, setWorkerUrl } from "maplibre-gl";
-import "maplibre-gl/dist/maplibre-gl.css";
-import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
+import type { Map as MapLibre } from "maplibre-gl";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ACCENT, TYPE_COLORS, branchColor } from "../../core/colors";
 import {
@@ -20,6 +18,7 @@ import type { Item } from "../../core/generated";
 import { useFlows, type Flow } from "../../core/moment";
 import { draftBuses, editDraft, pick } from "../../core/draft";
 import { useStore } from "../../core/store";
+import { createMap } from "../../ui/basemap";
 import {
   badgeOffset,
   declutter,
@@ -33,16 +32,6 @@ import {
 } from "./declutter";
 import "./map.css";
 
-setWorkerUrl(workerUrl);
-
-const BASEMAP = "https://tiles.openfreemap.org/styles/positron";
-const BLANK = {
-  version: 8 as const,
-  sources: {},
-  layers: [
-    { id: "background", type: "background" as const, paint: { "background-color": "#f3f3f3" } },
-  ],
-};
 const FONT = "Figtree Variable, system-ui, sans-serif";
 const MOST_BADGES = 4;
 const MOST_RINGS = 3;
@@ -204,19 +193,23 @@ export default function MapView() {
   const draft = useStore((s) => s.draft);
   const [pointer, setPointer] = useState<Point | null>(null);
   const drawn = useMemo(() => arrange(items), [items]);
+  const drawnNow = useRef(drawn);
+  drawnNow.current = drawn;
 
   useEffect(() => {
-    const view = new MapLibre({
-      container: container.current!,
-      style: BLANK,
-      center: [10, 51],
-      zoom: 4.5,
-      dragRotate: false,
-      touchPitch: false,
-      attributionControl: { compact: true },
+    const { map: view, remove } = createMap(container.current!, (from, to, event) => {
+      // Shift and a box select all buses inside.
+      const [a, b] = [view.unproject(from), view.unproject(to)];
+      const inside = (value: number, one: number, other: number) =>
+        value >= Math.min(one, other) && value <= Math.max(one, other);
+      const buses = drawnNow.current.buses.filter(
+        ({ position: [x, y] }) => inside(x, a.lng, b.lng) && inside(y, a.lat, b.lat),
+      );
+      pick(
+        buses.flatMap((bus) => bus.items),
+        event.ctrlKey || event.metaKey,
+      );
     });
-    view.touchZoomRotate.disableRotation();
-    view.keyboard.disableRotation();
     const layers = new MapboxOverlay({
       layers: [],
       onClick: (info: PickingInfo<Bus | Badge | Branch>, event) => {
@@ -236,8 +229,6 @@ export default function MapView() {
       },
       getTooltip: (info: PickingInfo<Bus | Badge | Branch>) => tooltip.current(info),
     });
-    const stop = new AbortController();
-    view.addControl(new NavigationControl({ showCompass: false }), "bottom-left");
     view.addControl(layers);
     // Round down, so that everything fits until the next step.
     view.on("zoom", () => setZoom(Math.floor(view.getZoom() / ZOOM_STEP) * ZOOM_STEP));
@@ -248,18 +239,10 @@ export default function MapView() {
     view.on("resize", () => {
       if (!moved.current) fit.current();
     });
-    fetch(BASEMAP, { signal: stop.signal })
-      .then((response) => {
-        if (response.ok) view.setStyle(BASEMAP);
-      })
-      .catch(() => undefined);
     map.current = view;
     overlay.current = layers;
     fitted.current = null;
-    return () => {
-      stop.abort();
-      view.remove();
-    };
+    return remove;
   }, []);
 
   const radius = dotRadius(drawn.distance, zoom);

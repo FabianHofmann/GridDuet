@@ -188,6 +188,7 @@ def test_buses_in_metres_do_not_break_the_map(server: Any, page: Page) -> None:
     in_thread(use_tool, server, "new_network")
     metres = {"type": "Bus", "name": "Far", "values": {"x": 500100, "y": 5.9e6}}
     in_thread(use_tool, server, "create_components", components=[metres])
+    page.get_by_role("tab", name="Map").click()
     area = page.get_by_role("region", name="Map").first
     expect(area).to_contain_text("no coordinates in degrees")
     explorer(page).get_by_role("button", name="Far").click()
@@ -288,6 +289,85 @@ def test_another_network_shows_its_own_results(server: Any, page: Page) -> None:
     expect(page.get_by_role("row", name="coal Generator")).to_be_visible()
 
 
+def test_the_analysis_answers_with_charts(server: Any, page: Page) -> None:
+    page.get_by_role("tab", name="Analysis").click()
+    area = page.get_by_role("region", name="Analysis")
+    expect(area).to_contain_text("No results yet")
+    page.get_by_role("button", name="Optimize").click()
+    bars = area.get_by_role("figure", name="Energy balance")
+    expect(bars.get_by_role("button")).to_have_count(5, timeout=60_000)
+    # The bottom panel makes room, but its tabs still open it.
+    expect(page.get_by_role("tab", name="Log")).to_be_visible()
+    expect(page.get_by_role("columnheader", name="Outcome")).to_have_count(0)
+
+    # A click on a bar selects what is behind it, and the chart can stay with that.
+    bars.get_by_role("button", name="lignite").locator(".bars-name").click()
+    form = page.get_by_role("complementary", name="Inspector")
+    expect(form.get_by_role("heading", name="2 selected")).to_be_visible()
+    area.get_by_role("button", name="Only the selection (2)").click()
+    expect(bars.get_by_role("button")).to_have_count(1)
+    area.get_by_role("button", name="Only 2 components").click()
+    expect(bars.get_by_role("button")).to_have_count(5)
+
+    area.get_by_role("button", name="Over time").click()
+    chart = area.get_by_role("img", name="Energy balance over time")
+    expect(chart.locator(".area").first).to_be_visible()
+    area.get_by_role("button", name="Duration").click()
+    expect(area.get_by_role("img", name="Energy balance, sorted")).to_be_visible()
+    area.get_by_role("button", name="Day pattern").click()
+    expect(area).to_contain_text("at least two days")
+
+    # Costs have no values over time, so they are shown as bars.
+    area.get_by_role("button", name="Total cost").click()
+    expect(area.get_by_role("figure", name="Total cost")).to_be_visible()
+    expect(area.get_by_role("button", name="Over time")).to_be_disabled()
+    area.get_by_role("button", name="Filter").click()
+    area.get_by_role("checkbox", name="lignite").check()
+    expect(area.get_by_role("figure").get_by_role("button")).to_have_count(1)
+    area.get_by_role("button", name="Show everything").click()
+    page.keyboard.press("Escape")
+
+    area.get_by_role("button", name="Capacity", exact=True).click()
+    area.get_by_role("button", name="Table").click()
+    area.get_by_label("Split by").select_option("bus")
+    with page.expect_download() as download:
+        area.get_by_role("button", name="Save as CSV").click()
+    text = download.value.path().read_text()
+    assert text.splitlines()[0].endswith('"Capacity, MW"')
+    assert len(text.splitlines()) == 5
+    area.get_by_role("button", name="Map").click()
+    # Five cities have power plants.
+    spots = area.get_by_role("group", name="Capacity on the map").get_by_role("button")
+    expect(spots).to_have_count(5)
+    page.get_by_role("tab", name="Schematic").click()
+    expect(page.get_by_role("columnheader", name="Outcome")).to_be_visible()
+
+
+def test_groups_are_selected_together(server: Any, page: Page) -> None:
+    form = page.get_by_role("complementary", name="Inspector")
+    explorer(page).get_by_role("button", name="Cologne lignite").click()
+    form.get_by_role("button", name="Same carrier 2").click()
+    expect(form.get_by_role("heading", name="2 selected")).to_be_visible()
+
+    for view in ["Schematic", "Map"]:
+        page.get_by_role("tab", name=view).click()
+        page.wait_for_timeout(1000)
+        area = page.get_by_role("region", name=view).first
+        box = area.bounding_box()
+        assert box
+        page.keyboard.down("Shift")
+        page.mouse.move(box["x"] + 5, box["y"] + 5)
+        page.mouse.down()
+        right, bottom = box["x"] + box["width"], box["y"] + box["height"]
+        page.mouse.move(right - 60, bottom - 60, steps=5)
+        page.mouse.move(right - 5, bottom - 5, steps=2)
+        page.mouse.up()
+        page.keyboard.up("Shift")
+        expect(form.get_by_role("heading", name="6 selected")).to_be_visible()
+        explorer(page).get_by_role("button", name="Berlin", exact=True).click()
+        expect(form.get_by_role("heading", name="Bus Berlin")).to_be_visible()
+
+
 def test_a_line_is_drawn_between_two_buses(server: Any, page: Page) -> None:
     form = page.get_by_role("complementary", name="Inspector")
     lines = server.session.network.lines
@@ -323,6 +403,7 @@ def test_a_line_is_drawn_between_two_buses(server: Any, page: Page) -> None:
 
 def test_a_new_bus_is_placed_on_the_map(page: Page) -> None:
     form = page.get_by_role("complementary", name="Inspector")
+    page.get_by_role("tab", name="Map").click()
     page.get_by_role("button", name="Add Bus").click()
     canvas = page.get_by_role("region", name="Map").locator("canvas").first
     canvas.click(position={"x": 20, "y": 200})
