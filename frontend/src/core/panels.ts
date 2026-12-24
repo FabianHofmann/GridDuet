@@ -9,6 +9,7 @@ export type Slot =
   | "left"
   | "main"
   | "main-status"
+  | "main-footer"
   | "right"
   | "bottom"
   | "bottom-status"

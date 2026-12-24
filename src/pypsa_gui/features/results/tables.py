@@ -64,10 +64,38 @@ LABELS: dict[Measure, tuple[str, str, Kind]] = {
 def output(n: pypsa.Network, type_: ComponentType, attr: str) -> pd.DataFrame:
     """An output of all components over time.
 
-    PyPSA leaves out series that are zero throughout when it writes a file.
+    PyPSA leaves out series that are zero throughout when it writes a file. Prices
+    can also be unknown, and are NaN then.
     """
     c = components(n, type_)
-    return c.dynamic[attr].reindex(columns=c.static.index, fill_value=0.0)
+    values = c.dynamic[attr]
+    is_unknown = attr == "marginal_price" and values.empty and has_whole_units(n)
+    fill = float("nan") if is_unknown else 0.0
+    return values.reindex(columns=c.static.index, fill_value=fill)
+
+
+def has_whole_units(n: pypsa.Network) -> bool:
+    """Whether some units are on or off, or built as a whole.
+
+    A solver finds no prices for such a problem.
+    """
+    for type_ in CATALOGUE:
+        static = components(n, type_).static
+        if "committable" in static:
+            committed = static.committable.astype(bool)
+            if (committed & ~static.committable_linearized.astype(bool)).any():
+                return True
+        if "build_mode" in static and (static.build_mode != "continuous").any():
+            return True
+        if (static.filter(regex="_nom_mod$") > 0).any(axis=None):
+            return True
+    return False
+
+
+def time_mean(n: pypsa.Network, values: pd.DataFrame) -> pd.Series:
+    """The mean over time. Some snapshots stand for more hours than others."""
+    hours = n.snapshot_weightings.objective
+    return values.mul(hours, axis=0).sum(skipna=False) / hours.sum()
 
 
 def output_names(n: pypsa.Network, type_: ComponentType, name: str) -> list[str]:
@@ -86,14 +114,18 @@ def result_series(n: pypsa.Network, type_: ComponentType, name: str) -> Json:
     require(n, type_, name)
     c = components(n, type_)
     units = c.defaults.unit
+    series = {
+        attr: output(n, type_, attr)[name] for attr in output_names(n, type_, name)
+    }
     return {
         "snapshots": [str(to_json(s)) for s in n.snapshots],
         "series": {
             attr: {
                 "unit": None if pd.isna(units[attr]) else units[attr],
-                "values": [to_json(v) for v in output(n, type_, attr)[name]],
+                "values": [to_json(v) for v in values],
             }
-            for attr in output_names(n, type_, name)
+            for attr, values in series.items()
+            if values.notna().any()
         },
     }
 
@@ -114,7 +146,7 @@ def result_table(n: pypsa.Network, type_: ComponentType, limit: int) -> Table | 
     capacity = c.static[f"{info.capacity}_opt"] if info.capacity else None
 
     if measure == "price":
-        key, values = "mean_price", series.mean()
+        key, values = "mean_price", time_mean(n, series)
     elif measure == "loading":
         assert capacity is not None
         key, values = "max_loading", series.abs().max() / capacity.where(capacity > 0)

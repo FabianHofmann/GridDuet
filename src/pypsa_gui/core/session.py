@@ -70,6 +70,8 @@ class NetworkInfo(TypedDict):
 
 
 class ResultsInfo(TypedDict):
+    id: int
+    """Changes with each run and each opened network, but not when one is edited."""
     objective: Amount
     outdated: bool
 
@@ -108,6 +110,7 @@ class Session:
     run: Run | None = None
     results: pypsa.Network | None = None
     results_state_id: int | None = None
+    results_id: int = 0
     step_results: dict[str, pypsa.Network] = field(default_factory=dict)
     network_id: int = 0
     state_id: int = 0
@@ -156,6 +159,7 @@ class Session:
         if self.results is not None:
             grid.drop_results(self.network)
         self.network_id += 1
+        self.results_id += 1
         self.mark_changed()
         self.saved_state_id = self.state_id
         self.results_state_id = self.state_id if self.results is not None else None
@@ -225,6 +229,7 @@ class Session:
             return
         self.step_results[step.name] = self.results = result
         self.results_state_id = run.state_id
+        self.results_id += 1
 
     def _end_run(self, run: Run, last_output: str) -> None:
         unfinished = [step for step in run.steps if step.status != "solved"]
@@ -270,6 +275,7 @@ class Session:
             "results": None
             if self.results is None
             else {
+                "id": self.results_id,
                 "objective": grid.to_json(self.results.objective),
                 "outdated": self.results_outdated,
             },

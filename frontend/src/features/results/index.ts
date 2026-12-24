@@ -1,6 +1,7 @@
 import { lazy } from "react";
 import { defineFeature } from "../../core/panels";
 import { Legend } from "./Legend";
+import { TimeBar } from "./TimeBar";
 
 export default defineFeature({
   panels: [
@@ -9,8 +10,23 @@ export default defineFeature({
       title: "Results",
       slot: "bottom",
       order: 20,
-      component: lazy(() => import("./ResultsPanel")),
+      component: lazy(() => import("./OverviewPanel")),
+    },
+    {
+      id: "dispatch",
+      title: "Dispatch",
+      slot: "bottom",
+      order: 21,
+      component: lazy(() => import("./DispatchPanel")),
+    },
+    {
+      id: "details",
+      title: "Details",
+      slot: "bottom",
+      order: 22,
+      component: lazy(() => import("./DetailsPanel")),
     },
     { id: "legend", title: "Legend", slot: "main-status", order: 10, component: Legend },
+    { id: "time", title: "Time", slot: "main-footer", order: 10, component: TimeBar },
   ],
 });

@@ -266,6 +266,15 @@ export const CATALOGUE = {
 
 export type ComponentType = keyof typeof CATALOGUE;
 
+export type Area = {
+  type: ComponentType | null;
+  carrier: string;
+  label: string;
+  color: string;
+  values: Array<number | "inf" | "-inf" | null>;
+  mean: number | "inf" | "-inf" | null;
+};
+
 export type Attribute = {
   name: string;
   kind: "number" | "integer" | "boolean" | "text";
@@ -274,6 +283,35 @@ export type Attribute = {
   required: boolean;
   time_series: boolean;
   description: string;
+};
+
+export type BranchState = {
+  type: ComponentType;
+  name: string;
+  power: number | "inf" | "-inf" | null;
+  loading: number | "inf" | "-inf" | null;
+};
+
+export type BusState = {
+  name: string;
+  price: number | "inf" | "-inf" | null;
+};
+
+export type CarrierRow = {
+  type: ComponentType;
+  carrier: string;
+  label: string;
+  color: string;
+  capacity: number | "inf" | "-inf" | null;
+  capacity_unit: string | null;
+  capacity_added: number | "inf" | "-inf" | null;
+  supplied: number | "inf" | "-inf" | null;
+  withdrawn: number | "inf" | "-inf" | null;
+  capacity_factor: number | "inf" | "-inf" | null;
+  curtailed: number | "inf" | "-inf" | null;
+  capital_cost: number | "inf" | "-inf" | null;
+  operating_cost: number | "inf" | "-inf" | null;
+  market_value: number | "inf" | "-inf" | null;
 };
 
 export type Column = {
@@ -301,12 +339,37 @@ export type DescribeTypeArgs = {
   type: ComponentType;
 };
 
+export type Dispatch = {
+  outdated: boolean;
+  objective: number | "inf" | "-inf" | null;
+  bus: string | null;
+  bus_carrier: string;
+  bus_carriers: Array<string>;
+  start: number;
+  positions: Array<number>;
+  snapshots: Array<string>;
+  supply: Array<Area>;
+  demand: Array<number | "inf" | "-inf" | null>;
+  mean_demand: number | "inf" | "-inf" | null;
+  price: Array<number | "inf" | "-inf" | null>;
+  mean_price: number | "inf" | "-inf" | null;
+};
+
 export type GetComponentsArgs = {
   type?: ComponentType | null;
   names?: Array<string> | null;
   include_series?: boolean;
   limit?: number;
   offset?: number;
+};
+
+export type GetDispatchArgs = {
+  bus?: string | null;
+  bus_carrier?: string | null;
+  start?: number;
+  count?: number | null;
+  points?: number;
+  step?: string | null;
 };
 
 export type GetResultsArgs = {
@@ -316,8 +379,18 @@ export type GetResultsArgs = {
   step?: string | null;
 };
 
+export type GetSnapshotArgs = {
+  index: number;
+  limit?: number;
+  step?: string | null;
+};
+
 export type GetStateArgs = {
   log_entries?: number;
+};
+
+export type GetStatisticsArgs = {
+  step?: string | null;
 };
 
 export type Item = {
@@ -377,6 +450,11 @@ export type Pending = {
   reason: string;
 };
 
+export type Price = {
+  bus_carrier: string;
+  price: number | "inf" | "-inf" | null;
+};
+
 export type Ref = {
   type: ComponentType;
   name: string;
@@ -396,6 +474,7 @@ export type ResultTables = {
 };
 
 export type ResultsInfo = {
+  id: number;
   objective: number | "inf" | "-inf" | null;
   outdated: boolean;
 };
@@ -441,10 +520,27 @@ export type SessionState = {
   log: Array<LogEntry>;
 };
 
+export type SnapshotState = {
+  outdated: boolean;
+  objective: number | "inf" | "-inf" | null;
+  index: number;
+  snapshot: string;
+  branches: Array<BranchState>;
+  buses: Array<BusState>;
+};
+
 export type Snapshots = {
   count: number;
   first: string;
   last: string;
+};
+
+export type Statistics = {
+  outdated: boolean;
+  objective: number | "inf" | "-inf" | null;
+  total_cost: number | "inf" | "-inf" | null;
+  prices: Array<Price>;
+  carriers: Array<CarrierRow>;
 };
 
 export type Step = {
@@ -485,8 +581,11 @@ export interface Actions {
   delete_components: { arguments: DeleteComponentsArgs; result: Record<string, unknown> | Waiting };
   describe_type: { arguments: DescribeTypeArgs; result: Array<Attribute> };
   get_components: { arguments: GetComponentsArgs; result: Items };
+  get_dispatch: { arguments: GetDispatchArgs; result: Dispatch };
   get_results: { arguments: GetResultsArgs; result: ResultTables | ResultSeries };
+  get_snapshot: { arguments: GetSnapshotArgs; result: SnapshotState };
   get_state: { arguments: GetStateArgs; result: SessionState };
+  get_statistics: { arguments: GetStatisticsArgs; result: Statistics };
   list_files: { arguments: ListFilesArgs; result: Array<string> };
   load_network: { arguments: LoadNetworkArgs; result: NetworkInfo | Waiting };
   new_network: { arguments: NewNetworkArgs; result: NetworkInfo | Waiting };

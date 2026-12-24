@@ -25,7 +25,8 @@ import {
 } from "../../core/catalogue";
 import { ACCENT, branchColor, css } from "../../core/colors";
 import type { Item, Ref } from "../../core/generated";
-import { loadingByName, sameRef, select, useStore } from "../../core/store";
+import { useFlows } from "../../core/moment";
+import { sameRef, select, useStore } from "../../core/store";
 import { TypeDot } from "../../ui/TypeDot";
 import { arrange, WIDTH, type Positions } from "./layout";
 import "./schematic.css";
@@ -191,7 +192,7 @@ export default function Schematic() {
 }
 
 function Canvas({ network, positions }: { network: Network; positions: Positions }) {
-  const results = useStore((s) => s.results);
+  const { flows, moment } = useFlows();
   const selection = useStore((s) => s.session!.selection);
   // Branches keep their width on the screen when far away. In steps, to draw them rarely.
   const scale = useViewportStore(({ transform: [, , zoom] }) =>
@@ -208,19 +209,23 @@ function Canvas({ network, positions }: { network: Network; positions: Positions
   );
 
   const edges = useMemo<BranchEdge[]>(() => {
-    const loading = loadingByName(results);
     const chosen = new Set(selection.map((ref) => `${ref.type}/${ref.name}`));
     const siblings = parallel(network.branches);
     return network.branches.map((branch) => {
       const { id, item, from, to } = branch;
       const port = siblings(branch).indexOf(branch) % PORTS.length;
-      const color = css(branchColor(item.type, loading.get(item.name)));
+      const flow = flows.get(item.name);
+      const color = css(branchColor(item.type, flow?.loading));
       const selected = chosen.has(`${item.type}/${item.name}`);
       // Branches leave a bus at the bottom, so the upper bus comes first.
       const upwards = (positions[from]?.y ?? 0) > (positions[to]?.y ?? 0);
+      // Links have a direction. Other branches have one at a moment, if power flows.
+      const power = moment ? (flow?.power ?? 0) : 0;
+      const isDirected = moment ? power !== 0 : CATALOGUE[item.type].capacity === "p_nom";
+      const isReversed = upwards !== power < 0;
       const arrow =
-        CATALOGUE[item.type].capacity === "p_nom" && !far
-          ? { [upwards ? "markerStart" : "markerEnd"]: { type: MarkerType.ArrowClosed, color } }
+        isDirected && !far
+          ? { [isReversed ? "markerStart" : "markerEnd"]: { type: MarkerType.ArrowClosed, color } }
           : {};
       return {
         id,
@@ -240,7 +245,7 @@ function Canvas({ network, positions }: { network: Network; positions: Positions
         },
       };
     });
-  }, [network, positions, results, selection, far, scale]);
+  }, [network, positions, flows, moment, selection, far, scale]);
 
   const moved = useRef(false);
   return (

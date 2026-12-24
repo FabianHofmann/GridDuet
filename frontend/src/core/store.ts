@@ -1,8 +1,8 @@
 import { create } from "zustand";
 import { callAction, openSocket, type ActionName, type Arguments } from "./api";
-import type { Attribute, ComponentType, Item, Ref, ResultTables, SessionState } from "./generated";
+import type { Attribute, ComponentType, Item, Ref, ResultTables, SessionState, SnapshotState } from "./generated";
 
-const EVERYTHING = 1_000_000;
+export const EVERYTHING = 1_000_000;
 
 interface Store {
   connected: boolean;
@@ -11,6 +11,10 @@ interface Store {
   /** The id of the network that `items` belong to. */
   itemsOf: number | null;
   results: ResultTables | null;
+  /** Changes with each run and each opened network. */
+  resultsId: number | null;
+  /** The snapshot that the views show, or null for the whole period. */
+  moment: SnapshotState | null;
   schemas: Partial<Record<ComponentType, Attribute[]>>;
   draft: ComponentType | null;
   error: string | null;
@@ -22,6 +26,8 @@ export const useStore = create<Store>(() => ({
   items: [],
   itemsOf: null,
   results: null,
+  resultsId: null,
+  moment: null,
   schemas: {},
   draft: null,
   error: null,
@@ -73,7 +79,7 @@ export async function loadSchema(type: ComponentType) {
 }
 
 const resultsKey = (s: SessionState | null) =>
-  s?.results ? `${s.optimization?.id}/${s.state_id}/${JSON.stringify(s.results)}` : "";
+  s?.results ? `${s.state_id}/${JSON.stringify(s.results)}` : "";
 
 async function receive(session: SessionState) {
   const previous = get().session;
@@ -90,7 +96,14 @@ async function receive(session: SessionState) {
       const results = session.results
         ? await callAction("get_results", { limit: EVERYTHING })
         : null;
-      if (isCurrent()) set({ results: results && "tables" in results ? results : null });
+      if (!isCurrent()) return;
+      const id = session.results?.id ?? null;
+      set({
+        results: results && "tables" in results ? results : null,
+        resultsId: id,
+        // An edit makes results outdated, but the chosen moment stays. A new run ends it.
+        moment: id === get().resultsId ? get().moment : null,
+      });
     }
   } catch (error) {
     showError(error);
@@ -118,12 +131,3 @@ export function connect(): () => void {
     socket.close();
   };
 }
-
-/** The highest loading of each branch in the last results. PyPSA has no name twice. */
-export const loadingByName = (results: ResultTables | null) =>
-  new Map(
-    results?.tables
-      .flatMap((table) => table.rows)
-      .filter((row) => typeof row.max_loading === "number")
-      .map((row) => [String(row.name), Number(row.max_loading)]),
-  );
