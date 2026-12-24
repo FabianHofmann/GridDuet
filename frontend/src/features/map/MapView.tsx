@@ -3,7 +3,7 @@ import { LineLayer, ScatterplotLayer, TextLayer } from "@deck.gl/layers";
 import { MapboxOverlay } from "@deck.gl/mapbox";
 import type { Map as MapLibre } from "maplibre-gl";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ACCENT, TYPE_COLORS, branchColor } from "../../core/colors";
+import { ACCENT, KIND_COLORS, TYPE_COLORS, branchColor } from "../../core/colors";
 import {
   CATALOGUE,
   connections,
@@ -17,6 +17,7 @@ import {
 import type { Item } from "../../core/generated";
 import { useFlows, type Flow } from "../../core/moment";
 import { draftBuses, editDraft, pick } from "../../core/draft";
+import { SIGNS, refKey as key, useShown, type Kind } from "../../core/preview";
 import { useStore } from "../../core/store";
 import { createMap } from "../../ui/basemap";
 import {
@@ -69,7 +70,6 @@ interface Drawn {
 const badgeText = ({ type, items }: Group) =>
   items.length > 1 ? `${CATALOGUE[type].symbol} ${items.length}` : CATALOGUE[type].symbol;
 const badgeWidth = (text: string) => 14 + text.length * 8;
-const key = (item: Pick<Item, "type" | "name">) => `${item.type}/${item.name}`;
 
 const placeOf = ({ values }: Item) => `${values.x ?? 0} ${values.y ?? 0}`;
 /** A map needs degrees. Some networks have metres, or nothing. */
@@ -186,7 +186,7 @@ export default function MapView() {
   const fit = useRef(() => {});
   const moved = useRef(false);
   const [zoom, setZoom] = useState(4.5);
-  const items = useStore((s) => s.items);
+  const { items, kinds } = useShown();
   const itemsOf = useStore((s) => s.itemsOf);
   const { flows, prices, moment } = useFlows();
   const selection = useStore((s) => s.session!.selection);
@@ -248,13 +248,14 @@ export default function MapView() {
   const radius = dotRadius(drawn.distance, zoom);
   const visible = useMemo(() => {
     const chosen = new Set(selection.map(key));
-    const isChosen = (bus: Bus) => bus.items.some((item) => chosen.has(key(item)));
+    const isChosen = (bus: Bus) =>
+      bus.items.some((item) => chosen.has(key(item)) || kinds.has(key(item)));
     const first = drawn.buses.filter(isChosen);
     const order = first.length
       ? [...first, ...drawn.buses.filter((bus) => !isChosen(bus))]
       : drawn.buses;
     return declutter(order, zoom, radius);
-  }, [drawn, zoom, radius, selection]);
+  }, [drawn, zoom, radius, selection, kinds]);
 
   useEffect(() => {
     const { buses, byName, badges, branches } = drawn;
@@ -265,6 +266,9 @@ export default function MapView() {
     );
     const selected = (item: Item) => chosen.has(key(item));
     const anySelected = ({ items }: Bus | Badge) => items.some(selected);
+    /** What the agent proposes for these. */
+    const kindOf = (items: Item[]): Kind | undefined =>
+      kinds.size ? items.map((item) => kinds.get(key(item))).find(Boolean) : undefined;
     const lineWidth = Math.max(1.25, radius / 2);
     const ends = {
       widthUnits: "pixels" as const,
@@ -286,6 +290,23 @@ export default function MapView() {
           ...ends,
           getColor: [...ACCENT, 90],
           getWidth: lineWidth * 2 + 6,
+        }),
+        new LineLayer<Branch>({
+          id: "proposed-lines",
+          data: branches.filter((b) => kindOf([b.item])),
+          ...ends,
+          getColor: (b) => [...KIND_COLORS[kindOf([b.item])!], 110],
+          getWidth: lineWidth * 2 + 8,
+          updateTriggers: { getColor: [kinds] },
+        }),
+        new ScatterplotLayer<Bus>({
+          id: "proposed-buses",
+          data: buses.filter((b) => kindOf(b.items)),
+          radiusUnits: "pixels",
+          getPosition: (b) => b.position,
+          getRadius: (b) => ringRadius(radius, b.rank) + 6,
+          getFillColor: (b) => [...KIND_COLORS[kindOf(b.items)!], 130],
+          updateTriggers: { getFillColor: [kinds], getRadius: radius },
         }),
         new LineLayer<Branch>({
           id: "lines",
@@ -352,7 +373,10 @@ export default function MapView() {
           id: "names",
           data: buses.filter((b) => visible.labels.has(b.name)),
           getPosition: (b) => b.position,
-          getText: (b) => b.label,
+          getText: (b) => {
+            const kind = kindOf(b.items);
+            return kind ? `${SIGNS[kind]} ${b.label}` : b.label;
+          },
           getSize: 13,
           getColor: [44, 37, 33],
           getPixelOffset: (b) => [0, visible.labels.get(b.name) ?? 0],
@@ -361,7 +385,7 @@ export default function MapView() {
           background: true,
           getBackgroundColor: [255, 255, 255, 215],
           backgroundPadding: [3, 1],
-          updateTriggers: { getPixelOffset: visible },
+          updateTriggers: { getPixelOffset: visible, getText: [kinds] },
         }),
         new TextLayer<Badge>({
           id: "assets",
@@ -381,17 +405,20 @@ export default function MapView() {
           background: true,
           backgroundPadding: [5, 2],
           getBackgroundColor: (b) => TYPE_COLORS[b.type],
-          getBorderColor: (b) => (anySelected(b) ? ACCENT : [255, 255, 255]),
-          getBorderWidth: (b) => (anySelected(b) ? 3 : 1),
+          getBorderColor: (b) => {
+            const kind = kindOf(b.items);
+            return anySelected(b) ? ACCENT : kind ? KIND_COLORS[kind] : [255, 255, 255];
+          },
+          getBorderWidth: (b) => (anySelected(b) || kindOf(b.items) ? 3 : 1),
           updateTriggers: {
-            getBorderColor: [selection, draft],
-            getBorderWidth: [selection, draft],
+            getBorderColor: [selection, draft, kinds],
+            getBorderWidth: [selection, draft, kinds],
             getPixelOffset: radius,
           },
         }),
       ],
     });
-  }, [drawn, flows, moment, selection, visible, radius, zoom, draft, pointer]);
+  }, [drawn, kinds, flows, moment, selection, visible, radius, zoom, draft, pointer]);
 
   useEffect(() => {
     const points = drawn.buses.map((bus) => bus.position);

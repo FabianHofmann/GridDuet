@@ -1,5 +1,6 @@
 import { ChevronDown, ChevronsDown, ChevronsUp } from "lucide-react";
 import { useState } from "react";
+import { useOpenRequest } from "../core/opened";
 import { panelsIn } from "./features";
 import { setBottom, useLayout } from "./layout";
 import { Show, Slot } from "./Slot";
@@ -13,6 +14,13 @@ export function BottomPanel() {
   const isFolded = size === "folded";
   const isTall = size === "tall";
 
+  const show = (id: string) => {
+    setOpen(id);
+    if (useLayout.getState().bottom === "folded") setBottom("normal");
+    setUsed((old) => (old.includes(id) ? old : [...old, id]));
+  };
+  useOpenRequest((id) => PANELS.some((panel) => panel.id === id), show);
+
   return (
     <footer className={size}>
       <div className="tabs" role="tablist" aria-label="Panel">
@@ -21,11 +29,7 @@ export function BottomPanel() {
             key={id}
             role="tab"
             aria-selected={id === open && !isFolded}
-            onClick={() => {
-              setOpen(id);
-              if (isFolded) setBottom("normal");
-              if (!used.includes(id)) setUsed([...used, id]);
-            }}
+            onClick={() => show(id)}
           >
             {title}
           </button>

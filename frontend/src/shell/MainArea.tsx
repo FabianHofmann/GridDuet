@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useOpenRequest } from "../core/opened";
 import type { Panel } from "../core/panels";
 import { panelsIn } from "./features";
 import { setBottom, useLayout } from "./layout";
@@ -15,6 +16,10 @@ export function MainArea() {
       setBottom("normal");
     setOpen(panel);
   };
+  useOpenRequest(
+    (id) => PANELS.some((panel) => panel.id === id) && open?.id !== id,
+    (id) => show(PANELS.find((panel) => panel.id === id)!),
+  );
   return (
     <main>
       <div className="tabs" role="tablist" aria-label="View">
@@ -30,6 +35,7 @@ export function MainArea() {
         ))}
         {!open?.isWide && <Slot name="main-status" />}
       </div>
+      <Slot name="main-header" />
       <div className="views">{open && <Show key={open.id} panel={open} />}</div>
       <Slot name="main-footer" />
     </main>

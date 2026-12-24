@@ -3,12 +3,13 @@
 import inspect
 import uuid
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Literal, TypedDict, get_type_hints
 
 from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError, create_model
 
 from pypsa_gui.core.grid import ActionError, Json
+from pypsa_gui.core.proposal import Proposal, ProposedStep, compare
 from pypsa_gui.core.runs import Actor
 from pypsa_gui.core.session import Pending, Session, UndoStep, now
 
@@ -34,6 +35,10 @@ class Action:
     summary: Callable[..., str] | None
     edits_network: bool
     confirm: Confirm | None
+    works_on_draft: bool
+    human_only: bool
+    wait: Callable[..., None] | None
+    on_draft: Callable[..., Any] | None
 
     @property
     def read_only(self) -> bool:
@@ -47,12 +52,20 @@ def action(
     summary: Callable[..., str] | None = None,
     edits_network: bool = False,
     confirm: Confirm | None = None,
+    works_on_draft: bool = True,
+    human_only: bool = False,
+    wait: Callable[..., None] | None = None,
+    on_draft: Callable[..., Any] | None = None,
 ) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
     """Register a function as an action.
 
     Its docstring and type annotations become the HTTP and MCP interface, and the
     types of the frontend.
     Without a `summary` for the log, the action only reads.
+    Without `works_on_draft`, the agent cannot use it while its changes are a proposal.
+    With `human_only`, the agent does not get it at all.
+    `on_draft` runs instead while changes of the agent wait, and only on those.
+    `wait` runs first, and does not keep others from using the session meanwhile.
     """
 
     def register(fn: Callable[..., Any]) -> Callable[..., Any]:
@@ -75,6 +88,10 @@ def action(
             summary=summary,
             edits_network=edits_network,
             confirm=confirm,
+            works_on_draft=works_on_draft,
+            human_only=human_only,
+            wait=wait,
+            on_draft=on_draft,
         )
         return fn
 
@@ -95,15 +112,37 @@ def validate(act: Action, arguments: Json) -> Json:
 
 def call(session: Session, name: str, arguments: Json, actor: Actor) -> Any:
     act = ACTIONS.get(name)
-    if act is None:
+    if act is None or (act.human_only and actor == "agent"):
         raise ActionError(f"Unknown action '{name}'.")
     kwargs = validate(act, arguments)
+    if act.wait:
+        act.wait(session, **kwargs)
     if act.read_only:
         with session.lock:
+            if actor == "agent" and session.proposal:
+                with session.on_draft(session.proposal):
+                    return act.result.dump_python(act.run(session, **kwargs))
             return act.result.dump_python(act.run(session, **kwargs))
     try:
         with session.lock:
             session.actor = actor
+            if actor == "agent" and (session.preview or session.proposal):
+                if act.edits_network:
+                    return propose(session, act, kwargs)
+                if session.proposal and act.on_draft:
+                    result = act.result.dump_python(act.on_draft(session, **kwargs))
+                    session.record(
+                        act.name,
+                        "proposed",
+                        f"{act.name.capitalize()} the last proposed step",
+                    )
+                    return result
+                if session.proposal and not act.works_on_draft:
+                    raise ActionError(
+                        "Not while your changes wait for the human. Call "
+                        "propose_changes, say in `then` that you want to do this "
+                        "next, and end your turn."
+                    )
             reason = act.confirm(session, **kwargs) if act.confirm else None
             if reason:
                 return ask(session, act, arguments, reason)
@@ -136,18 +175,7 @@ def ask(session: Session, act: Action, arguments: Json, reason: str) -> Waiting:
 
 def execute(session: Session, act: Action, kwargs: Json) -> Any:
     before = session.network.copy() if act.edits_network else None
-    selection = [ref.copy() for ref in session.selection]
-    summary = act.name
-    try:
-        summary = act.summary(session, **kwargs) if act.summary else ""
-        result = act.result.dump_python(act.run(session, **kwargs))
-    except Exception as error:
-        if before is not None:
-            session.network, session.selection = before, selection
-        session.record(act.name, "failed", f"{summary}: {error}")
-        if isinstance(error, ActionError):
-            raise
-        raise ActionError(f"{type(error).__name__}: {error}") from error
+    result, summary = attempt(session, act, kwargs, before)
     if before is not None:
         session.undo_steps.append(
             UndoStep(summary, session.state_id, before, act.confirm is not None)
@@ -156,7 +184,79 @@ def execute(session: Session, act: Action, kwargs: Json) -> Any:
         session.mark_changed()
         session.prune_selection()
     session.record(act.name, "done", summary)
+    follow_network(session)
     return result
+
+
+def attempt(
+    session: Session, act: Action, kwargs: Json, before: Any
+) -> tuple[Any, str]:
+    """Run an action. If it fails, restore the network and log it."""
+    selection = [ref.copy() for ref in session.selection]
+    summary = act.name
+    try:
+        summary = act.summary(session, **kwargs) if act.summary else ""
+        return act.result.dump_python(act.run(session, **kwargs)), summary
+    except Exception as error:
+        if before is not None:
+            session.network, session.selection = before, selection
+        session.record(act.name, "failed", f"{summary}: {error}")
+        if isinstance(error, ActionError):
+            raise
+        raise ActionError(f"{type(error).__name__}: {error}") from error
+
+
+def propose(session: Session, act: Action, kwargs: Json) -> Any:
+    """Make a change of the agent on a copy, for the human to look at."""
+    is_new = session.proposal is None
+    proposal = session.proposal or session.start_proposal()
+    selection = [ref.copy() for ref in session.selection]
+    try:
+        with session.on_draft(proposal):
+            before = session.network.copy()
+            result, summary = attempt(session, act, kwargs, before)
+            session.mark_changed()
+    except ActionError:
+        if is_new:
+            session.proposal = None
+        raise
+    finally:
+        session.selection = selection
+    proposal.steps.append(ProposedStep(act.name, kwargs, summary, before))
+    proposal.changes = compare(session.network, proposal.network)
+    session.record(act.name, "proposed", summary)
+    return result
+
+
+def follow_network(session: Session) -> None:
+    """Repeat the steps of a proposal after the network below it has changed."""
+    old = session.proposal
+    if old is None or old.base_id == session.state_id:
+        return
+    new = Proposal(
+        old.id,
+        session.state_id,
+        session.network.copy(),
+        old.state_id,
+        old.title,
+        old.then,
+    )
+    selection = [ref.copy() for ref in session.selection]
+    with session.on_draft(new):
+        for step in old.steps:
+            before = session.network.copy()
+            problem = None
+            try:
+                ACTIONS[step.action].run(session, **step.arguments)
+            except Exception as error:
+                session.network = before
+                problem = str(error) or type(error).__name__
+            # It stays in the list, because it may fit again after the next change.
+            new.steps.append(replace(step, before=before, problem=problem))
+        session.mark_changed()
+    session.selection = selection
+    new.changes = compare(session.network, new.network)
+    session.proposal = new
 
 
 def resolve(session: Session, confirmation_id: str, approve: bool) -> Any:

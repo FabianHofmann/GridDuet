@@ -6,7 +6,7 @@ from typing import Any
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
 from fastmcp.tools.base import Tool, ToolResult
-from mcp.types import ToolAnnotations
+from mcp.types import TextContent, ToolAnnotations
 from pydantic import PrivateAttr
 from starlette.concurrency import run_in_threadpool
 
@@ -16,10 +16,18 @@ from pypsa_gui.core.session import Session
 
 INSTRUCTIONS = """\
 You and a human work on the same PyPSA network at the same time. The human sees each
-of your changes in a GUI at once. Call get_state first: it shows the network, what is
-selected, and what the human did. Deleting and overwriting wait until the human
-confirms them in the GUI. Units: MW, MWh, kV, Ohm; currency per MWh.
+of your changes in a GUI. Call get_state first: it shows the network, what is
+selected, and what the human did. With `preview` there, your changes are made on a copy
+until the human applies them: when they are complete, call propose_changes and end your
+turn. Without it, deleting waits until the human confirms it in the GUI, and overwriting
+a file always does. Units: MW, MWh, kV, Ohm; currency per MWh.
 """
+
+
+PROPOSED = (
+    "Only proposed so far. Call propose_changes when all changes are complete, so that "
+    "the human can apply them."
+)
 
 
 class ActionTool(Tool):
@@ -49,11 +57,15 @@ class ActionTool(Tool):
             )
         except ActionError as error:
             raise ToolError(str(error)) from error
-        return ToolResult(content=json.dumps(result))
+        texts = [json.dumps(result)]
+        if self._action.edits_network and self._session.proposal is not None:
+            texts.append(PROPOSED)
+        return ToolResult(content=[TextContent(type="text", text=t) for t in texts])
 
 
 def build_mcp(session: Session) -> FastMCP:
     mcp: FastMCP = FastMCP("PyPSA GUI", instructions=INSTRUCTIONS)
     for action in registry.ACTIONS.values():
-        mcp.add_tool(ActionTool.build(session, action))
+        if not action.human_only:
+            mcp.add_tool(ActionTool.build(session, action))
     return mcp

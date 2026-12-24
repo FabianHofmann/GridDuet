@@ -44,7 +44,7 @@ input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--accent);
   display: grid;
   gap: var(--gap);
   padding: 0 var(--gap) var(--gap);
-  grid-template: auto auto minmax(0, 1fr) auto / 236px minmax(0, 1fr) 300px;
+  grid-template: auto auto minmax(0, 1fr) auto / 236px minmax(0, 1fr) clamp(300px, 24vw, 420px);
 }
 header, .banner { grid-column: 1 / -1; display: flex; align-items: center; gap: 4px; }
 header { grid-row: 1; padding: 10px 4px 0; }
@@ -53,12 +53,16 @@ header strong { font-size: 16px; font-weight: 650; margin-right: 6px; }
 header button.quiet:hover:enabled { background: #efe6da; }
 header > button:not(.quiet) { margin-left: 8px; padding: 7px 16px; }
 .banner { grid-row: 2; padding: 8px 14px; background: #fcebc8; border-radius: var(--radius-small); justify-content: space-between; }
-nav, main, aside, footer {
+nav, main, .right, footer {
   background: var(--surface);
   border-radius: var(--radius);
   box-shadow: var(--shadow);
 }
-nav, main, aside { grid-row: 3; min-height: 0; }
+nav, main, .right { grid-row: 3; min-height: 0; }
+.right { display: flex; flex-direction: column; overflow: hidden; }
+.beside { flex: 1; min-height: 0; display: flex; }
+.beside[hidden] { display: none; }
+aside { flex: 1; }
 nav, aside { overflow: auto; padding: 14px; scrollbar-width: thin; scrollbar-color: #dccfc0 transparent; }
 main { display: flex; flex-direction: column; overflow: hidden; }
 footer {

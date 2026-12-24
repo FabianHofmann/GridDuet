@@ -5,6 +5,7 @@ import type {
   Attribute,
   ComponentType,
   Item,
+  Preview,
   Ref,
   ResultTables,
   SessionState,
@@ -22,6 +23,8 @@ interface Store {
   results: ResultTables | null;
   /** Changes with each run and each opened network. */
   resultsId: number | null;
+  /** What the agent proposes to change. */
+  preview: Preview | null;
   /** The snapshot that the views show, or null for the whole period. */
   moment: SnapshotState | null;
   schemas: Partial<Record<ComponentType, Attribute[]>>;
@@ -36,6 +39,7 @@ export const useStore = create<Store>(() => ({
   itemsOf: null,
   results: null,
   resultsId: null,
+  preview: null,
   moment: null,
   schemas: {},
   draft: null,
@@ -90,6 +94,11 @@ export async function loadSchema(type: ComponentType) {
   }
 }
 
+async function loadPreview(version: number | null) {
+  const preview = version === null ? null : await callAction("get_proposal", { limit: EVERYTHING });
+  if ((get().session?.proposal?.version ?? null) === version) set({ preview });
+}
+
 const resultsKey = (s: SessionState | null) =>
   s?.results ? `${s.state_id}/${JSON.stringify(s.results)}` : "";
 
@@ -105,6 +114,8 @@ async function receive(session: SessionState) {
       });
       if (isCurrent()) set({ items, itemsOf: session.network.id });
     }
+    const version = session.proposal?.version ?? null;
+    if (version !== (previous?.proposal?.version ?? null)) await loadPreview(version);
     if (resultsKey(previous) !== resultsKey(session)) {
       const results = session.results
         ? await callAction("get_results", { limit: EVERYTHING })
@@ -129,7 +140,7 @@ export function connect(): () => void {
   let socket: WebSocket;
   const open = () => {
     socket = openSocket("/ws/events");
-    socket.onopen = () => set({ connected: true, session: null });
+    socket.onopen = () => set({ connected: true, session: null, preview: null });
     socket.onmessage = (event) => void receive(JSON.parse(event.data));
     socket.onclose = () => {
       if (stopped) return;

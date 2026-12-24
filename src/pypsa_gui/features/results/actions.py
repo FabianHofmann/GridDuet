@@ -120,7 +120,7 @@ Where = Annotated[
     Field(
         description="Keep only these groups, for example "
         '{"bus_carrier": ["AC"], "carrier": ["wind", "solar"]}. The keys are those '
-        "that `group_by` takes; get_analysis_choices lists them and their values"
+        "that `group_by` takes. Group by one of them to see its values"
     ),
 ]
 Chosen = Annotated[
@@ -136,7 +136,7 @@ GroupBy = Annotated[
 ]
 
 
-@action()
+@action(human_only=True)
 def get_analysis_choices(s: Session, step: Step = None) -> AnalysisChoices:
     """List what get_analysis can show: metrics, groupings and values to filter by."""
     results, _ = solved(s, step)
@@ -205,7 +205,7 @@ def get_analysis_over_time(
     return cast(AnalysisOverTime, head | found)
 
 
-@action()
+@action(human_only=True)
 def get_day_pattern(
     s: Session,
     metric: Metric,
@@ -228,7 +228,7 @@ def get_day_pattern(
     return cast(DayPattern, head | found)
 
 
-@action()
+@action(human_only=True)
 def find_result_components(
     s: Session,
     where: Where = None,

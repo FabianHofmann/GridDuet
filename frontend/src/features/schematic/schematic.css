@@ -16,3 +16,14 @@
 .bus-card[data-selected="true"] { border-color: var(--accent); background: var(--accent); }
 .far-name { border-radius: 9px; height: 100%; display: grid; place-items: center; overflow: hidden; background: var(--ink); color: #fff; font-size: 34px; font-weight: 650; white-space: nowrap; }
 .bus-card[data-selected="true"] .far-name { border-radius: 9px; background: var(--accent); }
+/* What the agent proposes. The sign tells the kinds apart without the colour. */
+.bus-card[data-proposed="added"], .bus-card[data-proposed="removed"] { border: 2px dashed; margin: -1px; }
+.bus-card[data-proposed="added"] { border-color: var(--added); }
+.bus-card[data-proposed="removed"] { border-color: var(--danger); }
+[data-proposed="added"] { --kind: var(--added); --sign: "+"; }
+[data-proposed="changed"] { --kind: var(--changed); --sign: "~"; }
+[data-proposed="removed"] { --kind: var(--danger); --sign: "−"; }
+.busbar[data-proposed] { background: var(--kind); }
+.asset[data-proposed] { color: var(--kind); font-weight: 600; }
+.busbar[data-proposed]::before, .asset[data-proposed]::before { content: var(--sign); font-weight: 700; margin-right: 5px; }
+.asset[data-proposed="removed"] { text-decoration: line-through; }

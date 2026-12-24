@@ -8,7 +8,7 @@ This is a prototype. It uses the `v2` branch of PyPSA, pinned to one commit.
 
 ## Start
 
-You need Python 3.12 or later, [uv](https://docs.astral.sh/uv/), Node.js 22 or later, and Linux. macOS should work too, but is not tested. The terminal needs [Claude Code](https://code.claude.com/docs).
+You need Python 3.12 or later, [uv](https://docs.astral.sh/uv/), Node.js 22 or later, and Linux. macOS should work too, but is not tested. The agent needs [Claude Code](https://code.claude.com/docs).
 
 ```bash
 uv sync
@@ -25,12 +25,13 @@ The browser opens with an example network of six German cities. The GUI can open
 | `--workspace` | Folder for network files, by default the current one |
 | `--port` | Port, by default 8765; 0 picks a free one |
 | `--terminal` | Command that the terminal runs |
+| `--claude` | Claude Code for the chat, by default `claude`; for example `'claude --model sonnet'` |
 | `--no-browser` | Do not open the browser |
 | `--stop-with-stdin` | Stop when the standard input closes; the desktop app uses it |
 
 ## Desktop app
 
-The app is one installer with its own Python, so its users need neither Python nor Node.js. It opens and saves networks in `Documents/PyPSA`, or in `~/PyPSA` if there is no documents folder. To use another folder, pass it when you start the app: `pypsa-gui <folder>`. If the terminal should run Claude Code, install that separately.
+The app is one installer with its own Python, so its users need neither Python nor Node.js. It opens and saves networks in `Documents/PyPSA`, or in `~/PyPSA` if there is no documents folder. To use another folder, pass it when you start the app: `pypsa-gui <folder>`. To use the agent, install Claude Code separately.
 
 Build it on the system you want it for. You also need [Rust and the Tauri system packages](https://v2.tauri.app/start/prerequisites/).
 
@@ -80,22 +81,31 @@ The numbers are those of PyPSA's own `n.statistics`, and the agent reads the sam
 
 ## Work with the agent
 
-Open the **Terminal** tab. It starts Claude Code, connected to your network. For example:
+Open the **Agent** tab beside the network and write what you want. For example:
 
 > Add a 500 MW wind farm in Bremen, connect it to Hamburg and Hannover, and optimize.
 
-Every change appears in the GUI at once. The log shows who did what and when.
+- **You decide on its changes.** The agent works on a copy first. A bar above the views sums up what it proposes, and the map and the schematic mark it: green is new, amber is changed, red goes away. **Apply** makes the changes as one step for undo, **Discard** drops them. If the agent has more to do, such as optimizing, it goes on after you apply.
+- You can edit meanwhile. The proposal follows your changes, and says so if a part no longer fits.
+- Opening another network, taking back a change of yours and overwriting a file need your confirmation.
+- Without **Preview changes first**, its changes happen at once. You can undo them.
+- It sees what you have selected, and can select components and open panels and charts to show you something.
+- The log shows who did what and when.
 
-To use an agent outside the GUI, copy the `claude --mcp-config …` command that `pypsa-gui` prints at its start. The file it names is valid until you stop `pypsa-gui`.
+The chat runs the [Claude Code](https://code.claude.com/docs) on your computer with your own sign-in. The app never sees your password or key. It was tested with version 2.1.358, and older ones may miss an option that keeps the chat away from your files. If you are not signed in yet, the **Terminal** tab starts Claude Code, which asks you to.
+
+The **Terminal** is for those who know Claude Code. There it can also use files and the shell. To use an agent outside the GUI, copy the `claude --mcp-config …` command that `pypsa-gui` prints at its start. The file it names is valid until you stop `pypsa-gui`. Changes from all of these are previewed in the same way.
 
 ## Security
 
-The server listens on `127.0.0.1` only. It checks the host name, the `Origin` header and a token for every request, and for both WebSockets. You and the agent have different tokens. The agent's token cannot grant confirmations.
+The server listens on `127.0.0.1` only. It checks the host name, the `Origin` header and a token for every request, and for all WebSockets. You and the agent have different tokens. The agent's token cannot apply proposals or grant confirmations.
+
+**In the chat**, the agent has only the PyPSA tools: no shell, no web, and no files except networks and CSV files in the workspace. It ignores your other MCP servers and any Claude Code settings in the workspace folder. Hooks in your own Claude Code settings still run.
 
 > [!WARNING]
-> **The terminal can do more than the GUI.** Claude Code runs there with the rights of your user account. It can run commands and change files outside the workspace. The confirmations in the GUI cover the MCP tools only. A shell command such as `rm network.nc` does not pass through them.
+> **The terminal can do more than the chat.** Claude Code runs there with the rights of your user account. It can run commands and change files outside the workspace. Previews and confirmations cover the PyPSA tools only. A shell command such as `rm network.nc` does not pass through them.
 
-Claude Code asks before it runs commands, unless your own settings allow them. The PyPSA tools run without a question, because the GUI already asks before it deletes or overwrites.
+Claude Code asks before it runs commands, unless your own settings allow them. The PyPSA tools run without a question, because the GUI already previews changes and asks before it overwrites a file.
 
 **To leave the agent only the PyPSA tools**, start with:
 
@@ -123,6 +133,8 @@ Agent ── /mcp ────────────────────�
 GUI ◄──────────── /ws/events: every change ──────────┘
 ```
 
+Each message in the chat starts Claude Code once, without a window. It continues the conversation by its id and uses `/mcp` like any other agent.
+
 Each function exists once, as an action. The HTTP route, the MCP tool and the TypeScript types all come from it.
 
 The code has three layers in the backend and four in the frontend. Each may use only the ones below it, and a feature may not use another feature. CI checks both.
@@ -130,9 +142,9 @@ The code has three layers in the backend and four in the frontend. Each may use 
 | `src/pypsa_gui` | Content |
 | --- | --- |
 | `cli.py`, `worker.py`, `typescript.py` | Start, the process that optimizes, and the TypeScript types |
-| `transport/` | The ways in: HTTP, WebSocket, MCP and the terminal, with the access checks |
+| `transport/` | The ways in: HTTP, WebSocket, MCP, the chat and the terminal, with the access checks |
 | `features/<name>/` | Actions |
-| `core/` | Session, undo, log, runs, action registry, component catalogue |
+| `core/` | Session, undo, log, proposals, runs, action registry, component catalogue |
 
 | `frontend/src` | Content |
 | --- | --- |
@@ -159,7 +171,7 @@ def scale_loads(s: Session, factor: float) -> Json:
     return {"factor": factor}
 ```
 
-The agent can use it at once, with undo and a log entry. Update the TypeScript types with `uv run python -m pypsa_gui.typescript`.
+The agent can use it at once, with preview, undo and a log entry. With `human_only=True` it does not get it. Update the TypeScript types with `uv run python -m pypsa_gui.typescript`.
 
 For the GUI, add `frontend/src/features/<name>/index.ts`. The panel appears without any other change:
 
@@ -169,7 +181,7 @@ export default defineFeature({
 });
 ```
 
-In the component, `act("scale_loads", { factor: 1.1 })` calls the action. The slots are listed in `core/panels.ts`. Tests go to `tests/features/<name>/`.
+In the component, `act("scale_loads", { factor: 1.1 })` calls the action. The slots are listed in `core/panels.ts`. To let the agent open the panel, add its id to `src/pypsa_gui/core/panels.py`. Tests go to `tests/features/<name>/`.
 
 The look is in `shell/theme.css`: colours, corners and shadows. Colours on the map are in `core/colors.ts`, and those of the component types in the catalogue.
 
@@ -216,6 +228,7 @@ Use the browser for daily work. To check the desktop window without building an 
 - Networks with scenarios or investment periods cannot be opened.
 - Undo goes back 50 steps. A new change ends redo.
 - Solver options that could write files are refused. Options are supported for HiGHS and Gurobi.
+- The conversation with the agent ends when the server stops.
 - The log ends when the server stops.
 - Reloading the page ends the terminal session.
 - The map background comes from [OpenFreeMap](https://openfreemap.org) and needs internet. Without it, the background is plain.

@@ -1,5 +1,7 @@
 import { CATALOGUE, isAttached, isBranch, isBusAttribute } from "./catalogue";
 import type { ComponentType, Item, Ref } from "./generated";
+import { openPanel } from "./opened";
+import { isOnlyProposed } from "./preview";
 import { select, useStore } from "./store";
 
 /** A component that the user has started to create. */
@@ -36,12 +38,15 @@ export function suggestName({ type, values }: Draft, taken: Set<string>): string
 }
 
 const setDraft = (draft: Draft | null) => useStore.setState({ draft });
+/** Where the user fills in a draft. */
+const INSPECTOR = "inspector";
 
 /** Start a new component, at the selected buses if there are any. */
 export function startDraft(type: ComponentType, buses?: string[]) {
   const { selection } = useStore.getState().session!;
   const chosen = buses ?? selection.filter((ref) => ref.type === "Bus").map((ref) => ref.name);
   setDraft(chosen.reduce(withBus, { type, values: {} }));
+  openPanel(INSPECTOR);
 }
 
 export function editDraft(values: Draft["values"]) {
@@ -57,9 +62,12 @@ export const endDraft = () => setDraft(null);
  */
 export function pick(items: Ref[], add: boolean, bus?: Ref) {
   const { draft } = useStore.getState();
-  if (!draft || !(needsBuses(draft.type) || draft.type === "Bus")) return select(items, add);
-  const found = bus ?? items.find((item) => item.type === "Bus");
-  if (found) setDraft(withBus(draft, found.name));
+  // What the agent only proposes is not there yet.
+  const real = items.filter((item) => !isOnlyProposed(item));
+  if (real.length < items.length && real.length === 0) return;
+  if (!draft || !(needsBuses(draft.type) || draft.type === "Bus")) return select(real, add);
+  const found = bus ?? real.find((item) => item.type === "Bus");
+  if (found && !isOnlyProposed(found)) setDraft(withBus(draft, found.name));
 }
 
 /** The buses that a draft connects so far, to show them in the views. */
