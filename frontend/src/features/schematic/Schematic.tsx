@@ -2,179 +2,307 @@ import {
   Background,
   Controls,
   Handle,
+  MarkerType,
   Position,
   ReactFlow,
+  ReactFlowProvider,
+  useReactFlow,
+  useViewportStore,
   type Edge,
   type Node,
   type NodeProps,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import ELK from "elkjs/lib/elk.bundled.js";
-import { useEffect, useMemo, useState } from "react";
-import { ACCENT, css, loadingColor } from "../../core/colors";
-import { isBranch } from "../../core/catalogue";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import {
+  CATALOGUE,
+  connections,
+  grouped,
+  isAttached,
+  isBranch,
+  parallel,
+  type Connection,
+} from "../../core/catalogue";
+import { ACCENT, branchColor, css } from "../../core/colors";
 import type { Item, Ref } from "../../core/generated";
 import { loadingByName, sameRef, select, useStore } from "../../core/store";
 import { TypeDot } from "../../ui/TypeDot";
+import { arrange, WIDTH, type Positions } from "./layout";
 import "./schematic.css";
 
-type BusNode = Node<{ bus: Item; assets: Item[]; selection: Ref[] }, "bus">;
-type BranchEdge = Edge<{ type: Item["type"] }>;
-type Positions = Record<string, { x: number; y: number }>;
+type BusNode = Node<{ bus: Item; assets: Item[] }, "bus">;
+type BranchEdge = Edge<{ item: Item }>;
+interface Network {
+  buses: Item[];
+  branches: Connection[];
+  assets: Map<string, Item[]>;
+}
 
-const elk = new ELK();
-const WIDTH = 190;
-const height = (assets: number) => 34 + assets * 26;
+/** Below this zoom, text is too small to read and buses are plain blocks. */
+const FAR = 0.3;
+const MOST_ASSETS = 8;
+/** Where branches meet a bus, from its middle. Parallel branches use one each. */
+const PORTS = [0, -26, 26, -52, 52, -78, 78];
+const shown = (assets: Item[]) => grouped(assets, MOST_ASSETS);
+const height = (assets: Item[] = []) => 34 + shown(assets).length * 26;
 
-function BusCard({ data: { bus, assets, selection } }: NodeProps<BusNode>) {
-  const selected = (ref: Ref) => selection.some((other) => sameRef(other, ref));
+function BusCard({ data: { bus, assets } }: NodeProps<BusNode>) {
+  const far = useViewportStore((s) => s.transform[2] < FAR);
+  // A plain text, so that only the cards with a change are drawn again.
+  const chosen = useStore((s) =>
+    s
+      .session!.selection.filter((ref) => [bus, ...assets].some((item) => sameRef(item, ref)))
+      .map((ref) => `${ref.type}/${ref.name}`)
+      .join("\n"),
+  ).split("\n");
+  const selected = (items: Ref[]) =>
+    items.some((item) => chosen.includes(`${item.type}/${item.name}`));
+  const size = { width: WIDTH, height: height(assets) };
+
   return (
-    <div className="bus-card" style={{ width: WIDTH }}>
-      <Handle type="target" position={Position.Top} />
-      <div className="busbar" data-selected={selected(bus)}>
-        {bus.name}
-      </div>
-      {assets.map((asset) => (
-        <button
-          key={asset.type + asset.name}
-          className="asset nodrag"
-          data-selected={selected(asset)}
-          onClick={(e) => {
-            e.stopPropagation();
-            select(asset, e.ctrlKey || e.metaKey);
-          }}
-        >
-          <TypeDot type={asset.type} symbol /> {asset.name}
-        </button>
+    <div className="bus-card" style={size} data-selected={far && chosen[0] !== ""}>
+      {PORTS.map((shift, port) => (
+        <Handle
+          key={shift}
+          id={`in${port}`}
+          type="target"
+          position={Position.Top}
+          style={{ left: WIDTH / 2 + shift }}
+        />
       ))}
-      <Handle type="source" position={Position.Bottom} />
+      {far ? (
+        <div className="far-name">{bus.name}</div>
+      ) : (
+        <>
+          <div className="busbar" data-selected={selected([bus])}>
+            {bus.name}
+          </div>
+          {shown(assets).map(({ type, items }) => (
+            <button
+              key={type + items[0]!.name}
+              className="asset nodrag"
+              data-selected={selected(items)}
+              onClick={(e) => {
+                e.stopPropagation();
+                select(items, e.ctrlKey || e.metaKey);
+              }}
+            >
+              <TypeDot type={type} symbol />{" "}
+              {items.length > 1
+                ? `${items.length} ${CATALOGUE[type].plural.replaceAll("_", " ")}`
+                : items[0]!.name}
+            </button>
+          ))}
+        </>
+      )}
+      {PORTS.map((shift, port) => (
+        <Handle
+          key={shift}
+          id={`out${port}`}
+          type="source"
+          position={Position.Bottom}
+          style={{ left: WIDTH / 2 + shift }}
+        />
+      ))}
     </div>
   );
 }
 
 const nodeTypes = { bus: BusCard };
 
-async function arrange(buses: Item[], lines: Item[], assets: Map<string, Item[]>) {
-  const graph = await elk.layout({
-    id: "root",
-    layoutOptions: {
-      "elk.algorithm": "layered",
-      "elk.direction": "DOWN",
-      "elk.spacing.nodeNode": "50",
-      "elk.layered.spacing.nodeNodeBetweenLayers": "70",
-    },
-    children: buses.map(({ name }) => ({
-      id: name,
-      width: WIDTH,
-      height: height(assets.get(name)?.length ?? 0),
-    })),
-    edges: lines.map(({ name, values }) => ({
-      id: name,
-      sources: [String(values.bus0)],
-      targets: [String(values.bus1)],
-    })),
-  });
-  return Object.fromEntries(
-    (graph.children ?? []).map((n) => [n.id, { x: n.x ?? 0, y: n.y ?? 0 }]),
-  );
+function toNodes(
+  { buses, assets }: Network,
+  positions: Positions,
+  placed: Positions = {},
+): BusNode[] {
+  return buses
+    .filter((bus) => positions[bus.name])
+    .map((bus) => {
+      const own = assets.get(bus.name) ?? [];
+      const [middle, bottom] = [WIDTH / 2, height(own)];
+      return {
+        id: bus.name,
+        type: "bus",
+        position: placed[bus.name] ?? positions[bus.name]!,
+        data: { bus, assets: own },
+        // With these, buses and branches can be drawn before the page has measured them.
+        width: WIDTH,
+        height: bottom,
+        measured: { width: WIDTH, height: bottom },
+        handles: PORTS.flatMap((shift, port) => {
+          const place = { x: middle + shift, width: 1, height: 1 };
+          return [
+            { ...place, id: `in${port}`, type: "target" as const, position: Position.Top, y: 0 },
+            {
+              ...place,
+              id: `out${port}`,
+              type: "source" as const,
+              position: Position.Bottom,
+              y: bottom,
+            },
+          ];
+        }),
+      };
+    });
 }
 
 export default function Schematic() {
   const items = useStore((s) => s.items);
-  const results = useStore((s) => s.results);
-  const selection = useStore((s) => s.session!.selection);
-  const [positions, setPositions] = useState<Positions>({});
-  const [nodes, setNodes] = useState<BusNode[]>([]);
+  const itemsOf = useStore((s) => s.itemsOf);
+  const [layout, setLayout] = useState<{ of: number | null; positions: Positions }>();
 
-  const { buses, lines, assets } = useMemo(() => {
-    const byBus = new Map<string, Item[]>();
-    for (const item of items) {
-      const bus = item.values.bus;
-      if (typeof bus === "string") byBus.set(bus, [...(byBus.get(bus) ?? []), item]);
-    }
-    return {
+  const network = useMemo<Network>(
+    () => ({
       buses: items.filter((i) => i.type === "Bus"),
-      lines: items.filter((i) => isBranch(i.type)),
-      assets: byBus,
-    };
-  }, [items]);
+      branches: items.filter((i) => isBranch(i.type)).flatMap(connections),
+      assets: Map.groupBy(
+        items.filter((i) => isAttached(i.type)),
+        (item) => String(item.values.bus),
+      ),
+    }),
+    [items],
+  );
 
+  const { buses, branches, assets } = network;
   const topology = JSON.stringify([
-    buses.map((b) => [b.name, assets.get(b.name)?.length]),
-    lines.map((l) => [l.name, l.values.bus0, l.values.bus1]),
+    itemsOf,
+    buses.map((bus) => [bus.name, height(assets.get(bus.name)), bus.values.x, bus.values.y]),
+    branches.map(({ id, from, to }) => [id, from, to]),
   ]);
   useEffect(() => {
     let current = true;
-    void arrange(buses, lines, assets).then((next) => current && setPositions(next));
+    void arrange(buses, branches, (bus) => height(assets.get(bus.name))).then(
+      (positions) => current && setLayout({ of: itemsOf, positions }),
+    );
     return () => {
       current = false;
     };
   }, [topology]);
 
-  useEffect(() => {
-    setNodes((old) => {
-      const known = new Map(old.map((node) => [node.id, node]));
-      return buses
-        .filter((bus) => positions[bus.name])
-        .map((bus) => ({
-          ...known.get(bus.name),
-          id: bus.name,
-          type: "bus",
-          position: positions[bus.name]!,
-          data: { bus, assets: assets.get(bus.name) ?? [], selection },
-        }));
-    });
-  }, [buses, assets, positions]);
+  const isEmpty = !layout || Object.keys(layout.positions).length === 0;
+  return (
+    <section className="view" aria-label="Schematic">
+      {/* The key makes another network start with a view of all its buses. */}
+      <ReactFlowProvider key={`${layout?.of} ${isEmpty}`}>
+        <Canvas network={network} positions={layout?.positions ?? {}} />
+      </ReactFlowProvider>
+    </section>
+  );
+}
 
-  useEffect(() => {
-    setNodes((old) => old.map((node) => ({ ...node, data: { ...node.data, selection } })));
-  }, [selection]);
+function Canvas({ network, positions }: { network: Network; positions: Positions }) {
+  const results = useStore((s) => s.results);
+  const selection = useStore((s) => s.session!.selection);
+  // Branches keep their width on the screen when far away. In steps, to draw them rarely.
+  const scale = useViewportStore(({ transform: [, , zoom] }) =>
+    zoom < FAR ? 2 ** Math.round(Math.log2(zoom)) : 1,
+  );
+  const far = scale < 1;
+  /** Where the user has put buses. */
+  const placed = useRef<Positions>({});
+  const [nodes, setNodes] = useState(() => toNodes(network, positions));
+
+  useEffect(
+    () => setNodes(toNodes(network, positions, placed.current)),
+    [network, positions],
+  );
 
   const edges = useMemo<BranchEdge[]>(() => {
     const loading = loadingByName(results);
-    return lines.map((line) => {
-      const selected = selection.some((ref) => sameRef(ref, line));
+    const chosen = new Set(selection.map((ref) => `${ref.type}/${ref.name}`));
+    const siblings = parallel(network.branches);
+    return network.branches.map((branch) => {
+      const { id, item, from, to } = branch;
+      const port = siblings(branch).indexOf(branch) % PORTS.length;
+      const color = css(branchColor(item.type, loading.get(item.name)));
+      const selected = chosen.has(`${item.type}/${item.name}`);
+      // Branches leave a bus at the bottom, so the upper bus comes first.
+      const upwards = (positions[from]?.y ?? 0) > (positions[to]?.y ?? 0);
+      const arrow =
+        CATALOGUE[item.type].capacity === "p_nom" && !far
+          ? { [upwards ? "markerStart" : "markerEnd"]: { type: MarkerType.ArrowClosed, color } }
+          : {};
       return {
-        id: line.name,
-        source: String(line.values.bus0),
-        target: String(line.values.bus1),
-        data: { type: line.type },
-        ariaLabel: `${line.type} ${line.name}`,
-        interactionWidth: 16,
+        id,
+        source: upwards ? to : from,
+        target: upwards ? from : to,
+        sourceHandle: `out${port}`,
+        targetHandle: `in${port}`,
+        data: { item },
+        ariaLabel: `${item.type} ${item.name}`,
+        interactionWidth: 16 / scale,
+        ...arrow,
         style: {
-          stroke: css(loadingColor(loading.get(line.name))),
-          filter: selected ? `drop-shadow(0 0 3px ${css(ACCENT)})` : undefined,
-          strokeWidth: selected ? 5 : 3,
+          stroke: color,
+          filter: selected && !far ? `drop-shadow(0 0 3px ${css(ACCENT)})` : undefined,
+          strokeWidth: (selected ? 5 : far ? 1.5 : 3) / scale,
+          ...(selected && far ? { stroke: css(ACCENT) } : {}),
         },
       };
     });
-  }, [lines, results, selection]);
+  }, [network, positions, results, selection, far, scale]);
 
+  const moved = useRef(false);
   return (
-    <section className="view" aria-label="Schematic">
-      <ReactFlow
-        key={Object.keys(positions).length > 0 ? "ready" : "empty"}
-        nodes={nodes}
-        edges={edges}
-        nodeTypes={nodeTypes}
-        onNodesChange={(changes) => setNodes((old) => changes.applyTo(old))}
-        onNodeClick={(e, node) =>
-          select({ type: "Bus", name: node.id }, e.ctrlKey || e.metaKey)
-        }
-        onEdgeClick={(e, edge) =>
-          select({ type: edge.data!.type, name: edge.id }, e.ctrlKey || e.metaKey)
-        }
-        onPaneClick={() => select(null)}
-        nodesConnectable={false}
-        deleteKeyCode={null}
-        multiSelectionKeyCode={null}
-        selectionKeyCode={null}
-        fitView
-        minZoom={0.05}
-      >
-        <Background />
-        <Controls showInteractive={false} />
-      </ReactFlow>
-    </section>
+    <ReactFlow
+      nodes={nodes}
+      edges={edges}
+      nodeTypes={nodeTypes}
+      onNodesChange={(changes) => setNodes((old) => changes.applyTo(old))}
+      onNodeDragStop={(_, node) => {
+        placed.current[node.id] = node.position;
+      }}
+      onNodeClick={(e, node) => select([node.data.bus], e.ctrlKey || e.metaKey)}
+      onEdgeClick={(e, edge) => select([edge.data!.item], e.ctrlKey || e.metaKey)}
+      onPaneClick={() => select([])}
+      onMoveStart={(event) => {
+        if (event) moved.current = true;
+      }}
+      nodesConnectable={false}
+      deleteKeyCode={null}
+      multiSelectionKeyCode={null}
+      selectionKeyCode={null}
+      onlyRenderVisibleElements
+      fitView
+      minZoom={0.01}
+    >
+      <Background />
+      <Controls showInteractive={false} />
+      <KeepFitted moved={moved} />
+      <FollowSelection network={network} />
+    </ReactFlow>
   );
+}
+
+/** Show the whole network in a panel of another size, unless the user has moved it. */
+function KeepFitted({ moved }: { moved: RefObject<boolean> }) {
+  const area = useViewportStore((s) => `${s.width} ${s.height}`);
+  const { fitView } = useReactFlow();
+  useEffect(() => {
+    if (!moved.current) void fitView();
+  }, [area]);
+  return null;
+}
+
+/** Bring a component into view that was selected elsewhere. */
+function FollowSelection({ network }: { network: Network }) {
+  const selection = useStore((s) => s.session!.selection);
+  const { getNode, getViewport, setCenter } = useReactFlow<BusNode>();
+  const area = useViewportStore((s) => `${s.width} ${s.height}`);
+  const only = selection.length === 1 ? selection[0]! : null;
+
+  useEffect(() => {
+    if (!only) return;
+    const branch = network.branches.find(({ item }) => sameRef(item, only));
+    const owner = [...network.assets].find(([, own]) => own.some((item) => sameRef(item, only)));
+    const node = getNode(branch?.from ?? owner?.[0] ?? (only.type === "Bus" ? only.name : ""));
+    if (!node) return;
+    const { x, y, zoom } = getViewport();
+    const [width, height] = area.split(" ").map(Number) as [number, number];
+    const center = { x: node.position.x + WIDTH / 2, y: node.position.y + 20 };
+    const at = { x: center.x * zoom + x, y: center.y * zoom + y };
+    if (at.x < 0 || at.y < 0 || at.x > width || at.y > height)
+      void setCenter(center.x, center.y, { zoom, duration: 300 });
+  }, [only?.type, only?.name]);
+  return null;
 }

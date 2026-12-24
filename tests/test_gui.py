@@ -5,6 +5,7 @@ from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
+import pypsa
 import pytest
 from playwright.sync_api import Page, expect, sync_playwright
 
@@ -130,6 +131,68 @@ def test_click_on_the_map_selects(server: Any, page: Page) -> None:
     page.wait_for_timeout(500)
     area.locator(".map").click()
     expect(bus).to_have_attribute("aria-pressed", "true")
+
+
+def large_network() -> pypsa.Network:
+    n = pypsa.Network(name="Grid of 400")
+    buses = [f"bus {i}" for i in range(400)]
+    n.add("Bus", buses, x=[i % 20 for i in range(400)], y=[i // 20 for i in range(400)])
+    n.add("Line", buses[1:], suffix=" line", bus0=buses[:-1], bus1=buses[1:], x=1)
+    for i in range(10):
+        n.add("Generator", f"wind {i}", bus="bus 7", p_nom=1)
+    n.add("Link", ["up", "down"], bus0=["bus 7", "bus 9"], bus1=["bus 9", "bus 7"])
+    return n
+
+
+def test_a_large_network_fits_into_the_views(server: Any, page: Page) -> None:
+    server.session.workspace.mkdir(exist_ok=True)
+    large_network().export_to_netcdf(server.session.workspace / "large.nc")
+    in_thread(use_tool, server, "load_network", path="large.nc")
+    expect(page.get_by_role("banner")).to_contain_text("Grid of 400")
+    # All buses are in view, so all are drawn.
+    expect(schematic(page).locator(".bus-card")).to_have_count(400)
+
+    components = explorer(page)
+    expect(components.get_by_role("button", name="bus 0", exact=True)).to_be_hidden()
+    components.get_by_role("searchbox").fill("bus 39")
+    components.get_by_role("button", name="bus 399", exact=True).click()
+    expect(page.get_by_role("heading", name="Bus bus 399")).to_be_visible()
+    expect(schematic(page).locator('.bus-card[data-selected="true"]')).to_have_text(
+        "bus 399"
+    )
+
+
+def test_a_crowded_bus_groups_its_components(server: Any, page: Page) -> None:
+    in_thread(use_tool, server, "new_network")
+    n = large_network()
+    n.remove("Bus", n.buses.index.difference(["bus 7", "bus 9"]))
+    n.remove("Line", n.lines.index)
+    n.export_to_netcdf(server.session.workspace / "small.nc")
+    in_thread(use_tool, server, "load_network", path="small.nc")
+    schematic(page).get_by_role("button", name="10 generators").click()
+    form = page.get_by_role("complementary", name="Inspector")
+    expect(form.get_by_role("heading", name="10 selected")).to_be_visible()
+    form.get_by_role("button", name="wind 3").click()
+    expect(form.get_by_role("heading", name="Generator wind 3")).to_be_visible()
+
+    # Both links can be reached, although they connect the same buses.
+    for name in ["up", "down"]:
+        branch = schematic(page).get_by_role("group", name=f"Link {name}")
+        box = branch.locator(".react-flow__edge-path").bounding_box()
+        middle = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+        page.mouse.click(*middle)
+        expect(form.get_by_role("heading", name=f"Link {name}")).to_be_visible()
+
+
+def test_buses_in_metres_do_not_break_the_map(server: Any, page: Page) -> None:
+    in_thread(use_tool, server, "new_network")
+    metres = {"type": "Bus", "name": "Far", "values": {"x": 500100, "y": 5.9e6}}
+    in_thread(use_tool, server, "create_components", components=[metres])
+    area = page.get_by_role("region", name="Map").first
+    expect(area).to_contain_text("no coordinates in degrees")
+    explorer(page).get_by_role("button", name="Far").click()
+    expect(page.get_by_role("heading", name="Bus Far")).to_be_visible()
+    expect(area.locator("canvas").first).to_be_visible()
 
 
 def test_optimize_and_show_results(page: Page) -> None:

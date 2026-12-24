@@ -1,36 +1,37 @@
-"""Turn a solved network into tables and time series."""
+"""Turn a solved network into tables and time series.
 
-from typing import TypedDict
+The catalogue says what the table of a type measures, such as a loading or an energy.
+"""
+
+from typing import Literal, TypedDict
 
 import pandas as pd
 import pypsa
 
-from pypsa_gui.core.catalogue import CATALOGUE, ComponentType
-from pypsa_gui.core.grid import Amount, Json, components, require, to_json
+from pypsa_gui.core.catalogue import CATALOGUE, ComponentType, Measure
+from pypsa_gui.core.grid import (
+    Amount,
+    Json,
+    bus_attributes,
+    components,
+    require,
+    to_json,
+)
+
+Kind = Literal["text", "amount", "price", "share"]
 
 
-class GeneratorRow(TypedDict):
-    name: str
-    bus: str
-    energy_mwh: Amount
-    capacity_mw: Amount
+class Column(TypedDict):
+    key: str
+    label: str
+    unit: str
+    kind: Kind
 
 
-class LineRow(TypedDict):
-    name: str
-    max_loading: float | None
-    capacity_mva: Amount
-
-
-class StoreRow(TypedDict):
-    name: str
-    max_energy_mwh: Amount
-    capacity_mwh: Amount
-
-
-class BusRow(TypedDict):
-    name: str
-    mean_price: Amount
+class Table(TypedDict):
+    type: ComponentType
+    columns: list[Column]
+    rows: list[dict[str, str | Amount]]
 
 
 class Series(TypedDict):
@@ -44,10 +45,7 @@ class Head(TypedDict):
 
 
 class ResultTables(Head):
-    generators: list[GeneratorRow]
-    lines: list[LineRow]
-    stores: list[StoreRow]
-    buses: list[BusRow]
+    tables: list[Table]
 
 
 class ResultSeries(Head):
@@ -55,54 +53,90 @@ class ResultSeries(Head):
     series: dict[str, Series]
 
 
+LABELS: dict[Measure, tuple[str, str, Kind]] = {
+    "price": ("Mean price", "per MWh", "price"),
+    "loading": ("Highest loading", "", "share"),
+    "level": ("Highest energy", "MWh", "amount"),
+    "energy": ("Energy", "MWh", "amount"),
+}
+
+
+def output(n: pypsa.Network, type_: ComponentType, attr: str) -> pd.DataFrame:
+    """An output of all components over time.
+
+    PyPSA leaves out series that are zero throughout when it writes a file.
+    """
+    c = components(n, type_)
+    return c.dynamic[attr].reindex(columns=c.static.index, fill_value=0.0)
+
+
+def output_names(n: pypsa.Network, type_: ComponentType, name: str) -> list[str]:
+    """The outputs of the catalogue, and one for each further bus of a link."""
+    c = components(n, type_)
+    ports = [
+        f"p{attr[3:]}"
+        for attr in bus_attributes(n, type_)
+        if attr[3:] not in {"", "0", "1"} and c.static.at[name, attr]
+    ]
+    known = [*CATALOGUE[type_].result_series, *sorted(ports)]
+    return [attr for attr in known if attr in c.dynamic]
+
+
 def result_series(n: pypsa.Network, type_: ComponentType, name: str) -> Json:
     require(n, type_, name)
     c = components(n, type_)
     units = c.defaults.unit
     return {
-        "snapshots": [to_json(s) for s in n.snapshots],
+        "snapshots": [str(to_json(s)) for s in n.snapshots],
         "series": {
             attr: {
-                "unit": units[attr],
-                "values": [to_json(v) for v in c.dynamic[attr][name]],
+                "unit": None if pd.isna(units[attr]) else units[attr],
+                "values": [to_json(v) for v in output(n, type_, attr)[name]],
             }
-            for attr in CATALOGUE[type_].result_series
-            if name in c.dynamic[attr].columns
+            for attr in output_names(n, type_, name)
         },
     }
 
 
-def result_tables(n: pypsa.Network, limit: int) -> Json:
-    hours = n.snapshot_weightings.generators
-    capacity = n.lines.s_nom_opt.where(n.lines.s_nom_opt > 0)
-    generators = pd.DataFrame(
-        {
-            "bus": n.generators.bus,
-            "energy_mwh": n.generators_t.p.mul(hours, axis=0).sum(),
-            "capacity_mw": n.generators.p_nom_opt,
-        }
-    )
-    lines = pd.DataFrame(
-        {
-            "max_loading": n.lines_t.p0.abs().max() / capacity,
-            "capacity_mva": n.lines.s_nom_opt,
-        }
-    )
-    stores = pd.DataFrame(
-        {"max_energy_mwh": n.stores_t.e.max(), "capacity_mwh": n.stores.e_nom_opt}
-    )
-    buses = pd.DataFrame({"mean_price": n.buses_t.marginal_price.mean()})
-    tables = {
-        "generators": generators.sort_values("energy_mwh", ascending=False),
-        "lines": lines.sort_values("max_loading", ascending=False),
-        "stores": stores,
-        "buses": buses.sort_values("mean_price", ascending=False),
-    }
-    return {key: rows(table.head(limit)) for key, table in tables.items()}
+def result_tables(n: pypsa.Network, limit: int) -> list[Table]:
+    """One table for each type that has results, at most `limit` rows each."""
+    tables = (result_table(n, type_, limit) for type_ in CATALOGUE)
+    return [table for table in tables if table is not None]
 
 
-def rows(table: pd.DataFrame) -> list[Json]:
-    return [
-        {"name": name, **{str(k): to_json(v) for k, v in row.items()}}
-        for name, row in table.iterrows()
-    ]
+def result_table(n: pypsa.Network, type_: ComponentType, limit: int) -> Table | None:
+    c = components(n, type_)
+    info = CATALOGUE[type_]
+    if c.static.empty or info.measure is None:
+        return None
+    measure, attr = info.measure
+    series = output(n, type_, attr)
+    capacity = c.static[f"{info.capacity}_opt"] if info.capacity else None
+
+    if measure == "price":
+        key, values = "mean_price", series.mean()
+    elif measure == "loading":
+        assert capacity is not None
+        key, values = "max_loading", series.abs().max() / capacity.where(capacity > 0)
+    elif measure == "level":
+        key, values = "max_energy", series.max()
+    else:
+        hours = n.snapshot_weightings.generators
+        key, values = "energy", series.mul(hours, axis=0).sum()
+
+    label, unit, kind = LABELS[measure]
+    columns: list[Column] = [{"key": key, "label": label, "unit": unit, "kind": kind}]
+    table = pd.DataFrame({key: values}, index=c.static.index)
+    if info.capacity:
+        unit = c.defaults.unit[info.capacity]
+        columns.append(
+            {"key": "capacity", "label": "Capacity", "unit": unit, "kind": "amount"}
+        )
+        table["capacity"] = capacity
+    table = table.sort_values(key, ascending=False).head(limit)
+    if "bus" in info.main_attributes:
+        columns.insert(0, {"key": "bus", "label": "Bus", "unit": "", "kind": "text"})
+        table.insert(0, "bus", c.static.bus)
+    records = table.reset_index(names="name").to_dict("records")
+    rows = [{str(k): to_json(v) for k, v in row.items()} for row in records]
+    return {"type": type_, "columns": columns, "rows": rows}

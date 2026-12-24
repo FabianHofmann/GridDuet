@@ -1,0 +1,135 @@
+/** Decides what fits on the map at a zoom level. All sizes are in pixels. */
+
+export interface Place {
+  name: string;
+  /** Position in the world, from 0 to 1. */
+  x: number;
+  y: number;
+  /** Buses at the same place get rank 0, 1, 2 and so on. */
+  rank: number;
+  labelWidth: number;
+  badgesWidth: number;
+}
+
+export interface Visible {
+  /** How far each visible label is below its bus. */
+  labels: Map<string, number>;
+  badges: Set<string>;
+}
+
+const LINE_HEIGHT = 20;
+const CELL = 64;
+
+type Box = [left: number, top: number, right: number, bottom: number];
+
+const RADIUS = { least: 2.5, most: 8 };
+
+/** Size of the world at a zoom level of the map. */
+export const worldSize = (zoom: number) => 512 * 2 ** zoom;
+
+/** Mercator projection. */
+export function project(longitude: number, latitude: number): { x: number; y: number } {
+  const limited = Math.min(85, Math.max(-85, latitude));
+  const angle = Math.PI / 4 + (limited * Math.PI) / 360;
+  return {
+    x: (longitude + 180) / 360,
+    y: (1 - Math.log(Math.tan(angle)) / Math.PI) / 2,
+  };
+}
+
+/** The usual distance from a bus to the next one, measured for some of them. */
+export function usualDistance(places: Place[]): number {
+  const step = Math.ceil(places.length / 200);
+  const distances = places
+    .filter((_, index) => index % step === 0)
+    .map((from) =>
+      places.reduce((closest, to) => {
+        const distance = Math.hypot(to.x - from.x, to.y - from.y);
+        return distance > 0 ? Math.min(closest, distance) : closest;
+      }, Infinity),
+    )
+    .sort((a, b) => a - b);
+  return distances[Math.floor(distances.length / 2)] ?? Infinity;
+}
+
+/** Buses are smaller where they are close together. */
+export const dotRadius = (distance: number, zoom: number) =>
+  Math.min(RADIUS.most, Math.max(RADIUS.least, distance * worldSize(zoom) * 0.2));
+
+/** Radius of a bus, with a ring for each other bus at the same place. */
+export const ringRadius = (radius: number, rank: number) => radius + rank * (2 + radius / 4);
+
+/** Where labels can go, relative to the bus: above, or else below. */
+const labelOffsets = (radius: number, rank: number) => {
+  const distance = radius + 12 + rank * LINE_HEIGHT;
+  return [-distance, distance];
+};
+/** Where the badges start. */
+export const badgeOffset = (radius: number, rank: number): [number, number] => [
+  radius + 5,
+  rank * LINE_HEIGHT,
+];
+
+/**
+ * Show the label and the badges of a bus only where they cover nothing else.
+ * The first places win.
+ */
+export function declutter(places: Place[], zoom: number, radius: number): Visible {
+  const scale = worldSize(zoom);
+  const taken = new Map<string, Box[]>();
+  const cells = ([left, top, right, bottom]: Box) => {
+    const keys: string[] = [];
+    for (let x = Math.floor(left / CELL); x <= Math.floor(right / CELL); x++)
+      for (let y = Math.floor(top / CELL); y <= Math.floor(bottom / CELL); y++)
+        keys.push(`${x},${y}`);
+    return keys;
+  };
+  const take = (box: Box) => {
+    for (const key of cells(box)) {
+      const boxes = taken.get(key);
+      if (boxes) boxes.push(box);
+      else taken.set(key, [box]);
+    }
+  };
+  const isFree = (box: Box) =>
+    cells(box).every((key) =>
+      (taken.get(key) ?? []).every(
+        (other) =>
+          box[2] <= other[0] || other[2] <= box[0] || box[3] <= other[1] || other[3] <= box[1],
+      ),
+    );
+
+  for (const place of places) {
+    const [x, y] = [place.x * scale, place.y * scale];
+    take([x - radius, y - radius, x + radius, y + radius]);
+  }
+
+  const visible: Visible = { labels: new Map(), badges: new Set() };
+  const half = LINE_HEIGHT / 2 - 1;
+  const isPlaced = (box: Box) => {
+    const free = isFree(box);
+    if (free) take(box);
+    return free;
+  };
+  for (const { name, x, y, rank, labelWidth, badgesWidth } of places) {
+    const [left, top] = [x * scale, y * scale];
+    const offset = labelOffsets(radius, rank).find((below) =>
+      isPlaced([
+        left - labelWidth / 2,
+        top + below - half,
+        left + labelWidth / 2,
+        top + below + half,
+      ]),
+    );
+    if (offset !== undefined) visible.labels.set(name, offset);
+    const [right, down] = badgeOffset(radius, rank);
+    const badges: Box = [
+      left + right,
+      top + down - half,
+      left + right + badgesWidth,
+      top + down + half,
+    ];
+    if (badgesWidth > 0 && isPlaced(badges)) visible.badges.add(name);
+  }
+  return visible;
+}

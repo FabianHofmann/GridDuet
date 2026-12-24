@@ -6,7 +6,7 @@ export function Legend() {
   if (!results) return null;
   return (
     <span className="legend">
-      Highest line loading: 0 % <i className="ramp" /> 100 %
+      Highest loading: 0 % <i className="ramp" /> 100 %
       {results.outdated && " (outdated)"}
     </span>
   );

@@ -53,16 +53,20 @@ def get_components(
 
     Attributes at their default value are left out; see describe_type.
     """
-    types = [type] if type else list(CATALOGUE)
-    found = [
-        (t, name)
-        for t in types
-        for name in grid.components(s.network, t).static.index
-        if names is None or name in names
-    ]
-    page = found[offset : offset + limit]
-    items = [grid.read(s.network, t, name, include_series) for t, name in page]
-    return {"total": len(found), "items": items}
+    wanted = None if names is None else set(names)
+    total = 0
+    items: list[Item] = []
+    for t in [type] if type else CATALOGUE:
+        found = [
+            name
+            for name in grid.components(s.network, t).static.index
+            if wanted is None or name in wanted
+        ]
+        start = max(0, offset - total)
+        page = found[start : start + limit - len(items)]
+        items += grid.read(s.network, t, page, include_series)
+        total += len(found)
+    return {"total": total, "items": items}
 
 
 @action(
@@ -75,7 +79,9 @@ def create_components(
     """Create components. All are created, or none if one is invalid.
 
     List buses before the components that use them. Buses use `x` for longitude and
-    `y` for latitude.
+    `y` for latitude. A link or process can connect more buses with `bus2`, `bus3` and
+    so on, each with its own `efficiency2` or `rate2`. Prefer a Store with `max_hours`
+    to a StorageUnit, which PyPSA is going to remove.
     """
     for c in components:
         grid.create(s.network, c.type, c.name, c.values)
@@ -116,6 +122,10 @@ def confirm_delete(s: Session, components: list[Ref]) -> str:
     if extra:
         attached = ", ".join(f"{t} '{name}'" for t, name in extra)
         text += f" This also deletes what is attached: {attached}."
+    carriers = [c.name for c in components if c.type == "Carrier"]
+    users = grid.count_users(s.network, carriers) if carriers else 0
+    if users:
+        text += f" {users} components still use it, and would lose its emissions."
     return text
 
 

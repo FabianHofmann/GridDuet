@@ -9,3 +9,6 @@
 .react-flow__controls { border-radius: var(--radius-small); overflow: hidden; box-shadow: var(--shadow); }
 .react-flow__controls-button { padding: 4px; border-radius: 0; border: 0; }
 .react-flow__attribution { background: none; }
+.bus-card[data-selected="true"] { border-color: var(--accent); background: var(--accent); }
+.far-name { height: 100%; display: grid; place-items: center; overflow: hidden; background: var(--ink); color: #fff; font-size: 34px; font-weight: 650; white-space: nowrap; }
+.bus-card[data-selected="true"] .far-name { background: var(--accent); }

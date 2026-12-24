@@ -1,14 +1,13 @@
 import { MousePointerClick } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { callAction } from "../../core/api";
-import { act, loadSchema, showError, useStore } from "../../core/store";
-import { CATALOGUE, isBranch } from "../../core/catalogue";
+import { act, loadSchema, select, showError, useStore } from "../../core/store";
+import { CATALOGUE, isAttached, isBranch, isBusAttribute } from "../../core/catalogue";
 import type { Attribute, ComponentType, Item, Ref } from "../../core/generated";
+import { TypeDot } from "../../ui/TypeDot";
 import "./editing.css";
 
 type Value = Attribute["default"];
-
-const BUS_ATTRIBUTES = ["bus", "bus0", "bus1"];
 
 export function Inspector() {
   const draft = useStore((s) => s.draft);
@@ -27,10 +26,12 @@ export function Inspector() {
       ) : (
         <>
           <h2>{selection.length} selected</h2>
-          <ul>
+          <ul className="selected">
             {selection.map((ref) => (
               <li key={ref.type + ref.name}>
-                {ref.type} {ref.name}
+                <button title={`Select only ${ref.type} ${ref.name}`} onClick={() => select([ref])}>
+                  <TypeDot type={ref.type} symbol /> {ref.name}
+                </button>
               </li>
             ))}
           </ul>
@@ -53,13 +54,14 @@ function Editor({ type, name }: { type: ComponentType; name?: string }) {
   const schema = useStore((s) => s.schemas[type]);
   const stateId = useStore((s) => s.session!.state_id);
   const selection = useStore((s) => s.session!.selection);
-  const buses = useStore((s) => s.items).filter((i) => i.type === "Bus");
+  const items = useStore((s) => s.items);
+  const buses = useMemo(() => items.filter((i) => i.type === "Bus"), [items]);
   const [item, setItem] = useState<Item | null>(null);
   const [edits, setEdits] = useState<Record<string, string | boolean>>(() =>
     name === undefined ? defaultBuses(type, selection) : {},
   );
 
-  useEffect(() => void loadSchema(type), [type]);
+  useEffect(() => void loadSchema(type), [type, stateId]);
   useEffect(() => {
     if (name === undefined) return;
     let current = true;
@@ -85,7 +87,7 @@ function Editor({ type, name }: { type: ComponentType; name?: string }) {
       attribute.default ??
       "";
     const value = edits[attribute.name] ?? stored;
-    const isBus = BUS_ATTRIBUTES.includes(attribute.name);
+    const isBus = isBusAttribute(attribute.name);
     return (
       <div className="field" key={attribute.name} title={attribute.description}>
         <label htmlFor={id}>
@@ -108,11 +110,11 @@ function Editor({ type, name }: { type: ComponentType; name?: string }) {
         ) : isBus ? (
           <select
             id={id}
-            required
+            required={attribute.required}
             value={String(value)}
             onChange={(e) => edit(attribute.name, e.target.value)}
           >
-            <option value="">Choose a bus</option>
+            <option value="">{attribute.required ? "Choose a bus" : "No bus"}</option>
             {buses.map((bus) => (
               <option key={bus.name}>{bus.name}</option>
             ))}
@@ -189,8 +191,9 @@ function Editor({ type, name }: { type: ComponentType; name?: string }) {
 
 function defaultBuses(type: ComponentType, selection: Ref[]): Record<string, string> {
   const [first, second] = selection.filter((ref) => ref.type === "Bus").map((ref) => ref.name);
-  if (type === "Bus" || !first) return {};
-  if (!isBranch(type)) return { bus: first };
+  if (!first) return {};
+  if (isAttached(type)) return { bus: first };
+  if (!isBranch(type)) return {};
   return second ? { bus0: first, bus1: second } : { bus0: first };
 }
 
