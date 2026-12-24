@@ -1,0 +1,44 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "pypsa-gui"
+version = "0.1.0"
+description = "A GUI for PyPSA that a human and an AI agent operate as equals"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "pypsa",
+    "highspy",
+    "fastapi>=0.168",
+    "fastmcp>=4.2,<5",
+    "pydantic>=2.14",
+    "uvicorn[standard]>=0.58",
+]
+
+[project.scripts]
+pypsa-gui = "pypsa_gui.cli:main"
+
+[dependency-groups]
+dev = ["pytest", "pytest-xdist", "playwright", "ruff", "mypy", "httpx", "pandas-stubs", "websockets"]
+
+[tool.uv.sources]
+pypsa = { git = "https://github.com/PyPSA/PyPSA.git", rev = "ac2161aaf6c6f3315b45cba55982a2262e6b251a" }
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/pypsa_gui"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-n 4"
+markers = ["e2e: needs the built frontend and Chromium"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "ANN", "SIM", "RUF"]
+ignore = ["ANN401"]
+
+[tool.mypy]
+packages = ["pypsa_gui"]
+mypy_path = "src"
+ignore_missing_imports = true
