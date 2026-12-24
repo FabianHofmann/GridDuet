@@ -91,7 +91,12 @@ function Editor({ type, name }: { type: ComponentType; name?: string }) {
         <label htmlFor={id}>
           {attribute.name}
           {attribute.unit && <small> {attribute.unit}</small>}
-          {attribute.time_series && <small className="series"> ∿</small>}
+          {attribute.time_series && (
+            <small className="series" role="img" aria-label="or a time series">
+              {" "}
+              ∿
+            </small>
+          )}
         </label>
         {attribute.kind === "boolean" ? (
           <input

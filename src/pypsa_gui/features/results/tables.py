@@ -6,31 +6,31 @@ import pandas as pd
 import pypsa
 
 from pypsa_gui.core.catalogue import CATALOGUE, ComponentType
-from pypsa_gui.core.grid import Json, components, require, to_json
+from pypsa_gui.core.grid import Amount, Json, components, require, to_json
 
 
 class GeneratorRow(TypedDict):
     name: str
     bus: str
-    energy_mwh: float | None
-    capacity_mw: float | None
+    energy_mwh: Amount
+    capacity_mw: Amount
 
 
 class LineRow(TypedDict):
     name: str
     max_loading: float | None
-    capacity_mva: float | None
+    capacity_mva: Amount
 
 
 class StoreRow(TypedDict):
     name: str
-    max_energy_mwh: float | None
-    capacity_mwh: float | None
+    max_energy_mwh: Amount
+    capacity_mwh: Amount
 
 
 class BusRow(TypedDict):
     name: str
-    mean_price: float | None
+    mean_price: Amount
 
 
 class Series(TypedDict):
@@ -40,7 +40,7 @@ class Series(TypedDict):
 
 class Head(TypedDict):
     outdated: bool
-    objective: float | None
+    objective: Amount
 
 
 class ResultTables(Head):

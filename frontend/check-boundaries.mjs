@@ -16,14 +16,17 @@ const MAY_USE = {
   features: ["ui", "core"],
   shell: ["shell", "ui", "core"],
 };
-const IMPORT = /(?:\bfrom|\bimport)\s*\(?\s*["'](\.[^"']*)["']/g;
+const IMPORT =
+  /(?:\bfrom|\bimport(?:\.meta\.glob(?:<[^(]*>)?)?)\s*\(?\s*(?:\/\*.*?\*\/\s*)?["'`](\.[^"'`]*)["'`]/g;
+/** The one file that finds the features. */
+const REGISTRY = join("shell", "features.ts");
 
 const problems = [];
 for (const entry of readdirSync(SRC, { recursive: true, withFileTypes: true })) {
-  if (!entry.isFile() || !/\.tsx?$/.test(entry.name)) continue;
+  if (!entry.isFile() || !/\.(tsx?|css)$/.test(entry.name)) continue;
   const file = join(entry.parentPath, entry.name);
   const [layer, feature] = relative(SRC, file).split(/[\\/]/);
-  if (layer === "main.tsx") continue;
+  if (layer === "main.tsx" || relative(SRC, file) === REGISTRY) continue;
   if (!(layer in MAY_USE)) {
     problems.push(`${relative(SRC, file)} is in no known layer`);
     continue;

@@ -15,6 +15,8 @@ pypsa.options.future.exclude_objective_constant = True
 Json = dict[str, Any]
 
 Value = str | int | float | bool | None
+Amount = float | Literal["inf", "-inf"] | None
+"""A number as `to_json` returns it: infinite as text, and None if it is not set."""
 Kind = Literal["number", "integer", "boolean", "text"]
 
 

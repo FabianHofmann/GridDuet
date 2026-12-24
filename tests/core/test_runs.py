@@ -5,7 +5,7 @@ from typing import Any
 import pytest
 
 from pypsa_gui.core.grid import ActionError
-from pypsa_gui.core.runs import StepPlan
+from pypsa_gui.core.runs import RunProcess, StepPlan
 from pypsa_gui.core.session import Session
 
 
@@ -53,3 +53,17 @@ def test_a_stopped_run_leaves_no_files(call: Any, session: Session) -> None:
     while folder.exists():
         assert time.monotonic() < deadline
         time.sleep(0.05)
+
+
+def test_unreadable_events_end_the_run(
+    call: Any, session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(self: RunProcess) -> Any:
+        raise ValueError("not JSON")
+
+    monkeypatch.setattr(RunProcess, "events", broken)
+    call("optimize")
+    call.wait_for_run()
+    assert session.run is not None
+    assert session.run.status == "failed"
+    assert "not JSON" in session.run.message

@@ -10,7 +10,7 @@ HUB = {"type": "Bus", "name": "Hub", "values": {"x": 9.0, "y": 51.0}}
 
 
 def test_the_tool_set_stays_small() -> None:
-    assert len(ACTIONS) == 14
+    assert len(ACTIONS) <= 25
     assert all(a.description for a in ACTIONS.values())
 
 

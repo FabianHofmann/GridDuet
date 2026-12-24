@@ -84,7 +84,10 @@ def terminal_command(template: str, config: Path) -> list[str]:
 
 def stop_with_stdin(server: uvicorn.Server) -> None:
     def wait() -> None:
-        sys.stdin.buffer.read()
+        # Without the buffer of sys.stdin, whose lock would block the interpreter
+        # at its end while this thread still waits.
+        while os.read(sys.stdin.fileno(), 4096):
+            pass
         server.should_exit = True
 
     threading.Thread(target=wait, daemon=True).start()

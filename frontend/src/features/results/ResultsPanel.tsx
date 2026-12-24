@@ -11,8 +11,9 @@ const TITLES: Record<string, string> = {
   e: "Stored energy",
   marginal_price: "Marginal price",
 };
-const format = (value: number | null, digits = 0) =>
-  value === null ? "–" : value.toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits });
+/** Infinite values come as the text "inf". */
+const format = (value: number | "inf" | "-inf" | null, digits = 0) =>
+  value === null ? "–" : typeof value === "string" ? value : value.toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits });
 
 type Column<T> = [string, (row: T) => string];
 

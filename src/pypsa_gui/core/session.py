@@ -14,7 +14,7 @@ import pypsa
 from pypsa_gui.core import grid
 from pypsa_gui.core.catalogue import CATALOGUE, ComponentType
 from pypsa_gui.core.example import build_example
-from pypsa_gui.core.grid import ActionError, Json
+from pypsa_gui.core.grid import ActionError, Amount, Json
 from pypsa_gui.core.runs import Actor, Event, Run, RunProcess, Step, StepPlan
 
 UNDO_STEPS = 50
@@ -68,7 +68,7 @@ class NetworkInfo(TypedDict):
 
 
 class ResultsInfo(TypedDict):
-    objective: float | None
+    objective: Amount
     outdated: bool
 
 
@@ -188,18 +188,23 @@ class Session:
             self._process = None
 
     def _follow_run(self, run: Run, process: RunProcess) -> None:
+        problem = None
         try:
-            for event in process.events():
-                with self.lock:
-                    if self.run is not run:
-                        return
-                    self._apply(event, run, process.folder)
-                self.publish()
+            try:
+                for event in process.events():
+                    with self.lock:
+                        if self.run is not run:
+                            return
+                        self._apply(event, run, process.folder)
+                    self.publish()
+            except Exception as error:
+                process.kill()
+                problem = f"{type(error).__name__}: {error}"
             with self.lock:
                 if self.run is not run:
                     return
                 self._process = None
-                self._end_run(run, process.last_output())
+                self._end_run(run, problem or process.last_output())
             self.publish()
         finally:
             process.clean_up()

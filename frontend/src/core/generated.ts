@@ -100,7 +100,7 @@ export type Attribute = {
 
 export type BusRow = {
   name: string;
-  mean_price: number | null;
+  mean_price: number | "inf" | "-inf" | null;
 };
 
 export type Component = {
@@ -124,8 +124,8 @@ export type DescribeTypeArgs = {
 export type GeneratorRow = {
   name: string;
   bus: string;
-  energy_mwh: number | null;
-  capacity_mw: number | null;
+  energy_mwh: number | "inf" | "-inf" | null;
+  capacity_mw: number | "inf" | "-inf" | null;
 };
 
 export type GetComponentsArgs = {
@@ -163,7 +163,7 @@ export type Items = {
 export type LineRow = {
   name: string;
   max_loading: number | null;
-  capacity_mva: number | null;
+  capacity_mva: number | "inf" | "-inf" | null;
 };
 
 export type ListFilesArgs = {
@@ -216,14 +216,14 @@ export type Ref = {
 
 export type ResultSeries = {
   outdated: boolean;
-  objective: number | null;
+  objective: number | "inf" | "-inf" | null;
   snapshots: Array<string>;
   series: Record<string, Series>;
 };
 
 export type ResultTables = {
   outdated: boolean;
-  objective: number | null;
+  objective: number | "inf" | "-inf" | null;
   generators: Array<GeneratorRow>;
   lines: Array<LineRow>;
   stores: Array<StoreRow>;
@@ -231,7 +231,7 @@ export type ResultTables = {
 };
 
 export type ResultsInfo = {
-  objective: number | null;
+  objective: number | "inf" | "-inf" | null;
   outdated: boolean;
 };
 
@@ -290,8 +290,8 @@ export type Step = {
 
 export type StoreRow = {
   name: string;
-  max_energy_mwh: number | null;
-  capacity_mwh: number | null;
+  max_energy_mwh: number | "inf" | "-inf" | null;
+  capacity_mwh: number | "inf" | "-inf" | null;
 };
 
 export type UndoArgs = {
