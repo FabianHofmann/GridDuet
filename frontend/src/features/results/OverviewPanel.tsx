@@ -1,7 +1,11 @@
-import type { Statistics } from "../../core/generated";
+import { useState } from "react";
+import type { ComponentType, Statistics } from "../../core/generated";
+import { useKept } from "../../core/kept";
+import { useRequest } from "../../core/opened";
 import { select, useStore } from "../../core/store";
 import { format, formatShort, readable } from "../../ui/scale";
-import { NoResults, useResult } from "./useResult";
+import { ComponentTables } from "./ComponentTables";
+import { useResult } from "./useResult";
 import "./results.css";
 
 type Row = Statistics["carriers"][number];
@@ -16,15 +20,21 @@ const members = ({ type, carrier }: Row) =>
     .items.filter((item) => item.type === type && (item.values.carrier ?? "") === carrier);
 
 export default function OverviewPanel() {
-  const results = useStore((s) => s.results);
   const network = useStore((s) => s.session?.network.id);
-  return results ? <Overview key={network} /> : <p className="panel muted">{NoResults}</p>;
+  return <Overview key={network} />;
 }
 
 function Overview() {
   const { data } = useResult("get_statistics");
+  const [by, setBy] = useKept<"carrier" | "component">("overview by", "carrier");
+  /** The type of component that the agent talks about. */
+  const [wanted, setWanted] = useState<{ type: ComponentType } | null>(null);
+  useRequest("overview", ({ type }) => {
+    setBy(type ? "component" : "carrier");
+    setWanted(type && { type });
+  });
   if (!data) return null;
-  const { carriers, prices, objective, total_cost, outdated } = data;
+  const { carriers, prices, objective, total_cost } = data;
   const demand = carriers.filter((row) => row.type === "Load");
   const used = demand.reduce((sum, row) => sum + (number(row.withdrawn) ?? 0), 0);
   const energy = readable([used], "MWh");
@@ -43,10 +53,20 @@ function Overview() {
             unit={price === null ? "with whole units" : "per MWh"}
           />
         ))}
+        {isMore && <Fact label="Objective" value={formatShort(number(objective) ?? 0)} />}
         <Fact label="Demand" value={formatShort(used / energy.factor)} unit={energy.unit} />
-        {outdated && <p className="warning">⚠ Outdated: the network changed since.</p>}
       </dl>
-      <CarrierTable rows={carriers} />
+      <span className="segments" role="group" aria-label="Rows">
+        {(["carrier", "component"] as const).map((key) => (
+          <button key={key} aria-pressed={key === by} onClick={() => {
+              setBy(key);
+              setWanted(null);
+            }}>
+            By {key}
+          </button>
+        ))}
+      </span>
+      {by === "carrier" ? <CarrierTable rows={carriers} /> : <ComponentTables wanted={wanted} />}
     </div>
   );
 }

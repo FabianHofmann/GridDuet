@@ -2,7 +2,8 @@ import { CircleStop, SlidersHorizontal, Zap } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { callAction } from "../../core/api";
 import { act, showError, useStore } from "../../core/store";
-import { DEFAULTS, load, store, toArguments, type Settings } from "./settings";
+import { optimize } from "./run";
+import { DEFAULTS, load, store, type Settings } from "./settings";
 import "./optimization.css";
 
 export function OptimizeButtons() {
@@ -26,7 +27,7 @@ export function OptimizeButtons() {
           <CircleStop /> Cancel
         </button>
       ) : (
-        <button className="primary" onClick={() => act("optimize", toArguments(settings))}>
+        <button className="primary" onClick={optimize}>
           <Zap /> Optimize
         </button>
       )}

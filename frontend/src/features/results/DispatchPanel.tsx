@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useResultSnapshots } from "../../core/parts";
 import type { Dispatch } from "../../core/generated";
+import { useKept } from "../../core/kept";
 import { showMoment, useFlows } from "../../core/moment";
 import { useRequest } from "../../core/opened";
 import { select, useStore } from "../../core/store";
 import { formatShort, readable, shortTime } from "../../ui/scale";
 import { TimeChart } from "../../ui/TimeChart";
-import { NoResults, useResult } from "./useResult";
+import { TimeBar } from "./TimeBar";
+import { useResult } from "./useResult";
 import "./results.css";
 
 /** More points than this cannot be seen, so the server averages them. */
@@ -30,18 +32,22 @@ export function spans({ count, first, last }: { count: number; first: string; la
 }
 
 export default function DispatchPanel() {
-  const results = useStore((s) => s.results);
   const network = useStore((s) => s.session?.network.id);
-  return results ? <DispatchView key={network} /> : <p className="panel muted">{NoResults}</p>;
+  return (
+    <>
+      <TimeBar />
+      <DispatchView key={network} />
+    </>
+  );
 }
 
 function DispatchView() {
   const selection = useStore((s) => s.session!.selection);
   const snapshots = useResultSnapshots();
   const moment = useStore((s) => s.moment);
-  const [span, setSpan] = useState<Span>("All");
-  const [busCarrier, setBusCarrier] = useState<string>();
-  const [onlyBus, setOnlyBus] = useState(false);
+  const [span, setSpan] = useKept<Span>("dispatch span", "All");
+  const [busCarrier, setBusCarrier] = useKept<string | undefined>("dispatch kind of bus", undefined);
+  const [onlyBus, setOnlyBus] = useKept("dispatch at one bus", false);
   const { prices } = useFlows();
   const selected = selection.length === 1 ? selection[0]! : null;
   // A bus that is newer than the results has none.
@@ -106,7 +112,6 @@ function DispatchView() {
             ))}
           </span>
         )}
-        {data.outdated && <span className="warning">⚠ Outdated: the network changed since.</span>}
       </div>
       <Charts data={data} />
     </div>

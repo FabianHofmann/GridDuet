@@ -1,4 +1,5 @@
 import { setOnlyShown, useOnlyShown } from "../../core/parts";
+import { useArea } from "../../core/area";
 import { act, useStore } from "../../core/store";
 import "./parts.css";
 
@@ -10,10 +11,12 @@ export function PartsBar() {
   const { scenarios, scenario } = useStore((s) => s.session!.parts);
   const results = useStore((s) => s.session!.results);
   const onlyShown = useOnlyShown();
-  const periods = results?.periods ?? [];
+  // The network itself is the same in all periods.
+  const isResults = useArea(({ group }) => group === "results");
+  const period = isResults ? (results?.period ?? null) : null;
   // After undo, the results can still have scenarios that the network has not.
-  const onlyResults = scenario === null ? (results?.scenario ?? null) : null;
-  if (scenario === null && onlyResults === null && periods.length === 0) return null;
+  const onlyResults = isResults && scenario === null ? (results?.scenario ?? null) : null;
+  if (scenario === null && onlyResults === null && period === null) return null;
   return (
     <div className="parts">
       {scenario !== null && (
@@ -40,11 +43,11 @@ export function PartsBar() {
           onChange={(next) => act("show_part", { scenario: next })}
         />
       )}
-      {results && results.period !== null && (
+      {period !== null && (
         <Choice
           label="Results of"
-          options={periods.map(String)}
-          value={String(results.period)}
+          options={results!.periods.map(String)}
+          value={String(period)}
           onChange={(next) => act("show_part", { period: Number(next) })}
         />
       )}

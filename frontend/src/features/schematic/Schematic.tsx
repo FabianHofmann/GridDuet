@@ -12,6 +12,7 @@ import {
   type Edge,
   type Node,
   type NodeProps,
+  type Viewport,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
@@ -26,7 +27,9 @@ import {
 } from "../../core/catalogue";
 import { ACCENT, KIND_COLORS, branchColor, css } from "../../core/colors";
 import type { Item, Ref } from "../../core/generated";
+import { keep, recall } from "../../core/kept";
 import { useFlows } from "../../core/moment";
+import type { PanelProps } from "../../core/panels";
 import { draftBuses, pick, startDraft } from "../../core/draft";
 import { refKey, useShown, type Kinds } from "../../core/preview";
 import { sameRef, useStore } from "../../core/store";
@@ -159,8 +162,8 @@ function toNodes(
     });
 }
 
-export default function Schematic() {
-  const { items, kinds } = useShown();
+export default function Schematic({ withResults = false }: PanelProps) {
+  const { items, kinds } = useShown(!withResults);
   const itemsOf = useStore((s) => s.itemsOf);
   const [layout, setLayout] = useState<{ of: number | null; positions: Positions }>();
 
@@ -198,14 +201,27 @@ export default function Schematic() {
     <section className="view" aria-label="Schematic">
       {/* The key makes another network start with a view of all its buses. */}
       <ReactFlowProvider key={`${layout?.of} ${isEmpty}`}>
-        <Canvas network={network} positions={layout?.positions ?? {}} />
+        <Canvas
+          of={layout?.of ?? null}
+          network={network}
+          positions={layout?.positions ?? {}}
+          withResults={withResults}
+        />
       </ReactFlowProvider>
     </section>
   );
 }
 
-function Canvas({ network, positions }: { network: Network; positions: Positions }) {
-  const { flows, moment } = useFlows();
+interface CanvasProps {
+  /** The id of the network, for which the canvas remembers what the user did. */
+  of: number | null;
+  network: Network;
+  positions: Positions;
+  withResults: boolean;
+}
+
+function Canvas({ of, network, positions, withResults }: CanvasProps) {
+  const { flows, moment } = useFlows(withResults);
   const selection = useStore((s) => s.session!.selection);
   // Branches keep their width on the screen when far away. In steps, to draw them rarely.
   const scale = useViewportStore(({ transform: [, , zoom] }) =>
@@ -213,8 +229,9 @@ function Canvas({ network, positions }: { network: Network; positions: Positions
   );
   const far = scale < 1;
   /** Where the user has put buses. */
-  const placed = useRef<Positions>({});
-  const [nodes, setNodes] = useState(() => toNodes(network, positions));
+  const placed = useRef<Positions>(recall("placed buses", of) ?? {});
+  const [nodes, setNodes] = useState(() => toNodes(network, positions, placed.current));
+  const viewport = withResults ? "schematic with results" : "schematic";
 
   useEffect(
     () => setNodes(toNodes(network, positions, placed.current)),
@@ -262,7 +279,8 @@ function Canvas({ network, positions }: { network: Network; positions: Positions
     });
   }, [network, positions, flows, moment, selection, far, scale]);
 
-  const moved = useRef(false);
+  const [before] = useState(() => recall<Viewport>(viewport, of));
+  const moved = useRef(before !== undefined);
   const start = useRef<string>(null);
   /** The buses inside the box that the user draws. */
   const boxed = useRef<Item[]>([]);
@@ -274,6 +292,7 @@ function Canvas({ network, positions }: { network: Network; positions: Positions
       onNodesChange={(changes) => setNodes((old) => changes.applyTo(old))}
       onNodeDragStop={(_, node) => {
         placed.current[node.id] = node.position;
+        keep("placed buses", of, placed.current);
       }}
       onNodeClick={(e, node) => pick([node.data.bus], e.ctrlKey || e.metaKey)}
       onEdgeClick={(e, edge) => pick([edge.data!.item], e.ctrlKey || e.metaKey)}
@@ -281,7 +300,10 @@ function Canvas({ network, positions }: { network: Network; positions: Positions
       onMoveStart={(event) => {
         if (event) moved.current = true;
       }}
-      nodesConnectable={!far}
+      onMoveEnd={(_, now) => {
+        if (moved.current) keep(viewport, of, now);
+      }}
+      nodesConnectable={!far && !withResults}
       connectionMode={ConnectionMode.Loose}
       connectionLineStyle={{ stroke: css(ACCENT), strokeWidth: 3 }}
       onConnectStart={(_, { nodeId }) => {
@@ -308,7 +330,8 @@ function Canvas({ network, positions }: { network: Network; positions: Positions
         setNodes((old) => old.map((node) => ({ ...node, selected: false })));
       }}
       onlyRenderVisibleElements
-      fitView
+      fitView={!before}
+      defaultViewport={before}
       minZoom={0.01}
     >
       <Background />

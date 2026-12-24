@@ -60,9 +60,9 @@ nav, main, .right, footer {
 }
 nav, main, .right { grid-row: 3; min-height: 0; }
 .right { display: flex; flex-direction: column; overflow: hidden; }
-.beside { flex: 1; min-height: 0; display: flex; }
+.beside { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .beside[hidden] { display: none; }
-aside { flex: 1; }
+aside { flex: 1; min-height: 0; }
 nav, aside { overflow: auto; padding: 14px; scrollbar-width: thin; scrollbar-color: #dccfc0 transparent; }
 main { display: flex; flex-direction: column; overflow: hidden; }
 footer {
@@ -89,7 +89,23 @@ footer.folded { height: auto; }
 .tabs { display: flex; align-items: center; gap: 2px; padding: 8px 10px; }
 .tabs [role="tab"] { border-color: transparent; color: var(--muted); }
 .tabs [aria-selected="true"] { background: var(--soft); color: var(--ink); font-weight: 600; }
+.groups { display: flex; gap: 2px; margin-right: 10px; padding: 3px; border-radius: 10px; background: var(--soft); }
+.groups [role="tab"] { background: none; padding: 3px 12px; }
+.groups [aria-selected="true"], .groups [aria-selected="true"]:hover:enabled { background: var(--surface); box-shadow: 0 1px 3px #5a3a1a2b; }
+.groups .new { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+.groups .warning { font-weight: 500; }
+.group { display: flex; gap: 2px; }
+.group [aria-selected="true"], .group [aria-selected="true"]:hover:enabled { background: var(--accent-soft); color: var(--accent-hover); }
+main > .tabs { flex-wrap: wrap; }
 .views { flex: 1; display: flex; min-height: 0; border-top: 1px solid var(--line); }
+/* In a low window it scrolls, so that both parts stay large enough to use. */
+.stack { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
+.drawing { position: relative; flex: 11; min-height: 190px; overflow: hidden; }
+.drawing .unplaced { top: 52px; }
+.below { flex: 9; flex-direction: column; min-height: 280px; }
+.switch { position: absolute; top: 10px; right: 10px; z-index: 5; display: flex; gap: 2px; padding: 3px; border-radius: 10px; background: var(--surface); box-shadow: var(--shadow); }
+.switch button { border-color: transparent; padding: 2px 10px; color: var(--muted); }
+.switch button[aria-pressed="true"] { background: var(--soft); color: var(--ink); font-weight: 600; }
 .view { flex: 1; min-width: 0; position: relative; }
 .view + .view { border-left: 1px solid var(--line); }
 

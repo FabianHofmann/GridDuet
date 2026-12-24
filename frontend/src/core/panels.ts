@@ -2,7 +2,9 @@ import type { ComponentType as ReactComponent } from "react";
 
 /**
  * Where the shell shows a panel. Panels in `main`, `bottom` and `right` get a tab each.
- * The others are always visible, side by side.
+ * The others are visible, side by side: `main-status` where the network is drawn with
+ * its results, `no-results` instead of the results while there are none, `selected` below
+ * the properties, and the rest always.
  */
 export type Slot =
   | "toolbar"
@@ -10,11 +12,21 @@ export type Slot =
   | "main"
   | "main-status"
   | "main-header"
-  | "main-footer"
+  | "no-results"
   | "right"
+  | "selected"
   | "bottom"
   | "bottom-status"
   | "overlay";
+
+/** The two halves of `main`: what goes into the optimization, and what comes out. */
+export type Group = "network" | "results";
+
+export interface PanelProps {
+  visible: boolean;
+  /** Set for a drawing of the network that also shows the results. */
+  withResults?: boolean;
+}
 
 export interface Panel {
   id: string;
@@ -23,11 +35,15 @@ export interface Panel {
   /** Position within the slot, lowest first. */
   order: number;
   /** Wrap it in `lazy` to load its code only when it is shown. */
-  component: ReactComponent<{ visible: boolean }>;
+  component: ReactComponent<PanelProps>;
   /** Keep a `bottom` panel alive while another tab is open. It must hide itself. */
   keepAlive?: boolean;
-  /** A `main` panel that needs space: the bottom panel folds while it is open. */
-  isWide?: boolean;
+  /** Where a `main` panel belongs. */
+  group?: Group;
+  /** A `main` panel that draws the network. It can show the results, too. */
+  isDrawing?: boolean;
+  /** A `main` panel that needs the network above it, drawn with the results. */
+  hasDrawing?: boolean;
 }
 
 /** The default export of `features/<name>/index.ts`. */

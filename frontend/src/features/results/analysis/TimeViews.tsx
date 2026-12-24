@@ -122,7 +122,7 @@ function Chart(props: {
         <span className="muted">
           {isSorted
             ? `${unit}, reached or exceeded in this share of the time`
-            : `${unit}. Click a time to see it on the map`}
+            : `${unit}. Click a time to see it in Dispatch, too`}
         </span>
       </header>
       <div className="analysis-body">

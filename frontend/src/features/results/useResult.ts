@@ -29,5 +29,3 @@ export function useResult<N extends ActionName>(name: N, ...args: Arguments<N>) 
   }, [name, JSON.stringify(args), results]);
   return { data, failed };
 }
-
-export const NoResults = "No results yet. Press “Optimize” or ask the agent.";

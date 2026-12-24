@@ -21,10 +21,10 @@ export function withProposal(items: Item[], preview: Preview | null) {
   return { items: [...items.map((item) => proposed.get(refKey(item)) ?? item), ...added], kinds };
 }
 
-/** What the map and the schematic draw. */
-export function useShown() {
+/** What the map and the schematic draw. The results know nothing of a proposal. */
+export function useShown(withProposed = true) {
   const items = useStore((s) => s.items);
-  const preview = useStore((s) => s.preview);
+  const preview = useStore((s) => (withProposed ? s.preview : null));
   return useMemo(() => withProposal(items, preview), [items, preview]);
 }
 
