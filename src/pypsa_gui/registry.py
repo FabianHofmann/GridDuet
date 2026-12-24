@@ -122,13 +122,14 @@ def ask(session: Session, act: Action, arguments: Json, reason: str) -> Json:
 def execute(session: Session, act: Action, kwargs: Json) -> Any:
     before = session.network.copy() if act.edits_network else None
     selection = [dict(ref) for ref in session.selection]
+    summary = act.name
     try:
         summary = act.summary(session, **kwargs) if act.summary else ""
         result = act.run(session, **kwargs)
     except Exception as error:
         if before is not None:
             session.network, session.selection = before, selection
-        session.record(act.name, "failed", str(error))
+        session.record(act.name, "failed", f"{summary}: {error}")
         if isinstance(error, ActionError):
             raise
         raise ActionError(f"{type(error).__name__}: {error}") from error
