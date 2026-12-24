@@ -6,6 +6,7 @@ PANELS: dict[str, str] = {
     "schematic": "single-line diagram of buses and branches",
     "map": "buses and branches at their coordinates",
     "table": "all components of one `type`, like a spreadsheet",
+    "analysis": "charts and maps of any statistic of the results, chosen by the human",
     "results": "energy, capacity, cost and revenue of each carrier",
     "dispatch": "chart of supply, demand and price over time, optionally at one `bus`",
     "details": "result numbers of each component",

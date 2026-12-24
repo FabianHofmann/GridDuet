@@ -1,0 +1,375 @@
+import { X } from "lucide-react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { callAction } from "../../../core/api";
+import type { AnalysisChoices, Ref } from "../../../core/generated";
+import { select, showError, useStore } from "../../../core/store";
+import { spans, type Span } from "../DispatchPanel";
+import { NoResults, useResult } from "../useResult";
+import { BarChart } from "./BarChart";
+import { DayPatternView, TimeView } from "./TimeViews";
+import { Filter } from "./Filter";
+import { number, scaleOf, show } from "./numbers";
+import { Key, Tooltip, type OnPick, type OnTip, type ShownTip, type Tip } from "./parts";
+import { change, resolve, restart, useSetup, VIEWS, type Resolved, type View } from "./state";
+import { AnalysisTable } from "./AnalysisTable";
+import "./analysis.css";
+
+const PieMap = lazy(() => import("./PieMap"));
+
+const THEMES = ["Energy", "Capacity", "Money"] as const;
+/** Groups that a colour can tell apart. */
+const COLOURED = ["carrier", "type", "bus_carrier"];
+const NEEDS_PRICES = ["price", "revenue", "market_value"];
+const ACCENT = "var(--accent)";
+const MOST_BARS = 25;
+const MOST_ROWS = 500;
+/** Every place is on the map. */
+const ALL = 1_000_000;
+
+export default function AnalysisPanel() {
+  const results = useStore((s) => s.results);
+  const network = useStore((s) => s.session!.network.id);
+  const setup = useSetup();
+  useEffect(() => {
+    if (setup.network !== network) restart(network);
+  }, [network, setup.network]);
+  return (
+    <section className="analysis" aria-label="Analysis">
+      {!results ? (
+        <p className="panel muted">{NoResults}</p>
+      ) : (
+        setup.network === network && <Loaded key={network} />
+      )}
+    </section>
+  );
+}
+
+function Loaded() {
+  const { data } = useResult("get_analysis_choices");
+  return data && <Analysis choices={data} />;
+}
+
+function Analysis({ choices }: { choices: AnalysisChoices }) {
+  const chosen = useSetup();
+  const setup = resolve(chosen, choices);
+  const outdated = useStore((s) => s.results!.outdated);
+  const [tip, setTip] = useState<ShownTip | null>(null);
+  const onTip = useCallback<OnTip>(
+    (event: { clientX: number; clientY: number } | null, content?: Tip) =>
+      setTip(event && content ? { ...content, x: event.clientX, y: event.clientY } : null),
+    [],
+  );
+  // A mark that is gone cannot say that the pointer has left it.
+  useEffect(() => setTip(null), [chosen]);
+
+  const { only } = chosen;
+  const isTime = ["time", "duration", "days"].includes(setup.view);
+  const filter = { where: setup.where, components: only };
+  const isUnknown = NEEDS_PRICES.includes(setup.metric.key) && !choices.has_prices;
+
+  /** Select the components behind a mark. The rest of the small groups has no name. */
+  const pickBy = (groupBy: string, splitBy: string | null): OnPick => {
+    return (group, part, add) => {
+      const groups: Resolved["where"] = {};
+      if (group !== null) groups[groupBy] = [group];
+      if (part !== null && splitBy) groups[splitBy] = [part];
+      if (Object.values(groups).flat().includes(OTHER)) return;
+      callAction("find_result_components", {
+        metric: setup.metric.key,
+        ...filter,
+        groups,
+      })
+        .then((found) => select(found as Ref[], add))
+        .catch(showError);
+    };
+  };
+
+  return (
+    <>
+      <Metrics choices={choices} current={setup.metric.key} />
+      <div className="analysis-main">
+        <Controls choices={choices} setup={setup} />
+        {outdated && <p className="warning">⚠ Outdated: the network changed since.</p>}
+        {isUnknown ? (
+          <p className="muted">
+            Unknown. A run finds no prices if units are on or off, or built as a whole.
+          </p>
+        ) : setup.view === "days" ? (
+          <DayPatternView setup={setup} filter={filter} onTip={onTip} />
+        ) : isTime ? (
+          <TimeView
+            key={setup.view}
+            setup={setup}
+            filter={filter}
+            isSorted={setup.view === "duration"}
+            onPick={pickBy(setup.groupBy, null)}
+            onTip={onTip}
+          />
+        ) : (
+          <Comparison setup={setup} filter={filter} pickBy={pickBy} onTip={onTip} />
+        )}
+      </div>
+      <Tooltip tip={tip} />
+    </>
+  );
+}
+
+/** The key that the server gives to what it sums up. */
+const OTHER = "\0other";
+
+function Metrics({ choices, current }: { choices: AnalysisChoices; current: string }) {
+  return (
+    <div className="metrics" role="group" aria-label="Statistic">
+      {THEMES.map((theme) => (
+        <div key={theme}>
+          <h3>{theme}</h3>
+          {choices.metrics
+            .filter((metric) => metric.theme === theme)
+            .map(({ key, label }) => (
+              <button
+                key={key}
+                aria-pressed={key === current}
+                onClick={() => change({ metric: key, part: null })}
+              >
+                {label}
+              </button>
+            ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Controls({ choices, setup }: { choices: AnalysisChoices; setup: Resolved }) {
+  const { only, span } = useSetup();
+  const selection = useStore((s) => s.session!.selection);
+  const snapshots = useStore((s) => s.session!.network.snapshots);
+  const { view, metric } = setup;
+  const kinds = choices.groupings.find(({ key }) => key === "bus_carrier")!.values;
+  const isMap = view === "map";
+  const options = choices.groupings.filter(({ is_place }) => is_place || !isMap);
+  const canSplit = metric.is_sum && ["bars", "table", "map"].includes(view);
+  const group = isMap ? setup.place : setup.groupBy;
+  const names = spans(snapshots).map(([name]) => name);
+
+  return (
+    <div className="analysis-controls">
+      <span className="segments" role="group" aria-label="Kind of chart">
+        {(Object.keys(VIEWS) as View[]).map((key) => {
+          const isMissing = ["time", "duration", "days"].includes(key) && !metric.over_time;
+          return (
+            <button
+              key={key}
+              aria-pressed={key === view}
+              disabled={isMissing}
+              title={isMissing ? `${metric.label} has no values over time` : undefined}
+              onClick={() => change({ view: key })}
+            >
+              {VIEWS[key]}
+            </button>
+          );
+        })}
+      </span>
+      <div className="analysis-filters">
+        <label>
+          {isMap ? "Place" : "By"}
+          <select
+            aria-label="Group by"
+            value={group}
+            onChange={(e) =>
+              change(isMap ? { place: e.target.value } : { groupBy: e.target.value, part: null })
+            }
+          >
+            {options.map(({ key, label }) => (
+              <option key={key} value={key}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+        {canSplit && !isMap && (
+          <label>
+            Split by
+            <select
+              aria-label="Split by"
+              value={setup.splitBy ?? ""}
+              onChange={(e) => change({ splitBy: e.target.value || null })}
+            >
+              <option value="">Nothing</option>
+              {options
+                .filter(({ key }) => key !== group)
+                .map(({ key, label }) => (
+                  <option key={key} value={key}>
+                    {label}
+                  </option>
+                ))}
+            </select>
+          </label>
+        )}
+        {kinds.length > 1 && (
+          <label>
+            At
+            <select
+              aria-label="Kind of bus"
+              value={setup.busCarrier ?? "all kinds of bus"}
+              onChange={(e) =>
+                change({
+                  busCarrier: kinds.some(({ key }) => key === e.target.value) ? e.target.value : null,
+                  part: null,
+                })
+              }
+            >
+              <option>all kinds of bus</option>
+              {kinds.map(({ key, label }) => (
+                <option key={key} value={key}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <Filter choices={choices} setup={setup} />
+        {only ? (
+          <button className="active" onClick={() => change({ only: null, part: null })}>
+            Only {only.length === 1 ? only[0]!.name : `${only.length} components`} <X />
+          </button>
+        ) : (
+          selection.length > 0 && (
+            <button
+              title="A bus stands for everything at it"
+              onClick={() =>
+                change({ only: selection.map(({ type, name }) => ({ type, name })), part: null })
+              }
+            >
+              Only the selection ({selection.length})
+            </button>
+          )
+        )}
+        {view !== "days" && ["time", "duration"].includes(view) && names.length > 0 && (
+          <label>
+            Show
+            <select
+              aria-label="Time span"
+              value={span}
+              onChange={(e) => change({ span: e.target.value as Span })}
+            >
+              {["All", ...names].map((name) => (
+                <option key={name} value={name}>
+                  {name === "All" ? "the whole period" : `one ${name.toLowerCase()}`}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export interface ChartFilter {
+  where: Resolved["where"];
+  components: Ref[] | null;
+}
+
+function Comparison(props: {
+  setup: Resolved;
+  filter: ChartFilter;
+  pickBy: (groupBy: string, splitBy: string | null) => OnPick;
+  onTip: OnTip;
+}) {
+  const { setup, filter, pickBy, onTip } = props;
+  const [focus, setFocus] = useState<string | null>(null);
+  const isMap = setup.view === "map";
+  const groupBy = isMap ? setup.place : setup.groupBy;
+  const splitBy = isMap
+    ? setup.metric.is_sum
+      ? "carrier"
+      : null
+    : setup.splitBy === groupBy
+      ? null
+      : setup.splitBy;
+  const question = {
+    metric: setup.metric.key,
+    group_by: groupBy,
+    split_by: splitBy,
+    limit: isMap ? ALL : setup.view === "table" ? MOST_ROWS : MOST_BARS,
+    ...filter,
+  };
+  const { data } = useResult("get_analysis", question);
+  // While the next answer is on its way, the old one must not look like it.
+  const asked = JSON.stringify(question);
+  const answered = useRef<{ data: typeof data; asked: string }>({ data: null, asked });
+  if (answered.current.data !== data) answered.current = { data, asked };
+  if (!data) return null;
+  const isWaiting = answered.current.asked !== asked;
+  const isSplit = splitBy !== null && data.metric === setup.metric.key;
+  const onPick = pickBy(groupBy, splitBy);
+  const isEmpty = data.groups.length === 0;
+  const { factor, unit } = scaleOf([number(data.total)], data.unit);
+  const sums = data.parts.map((_, i) =>
+    data.groups.reduce((sum, { values }) => sum + (number(values[i]) ?? 0), 0),
+  );
+  const scale = scaleOf(sums, data.unit);
+  // Supply and demand cancel out, so their sum says nothing.
+  const hasTotal = !isEmpty && data.metric !== "energy_balance" && data.metric !== "revenue";
+
+  return (
+    <div className="analysis-chart" data-waiting={isWaiting}>
+      <header>
+        <h2>{data.label}</h2>
+        {hasTotal && (
+          <span className="muted">
+            {data.is_sum ? "Total" : "Mean"} {show(number(data.total), factor)} {unit}
+          </span>
+        )}
+        {data.left_out > 0 && !isMap && (
+          <span className="muted">“Other” sums up the {data.left_out} smallest groups</span>
+        )}
+      </header>
+      {isEmpty && !isMap ? (
+        <p className="muted">
+          Nothing to show with these filters.
+          {data.unit === "MW" && " Stores have a storage capacity instead."}
+        </p>
+      ) : (
+        <div className="analysis-body">
+          {isMap ? (
+            <Suspense fallback={<div />}>
+              <PieMap
+                data={data}
+                withLines={groupBy === "bus"}
+                focus={focus}
+                onPick={onPick}
+                onTip={onTip}
+              />
+            </Suspense>
+          ) : setup.view === "table" ? (
+            <AnalysisTable data={data} isSplit={isSplit} isWaiting={isWaiting} onPick={onPick} />
+          ) : (
+            <BarChart
+              data={data}
+              isSplit={isSplit}
+              plain={COLOURED.includes(groupBy) ? null : ACCENT}
+              focus={focus}
+              onPick={onPick}
+              onTip={onTip}
+            />
+          )}
+          {isSplit && setup.view !== "table" && (
+            <Key
+              title={isMap ? "Carrier" : "Split"}
+              unit={scale.unit}
+              hint="Select its components"
+              entries={data.parts.map((part, i) => ({
+                ...part,
+                value: show(sums[i]!, scale.factor),
+              }))}
+              onFocus={setFocus}
+              onPick={(key, add) => onPick(null, key, add)}
+            />
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

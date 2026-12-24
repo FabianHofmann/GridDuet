@@ -72,7 +72,7 @@ export function TimeChart(props: Props) {
     const all = [...above, ...below, ...(line ?? [])];
     const low = all.reduce((a, b) => Math.min(a, b), 0);
     const high = all.reduce((a, b) => Math.max(a, b), 0);
-    return { bands, marks: ticks(low, high - low < 1e-6 ? low + 1 : high, height < 90 ? 1 : 3) };
+    return { bands, marks: ticks(low, high - low < 1e-6 ? low + 1 : high, height < 90 ? 1 : height < 300 ? 3 : 5) };
   }, [areas, line, count, height]);
 
   const [bottom, top] = [marks[0]!, marks.at(-1)!];

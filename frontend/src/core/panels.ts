@@ -26,6 +26,8 @@ export interface Panel {
   component: ReactComponent<{ visible: boolean }>;
   /** Keep a `bottom` panel alive while another tab is open. It must hide itself. */
   keepAlive?: boolean;
+  /** A `main` panel that needs space: the bottom panel folds while it is open. */
+  isWide?: boolean;
 }
 
 /** The default export of `features/<name>/index.ts`. */

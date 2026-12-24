@@ -4,7 +4,7 @@ Edit and optimize a [PyPSA](https://pypsa.org) network together with an AI agent
 
 This is a prototype. It uses the `v2` branch of PyPSA, pinned to one commit.
 
-![The GUI with schematic, map and results](docs/screenshot.png)
+![The GUI with the map and the results](docs/screenshot.png)
 
 ## Start
 
@@ -53,20 +53,31 @@ The installer is in `desktop/src-tauri/target/release/bundle`. It is about 450 M
 - **Draw a line**: press **+** beside *Line* and click two buses, on the map or in the schematic. Or drag from the dot below a bus to another bus. Links and other branches work the same way. A new bus goes where you click on the map.
 - **Table** edits all components of a type like a spreadsheet. You can paste a block of cells. The bar above it changes many components at once, for example to multiply all loads by 1.1.
 - **∿** opens a time series, with a chart. Paste values, or import a CSV file. In the table, one CSV file can set the series of many components: one column for each, with its name in the first row.
+- **Select many**: hold Shift and draw a box on the map or in the schematic to select its buses. In the inspector, a selection can grow to the same carrier, the same bus or the whole type.
 - **Undo** and **Redo** work for your changes and for those of the agent. Press Ctrl+Z and Ctrl+Shift+Z.
 
 The sliders beside **Optimize** choose the solver, its method, a time limit and more. **Solver** shows its log while it runs, and **Cancel** stops it.
 
 ## Explore the results
 
-Press **Optimize**. Then:
+Press **Optimize**. Then open **Analysis**, beside the map:
+
+![The analysis view](docs/analysis.png)
+
+- **Pick a statistic** on the left, such as the energy balance, capacities, costs, revenue or prices.
+- **Pick a chart**: bars, values over time, a duration curve, a pattern by day and hour, a map with a pie for each place, or a table that you can save as CSV.
+- **Group and split** by carrier, component type, kind of bus, bus or component. If your buses have a column such as `country`, you can group by it too.
+- **Filter**, or press **Only the selection** to see just the components you have selected. A bus stands for everything at it.
+- **Click a bar, a pie or an entry of the legend** to select the components behind it.
+
+The panel at the bottom has more:
 
 - **Results** sums up each carrier: energy, capacities, costs and what it earned. Click a carrier to select its components.
 - **Dispatch** shows supply, demand and price over time, for the whole network or for one selected bus. Click the chart to go to that moment.
 - **Details** has the numbers of each component.
 - The slider below the views moves the map and the schematic through time. Colours show the loading, arrows the direction of flow. Point at a bus on the map to see its price.
 
-The numbers come from PyPSA's own `n.statistics`, and the agent reads the same ones. Ask it, for example, why the price rises in the evening.
+The numbers are those of PyPSA's own `n.statistics`, and the agent reads the same ones. Ask it, for example, why the price rises in the evening.
 
 ## Work with the agent
 
@@ -141,6 +152,12 @@ The code has three layers in the backend and four in the frontend. Each may use 
 | `features/<name>/` | Panels |
 | `ui/` | Shared parts, such as the charts |
 | `core/` | API client, store, generated types, component catalogue |
+
+### Statistics
+
+`n.statistics` goes through all time series on every call, which takes seconds for a year of a large network. So `features/results/facts.py` calls it once per statistic, for each component and each of its buses, and keeps the result as long as the run. Groups and filters are then sums over a small table. Values over time are products of two matrices, which tests compare with PyPSA.
+
+To add a statistic, add a property to `Facts` and an entry to `METRICS` in `features/results/analysis.py`. It then appears in the analysis, and the agent can ask for it.
 
 ### Add a feature
 

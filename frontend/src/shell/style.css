@@ -74,6 +74,7 @@ footer {
   overflow: hidden;
 }
 footer.tall { height: 60vh; }
+footer.folded { height: auto; }
 
 .dot {
   display: inline-grid;
