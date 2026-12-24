@@ -33,3 +33,7 @@ dialog.wide { width: min(860px, 94vw); }
 dialog form.scale { display: flex; gap: 6px; margin: 0; }
 .scale input { width: 76px !important; }
 .failure { margin: 14px 0 0; color: var(--danger); }
+.extend { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 14px; }
+.extend button { padding: 2px 9px; border-radius: 20px; font-size: 12px; }
+.selected button { justify-content: flex-start; }
+.selected .dot { width: 16px; height: 16px; font-size: 10px; font-weight: 700; color: #fff; }

@@ -1,0 +1,44 @@
+import { Map as MapLibre, NavigationControl, setWorkerUrl, type Point } from "maplibre-gl";
+import "maplibre-gl/dist/maplibre-gl.css";
+import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
+
+setWorkerUrl(workerUrl);
+
+const BASEMAP = "https://tiles.openfreemap.org/styles/positron";
+const BLANK = {
+  version: 8 as const,
+  sources: {},
+  layers: [
+    { id: "background", type: "background" as const, paint: { "background-color": "#f3f3f3" } },
+  ],
+};
+
+type OnBox = (from: Point, to: Point, event: MouseEvent) => void;
+
+/** A map that cannot be turned. Without internet its background stays plain. */
+export function createMap(container: HTMLElement, onBox?: OnBox) {
+  const map = new MapLibre({
+    container,
+    style: BLANK,
+    center: [10, 51],
+    zoom: 4.5,
+    dragRotate: false,
+    touchPitch: false,
+    boxZoom: onBox ? { boxZoomEnd: (_, from, to, event) => onBox(from, to, event) } : false,
+    attributionControl: { compact: true },
+  });
+  map.touchZoomRotate.disableRotation();
+  map.keyboard.disableRotation();
+  map.addControl(new NavigationControl({ showCompass: false }), "bottom-left");
+  const stop = new AbortController();
+  fetch(BASEMAP, { signal: stop.signal })
+    .then((response) => {
+      if (response.ok) map.setStyle(BASEMAP);
+    })
+    .catch(() => undefined);
+  const remove = () => {
+    stop.abort();
+    map.remove();
+  };
+  return { map, remove };
+}

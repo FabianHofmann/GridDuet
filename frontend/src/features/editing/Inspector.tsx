@@ -16,6 +16,7 @@ import { useShortcut } from "../../ui/shortcuts";
 import { TypeDot } from "../../ui/TypeDot";
 import { toValue, valueOf } from "./cells";
 import { openSeries } from "./series";
+import { extensions } from "./extend";
 import "./editing.css";
 
 type Value = Attribute["default"];
@@ -42,6 +43,7 @@ export function Inspector() {
       ) : (
         <>
           <h2>{selection.length} selected</h2>
+          <Extend />
           <ul className="selected">
             {selection.map((ref) => (
               <li key={ref.type + ref.name}>
@@ -55,6 +57,23 @@ export function Inspector() {
         </>
       )}
     </aside>
+  );
+}
+
+/** Let the selection grow to a whole group. */
+function Extend() {
+  const items = useStore((s) => s.items);
+  const selection = useStore((s) => s.session!.selection);
+  const found = useMemo(() => extensions(items, selection), [items, selection]);
+  if (found.length === 0) return null;
+  return (
+    <div className="extend" role="group" aria-label="Select more">
+      {found.map(({ label, items }) => (
+        <button key={label} type="button" onClick={() => select(items)}>
+          {label} <small>{items.length.toLocaleString()}</small>
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -204,6 +223,7 @@ function Editor({ type, name, draft }: { type: ComponentType; name?: string; dra
   return (
     <aside aria-label="Inspector">
       <h2>{name === undefined ? `New ${type}` : `${type} ${name}`}</h2>
+      {!draft && <Extend />}
       {draft && hintFor(type) && <p className="hint">{hintFor(type)}</p>}
       <form onSubmit={save}>
         {main.flatMap((key) => schema.filter((a) => a.name === key).map(field))}

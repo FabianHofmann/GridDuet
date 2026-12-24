@@ -1,0 +1,85 @@
+.analysis { flex: 1; min-width: 0; min-height: 0; display: flex; }
+.metrics { flex: none; width: 158px; overflow: auto; padding: 10px; border-right: 1px solid var(--line); scrollbar-width: thin; }
+.metrics h3 { margin: 10px 8px 3px; font-size: 12px; font-weight: 500; color: var(--muted); }
+.metrics div:first-child h3 { margin-top: 0; }
+.metrics button { display: block; width: 100%; padding: 4px 8px; border-color: transparent; text-align: left; }
+.metrics button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-hover); font-weight: 600; }
+
+.analysis-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; padding: 10px 16px 14px; }
+.analysis-main > .warning, .analysis-main > .muted { margin: 0; }
+.analysis-controls { display: grid; gap: 8px; }
+.analysis-controls .segments { justify-self: start; flex-wrap: wrap; }
+.analysis-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.analysis-filters label { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); white-space: nowrap; }
+.analysis-filters select { width: auto; max-width: 170px; color: var(--ink); }
+.analysis-filters button.active { background: var(--accent-soft); border-color: #f3cdb9; color: var(--accent-hover); font-weight: 600; }
+
+.filter { position: fixed; inset: auto; margin: 0; max-width: 540px; padding: 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: inherit; box-shadow: 0 12px 40px #3a240f2e; }
+.filter-columns { display: flex; gap: 24px; max-height: 50vh; overflow: auto; margin-bottom: 12px; }
+.filter fieldset { border: 0; margin: 0; padding: 0; min-width: 130px; }
+.filter legend { padding: 0; margin-bottom: 4px; color: var(--muted); font-size: 12px; }
+.filter label { display: flex; align-items: center; gap: 7px; padding: 3px 0; white-space: nowrap; }
+
+.analysis-chart { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+.analysis-chart[data-waiting="true"] { opacity: 0.55; transition: opacity 0.15s 0.1s; }
+.analysis-chart > header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; padding: 0; }
+.analysis-chart h2 { margin: 0; }
+.analysis-body { flex: 1; min-height: 0; display: flex; gap: 20px; }
+.analysis-body > :first-child { flex: 1; min-width: 0; min-height: 0; }
+.fill { position: relative; }
+.fill > div { position: absolute; inset: 0; }
+
+.analysis-key { flex: none; align-self: flex-start; width: 190px; max-height: 100%; overflow: auto; }
+.analysis-key td, .analysis-key th { padding: 3px 0; }
+.analysis-key .dot { margin-right: 7px; }
+.analysis-key .link { overflow-wrap: anywhere; }
+.analysis-key [aria-pressed="true"] { font-weight: 650; }
+.time-chart .line[data-dimmed="true"] { opacity: 0.2; }
+
+.bars { overflow: auto; scrollbar-width: thin; scrollbar-color: #dccfc0 transparent; }
+.bars-axis, .bars-row { display: grid; grid-template-columns: minmax(80px, 150px) minmax(0, 1fr) 62px; gap: 12px; }
+.bars-axis { position: sticky; top: 0; z-index: 1; background: var(--surface); height: 20px; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.bars-axis > div { position: relative; }
+.bars-axis > div span { position: absolute; transform: translateX(-50%); }
+.bars-row { width: 100%; align-items: stretch; padding: 0; border: 0; border-radius: 0; background: none; text-align: left; }
+.bars-row:hover .bars-name { text-decoration: underline; }
+.bars-name { align-self: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bars-value { align-self: center; text-align: right; font-variant-numeric: tabular-nums; }
+.bars-track { position: relative; height: 28px; }
+.bars-track i { position: absolute; top: 0; bottom: 0; }
+.bars-track .mark { width: 1px; background: var(--line); }
+.bars-track .zero { width: 1px; background: var(--muted); }
+/* The border is a gap between two parts, and keeps the whole height sensitive. */
+.bars-track .piece { min-width: 2px; border: solid transparent; border-width: 5px 1px 5px 0; background-clip: padding-box !important; border-radius: 3px; }
+.piece:hover { filter: brightness(1.08); }
+[data-dimmed="true"] { opacity: 0.22; }
+
+.analysis-table { overflow: auto; }
+.analysis-table > button { float: right; }
+
+.heatmap { display: grid; grid-template: minmax(0, 1fr) auto auto / 44px minmax(0, 1fr); gap: 4px 6px; }
+.heatmap canvas { width: 100%; height: 100%; min-height: 0; image-rendering: pixelated; border-radius: 4px; }
+.heatmap-hours { position: relative; color: var(--muted); font-size: 11px; }
+.heatmap-hours span { position: absolute; right: 0; transform: translateY(-50%); }
+.heatmap-days { grid-column: 2; display: flex; justify-content: space-between; color: var(--muted); font-size: 11px; }
+.heatmap-scale { grid-column: 2; margin: 4px 0 0; color: var(--muted); font-size: 12px; }
+.heatmap-scale i { display: inline-block; width: 140px; height: 8px; margin: 0 4px; border-radius: 4px; }
+
+.pie-map { position: relative; border-radius: var(--radius-small); overflow: hidden; }
+.pie-map .map { position: absolute; inset: 0; }
+.pie-map .maplibregl-ctrl-group { border-radius: var(--radius-small); box-shadow: var(--shadow); }
+.pie-map > svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.grid-lines { fill: none; stroke: #a39689; stroke-width: 1.5; opacity: 0.6; }
+.spot { pointer-events: auto; cursor: pointer; }
+.spot path, .spot circle:not(.target) { stroke: var(--surface); stroke-width: 1; }
+.spot .target { fill: transparent; }
+.spot:hover path, .spot:hover circle:not(.target), .spot:focus-visible path, .spot:focus-visible circle:not(.target) { stroke: var(--ink); }
+.map-scale, .unplaced-note { position: absolute; margin: 0; padding: 6px 12px; border-radius: var(--radius-small); background: var(--surface); box-shadow: var(--shadow); color: var(--muted); }
+.map-scale { right: 10px; bottom: 10px; display: flex; align-items: center; gap: 8px; font-size: 12px; pointer-events: none; }
+.map-scale circle { fill: none; stroke: var(--muted); }
+.unplaced-note { left: 12px; top: 12px; }
+
+.tip { position: fixed; z-index: 10; max-width: 300px; padding: 8px 11px; border-radius: var(--radius-small); background: var(--surface); box-shadow: 0 6px 24px #3a240f33; pointer-events: none; font-size: 13px; }
+.tip p { margin: 0 0 3px; color: var(--muted); font-size: 12px; }
+.tip i { display: inline-block; width: 10px; height: 3px; margin-right: 5px; border-radius: 2px; vertical-align: 4px; }
+.tip strong { font-variant-numeric: tabular-nums; }

@@ -11,7 +11,7 @@ import "./results.css";
 /** More points than this cannot be seen, so the server averages them. */
 const POINTS = 400;
 const HOURS = { Year: 8760, Month: 730, Week: 168, Day: 24 };
-type Span = keyof typeof HOURS | "All";
+export type Span = keyof typeof HOURS | "All";
 
 const number = (value: Dispatch["mean_demand"]) => (typeof value === "number" ? value : 0);
 const numbers = (values: Dispatch["demand"]) => values.map(number);
@@ -19,7 +19,7 @@ const numbers = (values: Dispatch["demand"]) => values.map(number);
 const ISO_DATE = /^\d{4}-\d\d-\d\d/;
 
 /** How many snapshots each span has, for the spans that are shorter than the whole. */
-function spans({ count, first, last }: { count: number; first: string; last: string }) {
+export function spans({ count, first, last }: { count: number; first: string; last: string }) {
   if (!ISO_DATE.test(first) || !ISO_DATE.test(last)) return [];
   const hours = (Date.parse(last) - Date.parse(first)) / 3_600_000 / (count - 1);
   if (!(hours > 0)) return [];

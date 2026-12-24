@@ -266,7 +266,49 @@ export const CATALOGUE = {
 
 export type ComponentType = keyof typeof CATALOGUE;
 
-export type PanelName = "schematic" | "map" | "table" | "results" | "dispatch" | "details" | "solver" | "log";
+export type PanelName = "schematic" | "map" | "table" | "analysis" | "results" | "dispatch" | "details" | "solver" | "log";
+
+export type Analysis = {
+  outdated: boolean;
+  objective: number | "inf" | "-inf" | null;
+  metric: "energy_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "total_cost" | "capital_cost" | "fixed_cost" | "operating_cost" | "revenue" | "market_value" | "price";
+  label: string;
+  unit: string;
+  is_sum: boolean;
+  total: number | "inf" | "-inf" | null;
+  parts: Array<GroupKey>;
+  groups: Array<AnalysisGroup>;
+  left_out: number;
+};
+
+export type AnalysisChoices = {
+  metrics: Array<MetricChoice>;
+  groupings: Array<Grouping>;
+  main_bus_carrier: string;
+  has_prices: boolean;
+};
+
+export type AnalysisGroup = {
+  key: string;
+  label: string;
+  color: string;
+  total: number | "inf" | "-inf" | null;
+  values: Array<number | "inf" | "-inf" | null>;
+  place: Array<number> | null;
+};
+
+export type AnalysisOverTime = {
+  outdated: boolean;
+  objective: number | "inf" | "-inf" | null;
+  metric: "energy_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "total_cost" | "capital_cost" | "fixed_cost" | "operating_cost" | "revenue" | "market_value" | "price";
+  label: string;
+  unit: string;
+  is_sum: boolean;
+  positions: Array<number>;
+  snapshots: Array<string>;
+  shares: Array<number>;
+  parts: Array<TimePart>;
+};
 
 export type ApplyProposalArgs = {
   version: number;
@@ -345,6 +387,13 @@ export type ChatUpdate = {
   entries: Array<Entry>;
 };
 
+export type Choice = {
+  key: string;
+  label: string;
+  color: string;
+  components: number;
+};
+
 export type Column = {
   key: string;
   label: string;
@@ -366,6 +415,19 @@ export type Counts = {
 
 export type CreateComponentsArgs = {
   components: Array<Component>;
+};
+
+export type DayPattern = {
+  outdated: boolean;
+  objective: number | "inf" | "-inf" | null;
+  metric: "energy_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "total_cost" | "capital_cost" | "fixed_cost" | "operating_cost" | "revenue" | "market_value" | "price";
+  label: string;
+  unit: string;
+  parts: Array<GroupKey>;
+  part: string | null;
+  days: Array<string>;
+  hours: Array<string>;
+  values: Array<Array<number | "inf" | "-inf" | null>>;
 };
 
 export type DeleteComponentsArgs = {
@@ -403,12 +465,56 @@ export type Entry = {
   needs_sign_in: boolean;
 };
 
+export type FindResultComponentsArgs = {
+  where?: Record<string, Array<string>> | null;
+  metric?: "energy_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "total_cost" | "capital_cost" | "fixed_cost" | "operating_cost" | "revenue" | "market_value" | "price" | null;
+  components?: Array<Ref> | null;
+  groups?: Record<string, Array<string>> | null;
+  step?: string | null;
+};
+
+export type GetAnalysisArgs = {
+  metric: "energy_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "total_cost" | "capital_cost" | "fixed_cost" | "operating_cost" | "revenue" | "market_value" | "price";
+  group_by?: string;
+  split_by?: string | null;
+  where?: Record<string, Array<string>> | null;
+  components?: Array<Ref> | null;
+  limit?: number;
+  step?: string | null;
+};
+
+export type GetAnalysisChoicesArgs = {
+  step?: string | null;
+};
+
+export type GetAnalysisOverTimeArgs = {
+  metric: "energy_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "total_cost" | "capital_cost" | "fixed_cost" | "operating_cost" | "revenue" | "market_value" | "price";
+  split_by?: string;
+  where?: Record<string, Array<string>> | null;
+  components?: Array<Ref> | null;
+  start?: number;
+  count?: number | null;
+  points?: number;
+  sort?: boolean;
+  step?: string | null;
+};
+
 export type GetComponentsArgs = {
   type?: ComponentType | null;
   names?: Array<string> | null;
   include_series?: boolean;
   limit?: number;
   offset?: number;
+};
+
+export type GetDayPatternArgs = {
+  metric: "energy_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "total_cost" | "capital_cost" | "fixed_cost" | "operating_cost" | "revenue" | "market_value" | "price";
+  split_by?: string;
+  part?: string | null;
+  where?: Record<string, Array<string>> | null;
+  components?: Array<Ref> | null;
+  columns?: number;
+  step?: string | null;
 };
 
 export type GetDispatchArgs = {
@@ -448,6 +554,19 @@ export type GetStateArgs = {
 
 export type GetStatisticsArgs = {
   step?: string | null;
+};
+
+export type GroupKey = {
+  key: string;
+  label: string;
+  color: string;
+};
+
+export type Grouping = {
+  key: string;
+  label: string;
+  is_place: boolean;
+  values: Array<Choice>;
 };
 
 export type ImportTimeSeriesArgs = {
@@ -495,6 +614,15 @@ export type LogEntry = {
   action: string;
   outcome: "done" | "proposed" | "waiting" | "denied" | "failed";
   summary: string;
+};
+
+export type MetricChoice = {
+  key: "energy_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "total_cost" | "capital_cost" | "fixed_cost" | "operating_cost" | "revenue" | "market_value" | "price";
+  label: string;
+  theme: "Energy" | "Capacity" | "Money";
+  unit: string;
+  is_sum: boolean;
+  over_time: boolean;
 };
 
 export type NetworkInfo = {
@@ -687,6 +815,14 @@ export type Table = {
   rows: Array<Record<string, string | number | "inf" | "-inf" | null>>;
 };
 
+export type TimePart = {
+  key: string;
+  label: string;
+  color: string;
+  values: Array<number | "inf" | "-inf" | null>;
+  mean: number | "inf" | "-inf" | null;
+};
+
 export type UndoArgs = {
 };
 
@@ -724,7 +860,12 @@ export interface Actions {
   delete_components: { arguments: DeleteComponentsArgs; result: Record<string, unknown> | Waiting };
   describe_type: { arguments: DescribeTypeArgs; result: Array<Attribute> };
   discard_proposal: { arguments: DiscardProposalArgs; result: Record<string, unknown> };
+  find_result_components: { arguments: FindResultComponentsArgs; result: Array<Selected> };
+  get_analysis: { arguments: GetAnalysisArgs; result: Analysis };
+  get_analysis_choices: { arguments: GetAnalysisChoicesArgs; result: AnalysisChoices };
+  get_analysis_over_time: { arguments: GetAnalysisOverTimeArgs; result: AnalysisOverTime };
   get_components: { arguments: GetComponentsArgs; result: Items };
+  get_day_pattern: { arguments: GetDayPatternArgs; result: DayPattern };
   get_dispatch: { arguments: GetDispatchArgs; result: Dispatch };
   get_proposal: { arguments: GetProposalArgs; result: Preview | null };
   get_results: { arguments: GetResultsArgs; result: ResultTables | ResultSeries };

@@ -28,6 +28,20 @@ STYLES = [
 """Colours for carriers that have none in the network. The first match counts."""
 
 
+PALETTE = (
+    "#257de0",
+    "#f47230",
+    "#00b894",
+    "#f2a600",
+    "#ee7fac",
+    "#008a17",
+    "#6a4ce2",
+    "#ec4647",
+)
+"""For groups without a colour of their own, such as countries. Neighbours in this
+order stay apart also for people who are colour-blind."""
+
+
 def color(n: pypsa.Network, carrier: str) -> str:
     """The colour from the network, or else one that fits the name."""
     if carrier in n.carriers.index and n.carriers.at[carrier, "color"]:

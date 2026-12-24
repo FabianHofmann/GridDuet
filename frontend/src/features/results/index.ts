@@ -6,6 +6,14 @@ import { TimeBar } from "./TimeBar";
 export default defineFeature({
   panels: [
     {
+      id: "analysis",
+      title: "Analysis",
+      slot: "main",
+      order: 40,
+      isWide: true,
+      component: lazy(() => import("./analysis/AnalysisPanel")),
+    },
+    {
       id: "results",
       title: "Results",
       slot: "bottom",
