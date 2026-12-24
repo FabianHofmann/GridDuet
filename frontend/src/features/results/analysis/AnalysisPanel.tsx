@@ -288,18 +288,20 @@ function Comparison(props: {
     : setup.splitBy === groupBy
       ? null
       : setup.splitBy;
-  const { data } = useResult("get_analysis", {
+  const question = {
     metric: setup.metric.key,
     group_by: groupBy,
     split_by: splitBy,
     limit: isMap ? ALL : setup.view === "table" ? MOST_ROWS : MOST_BARS,
     ...filter,
-  });
+  };
+  const { data } = useResult("get_analysis", question);
   // While the next answer is on its way, the old one must not look like it.
-  const asked = JSON.stringify([setup.metric.key, groupBy, splitBy, filter, isMap]);
+  const asked = JSON.stringify(question);
   const answered = useRef<{ data: typeof data; asked: string }>({ data: null, asked });
   if (answered.current.data !== data) answered.current = { data, asked };
   if (!data) return null;
+  const isWaiting = answered.current.asked !== asked;
   const isSplit = splitBy !== null && data.metric === setup.metric.key;
   const onPick = pickBy(groupBy, splitBy);
   const isEmpty = data.groups.length === 0;
@@ -312,7 +314,7 @@ function Comparison(props: {
   const hasTotal = !isEmpty && data.metric !== "energy_balance" && data.metric !== "revenue";
 
   return (
-    <div className="analysis-chart" data-waiting={answered.current.asked !== asked}>
+    <div className="analysis-chart" data-waiting={isWaiting}>
       <header>
         <h2>{data.label}</h2>
         {hasTotal && (
@@ -342,7 +344,7 @@ function Comparison(props: {
               />
             </Suspense>
           ) : setup.view === "table" ? (
-            <AnalysisTable data={data} isSplit={isSplit} onPick={onPick} />
+            <AnalysisTable data={data} isSplit={isSplit} isWaiting={isWaiting} onPick={onPick} />
           ) : (
             <BarChart
               data={data}

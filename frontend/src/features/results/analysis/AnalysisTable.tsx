@@ -6,10 +6,12 @@ import type { OnPick } from "./parts";
 interface Props {
   data: Analysis;
   isSplit: boolean;
+  /** This is still the answer to the question before. */
+  isWaiting: boolean;
   onPick: OnPick;
 }
 
-export function AnalysisTable({ data, isSplit, onPick }: Props) {
+export function AnalysisTable({ data, isSplit, isWaiting, onPick }: Props) {
   const all = data.groups.flatMap(({ total, values }) => [total, ...values].map(number));
   const { factor, unit } = scaleOf(all, data.unit);
   const save = () => {
@@ -29,7 +31,7 @@ export function AnalysisTable({ data, isSplit, onPick }: Props) {
   };
   return (
     <div className="analysis-table">
-      <button onClick={save}>
+      <button onClick={save} disabled={isWaiting}>
         <Download /> Save as CSV
       </button>
       <table>
