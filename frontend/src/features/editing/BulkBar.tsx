@@ -1,0 +1,98 @@
+import { useState, type FormEvent, type ReactNode } from "react";
+import { callAction } from "../../core/api";
+import type { Actions, Attribute, ComponentType, Item } from "../../core/generated";
+import { act, showError } from "../../core/store";
+import { toValue } from "./cells";
+import { chooseCsv } from "./series";
+
+type Change = Actions["change_many"]["arguments"]["change"];
+
+interface Props {
+  type: ComponentType;
+  columns: Attribute[];
+  rows: Item[];
+  chosen: Item[];
+  isFiltered: boolean;
+  children: ReactNode;
+}
+
+/** Changes one attribute of the selected rows, or of all that are shown. */
+export function BulkBar({ type, columns, rows, chosen, isFiltered, children }: Props) {
+  const [name, setName] = useState(
+    () => columns.find((a) => a.kind === "number" && !a.required)?.name ?? columns[0]?.name ?? "",
+  );
+  const [change, setChange] = useState<Change>("set");
+  const [text, setText] = useState("");
+  const [note, setNote] = useState("");
+  const attribute = columns.find((a) => a.name === name);
+  if (!attribute || rows.length === 0) return <div className="table-bar">{children}</div>;
+
+  const targets = chosen.length > 0 ? chosen : rows;
+  const scope = `${chosen.length > 0 ? "selected" : isFiltered ? "shown" : "all"} ${targets.length}`;
+  const kind = attribute.kind === "number" ? change : "set";
+  const apply = async (event: FormEvent) => {
+    event.preventDefault();
+    const value = toValue(text, attribute);
+    if (value === undefined) return showError(new Error("Write true or false."));
+    const names = targets.map((item) => item.name);
+    if (await act("change_many", { type, names, attribute: name, change: kind, value }))
+      setNote(`Changed ${names.length}.`);
+  };
+  const importCsv = async () => {
+    const csv = await chooseCsv();
+    if (csv === null) return;
+    try {
+      const { imported, ignored } = await callAction("import_time_series", {
+        type,
+        attribute: name,
+        csv,
+      });
+      const rest = ignored.length ? ` Not in the network: ${ignored.slice(0, 5).join(", ")}` : "";
+      const more = ignored.length > 5 ? ` and ${ignored.length - 5} more` : "";
+      setNote(`Imported ${imported.length} series.${rest}${more}`);
+    } catch (error) {
+      showError(error);
+    }
+  };
+
+  return (
+    <form className="table-bar" onSubmit={apply} onChange={() => setNote("")}>
+      <span className="muted">For {scope}:</span>
+      <select aria-label="Attribute" value={name} onChange={(e) => setName(e.target.value)}>
+        {columns.map((a) => (
+          <option key={a.name}>{a.name}</option>
+        ))}
+      </select>
+      <select
+        aria-label="Change"
+        value={kind}
+        disabled={attribute.kind !== "number"}
+        onChange={(e) => setChange(e.target.value as Change)}
+      >
+        <option value="set">set to</option>
+        <option value="multiply">multiply by</option>
+        <option value="add">add</option>
+      </select>
+      <input
+        aria-label="Value"
+        required={attribute.kind !== "text"}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+      />
+      <button>Apply</button>
+      {attribute.time_series && (
+        <button
+          type="button"
+          title={`One column for each ${type}, with its name in the first row`}
+          onClick={importCsv}
+        >
+          Import CSV …
+        </button>
+      )}
+      <span className="muted note" role="status">
+        {note}
+      </span>
+      {children}
+    </form>
+  );
+}

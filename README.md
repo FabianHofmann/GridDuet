@@ -47,6 +47,15 @@ The installer is in `desktop/src-tauri/target/release/bundle`. It is about 450 M
 | macOS | Planned. The build is set up for a `.dmg`, but nobody has built, tested or signed it yet |
 | Windows | Does not work, because the terminal needs a Unix system |
 
+## Edit a network
+
+- **Draw a line**: press **+** beside *Line* and click two buses, on the map or in the schematic. Or drag from the dot below a bus to another bus. Links and other branches work the same way. A new bus goes where you click on the map.
+- **Table** edits all components of a type like a spreadsheet. You can paste a block of cells. The bar above it changes many components at once, for example to multiply all loads by 1.1.
+- **∿** opens a time series, with a chart. Paste values, or import a CSV file. In the table, one CSV file can set the series of many components: one column for each, with its name in the first row.
+- **Undo** and **Redo** work for your changes and for those of the agent. Press Ctrl+Z and Ctrl+Shift+Z.
+
+The sliders beside **Optimize** choose the solver, its method, a time limit and more. **Solver** shows its log while it runs, and **Cancel** stops it.
+
 ## Explore the results
 
 Press **Optimize**. Then:

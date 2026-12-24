@@ -35,7 +35,7 @@ class StepPlan:
 class Step:
     __pydantic_config__ = ALWAYS_SENT
     name: str
-    status: Literal["waiting", "running", "solved", "failed"] = "waiting"
+    status: Literal["waiting", "running", "solved", "failed", "cancelled"] = "waiting"
     message: str = ""
 
 
@@ -47,7 +47,7 @@ class Run:
     state_id: int
     started: str
     steps: list[Step]
-    status: Literal["running", "solved", "failed"] = "running"
+    status: Literal["running", "solved", "failed", "cancelled"] = "running"
     message: str = "Optimization is running."
     finished: str | None = None
 
@@ -105,9 +105,11 @@ class RunProcess:
             yield Event(**json.loads(line))
         self._process.wait()
 
+    def output(self) -> str:
+        return (self.folder / "output.txt").read_text(errors="replace")
+
     def last_output(self) -> str:
-        text = (self.folder / "output.txt").read_text(errors="replace")
-        return (text.strip().splitlines() or ["no output"])[-1]
+        return (self.output().strip().splitlines() or ["no output"])[-1]
 
     def kill(self) -> None:
         self._process.kill()

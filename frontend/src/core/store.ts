@@ -1,6 +1,15 @@
 import { create } from "zustand";
 import { callAction, openSocket, type ActionName, type Arguments } from "./api";
-import type { Attribute, ComponentType, Item, Ref, ResultTables, SessionState, SnapshotState } from "./generated";
+import type { Draft } from "./draft";
+import type {
+  Attribute,
+  ComponentType,
+  Item,
+  Ref,
+  ResultTables,
+  SessionState,
+  SnapshotState,
+} from "./generated";
 
 export const EVERYTHING = 1_000_000;
 
@@ -16,7 +25,7 @@ interface Store {
   /** The snapshot that the views show, or null for the whole period. */
   moment: SnapshotState | null;
   schemas: Partial<Record<ComponentType, Attribute[]>>;
-  draft: ComponentType | null;
+  draft: Draft | null;
   error: string | null;
 }
 

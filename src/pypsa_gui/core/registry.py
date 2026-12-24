@@ -150,6 +150,7 @@ def execute(session: Session, act: Action, kwargs: Json) -> Any:
         raise ActionError(f"{type(error).__name__}: {error}") from error
     if before is not None:
         session.undo_steps.append(UndoStep(summary, session.state_id, before))
+        session.redo_steps.clear()
         session.mark_changed()
         session.prune_selection()
     session.record(act.name, "done", summary)

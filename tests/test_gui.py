@@ -98,19 +98,19 @@ def test_human_creates_edits_undoes_and_saves(server: Any, page: Page) -> None:
     form = page.get_by_role("complementary", name="Inspector")
     form.get_by_label("name").fill("Station")
     form.get_by_label("bus", exact=True).select_option("Berlin")
-    form.get_by_label("p_set").fill("12.5")
+    form.get_by_label("p_set MW").fill("12.5")
     form.get_by_role("button", name="Create").click()
     expect(page.get_by_role("heading", name="Load Station")).to_be_visible()
     assert server.session.network.loads.at["Station", "p_set"] == 12.5
 
-    form.get_by_label("p_set").fill("many")
+    form.get_by_label("p_set MW").fill("many")
     form.get_by_role("button", name="Apply").click()
     expect(page.get_by_role("alert")).to_contain_text("needs a number")
-    form.get_by_label("p_set").fill("20")
+    form.get_by_label("p_set MW").fill("20")
     form.get_by_role("button", name="Apply").click()
     expect(page.get_by_role("row", name="Edit Load 'Station'")).to_have_count(2)
     page.get_by_role("button", name="Undo").click()
-    expect(form.get_by_label("p_set")).to_have_value("12.5")
+    expect(form.get_by_label("p_set MW")).to_have_value("12.5")
 
     page.get_by_role("button", name="Save", exact=True).click()
     page.get_by_label("File name").fill("mine")
@@ -286,6 +286,161 @@ def test_another_network_shows_its_own_results(server: Any, page: Page) -> None:
     page.get_by_role("tab", name="Results").click()
     expect(page.get_by_text("with whole units")).to_be_visible()
     expect(page.get_by_role("row", name="coal Generator")).to_be_visible()
+
+
+def test_a_line_is_drawn_between_two_buses(server: Any, page: Page) -> None:
+    form = page.get_by_role("complementary", name="Inspector")
+    lines = server.session.network.lines
+
+    # One click on each bus.
+    page.get_by_role("button", name="Add Line").click()
+    schematic(page).get_by_text("Hamburg", exact=True).click()
+    schematic(page).get_by_text("Munich", exact=True).click()
+    expect(form.get_by_label("name", exact=True)).to_have_value("Hamburg-Munich")
+    form.get_by_label("x Ohm").fill("80")
+    form.get_by_role("button", name="Create").click()
+    expect(form.get_by_role("heading", name="Line Hamburg-Munich")).to_be_visible()
+
+    # Or by dragging from one to the other. The view settles before that.
+    page.wait_for_timeout(1000)
+    card = schematic(page).get_by_role("group").filter(has_text="Cologne load")
+    card.hover()
+    handle = card.locator('[data-handleid="out0"]').bounding_box()
+    target = schematic(page).get_by_text("Munich", exact=True).bounding_box()
+    assert handle and target
+    page.mouse.move(handle["x"] + 4, handle["y"] + 4)
+    page.mouse.down()
+    middle = target["x"] + target["width"] / 2
+    page.mouse.move(middle, target["y"] - 30, steps=5)
+    page.mouse.move(middle, target["y"] - 1, steps=3)
+    page.mouse.up()
+    expect(form.get_by_label("bus0")).to_have_value("Cologne")
+    expect(form.get_by_label("bus1")).to_have_value("Munich")
+    page.keyboard.press("Escape")
+    expect(form.get_by_role("heading", name="New Line")).to_have_count(0)
+    assert len(server.session.network.lines) == len(lines) + 1
+
+
+def test_a_new_bus_is_placed_on_the_map(page: Page) -> None:
+    form = page.get_by_role("complementary", name="Inspector")
+    page.get_by_role("button", name="Add Bus").click()
+    canvas = page.get_by_role("region", name="Map").locator("canvas").first
+    canvas.click(position={"x": 20, "y": 200})
+    expect(form.get_by_label("x", exact=True)).to_have_value(
+        re.compile(r"^\d+\.\d{4}$")
+    )
+    form.get_by_role("button", name="Create").click()
+    expect(form.get_by_role("heading", name="Bus New bus")).to_be_visible()
+
+
+def test_the_table_edits_like_a_spreadsheet(server: Any, page: Page) -> None:
+    page.get_by_role("tab", name="Table").click()
+    page.get_by_label("Component type").select_option("Generator")
+    table = page.get_by_role("table", name="generators")
+
+    def values(attribute: str) -> dict[str, Any]:
+        return dict(server.session.network.generators[attribute])
+
+    cell = table.get_by_label("p_nom of Berlin lignite")
+    cell.fill("2222")
+    cell.press("Enter")
+    expect(table.get_by_label("p_nom of Cologne lignite")).to_be_focused()
+    expect(page.get_by_role("button", name="Undo")).to_be_enabled()
+    assert values("p_nom")["Berlin lignite"] == 2222
+
+    # A block from a spreadsheet fills cells to the right and down.
+    table.get_by_label("p_nom of Frankfurt gas").focus()
+    page.evaluate(
+        """() => {
+            const data = new DataTransfer();
+            data.setData("text", "11\\t21\\n12\\t22");
+            const paste = { clipboardData: data, bubbles: true, cancelable: true };
+            document.activeElement.dispatchEvent(new ClipboardEvent("paste", paste));
+        }"""
+    )
+    expect(table.get_by_label("marginal_cost of Munich gas")).to_have_value("22")
+    assert values("p_nom")["Frankfurt gas"] == 11
+
+    # Changes of many are one step to undo.
+    for name in ["Frankfurt gas", "Munich gas"]:
+        table.get_by_label(f"Select {name}").click()
+    page.get_by_label("Attribute").select_option("p_nom")
+    page.get_by_label("Change", exact=True).select_option("multiply")
+    page.get_by_label("Value", exact=True).fill("10")
+    page.get_by_role("button", name="Apply", exact=True).click()
+    expect(table.get_by_label("p_nom of Munich gas")).to_have_value("120")
+    expect(table.get_by_label("p_nom of Berlin lignite")).to_have_value("2222")
+    page.get_by_role("columnheader", name="p_nom", exact=False).first.click()
+    first = table.get_by_role("row").nth(1)
+    expect(first.get_by_label("name of")).to_have_value("Frankfurt gas")
+
+    page.get_by_role("button", name="Undo").focus()
+    page.keyboard.press("Control+z")
+    expect(table.get_by_label("p_nom of Munich gas")).to_have_value("12")
+    page.keyboard.press("Control+Shift+z")
+    expect(table.get_by_label("p_nom of Munich gas")).to_have_value("120")
+
+    # What the server refuses goes back to the old value.
+    cell = table.get_by_label("bus of Munich gas")
+    cell.fill("Atlantis")
+    cell.press("Enter")
+    expect(page.get_by_role("alert")).to_contain_text("Atlantis")
+    expect(cell).to_have_value("Munich")
+
+
+def test_time_series_from_a_dialog_and_from_csv(
+    server: Any, page: Page, tmp_path: Any
+) -> None:
+    explorer(page).get_by_role("button", name="Munich gas").click()
+    page.get_by_role("button", name="Edit p_max_pu over time").click()
+    dialog = page.get_by_role("dialog", name="Time series")
+    expect(dialog.get_by_role("status")).to_contain_text("same value")
+    dialog.get_by_label("Values").fill("1 0.5")
+    dialog.get_by_role("button", name="Repeat to fill 24").click()
+    dialog.get_by_label("Factor").fill("0.5")
+    dialog.get_by_role("button", name="Multiply").click()
+    expect(dialog.get_by_role("status")).to_contain_text("24 of 24")
+    dialog.get_by_role("button", name="Save").click()
+    expect(page.get_by_role("button", name="p_max_pu over time")).to_have_text(
+        re.compile("^∿ Over time")
+    )
+    expect(
+        page.get_by_role("button", name="Edit p_max_pu over time")
+    ).not_to_be_visible()
+    series = server.session.network.generators_t.p_max_pu["Munich gas"]
+    assert series.tolist() == [0.5, 0.25] * 12
+
+    file = tmp_path / "loads.csv"
+    rows = "".join(f"{i},{2 * i}\n" for i in range(24))
+    file.write_text("Berlin load,Atlantis\n" + rows)
+    page.get_by_role("tab", name="Table").click()
+    page.get_by_label("Component type").select_option("Load")
+    with page.expect_file_chooser() as chooser:
+        page.get_by_role("button", name="Import CSV").click()
+    chooser.value.set_files(file)
+    expect(page.get_by_text("Imported 1 series.")).to_contain_text("Atlantis")
+    loads = server.session.network.loads_t.p_set["Berlin load"]
+    assert loads.tolist() == list(range(24))
+
+
+def test_solver_settings_log_and_cancel(server: Any, page: Page) -> None:
+    page.get_by_role("button", name="Solver settings").click()
+    settings = page.get_by_role("dialog", name="Solver settings")
+    settings.get_by_label("Method").select_option("ipm")
+    settings.get_by_role("button", name="Done").click()
+    page.get_by_role("tab", name="Solver").click()
+
+    page.get_by_role("button", name="Optimize").click()
+    page.get_by_role("button", name="Cancel").click()
+    status = page.locator(".run")
+    expect(status).to_have_text("Optimization cancelled.")
+
+    page.get_by_role("button", name="Optimize").click()
+    expect(status).to_contain_text("Solved", timeout=60_000)
+    expect(page.get_by_label("Solver log")).to_contain_text("IPX")
+    page.reload()
+    page.get_by_role("button", name="Solver settings").click()
+    expect(settings.get_by_label("Method")).to_have_value("ipm")
 
 
 def test_terminal_runs_in_the_gui(page: Page) -> None:

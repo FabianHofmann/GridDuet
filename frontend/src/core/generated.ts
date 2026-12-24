@@ -297,6 +297,9 @@ export type BusState = {
   price: number | "inf" | "-inf" | null;
 };
 
+export type CancelOptimizationArgs = {
+};
+
 export type CarrierRow = {
   type: ComponentType;
   carrier: string;
@@ -312,6 +315,14 @@ export type CarrierRow = {
   capital_cost: number | "inf" | "-inf" | null;
   operating_cost: number | "inf" | "-inf" | null;
   market_value: number | "inf" | "-inf" | null;
+};
+
+export type ChangeManyArgs = {
+  type: ComponentType;
+  attribute: string;
+  change: "set" | "multiply" | "add";
+  value: unknown;
+  names?: Array<string> | null;
 };
 
 export type Column = {
@@ -385,12 +396,29 @@ export type GetSnapshotArgs = {
   step?: string | null;
 };
 
+export type GetSolverLogArgs = {
+  limit?: number;
+};
+
 export type GetStateArgs = {
   log_entries?: number;
 };
 
 export type GetStatisticsArgs = {
   step?: string | null;
+};
+
+export type ImportTimeSeriesArgs = {
+  type: ComponentType;
+  attribute: string;
+  path?: string | null;
+  csv?: string | null;
+  names?: Array<string> | null;
+};
+
+export type Imported = {
+  imported: Array<string>;
+  ignored: Array<string>;
 };
 
 export type Item = {
@@ -404,9 +432,13 @@ export type Item = {
 export type Items = {
   total: number;
   items: Array<Item>;
+  snapshots?: Array<string>;
 };
 
 export type ListFilesArgs = {
+};
+
+export type ListSolversArgs = {
 };
 
 export type LoadNetworkArgs = {
@@ -439,6 +471,9 @@ export type NewNetworkArgs = {
 };
 
 export type OptimizeArgs = {
+  solver?: string;
+  options?: Record<string, string | number | boolean> | null;
+  linearized_unit_commitment?: boolean;
 };
 
 export type Pending = {
@@ -453,6 +488,9 @@ export type Pending = {
 export type Price = {
   bus_carrier: string;
   price: number | "inf" | "-inf" | null;
+};
+
+export type RedoArgs = {
 };
 
 export type Ref = {
@@ -485,7 +523,7 @@ export type Run = {
   state_id: number;
   started: string;
   steps: Array<Step>;
-  status: "running" | "solved" | "failed";
+  status: "running" | "solved" | "failed" | "cancelled";
   message: string;
   finished: string | null;
 };
@@ -517,6 +555,7 @@ export type SessionState = {
   results: ResultsInfo | null;
   waiting_for_confirmation: Array<Pending>;
   next_undo: string | null;
+  next_redo: string | null;
   log: Array<LogEntry>;
 };
 
@@ -535,6 +574,11 @@ export type Snapshots = {
   last: string;
 };
 
+export type SolverLog = {
+  lines: Array<string>;
+  total: number;
+};
+
 export type Statistics = {
   outdated: boolean;
   objective: number | "inf" | "-inf" | null;
@@ -545,7 +589,7 @@ export type Statistics = {
 
 export type Step = {
   name: string;
-  status: "waiting" | "running" | "solved" | "failed";
+  status: "waiting" | "running" | "solved" | "failed" | "cancelled";
   message: string;
 };
 
@@ -577,6 +621,8 @@ export type Waiting = {
 };
 
 export interface Actions {
+  cancel_optimization: { arguments: CancelOptimizationArgs; result: Record<string, unknown> };
+  change_many: { arguments: ChangeManyArgs; result: Record<string, unknown> };
   create_components: { arguments: CreateComponentsArgs; result: Record<string, unknown> };
   delete_components: { arguments: DeleteComponentsArgs; result: Record<string, unknown> | Waiting };
   describe_type: { arguments: DescribeTypeArgs; result: Array<Attribute> };
@@ -584,12 +630,16 @@ export interface Actions {
   get_dispatch: { arguments: GetDispatchArgs; result: Dispatch };
   get_results: { arguments: GetResultsArgs; result: ResultTables | ResultSeries };
   get_snapshot: { arguments: GetSnapshotArgs; result: SnapshotState };
+  get_solver_log: { arguments: GetSolverLogArgs; result: SolverLog };
   get_state: { arguments: GetStateArgs; result: SessionState };
   get_statistics: { arguments: GetStatisticsArgs; result: Statistics };
+  import_time_series: { arguments: ImportTimeSeriesArgs; result: Imported };
   list_files: { arguments: ListFilesArgs; result: Array<string> };
+  list_solvers: { arguments: ListSolversArgs; result: Array<string> };
   load_network: { arguments: LoadNetworkArgs; result: NetworkInfo | Waiting };
   new_network: { arguments: NewNetworkArgs; result: NetworkInfo | Waiting };
   optimize: { arguments: OptimizeArgs; result: Run };
+  redo: { arguments: RedoArgs; result: Record<string, unknown> };
   save_network: { arguments: SaveNetworkArgs; result: Record<string, unknown> | Waiting };
   select: { arguments: SelectArgs; result: Record<string, unknown> };
   undo: { arguments: UndoArgs; result: Record<string, unknown> };

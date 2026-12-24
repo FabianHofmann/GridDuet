@@ -1,15 +1,16 @@
 """Read, create, change and delete components."""
 
-from typing import Annotated, Any, TypedDict
+from typing import Annotated, Any, Literal, NotRequired, TypedDict
 
 from pydantic import Field
 
 from pypsa_gui.core import grid
 from pypsa_gui.core.catalogue import CATALOGUE, ComponentType
-from pypsa_gui.core.grid import Attribute, Item, Json
+from pypsa_gui.core.grid import ActionError, Attribute, Item, Json
 from pypsa_gui.core.refs import Ref, label
 from pypsa_gui.core.registry import action
 from pypsa_gui.core.session import Session
+from pypsa_gui.features.editing import csv_series
 
 
 class Component(Ref):
@@ -30,6 +31,14 @@ class Update(Component):
 class Items(TypedDict):
     total: int
     items: list[Item]
+    snapshots: NotRequired[list[str]]
+    """Only together with time series."""
+
+
+class Imported(TypedDict):
+    imported: list[str]
+    ignored: list[str]
+    """Columns that are not the name of a component."""
 
 
 @action()
@@ -66,7 +75,10 @@ def get_components(
         page = found[start : start + limit - len(items)]
         items += grid.read(s.network, t, page, include_series)
         total += len(found)
-    return {"total": total, "items": items}
+    result: Items = {"total": total, "items": items}
+    if include_series:
+        result["snapshots"] = [str(grid.to_json(x)) for x in s.network.snapshots]
+    return result
 
 
 @action(
@@ -96,15 +108,102 @@ def update_components(
     s: Session, components: Annotated[list[Update], Field(min_length=1)]
 ) -> Json:
     """Change values of components, or rename them. All change, or none."""
+    changes: dict[str, dict[str, Json]] = {}
     for c in components:
         grid.require(s.network, c.type, c.name)
-        grid.set_values(s.network, c.type, c.name, c.values)
+        # A component can be listed twice. Its last value counts.
+        changes.setdefault(c.type, {}).setdefault(c.name, {}).update(c.values)
+    for type_, values in changes.items():
+        grid.set_values(s.network, type_, values)
+    for c in components:
         if c.new_name is not None and c.new_name != c.name:
             grid.rename(s.network, c.type, c.name, c.new_name)
             for ref in s.selection:
                 if (ref["type"], ref["name"]) == (c.type, c.name):
                     ref["name"] = c.new_name
     return {"updated": [c.new_name or c.name for c in components]}
+
+
+@action(
+    summary=lambda s, type, attribute, change, value, names=None: (
+        f"{change.capitalize()} {attribute} of "
+        f"{'all' if names is None else len(names)} {type}s: {value}"
+    ),
+    edits_network=True,
+)
+def change_many(
+    s: Session,
+    type: ComponentType,
+    attribute: str,
+    change: Literal["set", "multiply", "add"],
+    value: Any,
+    names: Annotated[
+        list[str] | None, Field(description="By default all of the type")
+    ] = None,
+) -> Json:
+    """Change one attribute of many components, for example scale all loads.
+
+    `multiply` and `add` also change each value of a time series. `set` replaces it.
+    """
+    c = grid.components(s.network, type)
+    chosen = list(c.static.index) if names is None else names
+    for name in chosen:
+        grid.require(s.network, type, name)
+    if not chosen:
+        raise ActionError(f"There is no {type}.")
+    if change == "set":
+        grid.set_values(s.network, type, {name: {attribute: value} for name in chosen})
+    else:
+        grid.shift_values(s.network, type, attribute, chosen, change, value)
+    return {"changed": len(chosen)}
+
+
+@action(
+    summary=lambda s, type, attribute, **_: f"Import {attribute} of {type}s from CSV",
+    edits_network=True,
+)
+def import_time_series(
+    s: Session,
+    type: ComponentType,
+    attribute: str,
+    path: Annotated[
+        str | None, Field(description="A .csv file in the workspace folder")
+    ] = None,
+    csv: Annotated[str | None, Field(description="The text, instead of a file")] = None,
+    names: Annotated[
+        list[str] | None,
+        Field(description="Components for the columns, by default as in the header"),
+    ] = None,
+) -> Imported:
+    """Set a time series of many components from CSV, one column for each component.
+
+    Rows are matched by the times in the first column. Without times, or with those of
+    another year, there must be one row for each snapshot.
+    """
+    if (path is None) == (csv is None):
+        raise ActionError("Give either `path` or `csv`.")
+    if path is not None:
+        file = s.file(path, ".csv")
+        if not file.is_file():
+            raise ActionError(f"The file '{path}' does not exist.")
+        csv = file.read_text(errors="replace")
+    table = csv_series.read(csv or "", s.network.snapshots)
+    if names is not None:
+        if len(names) != len(table.columns):
+            raise ActionError(
+                f"The CSV file has {len(table.columns)} columns with values, "
+                f"but {len(names)} components were given."
+            )
+        for name in names:
+            grid.require(s.network, type, name)
+        table = table.set_axis(names, axis=1)
+    known = table.columns.isin(grid.components(s.network, type).static.index)
+    if not known.any():
+        raise ActionError(f"No column has the name of a {type}.")
+    imported = table.columns[known]
+    values = {name: {attribute: table[name].tolist()} for name in imported}
+    grid.set_values(s.network, type, values)
+    return {"imported": list(imported), "ignored": list(table.columns[~known])}
 
 
 def deletions(s: Session, components: list[Ref]) -> list[tuple[str, str]]:

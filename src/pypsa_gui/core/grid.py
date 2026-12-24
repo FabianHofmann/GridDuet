@@ -135,36 +135,82 @@ def coerce(attr: str, kind: str, value: Any) -> Any:
     raise ActionError(f"'{attr}' needs a {kind}, got {value!r}.")
 
 
-def set_values(n: pypsa.Network, type_: ComponentType, name: str, values: Json) -> None:
-    add_ports(n, type_, values)
+def set_values(
+    n: pypsa.Network, type_: ComponentType, changes: dict[str, Json]
+) -> None:
+    """Set the values of many components at once: `{name: {attribute: value}}`."""
+    by_attr: dict[str, Json] = {}
+    for name, values in changes.items():
+        for attr, value in values.items():
+            by_attr.setdefault(attr, {})[name] = value
+    add_ports(n, type_, by_attr)
     c = components(n, type_)
     attrs = inputs(n, type_).drop("name")
-    for attr, value in values.items():
+    for attr, given in by_attr.items():
         if attr not in attrs.index:
             raise ActionError(
                 f"{type_} has no input attribute '{attr}'. See describe_type."
             )
         kind = value_kind(attrs.at[attr, "dtype"])
-        if isinstance(value, list):
-            set_series(n, c, attr, name, [coerce(attr, kind, v) for v in value])
-            continue
-        value = coerce(attr, kind, value)
-        if attrs.at[attr, "varying"] and name in c.dynamic[attr].columns:
-            c.dynamic[attr] = c.dynamic[attr].drop(columns=name)
-        c.static.loc[name, attr] = value
-    check_buses(n, type_, name)
+        series = {
+            name: [coerce(attr, kind, v) for v in value]
+            for name, value in given.items()
+            if isinstance(value, list)
+        }
+        if series:
+            check_series(n, c, attr, series)
+        if attrs.at[attr, "varying"]:
+            old = c.dynamic[attr].drop(columns=list(given), errors="ignore")
+            new = pd.DataFrame(series, index=n.snapshots)
+            c.dynamic[attr] = pd.concat([old, new], axis=1).rename_axis(
+                columns=old.columns.name
+            )
+        constant = {
+            name: coerce(attr, kind, value)
+            for name, value in given.items()
+            if name not in series
+        }
+        if constant:
+            c.static.loc[list(constant), attr] = list(constant.values())
+    check_buses(n, type_, list(changes))
 
 
-def set_series(
-    n: pypsa.Network, c: Any, attr: str, name: str, values: list[Any]
+def shift_values(
+    n: pypsa.Network,
+    type_: ComponentType,
+    attr: str,
+    names: list[str],
+    change: Literal["multiply", "add"],
+    value: Any,
+) -> None:
+    """Multiply or add to numbers, also to those in time series."""
+    c = components(n, type_)
+    attrs = inputs(n, type_)
+    if attr not in attrs.index or value_kind(attrs.at[attr, "dtype"]) != "number":
+        raise ActionError(f"{type_} has no input number '{attr}'. See describe_type.")
+    amount = coerce(attr, "number", value)
+    if not math.isfinite(amount):
+        raise ActionError("Give a finite number.")
+
+    def shifted(table: Any) -> Any:
+        return table * amount if change == "multiply" else table + amount
+
+    c.static.loc[names, attr] = shifted(c.static.loc[names, attr])
+    if attrs.at[attr, "varying"]:
+        varying = c.dynamic[attr].columns.intersection(names)
+        c.dynamic[attr] = c.dynamic[attr].assign(**shifted(c.dynamic[attr][varying]))
+
+
+def check_series(
+    n: pypsa.Network, c: Any, attr: str, series: dict[str, list[Any]]
 ) -> None:
     if not c.defaults.at[attr, "varying"]:
         raise ActionError(f"'{attr}' cannot be a time series.")
-    if len(values) != len(n.snapshots):
-        raise ActionError(
-            f"'{attr}' needs {len(n.snapshots)} values, got {len(values)}."
-        )
-    c.dynamic[attr][name] = pd.Series(values, index=n.snapshots)
+    for values in series.values():
+        if len(values) != len(n.snapshots):
+            raise ActionError(
+                f"'{attr}' needs {len(n.snapshots)} values, got {len(values)}."
+            )
 
 
 def bus_attributes(n: pypsa.Network, type_: ComponentType) -> dict[str, bool]:
@@ -190,13 +236,17 @@ def add_ports(n: pypsa.Network, type_: ComponentType, values: Json) -> None:
         _update_ports_component_attrs(n, where=ports, c_name=type_)
 
 
-def check_buses(n: pypsa.Network, type_: ComponentType, name: str) -> None:
-    row = components(n, type_).static.loc[name]
+def check_buses(n: pypsa.Network, type_: ComponentType, names: list[str]) -> None:
+    table = components(n, type_).static.loc[names]
     for attr, required in bus_attributes(n, type_).items():
-        if (required or row[attr]) and row[attr] not in n.buses.index:
-            raise ActionError(f"{type_} '{name}': bus '{row[attr]}' does not exist.")
-    if "bus0" in row and row["bus0"] == row["bus1"]:
-        raise ActionError(f"{type_} '{name}' needs two different buses.")
+        wrong = ~table[attr].isin(n.buses.index)
+        if not required:
+            wrong &= table[attr] != ""
+        for name, bus in table.loc[wrong, attr].items():
+            raise ActionError(f"{type_} '{name}': bus '{bus}' does not exist.")
+    if "bus0" in table:
+        for name in table.index[table.bus0 == table.bus1]:
+            raise ActionError(f"{type_} '{name}' needs two different buses.")
 
 
 def create(n: pypsa.Network, type_: ComponentType, name: str, values: Json) -> None:
@@ -210,7 +260,7 @@ def create(n: pypsa.Network, type_: ComponentType, name: str, values: Json) -> N
     if unknown:
         raise ActionError(f"{type_} '{name}': bus {unknown[0]!r} does not exist.")
     n.add(type_, name, **buses)
-    set_values(n, type_, name, values)
+    set_values(n, type_, {name: values})
 
 
 def rename(n: pypsa.Network, type_: ComponentType, old: str, new: str) -> None:

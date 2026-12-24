@@ -8,7 +8,7 @@ from pypsa_gui.core import grid
 from pypsa_gui.core.grid import ActionError, Json
 from pypsa_gui.core.refs import Ref, label
 from pypsa_gui.core.registry import action
-from pypsa_gui.core.session import Session, SessionState
+from pypsa_gui.core.session import Session, SessionState, UndoStep
 
 
 @action()
@@ -50,6 +50,27 @@ def undo(s: Session) -> Json:
     if not s.undo_steps:
         raise ActionError("There is nothing to undo.")
     step = s.undo_steps.pop()
+    s.redo_steps.append(go_to(s, step))
+    return {"undone": step.summary}
+
+
+@action(
+    summary=lambda s: (
+        f"Redo: {s.redo_steps[-1].summary}" if s.redo_steps else "Redo nothing"
+    )
+)
+def redo(s: Session) -> Json:
+    """Repeat the change that was undone last. Not possible after a new change."""
+    if not s.redo_steps:
+        raise ActionError("There is nothing to redo.")
+    step = s.redo_steps.pop()
+    s.undo_steps.append(go_to(s, step))
+    return {"redone": step.summary}
+
+
+def go_to(s: Session, step: UndoStep) -> UndoStep:
+    """Restore the network of a step, and return the step that leads back."""
+    back = UndoStep(step.summary, s.state_id, s.network)
     s.network, s.state_id = step.network, step.state_id
     s.prune_selection()
-    return {"undone": step.summary}
+    return back

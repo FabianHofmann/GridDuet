@@ -1,14 +1,18 @@
-.bus-card { background: var(--surface); border: 1px solid #e2d7ca; border-radius: 10px; overflow: hidden; box-shadow: 0 2px 8px #5a3a1a14; }
-.busbar { height: 32px; background: var(--ink); color: #fff; font-weight: 600; padding: 6px 12px; }
+.bus-card { background: var(--surface); border: 1px solid #e2d7ca; border-radius: 10px; box-shadow: 0 2px 8px #5a3a1a14; }
+.busbar { border-radius: 9px 9px 0 0; height: 32px; background: var(--ink); color: #fff; font-weight: 600; padding: 6px 12px; }
 .busbar[data-selected="true"] { background: var(--accent); }
 .asset { display: flex; justify-content: flex-start; gap: 7px; width: 100%; height: 26px; border: 0; border-radius: 0; padding: 0 10px; font-size: 12px; white-space: nowrap; }
 .asset .dot { width: 16px; height: 16px; font-size: 10px; font-weight: 700; color: #fff; }
+.asset:last-of-type { border-radius: 0 0 9px 9px; }
 .asset[data-selected="true"] { background: var(--accent-soft); color: var(--accent-hover); font-weight: 600; }
 .react-flow { --xy-background-pattern-color: #dccfc0; --xy-background-color: #fdfbf8; }
-.react-flow__handle { opacity: 0; }
+.react-flow__handle { opacity: 0; width: 11px; height: 11px; background: var(--accent); border: 2px solid var(--surface); }
+/* Of all places where branches meet a bus, only the middle ones start a new branch. */
+.react-flow__handle:not([data-handleid$="0"]) { pointer-events: none; }
+.bus-card:hover .react-flow__handle[data-handleid$="0"], .react-flow__handle.connectingfrom { opacity: 1; }
 .react-flow__controls { border-radius: var(--radius-small); overflow: hidden; box-shadow: var(--shadow); }
 .react-flow__controls-button { padding: 4px; border-radius: 0; border: 0; }
 .react-flow__attribution { background: none; }
 .bus-card[data-selected="true"] { border-color: var(--accent); background: var(--accent); }
-.far-name { height: 100%; display: grid; place-items: center; overflow: hidden; background: var(--ink); color: #fff; font-size: 34px; font-weight: 650; white-space: nowrap; }
-.bus-card[data-selected="true"] .far-name { background: var(--accent); }
+.far-name { border-radius: 9px; height: 100%; display: grid; place-items: center; overflow: hidden; background: var(--ink); color: #fff; font-size: 34px; font-weight: 650; white-space: nowrap; }
+.bus-card[data-selected="true"] .far-name { border-radius: 9px; background: var(--accent); }

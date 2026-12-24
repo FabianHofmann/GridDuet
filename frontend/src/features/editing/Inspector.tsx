@@ -2,9 +2,20 @@ import { MousePointerClick } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { callAction } from "../../core/api";
 import { act, loadSchema, select, showError, useStore } from "../../core/store";
-import { CATALOGUE, isAttached, isBranch, isBusAttribute } from "../../core/catalogue";
+import { CATALOGUE, isBranch, isBusAttribute } from "../../core/catalogue";
+import {
+  editDraft,
+  endDraft,
+  needsBuses,
+  suggestName,
+  takenNames,
+  type Draft,
+} from "../../core/draft";
 import type { Attribute, ComponentType, Item, Ref } from "../../core/generated";
+import { useShortcut } from "../../ui/shortcuts";
 import { TypeDot } from "../../ui/TypeDot";
+import { parseCell } from "./cells";
+import { openSeries } from "./series";
 import "./editing.css";
 
 type Value = Attribute["default"];
@@ -13,8 +24,13 @@ export function Inspector() {
   const draft = useStore((s) => s.draft);
   const selection = useStore((s) => s.session!.selection);
   const only = selection.length === 1 ? selection[0] : undefined;
+  useShortcut(({ key }) => {
+    if (key === "Escape" && draft) endDraft();
+    if (key === "Delete" && !draft && selection.length > 0)
+      void act("delete_components", { components: selection });
+  });
 
-  if (draft) return <Editor key={`new ${draft}`} type={draft} />;
+  if (draft) return <Editor key={`new ${draft.type}`} type={draft.type} draft={draft} />;
   if (only) return <Editor key={`${only.type} ${only.name}`} type={only.type} name={only.name} />;
   return (
     <aside aria-label="Inspector">
@@ -50,22 +66,34 @@ function DeleteButton({ components }: { components: Ref[] }) {
   );
 }
 
-function Editor({ type, name }: { type: ComponentType; name?: string }) {
+/** What a click in the views does for a new component. */
+function hintFor(type: ComponentType): string | null {
+  if (type === "Bus") return "Click on the map to place it.";
+  if (!needsBuses(type)) return null;
+  return isBranch(type)
+    ? "Click the two buses on the map or in the schematic."
+    : "Click its bus on the map or in the schematic.";
+}
+
+/** Shows an existing component by its name, or a new one with a draft. */
+function Editor({ type, name, draft }: { type: ComponentType; name?: string; draft?: Draft }) {
   const schema = useStore((s) => s.schemas[type]);
   const stateId = useStore((s) => s.session!.state_id);
-  const selection = useStore((s) => s.session!.selection);
   const items = useStore((s) => s.items);
   const buses = useMemo(() => items.filter((i) => i.type === "Bus"), [items]);
   const [item, setItem] = useState<Item | null>(null);
-  const [edits, setEdits] = useState<Record<string, string | boolean>>(() =>
-    name === undefined ? defaultBuses(type, selection) : {},
+  const [changes, setEdits] = useState<Draft["values"]>({});
+  const edits = draft?.values ?? changes;
+  const suggestion = useMemo(
+    () => (draft ? suggestName(draft, takenNames(items)) : ""),
+    [draft, items],
   );
 
   useEffect(() => void loadSchema(type), [type, stateId]);
   useEffect(() => {
     if (name === undefined) return;
     let current = true;
-    callAction("get_components", { type, names: [name], include_series: true })
+    callAction("get_components", { type, names: [name] })
       .then(({ items }) => current && setItem(items[0] ?? null))
       .catch(showError);
     return () => {
@@ -76,31 +104,49 @@ function Editor({ type, name }: { type: ComponentType; name?: string }) {
   if (!schema || (name !== undefined && !item)) return <aside aria-label="Inspector" />;
 
   const edit = (attribute: string, value: string | boolean) =>
-    setEdits((all) => ({ ...all, [attribute]: value }));
+    draft
+      ? editDraft({ [attribute]: value })
+      : setEdits((all) => ({ ...all, [attribute]: value }));
 
   const field = (attribute: Attribute) => {
     const id = `field-${attribute.name}`;
     const stored =
-      item?.series?.[attribute.name]?.join(", ") ??
       item?.values[attribute.name] ??
-      (attribute.name === "name" ? name : undefined) ??
+      (attribute.name === "name" ? (name ?? suggestion) : undefined) ??
       attribute.default ??
       "";
     const value = edits[attribute.name] ?? stored;
     const isBus = isBusAttribute(attribute.name);
+    const isSeries = item?.series_attributes?.includes(attribute.name);
     return (
       <div className="field" key={attribute.name} title={attribute.description}>
-        <label htmlFor={id}>
-          {attribute.name}
-          {attribute.unit && <small> {attribute.unit}</small>}
-          {attribute.time_series && (
-            <small className="series" role="img" aria-label="or a time series">
-              {" "}
+        <div>
+          <label htmlFor={id}>
+            {attribute.name}
+            {attribute.unit && <small> {attribute.unit}</small>}
+          </label>
+          {attribute.time_series && name !== undefined && !isSeries && (
+            <button
+              type="button"
+              className="link series"
+              aria-label={`Edit ${attribute.name} over time`}
+              title="Edit over time"
+              onClick={() => openSeries({ type, name, attribute: attribute.name })}
+            >
               ∿
-            </small>
+            </button>
           )}
-        </label>
-        {attribute.kind === "boolean" ? (
+        </div>
+        {isSeries && name !== undefined ? (
+          <button
+            id={id}
+            type="button"
+            aria-label={`${attribute.name} over time`}
+            onClick={() => openSeries({ type, name, attribute: attribute.name })}
+          >
+            <span className="series">∿</span> Over time
+          </button>
+        ) : attribute.kind === "boolean" ? (
           <input
             id={id}
             type="checkbox"
@@ -145,9 +191,9 @@ function Editor({ type, name }: { type: ComponentType; name?: string }) {
       if (await act("update_components", { components: [component] })) setEdits({});
       return;
     }
-    const component = { type, name: String(newName ?? ""), values };
+    const component = { type, name: String(newName ?? suggestion), values };
     if (await act("create_components", { components: [component] })) {
-      useStore.setState({ draft: null });
+      endDraft();
       void act("select", { components: [{ type, name: component.name }] });
     }
   };
@@ -158,18 +204,15 @@ function Editor({ type, name }: { type: ComponentType; name?: string }) {
   return (
     <aside aria-label="Inspector">
       <h2>{name === undefined ? `New ${type}` : `${type} ${name}`}</h2>
+      {draft && hintFor(type) && <p className="hint">{hintFor(type)}</p>}
       <form onSubmit={save}>
         {main.flatMap((key) => schema.filter((a) => a.name === key).map(field))}
         <details>
           <summary>{others.length} more attributes</summary>
           {others.map(field)}
         </details>
-        <p className="hint muted">
-          <span className="series">∿</span> takes one value, or a list with one value per
-          snapshot, such as 1, 2, 3.
-        </p>
         <div className="actions">
-          <button className="primary" disabled={!changed}>
+          <button className="primary" disabled={!changed && !draft}>
             {name === undefined ? "Create" : "Apply"}
           </button>
           <button
@@ -177,7 +220,7 @@ function Editor({ type, name }: { type: ComponentType; name?: string }) {
             disabled={!changed && name !== undefined}
             onClick={() => {
               setEdits({});
-              useStore.setState({ draft: null });
+              endDraft();
             }}
           >
             Cancel
@@ -189,21 +232,7 @@ function Editor({ type, name }: { type: ComponentType; name?: string }) {
   );
 }
 
-function defaultBuses(type: ComponentType, selection: Ref[]): Record<string, string> {
-  const [first, second] = selection.filter((ref) => ref.type === "Bus").map((ref) => ref.name);
-  if (!first) return {};
-  if (isAttached(type)) return { bus: first };
-  if (!isBranch(type)) return {};
-  return second ? { bus0: first, bus1: second } : { bus0: first };
-}
-
-function parse(value: string | boolean, attribute: Attribute): Value | Value[] {
-  if (typeof value === "boolean" || attribute.kind === "text") return value;
-  const one = (text: string): Value => {
-    const trimmed = text.trim();
-    if (trimmed === "") return null;
-    const number = Number(trimmed);
-    return Number.isFinite(number) ? number : trimmed;
-  };
-  return attribute.time_series && value.includes(",") ? value.split(",").map(one) : one(value);
+function parse(value: string | boolean, { kind }: Attribute): Value {
+  if (typeof value === "boolean" || kind === "text") return value;
+  return parseCell(value);
 }

@@ -8,10 +8,11 @@ nav summary button { margin-left: auto; padding: 3px; color: var(--muted); }
 .item[aria-pressed="true"], .item[aria-pressed="true"]:hover { background: var(--accent-soft); color: var(--accent-hover); font-weight: 600; }
 
 .field { display: grid; grid-template-columns: minmax(0, 1fr) 132px; gap: 10px; align-items: center; min-height: 32px; margin-bottom: 6px; }
-.field label { overflow-wrap: anywhere; line-height: 1.25; }
+.field > div, .field label { overflow-wrap: anywhere; line-height: 1.25; }
 .field small { font-size: 12px; }
+button.series { display: inline; padding: 0 5px; }
 .series { color: var(--accent); }
-.hint { font-size: 12px; }
+.hint { margin: -4px 0 14px; padding: 8px 12px; border-radius: var(--radius-small); background: var(--accent-soft); color: var(--accent-hover); }
 aside details { margin: 10px 0; }
 aside details summary { cursor: pointer; margin-bottom: 10px; color: var(--muted); }
 aside .actions { flex-wrap: wrap; }
@@ -22,3 +23,13 @@ nav summary[data-empty="true"] { color: var(--muted); font-weight: 500; }
 .item.more { color: var(--accent); }
 .selected { list-style: none; margin: 0 0 12px; padding: 0; max-height: 50vh; overflow: auto; }
 .selected button { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; text-align: left; padding: 5px 8px; overflow-wrap: anywhere; }
+dialog.wide { width: min(860px, 94vw); }
+.wide h2 small { font-weight: 500; }
+.series-editor { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 20px; }
+.series-editor textarea { height: 290px; resize: none; font-variant-numeric: tabular-nums; }
+.series-editor .readout { min-height: 1.5em; margin: 4px 0 0; }
+.series-editor .actions { flex-wrap: wrap; margin-top: 10px; }
+.no-chart { height: 210px; margin: 0; display: grid; place-items: center; }
+dialog form.scale { display: flex; gap: 6px; margin: 0; }
+.scale input { width: 76px !important; }
+.failure { margin: 14px 0 0; color: var(--danger); }
