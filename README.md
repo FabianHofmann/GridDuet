@@ -40,17 +40,17 @@ npm --prefix desktop ci
 npm --prefix desktop run build
 ```
 
-The installer is in `desktop/src-tauri/target/release/bundle`. It is about 190 MB, and 850 MB once installed.
+The installer is in `desktop/src-tauri/target/release/bundle`. It is about 190 MB, and about 850 MB once installed.
 
 | System | State |
 | --- | --- |
 | Linux | Works, as a `.deb` package |
-| macOS 15 or newer, Apple silicon | Works, as a `.dmg`. It is not signed yet, so macOS warns before it opens it |
+| macOS 15 or newer, Apple silicon | Works, as a `.dmg`. Apple has not checked it yet, so macOS blocks it at first. Allow it under *System Settings > Privacy & Security* |
 | Windows | Does not work, because the terminal needs a Unix system |
 
-The workflow *Desktop app* on GitHub builds both packages, installs them and starts the app. It runs for changes to the app or its dependencies. When you start it by hand, you can download the installers from its page.
+The workflow *Desktop app* on GitHub builds both packages, installs them and starts the app. It runs for changes to `desktop/` or the dependencies. When you start it by hand, you can download the installers from its page.
 
-To sign the macOS app, add these secrets to the repository: `APPLE_CERTIFICATE` (a *Developer ID Application* certificate as `.p12`, in base64), `APPLE_CERTIFICATE_PASSWORD`, `APPLE_ID`, `APPLE_PASSWORD` (an app-specific password) and `APPLE_TEAM_ID`. Then start the workflow by hand. It signs the app and has Apple check it.
+To sign the macOS app, add these secrets to the repository: `APPLE_CERTIFICATE` (a *Developer ID Application* certificate as `.p12`, in base64), `APPLE_CERTIFICATE_PASSWORD`, `APPLE_ID`, `APPLE_PASSWORD` (an app-specific password) and `APPLE_TEAM_ID`. Then start the workflow by hand. It signs the app and has Apple check it. Everyone who can push to the repository can use these secrets.
 
 ## Edit a network
 

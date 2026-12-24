@@ -17,8 +17,12 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  UV_PYTHON: "3.13" # The one in the app.
+
 jobs:
   build:
+    name: ${{ matrix.system }}
     strategy:
       fail-fast: false
       matrix:
@@ -28,7 +32,7 @@ jobs:
           - system: macos-latest
             program: uv run --no-sync python desktop/check_app.py "/Applications/PyPSA GUI.app/Contents/MacOS/pypsa-gui"
     runs-on: ${{ matrix.system }}
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -62,9 +66,6 @@ jobs:
         env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           if [ -z "$APPLE_CERTIFICATE" ]; then
             echo "::warning::There is no certificate, so this app is for tests only."
@@ -83,13 +84,18 @@ jobs:
           security list-keychains -d user -s "$keychain" login.keychain
           identity="$(security find-identity -v -p codesigning "$keychain" | sed -n 's/.*"\(Developer ID Application.*\)"/\1/p' | head -1)"
           test -n "$identity"
-          for name in APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
-            test -n "${!name}"
-            echo "$name=${!name}" >> "$GITHUB_ENV"
-          done
           echo "APPLE_SIGNING_IDENTITY=$identity" >> "$GITHUB_ENV"
 
-      - run: npm --prefix desktop run build
+      - name: Build the app
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -z "$APPLE_SIGNING_IDENTITY" ]; then
+            unset APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID
+          fi
+          npm --prefix desktop run build
 
       - name: Install the app like a user does
         working-directory: desktop/src-tauri/target/release/bundle
@@ -101,10 +107,19 @@ jobs:
             hdiutil attach dmg/*.dmg -mountpoint "$RUNNER_TEMP/image"
             cp -R "$RUNNER_TEMP/image/PyPSA GUI.app" /Applications
             hdiutil detach "$RUNNER_TEMP/image"
-            codesign --verify --deep --strict "/Applications/PyPSA GUI.app"
             du -sh "/Applications/PyPSA GUI.app"
           fi
-      - run: ${{ matrix.program }}
+      - name: Start the app
+        run: ${{ matrix.program }}
+      - name: Check the signature, also that the app did not change its own files
+        if: runner.os == 'macOS'
+        run: |
+          app="/Applications/PyPSA GUI.app"
+          codesign --verify --deep --strict "$app"
+          if [ -n "$APPLE_SIGNING_IDENTITY" ]; then
+            xcrun stapler validate "$app"
+            spctl --assess --type execute --verbose "$app"
+          fi
 
       - if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -26,6 +26,17 @@ def pack_dmg(image: Path, work: Path) -> None:
     if identity:
         sign = ["codesign", "--force", "--timestamp", "--sign", identity]
         subprocess.run([*sign, work / image.name], check=True)
+        notarize(work / image.name)
+
+
+def notarize(image: Path) -> None:
+    """Have Apple check the image. Tauri has done this for the app inside only."""
+    account = ["--apple-id", os.environ["APPLE_ID"]]
+    account += ["--password", os.environ["APPLE_PASSWORD"]]
+    account += ["--team-id", os.environ["APPLE_TEAM_ID"]]
+    submit = ["xcrun", "notarytool", "submit", str(image), "--wait", *account]
+    subprocess.run(submit, check=True)
+    subprocess.run(["xcrun", "stapler", "staple", image], check=True)
 
 
 def main() -> None:

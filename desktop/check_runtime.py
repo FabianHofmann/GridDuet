@@ -1,8 +1,10 @@
-"""Use every part of the GUI's backend once, with the Python that the app ships.
+"""Import each package and use the backend, with the Python that the app ships.
 
 `build_runtime.py` leaves out packages and files. This finds out if one was needed.
 """
 
+import importlib
+import importlib.metadata
 import logging
 import tempfile
 import time
@@ -22,12 +24,11 @@ def main() -> None:
     logging.disable()
     warnings.simplefilter("ignore")
     assert FRONTEND.is_dir()
-    for name in LEFT_OUT:
-        try:
-            __import__(name)
-        except ImportError:
-            continue
-        raise SystemExit(f"{name} should not be in the app.")
+    packages = importlib.metadata.packages_distributions()
+    assert packages.keys().isdisjoint(LEFT_OUT)
+    for name in packages:
+        if name.isidentifier() and "__mypyc" not in name:
+            importlib.import_module(name)
 
     load_features()
     with tempfile.TemporaryDirectory() as folder:
@@ -38,7 +39,9 @@ def main() -> None:
 
         def optimize() -> None:
             call("optimize")
+            deadline = time.monotonic() + 120
             while session.run and session.run.status == "running":
+                assert time.monotonic() < deadline
                 time.sleep(0.1)
             assert session.run and session.run.status == "solved", session.run
 

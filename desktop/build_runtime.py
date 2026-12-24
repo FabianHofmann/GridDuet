@@ -33,6 +33,7 @@ NOT_NEEDED = (
     # For programs that contain Python. This Python has all of it in its own file.
     "lib/libpython*",
     # The tests of the packages, and what is only for compilers and type checkers.
+    # Bottleneck needs its own.
     *("**/site-packages/**/tests", "**/site-packages/**/*.pyi"),
     *("**/site-packages/**/*.[ch]", "**/site-packages/**/*.py[xd]"),
     "**/site-packages/**/*.hpp",
@@ -81,10 +82,25 @@ def install() -> None:
 def remove_what_is_not_needed() -> None:
     for pattern in NOT_NEEDED:
         for path in list(PYTHON.glob(pattern)):
+            if path == PACKAGES / "bottleneck" / "tests":
+                continue
             if path.is_dir() and not path.is_symlink():
                 shutil.rmtree(path)
             else:
                 path.unlink(missing_ok=True)
+
+
+def keep_one_program() -> None:
+    """Tauri would turn the links into copies, and the other programs cannot work.
+
+    They name the folder in which they were built.
+    """
+    programs = PYTHON / "bin"
+    program = (programs / "python3").resolve()
+    program.rename(PYTHON / "python3")
+    shutil.rmtree(programs)
+    programs.mkdir()
+    (PYTHON / "python3").rename(programs / "python3")
 
 
 def binaries() -> list[Path]:
@@ -118,6 +134,7 @@ def main() -> None:
     run("npm", "--prefix", "frontend", "run", "build")
     install()
     remove_what_is_not_needed()
+    keep_one_program()
     python = PYTHON / "bin" / "python3"
     run(
         *(python, "-I", "-m", "compileall", "-q", "-f", "-j", "0"),
@@ -126,7 +143,7 @@ def main() -> None:
     )
     if sys.platform == "darwin":
         sign()
-    run(python, "-I", ROOT / "desktop" / "check_runtime.py")
+    run(python, "-I", "-B", ROOT / "desktop" / "check_runtime.py")
 
 
 if __name__ == "__main__":
