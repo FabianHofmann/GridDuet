@@ -264,6 +264,103 @@ def test_inputs_and_results_are_apart(server: Any, page: Page) -> None:
     expect(schematic(page)).to_be_visible()
 
 
+def test_views_remember_what_the_user_did(server: Any, page: Page) -> None:
+    results = page.get_by_role("tab", name="Results")
+    page.get_by_role("button", name="Optimize").click()
+    expect(results.get_by_role("img", name="new")).to_be_visible(timeout=60_000)
+
+    # A bus stays where the user puts it, also in the drawing of the results.
+    card = schematic(page).get_by_role("group").filter(has_text="Hamburg wind")
+    page.wait_for_timeout(500)
+    before = card.evaluate("e => e.style.transform")
+    box = card.bounding_box()
+    assert box
+    page.mouse.move(box["x"] + 20, box["y"] + 8)
+    page.mouse.down()
+    page.mouse.move(box["x"] - 80, box["y"] + 30, steps=5)
+    page.mouse.up()
+    placed = card.evaluate("e => e.style.transform")
+    assert placed != before
+    results.click()
+    page.get_by_role("button", name="By component").click()
+    page.get_by_role("tab", name="Dispatch").click()
+    expect(card).to_have_attribute("style", re.compile(re.escape(placed)))
+
+    # Both parts stay usable beside an open panel, with a scroll bar if needed.
+    page.get_by_role("tab", name="Log").click()
+    page.get_by_role("button", name="Larger").click()
+    drawing = schematic(page).bounding_box()
+    assert drawing and drawing["height"] >= 180
+    page.get_by_role("slider", name="Snapshot").fill("5")
+    page.get_by_role("button", name="Play").click(timeout=5000)
+    page.get_by_role("button", name="Pause").click()
+
+    page.get_by_role("tab", name="Overview").click()
+    expect(page.get_by_role("button", name="By component")).to_have_attribute(
+        "aria-pressed", "true"
+    )
+    page.get_by_role("tab", name="Network").click()
+    expect(card).to_have_attribute("style", re.compile(re.escape(placed)))
+
+    # Each new component is drawn in the network, not only the first one.
+    network = page.get_by_role("tab", name="Network")
+    for name in ["Add Line", "Add Link"]:
+        results.click()
+        page.get_by_role("button", name=name).click()
+        expect(network).to_have_attribute("aria-selected", "true")
+    page.keyboard.press("Escape")
+
+    # What is newer than the results has none, which is no error.
+    bus = {"type": "Bus", "name": "Kiel"}
+    in_thread(use_tool, server, "create_components", components=[bus])
+    in_thread(use_tool, server, "select", components=[bus])
+    expect(page.get_by_text("Kiel is not part of these results")).to_be_visible()
+    expect(page.get_by_role("alert")).to_have_count(0)
+
+    # Another network has no new results.
+    page.get_by_role("button", name="Optimize").click()
+    expect(page.locator(".run.running")).to_have_count(0, timeout=60_000)
+    registry.call(server.session, "new_network", {}, "human")
+    for pending in list(server.session.pending):
+        registry.resolve(server.session, pending, True)
+    expect(explorer(page).get_by_role("button", name="Hamburg")).to_have_count(0)
+    expect(results.get_by_role("img", name="new")).to_have_count(0)
+
+
+def test_the_map_stays_where_the_user_left_it(server: Any, page: Page) -> None:
+    form = page.get_by_role("complementary", name="Inspector")
+    page.get_by_role("tab", name="Map").click()
+    area = page.get_by_role("region", name="Map").first
+    page.wait_for_timeout(1000)
+    box = area.bounding_box()
+    assert box
+    middle = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+
+    def place() -> tuple[float, ...]:
+        """The coordinates in the middle of the map."""
+        page.get_by_role("button", name="Add Bus").click()
+        page.mouse.click(*middle)
+        x = form.get_by_label("x", exact=True)
+        expect(x).to_have_value(re.compile(r"\d"))
+        values = (
+            float(x.input_value()),
+            float(form.get_by_label("y", exact=True).input_value()),
+        )
+        page.keyboard.press("Escape")
+        return values
+
+    start = place()
+    page.mouse.move(box["x"] + 100, box["y"] + 100)
+    page.mouse.wheel(0, -500)
+    page.wait_for_timeout(1500)
+    moved = place()
+    assert abs(moved[0] - start[0]) > 0.2
+    page.get_by_role("tab", name="Table").click()
+    page.get_by_role("tab", name="Map").click()
+    page.wait_for_timeout(1500)
+    assert place() == pytest.approx(moved, abs=0.02)
+
+
 def test_a_failed_run_opens_the_solver_log(server: Any, page: Page) -> None:
     plants = list(server.session.network.generators.index)
     change = [{"type": "Generator", "name": n, "values": {"p_nom": 0}} for n in plants]

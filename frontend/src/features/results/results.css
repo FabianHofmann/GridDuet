@@ -13,6 +13,7 @@
 .selected-results figure { width: auto; margin: 10px 0 0; }
 .selected-results dl { margin: 8px 0; }
 .selected-results dl div { display: flex; justify-content: space-between; gap: 10px; }
+.selected-results p { margin: 8px 0 0; }
 .selected-results dt { color: var(--muted); }
 .selected-results dd { margin: 0; font-variant-numeric: tabular-nums; }
 .carriers td { white-space: nowrap; }
@@ -29,6 +30,8 @@
 .segments button[aria-pressed="true"] { background: var(--soft); color: var(--ink); font-weight: 600; }
 .charts { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 250px; gap: 24px; align-items: start; }
 .charts h3 { margin: 4px 0 2px; font-size: 12px; font-weight: 500; color: var(--muted); }
+.dispatch { container-type: inline-size; }
+@container (max-width: 500px) { .charts { grid-template-columns: minmax(0, 1fr) 150px; gap: 14px; } }
 .key { width: 100%; }
 .key td, .key th { padding: 3px 0; }
 .key .dot { margin-right: 6px; }

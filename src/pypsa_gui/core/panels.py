@@ -7,7 +7,7 @@ PANELS: dict[str, str] = {
     "map": "buses and branches at their coordinates, without results",
     "table": "the inputs of all components of one `type`, like a spreadsheet",
     "overview": "totals and the results of each carrier, or of each component if you "
-    "give a `type`",
+    "give a `type` that has some, such as Bus, Line or Generator",
     "dispatch": "the network with its flows and prices, above a chart of supply, "
     "demand and price over time, optionally at one `bus`",
     "statistics": "charts and maps of any statistic, chosen by the human",

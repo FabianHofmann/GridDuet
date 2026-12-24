@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useResultSnapshots } from "../../core/parts";
 import type { Dispatch } from "../../core/generated";
+import { useKept } from "../../core/kept";
 import { showMoment, useFlows } from "../../core/moment";
 import { useRequest } from "../../core/opened";
 import { select, useStore } from "../../core/store";
@@ -44,9 +45,9 @@ function DispatchView() {
   const selection = useStore((s) => s.session!.selection);
   const snapshots = useResultSnapshots();
   const moment = useStore((s) => s.moment);
-  const [span, setSpan] = useState<Span>("All");
-  const [busCarrier, setBusCarrier] = useState<string>();
-  const [onlyBus, setOnlyBus] = useState(false);
+  const [span, setSpan] = useKept<Span>("dispatch span", "All");
+  const [busCarrier, setBusCarrier] = useKept<string | undefined>("dispatch kind of bus", undefined);
+  const [onlyBus, setOnlyBus] = useKept("dispatch at one bus", false);
   const { prices } = useFlows();
   const selected = selection.length === 1 ? selection[0]! : null;
   // A bus that is newer than the results has none.

@@ -15,6 +15,7 @@ import {
   type Group,
 } from "../../core/catalogue";
 import type { Item } from "../../core/generated";
+import { keep, recall } from "../../core/kept";
 import { useFlows, type Flow } from "../../core/moment";
 import type { PanelProps } from "../../core/panels";
 import { draftBuses, editDraft, pick } from "../../core/draft";
@@ -186,6 +187,7 @@ export default function MapView({ withResults = false }: PanelProps) {
   tooltip.current = ({ object }) => (object ? describe(object.items, flows, prices) : null);
   const fit = useRef(() => {});
   const moved = useRef(false);
+  const viewport = withResults ? "map with results" : "map";
   const [zoom, setZoom] = useState(4.5);
   const { items, kinds } = useShown(!withResults);
   const itemsOf = useStore((s) => s.itemsOf);
@@ -234,8 +236,17 @@ export default function MapView({ withResults = false }: PanelProps) {
     // Round down, so that everything fits until the next step.
     view.on("zoom", () => setZoom(Math.floor(view.getZoom() / ZOOM_STEP) * ZOOM_STEP));
     // Show the whole network in a panel of another size, unless the user has moved it.
+    // The movement of a mouse wheel does not say where it comes from.
+    view.on("wheel", () => {
+      moved.current = true;
+    });
     view.on("movestart", ({ originalEvent }) => {
       if (originalEvent) moved.current = true;
+    });
+    view.on("moveend", () => {
+      if (!moved.current) return;
+      const { lng, lat } = view.getCenter();
+      keep(viewport, fitted.current, { center: [lng, lat], zoom: view.getZoom() });
     });
     view.on("resize", () => {
       if (!moved.current) fit.current();
@@ -439,8 +450,10 @@ export default function MapView({ withResults = false }: PanelProps) {
       });
     if (fitted.current === itemsOf) return;
     fitted.current = itemsOf;
-    moved.current = false;
-    fit.current();
+    const before = recall<{ center: Point; zoom: number }>(viewport, itemsOf);
+    moved.current = before !== undefined;
+    if (before) map.current?.jumpTo(before);
+    else fit.current();
   }, [drawn, itemsOf]);
 
   const only = selection.length === 1 ? selection[0]! : null;

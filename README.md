@@ -173,7 +173,7 @@ The code has three layers in the backend and four in the frontend. Each may use 
 
 `n.statistics` goes through all time series on every call, which takes seconds for a year of a large network. So `features/results/facts.py` calls it once per statistic, for each component and each of its buses, and keeps the result as long as the run. Groups and filters are then sums over a small table. Values over time are products of two matrices, which tests compare with PyPSA.
 
-To add a statistic, add a property to `Facts` and an entry to `METRICS` in `features/results/analysis.py`. It then appears in the analysis, and the agent can ask for it.
+To add a statistic, add a property to `Facts` and an entry to `METRICS` in `features/results/analysis.py`. It then appears in *Statistics*, and the agent can ask for it.
 
 ### Add a feature
 

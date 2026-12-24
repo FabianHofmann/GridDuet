@@ -5,7 +5,7 @@ from typing import Annotated
 from pydantic import Field
 
 from pypsa_gui.core import grid
-from pypsa_gui.core.catalogue import ComponentType
+from pypsa_gui.core.catalogue import CATALOGUE, ComponentType
 from pypsa_gui.core.grid import ActionError
 from pypsa_gui.core.panels import PANELS, RESULTS, PanelName
 from pypsa_gui.core.registry import action
@@ -44,6 +44,10 @@ def open_panel(
     if panel in RESULTS and s.results is None:
         raise ActionError("There are no results yet. Call optimize first.")
     if s.results is not None:
+        if panel == "overview" and type is not None:
+            measured = CATALOGUE[type].measure is not None
+            if not measured or grid.components(s.results, type).static.empty:
+                raise ActionError(f"The overview has no results of the type {type}.")
         if bus is not None:
             grid.require(s.results, "Bus", bus)
         if snapshot is not None and snapshot >= len(s.results.snapshots):

@@ -7,12 +7,12 @@ import "./results.css";
 const MOST_ROWS = 200;
 
 /** The numbers of each component, with one table for each type. */
-export function ComponentTables({ wanted }: { wanted: ComponentType | null }) {
+export function ComponentTables({ wanted }: { wanted: { type: ComponentType } | null }) {
   const results = useStore((s) => s.results);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (wanted) box.current?.querySelector(`[data-type="${wanted}"]`)?.scrollIntoView();
-  }, [wanted]);
+    if (wanted) box.current?.querySelector(`[data-type="${wanted.type}"]`)?.scrollIntoView();
+  }, [wanted]); // A new object with each request, also for the same type.
   return (
     <div className="components" ref={box}>
       {results?.tables.map((table) => (

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useArea } from "../core/area";
+import { INSPECTOR } from "../core/draft";
 import { openPanel, useOpenRequest } from "../core/opened";
 import type { Group, Panel } from "../core/panels";
 import { useStore } from "../core/store";
@@ -35,7 +36,11 @@ export function MainArea() {
     (id) => find(id) !== undefined,
     (id) => show(find(id)!),
   );
-  useNetworkForDrafts(drawing);
+  // New components are drawn in the network, so go there when one is started.
+  useOpenRequest(
+    (id) => id === INSPECTOR && group === "results" && useStore.getState().draft !== null,
+    () => drawing && show(drawing),
+  );
 
   return (
     <main>
@@ -72,7 +77,7 @@ export function MainArea() {
           <Slot name="no-results" />
         </div>
       ) : (
-        <>
+        <div className="stack">
           {open?.hasDrawing && drawing && (
             <div className="views drawing">
               <Show key={drawing.id} panel={drawing} withResults />
@@ -95,18 +100,10 @@ export function MainArea() {
               <Show key={open.id} panel={open} />
             </div>
           )}
-        </>
+        </div>
       )}
     </main>
   );
-}
-
-/** New components are drawn in the network, so go there when one is started. */
-function useNetworkForDrafts(drawing: Panel | undefined) {
-  const isDrafting = useStore((s) => s.draft !== null);
-  useEffect(() => {
-    if (isDrafting && drawing && useArea.getState().group === "results") show(drawing);
-  }, [isDrafting]);
 }
 
 /** Says beside the title if the results are new or outdated. */
@@ -115,6 +112,8 @@ function ResultsMark({ isOpen }: { isOpen: boolean }) {
   const run = useStore((s) => s.session!.optimization);
   const [isNew, setNew] = useState(false);
   const before = useRef(run?.status);
+  const network = useStore((s) => s.session!.network.id);
+  const hasResults = useStore((s) => s.session!.results !== null);
   useEffect(() => {
     const wasRunning = before.current === "running";
     before.current = run?.status;
@@ -125,6 +124,7 @@ function ResultsMark({ isOpen }: { isOpen: boolean }) {
   useEffect(() => {
     if (isOpen) setNew(false);
   }, [isOpen, isNew]);
+  useEffect(() => setNew(false), [network]);
 
   if (outdated)
     return (
@@ -132,5 +132,5 @@ function ResultsMark({ isOpen }: { isOpen: boolean }) {
         outdated
       </small>
     );
-  return isNew && !isOpen ? <i className="new" role="img" aria-label="new" /> : null;
+  return isNew && hasResults && !isOpen ? <i className="new" role="img" aria-label="new" /> : null;
 }

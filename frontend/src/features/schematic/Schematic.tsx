@@ -12,6 +12,7 @@ import {
   type Edge,
   type Node,
   type NodeProps,
+  type Viewport,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
@@ -26,6 +27,7 @@ import {
 } from "../../core/catalogue";
 import { ACCENT, KIND_COLORS, branchColor, css } from "../../core/colors";
 import type { Item, Ref } from "../../core/generated";
+import { keep, recall } from "../../core/kept";
 import { useFlows } from "../../core/moment";
 import type { PanelProps } from "../../core/panels";
 import { draftBuses, pick, startDraft } from "../../core/draft";
@@ -199,14 +201,26 @@ export default function Schematic({ withResults = false }: PanelProps) {
     <section className="view" aria-label="Schematic">
       {/* The key makes another network start with a view of all its buses. */}
       <ReactFlowProvider key={`${layout?.of} ${isEmpty}`}>
-        <Canvas network={network} positions={layout?.positions ?? {}} withResults={withResults} />
+        <Canvas
+          of={layout?.of ?? null}
+          network={network}
+          positions={layout?.positions ?? {}}
+          withResults={withResults}
+        />
       </ReactFlowProvider>
     </section>
   );
 }
 
-function Canvas(props: { network: Network; positions: Positions; withResults: boolean }) {
-  const { network, positions, withResults } = props;
+interface CanvasProps {
+  /** The id of the network, for which the canvas remembers what the user did. */
+  of: number | null;
+  network: Network;
+  positions: Positions;
+  withResults: boolean;
+}
+
+function Canvas({ of, network, positions, withResults }: CanvasProps) {
   const { flows, moment } = useFlows(withResults);
   const selection = useStore((s) => s.session!.selection);
   // Branches keep their width on the screen when far away. In steps, to draw them rarely.
@@ -215,8 +229,9 @@ function Canvas(props: { network: Network; positions: Positions; withResults: bo
   );
   const far = scale < 1;
   /** Where the user has put buses. */
-  const placed = useRef<Positions>({});
-  const [nodes, setNodes] = useState(() => toNodes(network, positions));
+  const placed = useRef<Positions>(recall("placed buses", of) ?? {});
+  const [nodes, setNodes] = useState(() => toNodes(network, positions, placed.current));
+  const viewport = withResults ? "schematic with results" : "schematic";
 
   useEffect(
     () => setNodes(toNodes(network, positions, placed.current)),
@@ -264,7 +279,8 @@ function Canvas(props: { network: Network; positions: Positions; withResults: bo
     });
   }, [network, positions, flows, moment, selection, far, scale]);
 
-  const moved = useRef(false);
+  const [before] = useState(() => recall<Viewport>(viewport, of));
+  const moved = useRef(before !== undefined);
   const start = useRef<string>(null);
   /** The buses inside the box that the user draws. */
   const boxed = useRef<Item[]>([]);
@@ -276,12 +292,16 @@ function Canvas(props: { network: Network; positions: Positions; withResults: bo
       onNodesChange={(changes) => setNodes((old) => changes.applyTo(old))}
       onNodeDragStop={(_, node) => {
         placed.current[node.id] = node.position;
+        keep("placed buses", of, placed.current);
       }}
       onNodeClick={(e, node) => pick([node.data.bus], e.ctrlKey || e.metaKey)}
       onEdgeClick={(e, edge) => pick([edge.data!.item], e.ctrlKey || e.metaKey)}
       onPaneClick={() => pick([], false)}
       onMoveStart={(event) => {
         if (event) moved.current = true;
+      }}
+      onMoveEnd={(_, now) => {
+        if (moved.current) keep(viewport, of, now);
       }}
       nodesConnectable={!far && !withResults}
       connectionMode={ConnectionMode.Loose}
@@ -310,7 +330,8 @@ function Canvas(props: { network: Network; positions: Positions; withResults: bo
         setNodes((old) => old.map((node) => ({ ...node, selected: false })));
       }}
       onlyRenderVisibleElements
-      fitView
+      fitView={!before}
+      defaultViewport={before}
       minZoom={0.01}
     >
       <Background />

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { ComponentType, Statistics } from "../../core/generated";
+import { useKept } from "../../core/kept";
 import { useRequest } from "../../core/opened";
 import { select, useStore } from "../../core/store";
 import { format, formatShort, readable } from "../../ui/scale";
@@ -25,12 +26,12 @@ export default function OverviewPanel() {
 
 function Overview() {
   const { data } = useResult("get_statistics");
-  const [by, setBy] = useState<"carrier" | "component">("carrier");
+  const [by, setBy] = useKept<"carrier" | "component">("overview by", "carrier");
   /** The type of component that the agent talks about. */
-  const [wanted, setWanted] = useState<ComponentType | null>(null);
+  const [wanted, setWanted] = useState<{ type: ComponentType } | null>(null);
   useRequest("overview", ({ type }) => {
     setBy(type ? "component" : "carrier");
-    setWanted(type);
+    setWanted(type && { type });
   });
   if (!data) return null;
   const { carriers, prices, objective, total_cost } = data;
@@ -57,7 +58,10 @@ function Overview() {
       </dl>
       <span className="segments" role="group" aria-label="Rows">
         {(["carrier", "component"] as const).map((key) => (
-          <button key={key} aria-pressed={key === by} onClick={() => setBy(key)}>
+          <button key={key} aria-pressed={key === by} onClick={() => {
+              setBy(key);
+              setWanted(null);
+            }}>
             By {key}
           </button>
         ))}
