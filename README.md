@@ -8,7 +8,7 @@ This is a prototype. It uses the `v2` branch of PyPSA, pinned to one commit.
 
 ## Start
 
-You need Python 3.12 or later, [uv](https://docs.astral.sh/uv/), Node.js 22 or later, and Linux or macOS. The terminal needs [Claude Code](https://code.claude.com/docs).
+You need Python 3.12 or later, [uv](https://docs.astral.sh/uv/), Node.js 22 or later, and Linux. macOS should work too, but is not tested. The terminal needs [Claude Code](https://code.claude.com/docs).
 
 ```bash
 uv sync
@@ -39,7 +39,13 @@ npm --prefix desktop ci
 npm --prefix desktop run build
 ```
 
-The installer is in `desktop/src-tauri/target/release/bundle`: `.deb` on Linux, `.dmg` on macOS. The Linux app is tested. **The macOS build is not tested yet**, and it is not signed. Windows does not work yet, because the terminal needs a Unix system.
+The installer is in `desktop/src-tauri/target/release/bundle`. It is about 450 MB, and 1.4 GB once installed.
+
+| System | State |
+| --- | --- |
+| Linux | Works, as a `.deb` package |
+| macOS | Planned. The build is set up for a `.dmg`, but nobody has built, tested or signed it yet |
+| Windows | Does not work, because the terminal needs a Unix system |
 
 ## Work with the agent
 
@@ -72,6 +78,8 @@ uv run pypsa-gui --terminal 'claude --mcp-config {mcp} --strict-mcp-config --too
 **To let it read files but not change them**, use `--tools "Read"` instead.
 
 **To be asked before each PyPSA change**, leave out `--allowedTools mcp__pypsa`.
+
+The desktop app has no `--terminal` option yet. It always starts Claude Code with the default permissions.
 
 These options restrict Claude Code, not the terminal: hooks in your Claude Code settings still run. For a hard limit, run `pypsa-gui` in a container or as a separate user.
 
