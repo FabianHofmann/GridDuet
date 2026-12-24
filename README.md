@@ -47,6 +47,17 @@ The installer is in `desktop/src-tauri/target/release/bundle`. It is about 450 M
 | macOS | Planned. The build is set up for a `.dmg`, but nobody has built, tested or signed it yet |
 | Windows | Does not work, because the terminal needs a Unix system |
 
+## Explore the results
+
+Press **Optimize**. Then:
+
+- **Results** sums up each carrier: energy, capacities, costs and what it earned. Click a carrier to select its components.
+- **Dispatch** shows supply, demand and price over time, for the whole network or for one selected bus. Click the chart to go to that moment.
+- **Details** has the numbers of each component.
+- The slider below the views moves the map and the schematic through time. Colours show the loading, arrows the direction of flow. Point at a bus on the map to see its price.
+
+The numbers come from PyPSA's own `n.statistics`, and the agent reads the same ones. Ask it, for example, why the price rises in the evening.
+
 ## Work with the agent
 
 Open the **Terminal** tab. It starts Claude Code, connected to your network. For example:
@@ -107,7 +118,7 @@ The code has three layers in the backend and four in the frontend. Each may use 
 | --- | --- |
 | `shell/` | Layout. It finds the features by itself |
 | `features/<name>/` | Panels |
-| `ui/` | Shared parts, such as the line chart |
+| `ui/` | Shared parts, such as the charts |
 | `core/` | API client, store, generated types, component catalogue |
 
 ### Add a feature

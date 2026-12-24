@@ -37,6 +37,11 @@ export function project(longitude: number, latitude: number): { x: number; y: nu
   };
 }
 
+export const unproject = (x: number, y: number): [number, number] => [
+  x * 360 - 180,
+  (Math.atan(Math.exp(Math.PI * (1 - 2 * y))) * 360) / Math.PI - 90,
+];
+
 /** The usual distance from a bus to the next one, measured for some of them. */
 export function usualDistance(places: Place[]): number {
   const step = Math.ceil(places.length / 200);

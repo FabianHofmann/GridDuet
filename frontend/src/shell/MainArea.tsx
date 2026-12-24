@@ -33,6 +33,7 @@ export function MainArea() {
       <div className="views">
         {open?.panels.map((panel) => <Show key={panel.id} panel={panel} />)}
       </div>
+      <Slot name="main-footer" />
     </main>
   );
 }

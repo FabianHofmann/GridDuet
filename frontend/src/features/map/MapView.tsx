@@ -17,14 +17,17 @@ import {
   type Group,
 } from "../../core/catalogue";
 import type { Item } from "../../core/generated";
-import { loadingByName, select, useStore } from "../../core/store";
+import { useFlows, type Flow } from "../../core/moment";
+import { select, useStore } from "../../core/store";
 import {
   badgeOffset,
   declutter,
   dotRadius,
   project,
   ringRadius,
+  unproject,
   usualDistance,
+  worldSize,
   type Place,
 } from "./declutter";
 import "./map.css";
@@ -44,6 +47,8 @@ const MOST_BADGES = 4;
 const MOST_RINGS = 3;
 /** What is visible is decided anew when the zoom has changed this much. */
 const ZOOM_STEP = 0.25;
+/** In pixels. */
+const SHORTEST_ARROW = 36;
 
 type Point = [number, number];
 /** One bus, or all buses of a place if there are too many to draw. */
@@ -146,12 +151,39 @@ function arrange(items: Item[]): Drawn {
   };
 }
 
-function tooltip({ object }: PickingInfo<Bus | Badge | Branch>) {
-  if (!object) return null;
-  const { items } = object;
-  const names = items.slice(0, 10).map((item) => `${item.type} ${item.name}`);
-  if (items.length > names.length) names.push(`and ${items.length - names.length} more`);
-  return names.join("\n");
+const whole = (value: number) => value.toLocaleString(undefined, { maximumFractionDigits: 0 });
+
+function describe(items: Item[], flows: Map<string, Flow>, prices: Map<string, number | null>) {
+  const lines = items.slice(0, 10).map((item) => {
+    const parts = [`${item.type} ${item.name}`];
+    const flow = isBranch(item.type) ? flows.get(item.name) : undefined;
+    if (flow?.loading != null) parts.push(`${whole(flow.loading * 100)} % loaded`);
+    if (flow?.power) parts.push(`${whole(Math.abs(flow.power))} MW`);
+    const price = item.type === "Bus" ? prices.get(item.name) : null;
+    if (price != null) parts.push(`${price.toFixed(2)} per MWh`);
+    return parts.join(", ");
+  });
+  if (items.length > lines.length) lines.push(`and ${items.length - lines.length} more`);
+  return lines.join("\n");
+}
+
+interface Arrow {
+  position: Point;
+  angle: number;
+}
+
+/** One arrow in the middle of each branch that is long enough, in the direction of flow. */
+function arrows({ branches, byName }: Drawn, flows: Map<string, Flow>, zoom: number): Arrow[] {
+  return branches.flatMap(({ item, from, to }) => {
+    const power = flows.get(item.name)?.power;
+    if (!power) return [];
+    const ends = [byName.get(from)!, byName.get(to)!] as const;
+    const [a, b] = power > 0 ? ends : [ends[1], ends[0]];
+    if (Math.hypot(b.x - a.x, b.y - a.y) * worldSize(zoom) < SHORTEST_ARROW) return [];
+    const middle = unproject((a.x + b.x) / 2, (a.y + b.y) / 2);
+    const angle = (Math.atan2(a.y - b.y, b.x - a.x) * 180) / Math.PI;
+    return [{ position: middle, angle }];
+  });
 }
 
 export default function MapView() {
@@ -159,12 +191,14 @@ export default function MapView() {
   const map = useRef<MapLibre>(null);
   const overlay = useRef<MapboxOverlay>(null);
   const fitted = useRef<number>(null);
+  const tooltip = useRef<(info: PickingInfo<Bus | Badge | Branch>) => string | null>(() => null);
+  tooltip.current = ({ object }) => (object ? describe(object.items, flows, prices) : null);
   const fit = useRef(() => {});
   const moved = useRef(false);
   const [zoom, setZoom] = useState(4.5);
   const items = useStore((s) => s.items);
   const itemsOf = useStore((s) => s.itemsOf);
-  const results = useStore((s) => s.results);
+  const { flows, prices, moment } = useFlows();
   const selection = useStore((s) => s.session!.selection);
   const drawn = useMemo(() => arrange(items), [items]);
 
@@ -186,7 +220,7 @@ export default function MapView() {
         const { ctrlKey, metaKey } = event.srcEvent as MouseEvent;
         select(info.object ? info.object.items : [], ctrlKey || metaKey);
       },
-      getTooltip: tooltip,
+      getTooltip: (info: PickingInfo<Bus | Badge | Branch>) => tooltip.current(info),
     });
     const stop = new AbortController();
     view.addControl(new NavigationControl({ showCompass: false }), "bottom-left");
@@ -227,7 +261,6 @@ export default function MapView() {
 
   useEffect(() => {
     const { buses, byName, badges, branches } = drawn;
-    const loading = loadingByName(results);
     const chosen = new Set(selection.map(key));
     const selected = (item: Item) => chosen.has(key(item));
     const anySelected = ({ items }: Bus | Badge) => items.some(selected);
@@ -252,9 +285,21 @@ export default function MapView() {
           data: branches,
           pickable: true,
           ...ends,
-          getColor: (b) => branchColor(b.item.type, loading.get(b.item.name)),
+          getColor: (b) => branchColor(b.item.type, flows.get(b.item.name)?.loading),
           getWidth: (b) => lineWidth * (selected(b.item) ? 1.75 : 1),
-          updateTriggers: { getColor: results, getWidth: [selection, lineWidth] },
+          // In a list, because deck.gl sees no difference between two maps.
+          updateTriggers: { getColor: [flows], getWidth: [selection, lineWidth] },
+        }),
+        new TextLayer<Arrow>({
+          id: "flows",
+          data: moment ? arrows(drawn, flows, zoom) : [],
+          getPosition: (a) => a.position,
+          getAngle: (a) => a.angle,
+          getText: () => ">",
+          getSize: 13 + lineWidth * 2,
+          getColor: [44, 37, 33],
+          fontFamily: FONT,
+          fontWeight: 900,
         }),
         new ScatterplotLayer<Bus>({
           id: "buses",
@@ -318,7 +363,7 @@ export default function MapView() {
         }),
       ],
     });
-  }, [drawn, results, selection, visible, radius]);
+  }, [drawn, flows, moment, selection, visible, radius, zoom]);
 
   useEffect(() => {
     const points = drawn.buses.map((bus) => bus.position);

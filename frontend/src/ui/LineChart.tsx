@@ -1,4 +1,5 @@
 import { useState, type PointerEvent } from "react";
+import { shortTime, ticks } from "./scale";
 import "./LineChart.css";
 
 const WIDTH = 440;
@@ -15,15 +16,6 @@ interface Props {
   values: number[];
 }
 
-function ticks(low: number, high: number): number[] {
-  const rough = (high - low) / 3;
-  const power = 10 ** Math.floor(Math.log10(rough));
-  const step = [1, 2, 5, 10].map((m) => m * power).find((s) => s >= rough)!;
-  const first = Math.floor(low / step);
-  const last = Math.ceil(high / step);
-  return Array.from({ length: last - first + 1 }, (_, i) => (first + i) * step);
-}
-
 export function LineChart({ title, unit, labels, values }: Props) {
   const [hover, setHover] = useState<number | null>(null);
   const low = values.reduce((a, b) => Math.min(a, b), 0);
@@ -33,10 +25,7 @@ export function LineChart({ title, unit, labels, values }: Props) {
   const x = (i: number) =>
     LEFT + (i / Math.max(1, values.length - 1)) * (WIDTH - LEFT - RIGHT);
   const y = (v: number) => TOP + ((top - v) / (top - bottom)) * (HEIGHT - TOP - BOTTOM);
-  const time = (i: number) => {
-    const [, date, clock] = /^\d{4}-(\d\d-\d\d)T(\d\d:\d\d)/.exec(labels[i]!) ?? [];
-    return date ? `${date} ${clock}` : labels[i]!;
-  };
+  const time = (i: number) => shortTime(labels[i]!);
   const text = (v: number) => v.toLocaleString(undefined, { maximumFractionDigits: 2 });
 
   const move = (event: PointerEvent<SVGSVGElement>) => {

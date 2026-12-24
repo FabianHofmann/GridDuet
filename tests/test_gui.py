@@ -195,12 +195,53 @@ def test_buses_in_metres_do_not_break_the_map(server: Any, page: Page) -> None:
     expect(area.locator("canvas").first).to_be_visible()
 
 
-def test_optimize_and_show_results(page: Page) -> None:
+def test_optimize_and_explain_the_results(server: Any, page: Page) -> None:
     page.get_by_role("button", name="Optimize").click()
     expect(page.get_by_role("status")).to_contain_text("Solved", timeout=60_000)
+
     page.get_by_role("tab", name="Results").click()
+    expect(page.get_by_text("Total cost")).to_be_visible()
+    page.get_by_role("row", name="gas Generator").get_by_role("button").click()
+    expect(page.get_by_role("heading", name="2 selected")).to_be_visible()
+
+    page.get_by_role("tab", name="Details").click()
     page.get_by_role("row", name="Munich battery").get_by_role("button").click()
     expect(page.get_by_role("img", name="Stored energy")).to_be_visible()
+
+    page.get_by_role("tab", name="Dispatch").click()
+    chart = page.get_by_role("img", name="Supply and demand")
+    expect(chart.locator(".area").first).to_be_visible()
+    explorer(page).get_by_role("button", name="Hannover", exact=True).click()
+    page.get_by_label("Only Hannover").check()
+    expect(page.get_by_role("cell", name="Net import")).to_be_visible()
+
+
+def test_the_time_slider_moves_all_views(server: Any, page: Page) -> None:
+    expect(page.get_by_role("slider", name="Snapshot")).to_have_count(0)
+    page.get_by_role("button", name="Optimize").click()
+    slider = page.get_by_role("slider", name="Snapshot")
+    expect(slider).to_have_attribute("aria-valuetext", "Whole period", timeout=60_000)
+    # Lines get their direction from the flow, so they have none before.
+    line = schematic(page).get_by_role("group", name="Line Berlin-Munich")
+    ends = line.locator("[marker-start], [marker-end]")
+    expect(ends).to_have_count(0)
+
+    slider.fill("14")
+    expect(slider).to_have_attribute("aria-valuetext", re.compile("14:00"))
+    expect(ends).to_have_count(1)
+    page.get_by_role("tab", name="Dispatch").click()
+    chart = page.get_by_role("img", name="Supply and demand")
+    box = chart.bounding_box()
+    assert box
+    chart.click(position={"x": box["width"] - 14, "y": 40})
+    expect(slider).to_have_value("23")
+
+    # From the last snapshot it starts again at the first one.
+    page.get_by_role("button", name="Play").click()
+    expect(slider).to_have_value(re.compile(r"^[1-9]$"))
+    page.get_by_role("button", name="Pause").click()
+    page.get_by_role("button", name="Show whole period").click()
+    expect(ends).to_have_count(0)
 
 
 def test_terminal_runs_in_the_gui(page: Page) -> None:

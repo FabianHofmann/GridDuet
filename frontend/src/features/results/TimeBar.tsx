@@ -1,0 +1,77 @@
+import { Pause, Play } from "lucide-react";
+import { useEffect, useState } from "react";
+import { showMoment } from "../../core/moment";
+import { useStore } from "../../core/store";
+import { shortTime } from "../../ui/scale";
+import "./results.css";
+
+/** Milliseconds that each snapshot stays when it plays. */
+const PACE = 250;
+
+/** Moves the map and the schematic through time. */
+export function TimeBar() {
+  const results = useStore((s) => s.results);
+  const count = useStore((s) => s.session!.network.snapshots.count);
+  const moment = useStore((s) => s.moment);
+  const [playing, setPlaying] = useState(false);
+  /** Where the slider is, while the server still reads that snapshot. */
+  const [wanted, setWanted] = useState<number | null>(null);
+  const index = wanted ?? moment?.index ?? 0;
+
+  useEffect(() => setWanted(null), [moment, results]);
+  useEffect(() => setPlaying(false), [results]);
+  useEffect(() => {
+    if (!playing) return;
+    let current = true;
+    void (async () => {
+      let next = (moment?.index ?? -1) + 1;
+      while (current) {
+        const pause = new Promise((resolve) => setTimeout(resolve, PACE));
+        await showMoment(next % count);
+        await pause;
+        next = (useStore.getState().moment?.index ?? next) + 1;
+      }
+    })();
+    return () => {
+      current = false;
+    };
+  }, [playing]);
+
+  if (!results || count < 2) return null;
+  return (
+    <div className="time-bar">
+      <button
+        className="quiet icon"
+        aria-label={playing ? "Pause" : "Play"}
+        title={playing ? "Pause" : "Play"}
+        onClick={() => setPlaying(!playing)}
+      >
+        {playing ? <Pause /> : <Play />}
+      </button>
+      <input
+        type="range"
+        aria-label="Snapshot"
+        aria-valuetext={moment ? shortTime(moment.snapshot) : "Whole period"}
+        min={0}
+        max={count - 1}
+        value={index}
+        onChange={(e) => {
+          const next = Number(e.target.value);
+          setWanted(next);
+          void showMoment(next);
+        }}
+      />
+      <span className="time">{moment ? shortTime(moment.snapshot) : "Whole period"}</span>
+      {moment && (
+        <button
+          onClick={() => {
+            setPlaying(false);
+            void showMoment(null);
+          }}
+        >
+          Show whole period
+        </button>
+      )}
+    </div>
+  );
+}
