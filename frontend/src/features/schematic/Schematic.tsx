@@ -27,6 +27,7 @@ import {
 import { ACCENT, KIND_COLORS, branchColor, css } from "../../core/colors";
 import type { Item, Ref } from "../../core/generated";
 import { useFlows } from "../../core/moment";
+import type { PanelProps } from "../../core/panels";
 import { draftBuses, pick, startDraft } from "../../core/draft";
 import { refKey, useShown, type Kinds } from "../../core/preview";
 import { sameRef, useStore } from "../../core/store";
@@ -159,8 +160,8 @@ function toNodes(
     });
 }
 
-export default function Schematic() {
-  const { items, kinds } = useShown();
+export default function Schematic({ withResults = false }: PanelProps) {
+  const { items, kinds } = useShown(!withResults);
   const itemsOf = useStore((s) => s.itemsOf);
   const [layout, setLayout] = useState<{ of: number | null; positions: Positions }>();
 
@@ -198,14 +199,15 @@ export default function Schematic() {
     <section className="view" aria-label="Schematic">
       {/* The key makes another network start with a view of all its buses. */}
       <ReactFlowProvider key={`${layout?.of} ${isEmpty}`}>
-        <Canvas network={network} positions={layout?.positions ?? {}} />
+        <Canvas network={network} positions={layout?.positions ?? {}} withResults={withResults} />
       </ReactFlowProvider>
     </section>
   );
 }
 
-function Canvas({ network, positions }: { network: Network; positions: Positions }) {
-  const { flows, moment } = useFlows();
+function Canvas(props: { network: Network; positions: Positions; withResults: boolean }) {
+  const { network, positions, withResults } = props;
+  const { flows, moment } = useFlows(withResults);
   const selection = useStore((s) => s.session!.selection);
   // Branches keep their width on the screen when far away. In steps, to draw them rarely.
   const scale = useViewportStore(({ transform: [, , zoom] }) =>
@@ -281,7 +283,7 @@ function Canvas({ network, positions }: { network: Network; positions: Positions
       onMoveStart={(event) => {
         if (event) moved.current = true;
       }}
-      nodesConnectable={!far}
+      nodesConnectable={!far && !withResults}
       connectionMode={ConnectionMode.Loose}
       connectionLineStyle={{ stroke: css(ACCENT), strokeWidth: 3 }}
       onConnectStart={(_, { nodeId }) => {

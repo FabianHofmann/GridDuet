@@ -7,7 +7,7 @@ from pydantic import Field
 from pypsa_gui.core import grid
 from pypsa_gui.core.catalogue import ComponentType
 from pypsa_gui.core.grid import ActionError
-from pypsa_gui.core.panels import PANELS, PanelName
+from pypsa_gui.core.panels import PANELS, RESULTS, PanelName
 from pypsa_gui.core.registry import action
 from pypsa_gui.core.session import Opened, Session
 
@@ -19,15 +19,15 @@ def open_panel(
     s: Session,
     panel: Annotated[PanelName, Field(description=CHOICES)],
     type: Annotated[
-        ComponentType | None, Field(description="Only for the table")
+        ComponentType | None, Field(description="Only for the table and the overview")
     ] = None,
     bus: Annotated[str | None, Field(description="Only for the dispatch")] = None,
     snapshot: Annotated[
         int | None,
         Field(
             ge=0,
-            description="Number of a snapshot. Moves the map, the schematic and the "
-            "charts to that moment. By default they show the whole period.",
+            description="Number of a snapshot. Moves the views of the results to "
+            "that moment. By default they show the whole period.",
         ),
     ] = None,
 ) -> Opened:
@@ -35,12 +35,13 @@ def open_panel(
 
     Use select as well to highlight components.
     """
-    if type is not None and panel != "table":
-        raise ActionError("`type` is only for the table.")
+    if type is not None and panel not in {"table", "overview"}:
+        raise ActionError("`type` is only for the table and the overview.")
     if bus is not None and panel != "dispatch":
         raise ActionError("`bus` is only for the dispatch.")
-    needs_results = panel in {"results", "dispatch", "details"} or snapshot is not None
-    if needs_results and s.results is None:
+    if snapshot is not None and panel not in {"dispatch", "statistics"}:
+        raise ActionError("`snapshot` is only for the dispatch and the statistics.")
+    if panel in RESULTS and s.results is None:
         raise ActionError("There are no results yet. Call optimize first.")
     if s.results is not None:
         if bus is not None:

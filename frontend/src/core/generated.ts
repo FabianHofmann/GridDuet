@@ -266,7 +266,7 @@ export const CATALOGUE = {
 
 export type ComponentType = keyof typeof CATALOGUE;
 
-export type PanelName = "schematic" | "map" | "table" | "analysis" | "results" | "dispatch" | "details" | "solver" | "log";
+export type PanelName = "schematic" | "map" | "table" | "overview" | "dispatch" | "statistics" | "solver" | "log";
 
 export type Analysis = {
   outdated: boolean;

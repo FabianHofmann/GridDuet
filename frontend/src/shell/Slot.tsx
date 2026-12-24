@@ -18,11 +18,12 @@ class Contain extends Component<{ title: string; children: ReactNode }> {
   }
 }
 
-export function Show({ panel, visible = true }: { panel: Panel; visible?: boolean }) {
+export function Show(props: { panel: Panel; visible?: boolean; withResults?: boolean }) {
+  const { panel, visible = true, withResults } = props;
   return (
     <Contain title={panel.title}>
       <Suspense fallback={null}>
-        <panel.component visible={visible} />
+        <panel.component visible={visible} withResults={withResults} />
       </Suspense>
     </Contain>
   );

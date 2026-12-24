@@ -16,6 +16,7 @@ import {
 } from "../../core/catalogue";
 import type { Item } from "../../core/generated";
 import { useFlows, type Flow } from "../../core/moment";
+import type { PanelProps } from "../../core/panels";
 import { draftBuses, editDraft, pick } from "../../core/draft";
 import { SIGNS, refKey as key, useShown, type Kind } from "../../core/preview";
 import { useStore } from "../../core/store";
@@ -176,7 +177,7 @@ function arrows({ branches, byName }: Drawn, flows: Map<string, Flow>, zoom: num
   });
 }
 
-export default function MapView() {
+export default function MapView({ withResults = false }: PanelProps) {
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<MapLibre>(null);
   const overlay = useRef<MapboxOverlay>(null);
@@ -186,9 +187,9 @@ export default function MapView() {
   const fit = useRef(() => {});
   const moved = useRef(false);
   const [zoom, setZoom] = useState(4.5);
-  const { items, kinds } = useShown();
+  const { items, kinds } = useShown(!withResults);
   const itemsOf = useStore((s) => s.itemsOf);
-  const { flows, prices, moment } = useFlows();
+  const { flows, prices, moment } = useFlows(withResults);
   const selection = useStore((s) => s.session!.selection);
   const draft = useStore((s) => s.draft);
   const [pointer, setPointer] = useState<Point | null>(null);

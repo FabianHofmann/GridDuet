@@ -4,7 +4,7 @@ Edit and optimize a [PyPSA](https://pypsa.org) network together with an AI agent
 
 This is a prototype. It uses the `v2` branch of PyPSA, pinned to one commit.
 
-![The GUI with the map and the results](docs/screenshot.png)
+![The GUI with the dispatch below the network](docs/screenshot.png)
 
 ## Start
 
@@ -69,26 +69,27 @@ The layers button beside **Save as** opens *Scenarios and periods*:
 - **Scenarios** are possible futures with a probability, such as a calm and a windy year. The optimization finds the capacities that are best on average.
 - **Investment periods** plan several years at once. Give components a `build_year` and a `lifetime` to say when they exist. A CSV file with time series can have the rows of one period, which all get, or a column `period` before the times.
 
-A bar above the views then chooses the scenario and the period that everything shows. It also says if your edits change all scenarios or only this one.
+A bar above the views then chooses the scenario, and in *Results* the period, that everything shows. It also says if your edits change all scenarios or only this one.
 
 ## Explore the results
 
-Press **Optimize**. Then open **Analysis**, beside the map:
+The main area has two groups. **Network** is what goes into the optimization: the schematic, the map and the table. **Results** is what comes out. A dot appears there when a run is done, and it says *outdated* once you change the network.
 
-![The analysis view](docs/analysis.png)
+- **Overview** sums up each carrier: energy, capacities, costs and what it earned. Click a carrier to select its components. *By component* has the numbers of each one.
+- **Dispatch** shows the flows in the network, as a map or a schematic, above supply, demand and price over time. Colours show the loading, arrows the direction of flow. Move the slider or click the chart to go to a moment. Point at a bus on the map to see its price, or select it to see only its supply and demand.
+- **Statistics** answers most other questions with a chart:
+
+![The statistics](docs/statistics.png)
 
 - **Pick a statistic** on the left, such as the energy balance, capacities, costs, revenue or prices.
-- **Pick a chart**: bars, values over time, a duration curve, a pattern by day and hour, a map with a pie for each place, or a table that you can save as CSV.
+- **Pick a chart** from the list: bars, values over time, a duration curve, a pattern by day and hour, a map with a pie for each place, or a table that you can save as CSV.
 - **Group and split** by carrier, component type, kind of bus, bus or component. If your buses have a column such as `country`, you can group by it too.
 - **Filter**, or press **Only the selection** to see just the components you have selected. A bus stands for everything at it.
 - **Click a bar, a pie or an entry of the legend** to select the components behind it.
 
-The panel at the bottom has more:
+**Properties** shows the results of the selected component over time, below its inputs.
 
-- **Results** sums up each carrier: energy, capacities, costs and what it earned. Click a carrier to select its components.
-- **Dispatch** shows supply, demand and price over time, for the whole network or for one selected bus. Click the chart to go to that moment.
-- **Details** has the numbers of each component.
-- The slider below the views moves the map and the schematic through time. Colours show the loading, arrows the direction of flow. Point at a bus on the map to see its price.
+The panel at the bottom says what the app is doing: the **Log** of all changes, the **Solver** and the **Terminal**.
 
 The numbers are those of PyPSA's own `n.statistics`, and the agent reads the same ones. Ask it, for example, why the price rises in the evening.
 
@@ -100,7 +101,7 @@ Open the **Agent** tab beside the network and write what you want. For example:
 
 > Add a 500 MW wind farm in Bremen, connect it to Hamburg and Hannover, and optimize.
 
-- **You decide on its changes.** The agent works on a copy first. A bar above the views sums up what it proposes, and the map and the schematic mark it: green is new, amber is changed, red goes away. **Apply** makes the changes as one step for undo, **Discard** drops them. If the agent has more to do, such as optimizing, it goes on after you apply.
+- **You decide on its changes.** The agent works on a copy first. A bar above the views sums up what it proposes, and the map and the schematic in *Network* mark it: green is new, amber is changed, red goes away. **Apply** makes the changes as one step for undo, **Discard** drops them. If the agent has more to do, such as optimizing, it goes on after you apply.
 - You can edit meanwhile. The proposal follows your changes, and says so if a part no longer fits.
 - Opening another network, taking back a change of yours and overwriting a file need your confirmation.
 - Without **Preview changes first**, its changes happen at once. You can undo them.

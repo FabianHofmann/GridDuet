@@ -12,6 +12,7 @@ export default defineFeature({
       id: "table",
       title: "Table",
       slot: "main",
+      group: "network",
       order: 30,
       component: lazy(() => import("./TableView")),
     },

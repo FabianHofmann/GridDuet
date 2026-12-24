@@ -5,7 +5,8 @@ import { callAction } from "../../../core/api";
 import type { AnalysisChoices, Ref } from "../../../core/generated";
 import { select, showError, useStore } from "../../../core/store";
 import { spans, type Span } from "../DispatchPanel";
-import { NoResults, useResult } from "../useResult";
+import { TimeBar } from "../TimeBar";
+import { useResult } from "../useResult";
 import { BarChart } from "./BarChart";
 import { DayPatternView, TimeView } from "./TimeViews";
 import { Filter } from "./Filter";
@@ -28,19 +29,14 @@ const MOST_ROWS = 500;
 const ALL = 1_000_000;
 
 export default function AnalysisPanel() {
-  const results = useStore((s) => s.results);
   const network = useStore((s) => s.session!.network.id);
   const setup = useSetup();
   useEffect(() => {
     if (setup.network !== network) restart(network);
   }, [network, setup.network]);
   return (
-    <section className="analysis" aria-label="Analysis">
-      {!results ? (
-        <p className="panel muted">{NoResults}</p>
-      ) : (
-        setup.network === network && <Loaded key={network} />
-      )}
+    <section className="analysis" aria-label="Statistics">
+      {setup.network === network && <Loaded key={network} />}
     </section>
   );
 }
@@ -53,7 +49,6 @@ function Loaded() {
 function Analysis({ choices }: { choices: AnalysisChoices }) {
   const chosen = useSetup();
   const setup = resolve(chosen, choices);
-  const outdated = useStore((s) => s.results!.outdated);
   const [tip, setTip] = useState<ShownTip | null>(null);
   const onTip = useCallback<OnTip>(
     (event: { clientX: number; clientY: number } | null, content?: Tip) =>
@@ -65,6 +60,8 @@ function Analysis({ choices }: { choices: AnalysisChoices }) {
 
   const { only } = chosen;
   const isTime = ["time", "duration", "days"].includes(setup.view);
+  // The sorted values of a part of the time begin at the chosen moment.
+  const usesTime = setup.view === "time" || (setup.view === "duration" && chosen.span !== "All");
   const filter = { where: setup.where, components: only };
   const isUnknown = NEEDS_PRICES.includes(setup.metric.key) && !choices.has_prices;
 
@@ -90,7 +87,6 @@ function Analysis({ choices }: { choices: AnalysisChoices }) {
       <Metrics choices={choices} current={setup.metric.key} />
       <div className="analysis-main">
         <Controls choices={choices} setup={setup} />
-        {outdated && <p className="warning">⚠ Outdated: the network changed since.</p>}
         {isUnknown ? (
           <p className="muted">
             Unknown. A run finds no prices if units are on or off, or built as a whole.
@@ -109,6 +105,7 @@ function Analysis({ choices }: { choices: AnalysisChoices }) {
         ) : (
           <Comparison setup={setup} filter={filter} pickBy={pickBy} onTip={onTip} />
         )}
+        {usesTime && <TimeBar />}
       </div>
       <Tooltip tip={tip} />
     </>
@@ -155,23 +152,25 @@ function Controls({ choices, setup }: { choices: AnalysisChoices; setup: Resolve
 
   return (
     <div className="analysis-controls">
-      <span className="segments" role="group" aria-label="Kind of chart">
-        {(Object.keys(VIEWS) as View[]).map((key) => {
-          const isMissing = ["time", "duration", "days"].includes(key) && !metric.over_time;
-          return (
-            <button
-              key={key}
-              aria-pressed={key === view}
-              disabled={isMissing}
-              title={isMissing ? `${metric.label} has no values over time` : undefined}
-              onClick={() => change({ view: key })}
-            >
-              {VIEWS[key]}
-            </button>
-          );
-        })}
-      </span>
       <div className="analysis-filters">
+        <label>
+          Chart
+          <select
+            aria-label="Chart"
+            value={view}
+            onChange={(e) => change({ view: e.target.value as View })}
+          >
+            {(Object.keys(VIEWS) as View[]).map((key) => (
+              <option
+                key={key}
+                value={key}
+                disabled={["time", "duration", "days"].includes(key) && !metric.over_time}
+              >
+                {VIEWS[key]}
+              </option>
+            ))}
+          </select>
+        </label>
         <label>
           {isMap ? "Place" : "By"}
           <select

@@ -6,7 +6,8 @@ import { useRequest } from "../../core/opened";
 import { select, useStore } from "../../core/store";
 import { formatShort, readable, shortTime } from "../../ui/scale";
 import { TimeChart } from "../../ui/TimeChart";
-import { NoResults, useResult } from "./useResult";
+import { TimeBar } from "./TimeBar";
+import { useResult } from "./useResult";
 import "./results.css";
 
 /** More points than this cannot be seen, so the server averages them. */
@@ -30,9 +31,13 @@ export function spans({ count, first, last }: { count: number; first: string; la
 }
 
 export default function DispatchPanel() {
-  const results = useStore((s) => s.results);
   const network = useStore((s) => s.session?.network.id);
-  return results ? <DispatchView key={network} /> : <p className="panel muted">{NoResults}</p>;
+  return (
+    <>
+      <TimeBar />
+      <DispatchView key={network} />
+    </>
+  );
 }
 
 function DispatchView() {
@@ -106,7 +111,6 @@ function DispatchView() {
             ))}
           </span>
         )}
-        {data.outdated && <span className="warning">⚠ Outdated: the network changed since.</span>}
       </div>
       <Charts data={data} />
     </div>

@@ -1,15 +1,20 @@
-.legend { white-space: nowrap; margin-left: auto; padding-right: 6px; color: var(--muted); font-size: 12px; }
+.legend { position: absolute; left: 10px; top: 14px; z-index: 5; padding: 4px 10px; border-radius: var(--radius-small); background: var(--surface); box-shadow: var(--shadow); white-space: nowrap; pointer-events: none; color: var(--muted); font-size: 12px; }
 .ramp { display: inline-block; width: 70px; height: 6px; margin: 0 3px; border-radius: 3px; background: linear-gradient(90deg, #e3a567, #7d2a12); vertical-align: 1px; }
-.results { display: flex; gap: 40px; align-items: flex-start; }
-.results > * { flex: none; }
-.results p { margin: 0 0 6px; }
-.objective { font-size: 24px; font-weight: 650; line-height: 1.2; font-variant-numeric: tabular-nums; }
-.overview { display: flex; gap: 36px; align-items: flex-start; }
-.overview dl { flex: none; margin: 0; display: grid; gap: 10px; position: sticky; top: 0; }
+.overview { padding-top: 14px; }
+.overview dl { display: flex; flex-wrap: wrap; gap: 8px 36px; margin: 0 0 14px; }
 .overview dt { color: var(--muted); }
 .overview dd { margin: 0; font-size: 20px; font-weight: 650; line-height: 1.2; font-variant-numeric: tabular-nums; }
 .overview dd small { font-size: 12px; font-weight: 500; }
-.overview .warning { margin: 0; max-width: 160px; }
+.overview > .segments { margin: 0 0 8px -10px; }
+.components { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 24px 40px; }
+.selected-results { flex: none; max-height: 45%; overflow: auto; padding: 10px 14px; border-top: 1px solid var(--line); scrollbar-width: thin; scrollbar-color: #dccfc0 transparent; }
+.selected-results > summary { font-weight: 600; cursor: pointer; }
+.selected-results .warning { font-size: 12px; font-weight: 500; }
+.selected-results figure { width: auto; margin: 10px 0 0; }
+.selected-results dl { margin: 8px 0; }
+.selected-results dl div { display: flex; justify-content: space-between; gap: 10px; }
+.selected-results dt { color: var(--muted); }
+.selected-results dd { margin: 0; font-variant-numeric: tabular-nums; }
 .carriers td { white-space: nowrap; }
 .carriers .link { gap: 8px; }
 .carriers .number { min-width: 96px; }
@@ -30,5 +35,6 @@
 .stroke { display: inline-block; width: 9px; height: 2px; margin-right: 6px; background: var(--ink); vertical-align: 3px; }
 
 .time-bar { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-top: 1px solid var(--line); }
+.below .time-bar { border-top: 0; }
 .time-bar input[type="range"] { flex: 1; min-width: 0; padding: 0; border: 0; accent-color: var(--accent); }
 .time-bar .time { min-width: 92px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }

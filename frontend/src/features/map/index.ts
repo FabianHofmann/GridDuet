@@ -7,6 +7,8 @@ export default defineFeature({
       id: "map",
       title: "Map",
       slot: "main",
+      group: "network",
+      isDrawing: true,
       order: 20,
       component: lazy(() => import("./MapView")),
     },

@@ -8,7 +8,6 @@ export function Legend() {
   return (
     <span className="legend">
       {moment ? "Loading" : "Highest loading"}: 0 % <i className="ramp" /> 100 %
-      {results.outdated && " (outdated)"}
     </span>
   );
 }

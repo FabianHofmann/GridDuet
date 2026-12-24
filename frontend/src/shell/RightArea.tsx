@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useOpenRequest } from "../core/opened";
 import { panelsIn } from "./features";
-import { Show } from "./Slot";
+import { Show, Slot } from "./Slot";
 
 const PANELS = panelsIn("right");
 
@@ -27,6 +27,7 @@ export function RightArea() {
       {PANELS.filter(({ id }) => used.includes(id)).map((panel) => (
         <div key={panel.id} className="beside" hidden={panel.id !== open}>
           <Show panel={panel} visible={panel.id === open} />
+          {panel.id === "inspector" && <Slot name="selected" />}
         </div>
       ))}
     </section>

@@ -1,7 +1,9 @@
 import { ChevronDown, ChevronUp, Sparkles } from "lucide-react";
 import { useState } from "react";
+import { useArea } from "../../core/area";
 import { CATALOGUE } from "../../core/catalogue";
 import type { Change, Item, Preview, ProposalInfo, ValueChange } from "../../core/generated";
+import { openPanel } from "../../core/opened";
 import { SIGNS, isOnlyProposed, refKey } from "../../core/preview";
 import { act, select, useStore } from "../../core/store";
 import { TypeDot } from "../../ui/TypeDot";
@@ -18,6 +20,7 @@ export function ProposalBar() {
 
 function Bar({ proposal }: { proposal: ProposalInfo }) {
   const preview = useStore((s) => s.preview);
+  const { group, drawing } = useArea();
   const [isOpen, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const { version, title, then, counts, dropped, parts, is_complete } = proposal;
@@ -53,6 +56,11 @@ function Bar({ proposal }: { proposal: ProposalInfo }) {
             {then && <span className="muted">Next: {then}</span>}
           </span>
         </div>
+        {group === "results" && drawing && (
+          <button className="quiet" onClick={() => openPanel(drawing)}>
+            Show in the network
+          </button>
+        )}
         <button className="quiet" aria-expanded={isOpen} onClick={() => setOpen(!isOpen)}>
           Details {isOpen ? <ChevronUp /> : <ChevronDown />}
         </button>

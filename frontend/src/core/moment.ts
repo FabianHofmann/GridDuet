@@ -57,9 +57,9 @@ function prices(results: ResultTables | null, moment: SnapshotState | null) {
 }
 
 /** What the views draw: the highest loading, or the flows of the chosen moment. */
-export function useFlows() {
-  const results = useStore((s) => s.results);
-  const moment = useStore((s) => s.moment);
+export function useFlows(withResults = true) {
+  const results = useStore((s) => (withResults ? s.results : null));
+  const moment = useStore((s) => (withResults ? s.moment : null));
   return useMemo(
     () => ({ flows: flows(results, moment), prices: prices(results, moment), moment }),
     [results, moment],

@@ -9,7 +9,7 @@ import "./results.css";
 /** Milliseconds that each snapshot stays when it plays. */
 const PACE = 250;
 
-/** Moves the map and the schematic through time. */
+/** Moves the drawing of the network and the charts through time. */
 export function TimeBar() {
   const results = useStore((s) => s.results);
   const count = useResultSnapshots().count;

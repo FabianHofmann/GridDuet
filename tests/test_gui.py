@@ -60,6 +60,7 @@ def in_thread(function: Any, *args: Any, **kwargs: Any) -> None:
 
 def test_change_via_mcp_appears_in_the_open_gui(server: Any, page: Page) -> None:
     expect(page.get_by_text("Bremen")).to_have_count(0)
+    page.get_by_role("tab", name="Log").click()
     in_thread(use_tool, server, "create_components", components=[BREMEN])
     expect(explorer(page).get_by_role("button", name="Bremen")).to_be_visible()
     expect(schematic(page).get_by_text("Bremen", exact=True)).to_be_visible()
@@ -111,6 +112,7 @@ def test_human_creates_edits_undoes_and_saves(server: Any, page: Page) -> None:
     expect(page.get_by_role("alert")).to_contain_text("needs a number")
     form.get_by_label("p_set MW").fill("20")
     form.get_by_role("button", name="Apply").click()
+    page.get_by_role("tab", name="Log").click()
     expect(page.get_by_role("row", name="Edit Load 'Station'")).to_have_count(2)
     page.get_by_role("button", name="Undo").click()
     expect(form.get_by_label("p_set MW")).to_have_value("12.5")
@@ -200,29 +202,84 @@ def test_buses_in_metres_do_not_break_the_map(server: Any, page: Page) -> None:
 
 
 def test_optimize_and_explain_the_results(server: Any, page: Page) -> None:
-    page.get_by_role("button", name="Optimize").click()
+    page.get_by_role("tab", name="Results").click()
+    expect(page.get_by_text("No results yet")).to_be_visible()
+    page.get_by_role("main").get_by_role("button", name="Optimize").click()
     expect(page.get_by_role("status")).to_contain_text("Solved", timeout=60_000)
 
-    page.get_by_role("tab", name="Results").click()
     expect(page.get_by_text("Total cost")).to_be_visible()
     page.get_by_role("row", name="gas Generator").get_by_role("button").click()
     expect(page.get_by_role("heading", name="2 selected")).to_be_visible()
 
-    page.get_by_role("tab", name="Details").click()
+    # The numbers of one component, and beside them its values over time.
+    page.get_by_role("button", name="By component").click()
     page.get_by_role("row", name="Munich battery").get_by_role("button").click()
     expect(page.get_by_role("img", name="Stored energy")).to_be_visible()
 
     page.get_by_role("tab", name="Dispatch").click()
     chart = page.get_by_role("img", name="Supply and demand")
     expect(chart.locator(".area").first).to_be_visible()
-    explorer(page).get_by_role("button", name="Hannover", exact=True).click()
+    schematic(page).get_by_text("Hannover", exact=True).click()
     page.get_by_label("Only Hannover").check()
     expect(page.get_by_role("cell", name="Net import")).to_be_visible()
 
 
-def test_the_time_slider_moves_all_views(server: Any, page: Page) -> None:
-    expect(page.get_by_role("slider", name="Snapshot")).to_have_count(0)
+def test_inputs_and_results_are_apart(server: Any, page: Page) -> None:
+    results = page.get_by_role("tab", name="Results")
+    legend = page.get_by_text("Highest loading")
+    page.get_by_role("tab", name="Map").click()
     page.get_by_role("button", name="Optimize").click()
+    # A run does not take the user away, but says that there is something new.
+    expect(results.get_by_role("img", name="new")).to_be_visible(timeout=60_000)
+    expect(page.get_by_role("tab", name="Map")).to_have_attribute(
+        "aria-selected", "true"
+    )
+    expect(legend).to_have_count(0)
+    expect(page.get_by_role("slider", name="Snapshot")).to_have_count(0)
+
+    results.click()
+    expect(results.get_by_role("img", name="new")).to_have_count(0)
+    page.get_by_role("tab", name="Dispatch").click()
+    expect(legend).to_be_visible()
+    # It draws the network like the last view of the network, or as the user likes.
+    expect(page.get_by_role("region", name="Map").first).to_be_visible()
+    page.get_by_role("button", name="Schematic").click()
+    expect(schematic(page)).to_be_visible()
+
+    # An edit makes the results outdated, which is said once.
+    schematic(page).get_by_role("button", name="Berlin lignite").click()
+    page.locator("#field-p_nom").fill("2000")
+    page.get_by_role("button", name="Apply", exact=True).click()
+    expect(results).to_contain_text("outdated")
+
+    # Each group remembers its view, and new components belong to the network.
+    page.get_by_role("tab", name="Network").click()
+    expect(page.get_by_role("region", name="Map").first).to_be_visible()
+    results.click()
+    expect(page.get_by_role("img", name="Supply and demand")).to_be_visible()
+    page.get_by_role("button", name="Add Line").click()
+    expect(page.get_by_role("tab", name="Network")).to_have_attribute(
+        "aria-selected", "true"
+    )
+    expect(schematic(page)).to_be_visible()
+
+
+def test_a_failed_run_opens_the_solver_log(server: Any, page: Page) -> None:
+    plants = list(server.session.network.generators.index)
+    change = [{"type": "Generator", "name": n, "values": {"p_nom": 0}} for n in plants]
+    in_thread(use_tool, server, "update_components", components=change)
+    page.get_by_role("button", name="Optimize").click()
+    expect(page.locator(".run.failed")).to_be_visible(timeout=60_000)
+    expect(page.get_by_role("tab", name="Solver")).to_have_attribute(
+        "aria-selected", "true"
+    )
+
+
+def test_the_time_slider_moves_the_dispatch(server: Any, page: Page) -> None:
+    page.get_by_role("tab", name="Results").click()
+    page.get_by_role("tab", name="Dispatch").click()
+    expect(page.get_by_role("slider", name="Snapshot")).to_have_count(0)
+    page.get_by_role("banner").get_by_role("button", name="Optimize").click()
     slider = page.get_by_role("slider", name="Snapshot")
     expect(slider).to_have_attribute("aria-valuetext", "Whole period", timeout=60_000)
     # Lines get their direction from the flow, so they have none before.
@@ -233,7 +290,6 @@ def test_the_time_slider_moves_all_views(server: Any, page: Page) -> None:
     slider.fill("14")
     expect(slider).to_have_attribute("aria-valuetext", re.compile("14:00"))
     expect(ends).to_have_count(1)
-    page.get_by_role("tab", name="Dispatch").click()
     chart = page.get_by_role("img", name="Supply and demand")
     box = chart.bounding_box()
     assert box
@@ -273,6 +329,7 @@ def test_another_network_shows_its_own_results(server: Any, page: Page) -> None:
         n.export_to_netcdf(server.session.workspace / f"{name}.nc")
 
     in_thread(use_tool, server, "load_network", path="heat.nc")
+    page.get_by_role("tab", name="Results").click()
     page.get_by_role("tab", name="Dispatch").click()
     page.get_by_label("Kind of bus").select_option("heat")
     expect(page.get_by_role("cell", name="boiler")).to_be_visible()
@@ -287,21 +344,19 @@ def test_another_network_shows_its_own_results(server: Any, page: Page) -> None:
     expect(page.get_by_text("A run finds no prices")).to_be_visible()
     expect(page.get_by_role("cell", name="boiler")).to_have_count(0)
     expect(page.get_by_role("group", name="Time span")).to_have_count(0)
-    page.get_by_role("tab", name="Results").click()
+    page.get_by_role("tab", name="Overview").click()
     expect(page.get_by_text("with whole units")).to_be_visible()
     expect(page.get_by_role("row", name="coal Generator")).to_be_visible()
 
 
-def test_the_analysis_answers_with_charts(server: Any, page: Page) -> None:
-    page.get_by_role("tab", name="Analysis").click()
-    area = page.get_by_role("region", name="Analysis")
-    expect(area).to_contain_text("No results yet")
+def test_the_statistics_answer_with_charts(server: Any, page: Page) -> None:
     page.get_by_role("button", name="Optimize").click()
+    page.get_by_role("tab", name="Results").click()
+    page.get_by_role("tab", name="Statistics").click()
+    area = page.get_by_role("region", name="Statistics")
+    kind = area.get_by_label("Chart", exact=True)
     bars = area.get_by_role("figure", name="Energy balance")
     expect(bars.get_by_role("button")).to_have_count(5, timeout=60_000)
-    # The bottom panel makes room, but its tabs still open it.
-    expect(page.get_by_role("tab", name="Log")).to_be_visible()
-    expect(page.get_by_role("columnheader", name="Outcome")).to_have_count(0)
 
     # A click on a bar selects what is behind it, and the chart can stay with that.
     bars.get_by_role("button", name="lignite").locator(".bars-name").click()
@@ -312,18 +367,18 @@ def test_the_analysis_answers_with_charts(server: Any, page: Page) -> None:
     area.get_by_role("button", name="Only 2 components").click()
     expect(bars.get_by_role("button")).to_have_count(5)
 
-    area.get_by_role("button", name="Over time").click()
+    kind.select_option("Over time")
     chart = area.get_by_role("img", name="Energy balance over time")
     expect(chart.locator(".area").first).to_be_visible()
-    area.get_by_role("button", name="Duration").click()
+    kind.select_option("Duration")
     expect(area.get_by_role("img", name="Energy balance, sorted")).to_be_visible()
-    area.get_by_role("button", name="Day pattern").click()
+    kind.select_option("Day pattern")
     expect(area).to_contain_text("at least two days")
 
     # Costs have no values over time, so they are shown as bars.
     area.get_by_role("button", name="Total cost").click()
     expect(area.get_by_role("figure", name="Total cost")).to_be_visible()
-    expect(area.get_by_role("button", name="Over time")).to_be_disabled()
+    expect(kind.get_by_role("option", name="Over time")).to_be_disabled()
     area.get_by_role("button", name="Filter").click()
     area.get_by_role("checkbox", name="lignite").check()
     expect(area.get_by_role("figure").get_by_role("button")).to_have_count(1)
@@ -331,19 +386,17 @@ def test_the_analysis_answers_with_charts(server: Any, page: Page) -> None:
     page.keyboard.press("Escape")
 
     area.get_by_role("button", name="Capacity", exact=True).click()
-    area.get_by_role("button", name="Table").click()
+    kind.select_option("Table")
     area.get_by_label("Split by").select_option("bus")
     with page.expect_download() as download:
         area.get_by_role("button", name="Save as CSV").click()
     text = download.value.path().read_text()
     assert text.splitlines()[0].endswith('"Capacity, MW"')
     assert len(text.splitlines()) == 5
-    area.get_by_role("button", name="Map").click()
+    kind.select_option("Map")
     # Five cities have power plants.
     spots = area.get_by_role("group", name="Capacity on the map").get_by_role("button")
     expect(spots).to_have_count(5)
-    page.get_by_role("tab", name="Schematic").click()
-    expect(page.get_by_role("columnheader", name="Outcome")).to_be_visible()
 
 
 def test_groups_are_selected_together(server: Any, page: Page) -> None:
@@ -627,6 +680,8 @@ def test_changes_and_deletions_are_marked(server: Any, page: Page) -> None:
     change = line | {"values": {"s_nom": 9}}
     in_thread(use_tool, server, "update_components", components=[change])
     bar = page.get_by_role("region", name="Proposed changes")
+    page.get_by_role("tab", name="Results").click()
+    bar.get_by_role("button", name="Show in the network").click()
     bar.get_by_role("button", name="Details").click()
     expect(bar.get_by_role("listitem").first).to_contain_text("s_nom 1,500 → 9")
     asset = schematic(page).get_by_role("button", name="Berlin load")
@@ -660,6 +715,8 @@ def test_the_agent_opens_panels(server: Any, page: Page) -> None:
     expect(page.get_by_label("Component type")).to_have_value("Load")
     in_thread(use_tool, server, "open_panel", panel="dispatch", snapshot=3)
     expect(page.get_by_label("Snapshot", exact=True)).to_have_value("3")
+    in_thread(use_tool, server, "open_panel", panel="overview", type="Generator")
+    expect(page.get_by_role("row", name="Munich solar")).to_be_visible()
 
 
 def test_the_chat_helps_to_sign_in(page: Page) -> None:
@@ -729,6 +786,7 @@ def test_scenarios_and_periods(server: Any, page: Page) -> None:
     expect(cell).to_have_value("77")
 
     page.get_by_role("button", name="Optimize").click()
+    page.get_by_role("tab", name="Results").click()
     period = page.get_by_role("group", name="Results of")
     period.get_by_role("button", name="2040").click()
     expect(period.get_by_role("button", name="2040")).to_have_attribute(
