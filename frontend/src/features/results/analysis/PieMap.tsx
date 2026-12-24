@@ -87,6 +87,8 @@ export default function PieMap({ data, withLines, focus, onPick, onTip }: Props)
     };
   }, []);
 
+  /** Buses at the same place stand side by side, which takes room on the right. */
+  const isShared = new Set(places.map(({ place }) => place.join())).size < places.length;
   const outline = JSON.stringify(
     places.length === 0
       ? null
@@ -99,8 +101,9 @@ export default function PieMap({ data, withLines, focus, onPick, onTip }: Props)
     const box = JSON.parse(outline) as [Position, Position] | null;
     if (!box) return;
     const [[west, east], [south, north]] = box;
-    map.current?.fitBounds([west, south, east, north], { padding: 60, maxZoom: 8, animate: false });
-  }, [outline]);
+    const padding = { top: 60, bottom: 60, left: 60, right: isShared ? 150 : 60 };
+    map.current?.fitBounds([west, south, east, north], { padding, maxZoom: 8, animate: false });
+  }, [outline, isShared]);
 
   const isPie = data.is_sum;
   const totals = places.map(({ group }) => extent(group.total));
@@ -118,7 +121,6 @@ export default function PieMap({ data, withLines, focus, onPick, onTip }: Props)
 
   const radiusOf = (size: number) =>
     isPie ? Math.max(SMALLEST, largest * Math.sqrt(size / most)) : plain;
-  // Buses of different kinds are often at the same place. They stand side by side.
   const ends = new Map<string, number>();
   const shifted = (place: Position, radius: number) => {
     const end = ends.get(place.join());
