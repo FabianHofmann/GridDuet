@@ -20,10 +20,10 @@ function Bar({ proposal }: { proposal: ProposalInfo }) {
   const preview = useStore((s) => s.preview);
   const [isOpen, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const { version, title, then, counts, dropped, is_complete } = proposal;
+  const { version, title, then, counts, dropped, parts, is_complete } = proposal;
   // Only what the views show can be applied.
   const isShown = preview?.version === version;
-  const total = counts.added + counts.changed + counts.removed;
+  const isEmpty = counts.added + counts.changed + counts.removed + parts.length === 0;
   const answer = async (run: () => Promise<boolean>) => {
     setBusy(true);
     await run();
@@ -45,7 +45,10 @@ function Bar({ proposal }: { proposal: ProposalInfo }) {
                   {counts[kind]} {kind}
                 </span>
               ))}
-            {total === 0 && <span className="muted">Nothing changes</span>}
+            {parts.map((text) => (
+              <span key={text}>{text}</span>
+            ))}
+            {isEmpty && <span className="muted">Nothing changes</span>}
             {!is_complete && <span className="muted">The agent is still working on it</span>}
             {then && <span className="muted">Next: {then}</span>}
           </span>
@@ -58,7 +61,7 @@ function Bar({ proposal }: { proposal: ProposalInfo }) {
         </button>
         <button
           className="primary"
-          disabled={busy || !isShown || total === 0}
+          disabled={busy || !isShown || isEmpty}
           onClick={() => answer(() => act("apply_proposal", { version }))}
         >
           {is_complete ? "Apply" : "Apply so far"}
@@ -107,24 +110,34 @@ function describe(change: Change, item: Item | undefined) {
   if (change.kind === "removed") return `${change.type}, removed`;
   if (change.kind === "changed")
     return change.values.map((value) => (
-      <span key={value.attribute}>
-        {value.attribute} <s>{show(value, "before")}</s> → <b>{show(value, "after")}</b>
+      <span key={`${value.attribute} ${value.scenario}`}>
+        {nameOf(value)} <s>{show(value, "before")}</s> → <b>{show(value, "after")}</b>
       </span>
     ));
   const values = Object.entries(item?.values ?? {});
   const main: readonly string[] = CATALOGUE[change.type].main_attributes;
   const rank = (name: string) => (main.includes(name) ? main.indexOf(name) : main.length);
+  const differs = (name: string) => change.values.some(({ attribute }) => attribute === name);
   return [
     ...values
+      .filter(([name]) => !differs(name))
       .sort(([a], [b]) => rank(a) - rank(b))
       .map(([name, value]) => (
         <span key={name}>
           {name} <b>{format(value)}</b>
         </span>
       )),
-    ...(item?.series_attributes ?? []).map((name) => <span key={name}>{name} ∿ over time</span>),
+    ...change.values.map((value) => (
+      <span key={`${value.attribute} ${value.scenario}`}>
+        {nameOf(value)} <b>{show(value, "after")}</b>
+      </span>
+    )),
+    ...(item?.series_attributes ?? []).filter((name) => !differs(name)).map((name) => <span key={name}>{name} ∿ over time</span>),
   ];
 }
+
+const nameOf = ({ attribute, scenario }: ValueChange) =>
+  scenario === null ? attribute : `${attribute} in ${scenario}`;
 
 const show = (value: ValueChange, side: "before" | "after") =>
   value[`series_${side}`] ? `∿ mean ${format(value[side])}` : format(value[side]);

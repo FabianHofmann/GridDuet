@@ -40,7 +40,7 @@ npm --prefix desktop ci
 npm --prefix desktop run build
 ```
 
-The installer is in `desktop/src-tauri/target/release/bundle`. It is about 190 MB, and about 850 MB once installed.
+The installer is in `desktop/src-tauri/target/release/bundle`. On Linux it is about 190 MB, and about 850 MB once installed. On macOS it is about 150 MB and 700 MB.
 
 | System | State |
 | --- | --- |
@@ -62,6 +62,15 @@ To sign the macOS app, add these secrets to the repository: `APPLE_CERTIFICATE` 
 
 The sliders beside **Optimize** choose the solver, its method, a time limit and more. **Solver** shows its log while it runs, and **Cancel** stops it.
 
+## Plan for several futures or years
+
+The layers button beside **Save as** opens *Scenarios and periods*:
+
+- **Scenarios** are possible futures with a probability, such as a calm and a windy year. The optimization finds the capacities that are best on average.
+- **Investment periods** plan several years at once. Give components a `build_year` and a `lifetime` to say when they exist. A CSV file with time series can have the rows of one period, which all get, or a column `period` before the times.
+
+A bar above the views then chooses the scenario and the period that everything shows. It also says if your edits change all scenarios or only this one.
+
 ## Explore the results
 
 Press **Optimize**. Then open **Analysis**, beside the map:
@@ -82,6 +91,8 @@ The panel at the bottom has more:
 - The slider below the views moves the map and the schematic through time. Colours show the loading, arrows the direction of flow. Point at a bus on the map to see its price.
 
 The numbers are those of PyPSA's own `n.statistics`, and the agent reads the same ones. Ask it, for example, why the price rises in the evening.
+
+With investment periods, costs are those of one year in the period. PyPSA multiplies them by the weight of the period, which has its length and discount.
 
 ## Work with the agent
 
@@ -189,6 +200,8 @@ In the component, `act("scale_loads", { factor: 1.1 })` calls the action. The sl
 
 The look is in `shell/theme.css`: colours, corners and shadows. Colours on the map are in `core/colors.ts`, and those of the component types in the catalogue.
 
+A network can have scenarios and investment periods. `core/parts.py` takes one of them out as a simple network, so a feature does not have to know them: read inputs from `s.inputs` and results from `s.results`. To change values, use the functions in `core/grid.py`, which work in one scenario or in all.
+
 ### Add a component type
 
 Add an entry to `core/catalogue.py` and update the TypeScript types. The type then appears in the explorer, the inspector, the schematic, the map and the results, and the agent can edit it. Its attributes decide how: a type with `bus` belongs to a bus, one with `bus0` and `bus1` connects them. With `measure` it gets a result table.
@@ -229,7 +242,8 @@ Use the browser for daily work. To check the desktop window without building an 
 - Line types, transformer types and shapes are kept and used, but not shown.
 - The GUI does not offer new storage units, because PyPSA is going to replace them with stores. Existing ones can be edited.
 - A link or process gets a third bus only through the agent, with `bus2`. After that, the inspector shows it too.
-- Networks with scenarios or investment periods cannot be opened.
+- Scenarios and investment periods cannot be added or removed one by one. Only undo takes them all away again.
+- Results show one investment period at a time, and one scenario.
 - Undo goes back 50 steps. A new change ends redo.
 - Solver options that could write files are refused. Options are supported for HiGHS and Gurobi.
 - The conversation with the agent ends when the server stops.

@@ -7,7 +7,14 @@ import pandas as pd
 import pypsa
 
 from pypsa_gui.core.catalogue import CATALOGUE, ComponentType
-from pypsa_gui.core.grid import ActionError, Amount, Json, components, to_json
+from pypsa_gui.core.grid import (
+    ActionError,
+    Amount,
+    Json,
+    components,
+    snapshot_label,
+    to_json,
+)
 from pypsa_gui.features.results import carriers
 from pypsa_gui.features.results.facts import GRID, facts
 from pypsa_gui.features.results.tables import Head, output
@@ -231,7 +238,7 @@ def dispatch(
         "bus_carriers": kinds,
         "start": start,
         "positions": first.tolist(),
-        "snapshots": [str(to_json(n.snapshots[i])) for i in first],
+        "snapshots": [snapshot_label(n.snapshots[i]) for i in first],
         "supply": areas,
         "demand": values(demand),
         "mean_demand": mean(demand),
@@ -293,7 +300,7 @@ def snapshot_state(n: pypsa.Network, index: int, limit: int) -> Json:
     prices = output(n, "Bus", "marginal_price").iloc[index].sort_values(ascending=False)
     return {
         "index": index,
-        "snapshot": str(to_json(n.snapshots[index])),
+        "snapshot": snapshot_label(n.snapshots[index]),
         "branches": branches[:limit],
         "buses": [
             {"name": name, "price": to_json(price)}

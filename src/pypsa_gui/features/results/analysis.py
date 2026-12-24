@@ -8,7 +8,7 @@ import pandas as pd
 import pypsa
 
 from pypsa_gui.core.catalogue import CATALOGUE, ComponentType
-from pypsa_gui.core.grid import ActionError, Amount, Json, to_json
+from pypsa_gui.core.grid import ActionError, Amount, Json, snapshot_label, to_json
 from pypsa_gui.core.refs import Ref
 from pypsa_gui.core.session import Selected
 from pypsa_gui.features.results import carriers
@@ -620,7 +620,7 @@ def over_time(
         "unit": time_unit(info),
         "is_sum": is_sum(info),
         "positions": first.tolist(),
-        "snapshots": [str(to_json(n.snapshots[i])) for i in first.tolist()],
+        "snapshots": [snapshot_label(n.snapshots[i]) for i in first.tolist()],
         "shares": shares,
         "parts": [
             {

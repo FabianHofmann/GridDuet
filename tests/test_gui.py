@@ -3,6 +3,7 @@ import os
 import re
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from typing import Any
 
 import pypsa
@@ -702,3 +703,72 @@ def test_marks_go_away_with_the_proposal_while_offline(server: Any, page: Page) 
     expect(schematic(page).get_by_text("Berlin", exact=True)).to_be_visible()
     expect(card).to_have_count(0)
     assert len(sockets) == 2
+
+
+def test_scenarios_and_periods(server: Any, page: Page) -> None:
+    page.get_by_role("button", name="Scenarios and periods").click()
+    page.get_by_label("First year of each period").fill("2030, 2040")
+    page.get_by_role("button", name="Set periods").click()
+    page.get_by_role("button", name="Scenarios and periods").click()
+    page.get_by_role("button", name="Set scenarios").click()
+
+    scenario = page.get_by_role("group", name="Scenario")
+    expect(scenario.get_by_role("button", name="low")).to_have_attribute(
+        "aria-pressed", "true"
+    )
+    page.get_by_role("button", name="only low").click()
+    page.get_by_role("tab", name="Table").click()
+    page.get_by_label("Component type").select_option("Generator")
+    cell = page.get_by_role("table").first.get_by_label("p_nom of Hamburg wind")
+    before = cell.input_value()
+    cell.fill("77")
+    cell.press("Enter")
+    scenario.get_by_role("button", name="high").click()
+    expect(cell).to_have_value(before)
+    scenario.get_by_role("button", name="low").click()
+    expect(cell).to_have_value("77")
+
+    page.get_by_role("button", name="Optimize").click()
+    period = page.get_by_role("group", name="Results of")
+    period.get_by_role("button", name="2040").click()
+    expect(period.get_by_role("button", name="2040")).to_have_attribute(
+        "aria-pressed", "true"
+    )
+    page.get_by_role("tab", name="Dispatch").click()
+    expect(page.get_by_role("slider", name="Snapshot")).to_have_attribute("max", "23")
+
+
+def test_typed_values_stay_in_their_scenario(server: Any, page: Page) -> None:
+    call = partial(registry.call, server.session, actor="human")
+    call("set_scenarios", {"weights": {"calm": 0.5, "windy": 0.5}})
+    page.get_by_role("button", name="only calm").click()
+    explorer(page).get_by_role("button", name="Hamburg wind").click()
+    field = page.locator("#field-p_nom")
+    before = field.input_value()
+    field.fill("123")
+    scenario = page.get_by_role("group", name="Scenario")
+    scenario.get_by_role("button", name="windy").click()
+    expect(field).to_have_value(before)
+
+    # Another network starts with edits in all scenarios.
+    expect(page.get_by_role("button", name="only windy")).to_have_attribute(
+        "aria-pressed", "true"
+    )
+    call("new_network", {"template": "example"})
+    for pending in list(server.session.pending):
+        registry.resolve(server.session, pending, True)
+    call("set_scenarios", {"weights": {"calm": 0.5, "windy": 0.5}})
+    expect(page.get_by_role("button", name="only windy")).to_have_attribute(
+        "aria-pressed", "false"
+    )
+
+
+def test_apply_scenarios_of_the_agent(server: Any, page: Page) -> None:
+    server.session.preview = True
+    weights = {"calm": 0.5, "windy": 0.5}
+    in_thread(use_tool, server, "set_scenarios", weights=weights)
+    in_thread(use_tool, server, "propose_changes", title="Two winds")
+    bar = page.get_by_role("region", name="Proposed changes")
+    expect(bar).to_contain_text("calm 0.5, windy 0.5")
+    bar.get_by_role("button", name="Apply").click()
+    expect(page.get_by_role("group", name="Scenario")).to_be_visible()

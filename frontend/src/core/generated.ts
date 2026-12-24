@@ -378,6 +378,7 @@ export type ChangeManyArgs = {
   change: "set" | "multiply" | "add";
   value: unknown;
   names?: Array<string> | null;
+  scenario?: string | null;
 };
 
 export type ChatUpdate = {
@@ -505,6 +506,7 @@ export type GetComponentsArgs = {
   include_series?: boolean;
   limit?: number;
   offset?: number;
+  scenario?: string | null;
 };
 
 export type GetDayPatternArgs = {
@@ -575,6 +577,7 @@ export type ImportTimeSeriesArgs = {
   path?: string | null;
   csv?: string | null;
   names?: Array<string> | null;
+  scenario?: string | null;
 };
 
 export type Imported = {
@@ -662,6 +665,13 @@ export type OptimizeArgs = {
   linearized_unit_commitment?: boolean;
 };
 
+export type Parts = {
+  scenarios: Array<Scenario>;
+  periods: Array<Period>;
+  scenario: string | null;
+  period: number | null;
+};
+
 export type Pending = {
   id: string;
   time: string;
@@ -669,6 +679,12 @@ export type Pending = {
   action: string;
   arguments: Record<string, unknown>;
   reason: string;
+};
+
+export type Period = {
+  year: number;
+  years: number;
+  weight: number;
 };
 
 export type Preview = {
@@ -692,6 +708,7 @@ export type ProposalInfo = {
   steps: Array<string>;
   dropped: Array<string>;
   counts: Counts;
+  parts: Array<string>;
 };
 
 export type ProposeChangesArgs = {
@@ -724,6 +741,11 @@ export type ResultsInfo = {
   id: number;
   objective: number | "inf" | "-inf" | null;
   outdated: boolean;
+  snapshots: Snapshots;
+  scenarios: Array<string>;
+  periods: Array<number>;
+  scenario: string | null;
+  period: number | null;
 };
 
 export type Run = {
@@ -739,6 +761,11 @@ export type Run = {
 
 export type SaveNetworkArgs = {
   path?: string | null;
+};
+
+export type Scenario = {
+  name: string;
+  weight: number;
 };
 
 export type SelectArgs = {
@@ -759,6 +786,7 @@ export type SessionState = {
   state_id: number;
   network: NetworkInfo;
   workspace: string;
+  parts: Parts;
   selection: Array<Selected>;
   optimization: Run | null;
   results: ResultsInfo | null;
@@ -771,8 +799,23 @@ export type SessionState = {
   log: Array<LogEntry>;
 };
 
+export type SetInvestmentPeriodsArgs = {
+  years: Array<number>;
+  last_period_years?: number | null;
+  discount_rate?: number;
+};
+
 export type SetPreviewArgs = {
   on: boolean;
+};
+
+export type SetScenariosArgs = {
+  weights: Record<string, number>;
+};
+
+export type ShowPartArgs = {
+  scenario?: string | null;
+  period?: number | null;
 };
 
 export type SnapshotState = {
@@ -835,6 +878,7 @@ export type Update = {
 
 export type UpdateComponentsArgs = {
   components: Array<Update>;
+  scenario?: string | null;
 };
 
 export type ValueChange = {
@@ -843,6 +887,7 @@ export type ValueChange = {
   after: string | number | boolean | null;
   series_before: boolean;
   series_after: boolean;
+  scenario: string | null;
 };
 
 export type Waiting = {
@@ -884,7 +929,10 @@ export interface Actions {
   redo: { arguments: RedoArgs; result: Record<string, unknown> | Waiting };
   save_network: { arguments: SaveNetworkArgs; result: Record<string, unknown> | Waiting };
   select: { arguments: SelectArgs; result: Record<string, unknown> };
+  set_investment_periods: { arguments: SetInvestmentPeriodsArgs; result: Parts };
   set_preview: { arguments: SetPreviewArgs; result: Record<string, unknown> };
+  set_scenarios: { arguments: SetScenariosArgs; result: Parts };
+  show_part: { arguments: ShowPartArgs; result: Parts };
   undo: { arguments: UndoArgs; result: Record<string, unknown> | Waiting };
   update_components: { arguments: UpdateComponentsArgs; result: Record<string, unknown> };
 }

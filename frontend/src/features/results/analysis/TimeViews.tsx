@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from "react";
+import { useResultSnapshots } from "../../../core/parts";
 import type { AnalysisOverTime } from "../../../core/generated";
 import { showMoment } from "../../../core/moment";
 import { useStore } from "../../../core/store";
@@ -43,7 +44,7 @@ function Fill({ children }: { children: (height: number) => ReactNode }) {
 export function TimeView(props: Props & { isSorted: boolean; onPick: OnPick }) {
   const { setup, filter, isSorted, onPick, onTip } = props;
   const span = useSetup((s) => s.span);
-  const snapshots = useStore((s) => s.session!.network.snapshots);
+  const snapshots = useResultSnapshots();
   const index = useStore((s) => s.moment?.index ?? 0);
   const length = spans(snapshots).find(([name]) => name === span)?.[1];
   const { data } = useResult("get_analysis_over_time", {
@@ -175,7 +176,7 @@ function Chart(props: {
 /** One part by day and time of day, to see patterns of the day and the year at once. */
 export function DayPatternView({ setup, filter, onTip }: Props) {
   const wanted = useSetup((s) => s.part);
-  const { first, last } = useStore((s) => s.session!.network.snapshots);
+  const { first, last } = useResultSnapshots();
   const hasDays = /^\d{4}-\d\d-\d\d/.test(first) && first.slice(0, 10) !== last.slice(0, 10);
   if (!hasDays)
     return (

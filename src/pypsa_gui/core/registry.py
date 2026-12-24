@@ -9,7 +9,7 @@ from typing import Any, Literal, TypedDict, get_type_hints
 from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError, create_model
 
 from pypsa_gui.core.grid import ActionError, Json
-from pypsa_gui.core.proposal import Proposal, ProposedStep, compare
+from pypsa_gui.core.proposal import Proposal, ProposedStep
 from pypsa_gui.core.runs import Actor
 from pypsa_gui.core.session import Pending, Session, UndoStep, now
 
@@ -223,7 +223,7 @@ def propose(session: Session, act: Action, kwargs: Json) -> Any:
     finally:
         session.selection = selection
     proposal.steps.append(ProposedStep(act.name, kwargs, summary, before))
-    proposal.changes = compare(session.network, proposal.network)
+    proposal.follow(session.network)
     session.record(act.name, "proposed", summary)
     return result
 
@@ -255,7 +255,7 @@ def follow_network(session: Session) -> None:
             new.steps.append(replace(step, before=before, problem=problem))
         session.mark_changed()
     session.selection = selection
-    new.changes = compare(session.network, new.network)
+    new.follow(session.network)
     session.proposal = new
 
 

@@ -21,6 +21,7 @@ def optimize(
             solver_name=solver,
             solver_options=options or {},
             linearized_unit_commitment=linearized_unit_commitment,
+            multi_investment_periods=n.has_periods,
         )
     except KeyError as error:
         # Linopy looks for a solution that is not there.

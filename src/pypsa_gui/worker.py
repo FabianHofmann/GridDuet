@@ -6,8 +6,7 @@ import sys
 from dataclasses import asdict
 from pathlib import Path
 
-import pypsa
-
+from pypsa_gui.core import parts
 from pypsa_gui.core.runs import INPUT, PLAN, STEPS, Event, StepFailed
 from pypsa_gui.features import load_features
 
@@ -21,7 +20,7 @@ def main(folder: Path) -> None:
             print(json.dumps(asdict(event)), file=events, flush=True)
 
         load_features()
-        n = pypsa.Network(folder / INPUT)
+        n = parts.load(folder / INPUT)
         for i, planned in enumerate(json.loads((folder / PLAN).read_text())):
             report(Event(i, "running"))
             try:

@@ -1,5 +1,6 @@
 import { X } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { useResultSnapshots } from "../../../core/parts";
 import { callAction } from "../../../core/api";
 import type { AnalysisChoices, Ref } from "../../../core/generated";
 import { select, showError, useStore } from "../../../core/store";
@@ -143,7 +144,7 @@ function Metrics({ choices, current }: { choices: AnalysisChoices; current: stri
 function Controls({ choices, setup }: { choices: AnalysisChoices; setup: Resolved }) {
   const { only, span } = useSetup();
   const selection = useStore((s) => s.session!.selection);
-  const snapshots = useStore((s) => s.session!.network.snapshots);
+  const snapshots = useResultSnapshots();
   const { view, metric } = setup;
   const kinds = choices.groupings.find(({ key }) => key === "bus_carrier")!.values;
   const isMap = view === "map";

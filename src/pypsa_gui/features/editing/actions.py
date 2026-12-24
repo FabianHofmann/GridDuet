@@ -4,7 +4,7 @@ from typing import Annotated, Any, Literal, NotRequired, TypedDict
 
 from pydantic import Field
 
-from pypsa_gui.core import grid
+from pypsa_gui.core import grid, parts
 from pypsa_gui.core.catalogue import CATALOGUE, ComponentType
 from pypsa_gui.core.grid import ActionError, Attribute, Item, Json
 from pypsa_gui.core.refs import Ref, label
@@ -12,12 +12,25 @@ from pypsa_gui.core.registry import action
 from pypsa_gui.core.session import Session
 from pypsa_gui.features.editing import csv_series
 
+Scenario = Annotated[
+    str | None, Field(description="Only in this scenario, by default in all")
+]
+
 
 def crowd(type_: ComponentType, names: list[str] | None) -> str:
     if names is not None and len(names) == 1:
         return f"{type_} '{names[0]}'"
     count = "all" if names is None else len(names)
     return f"{count} {CATALOGUE[type_].plural.replace('_', ' ')}"
+
+
+def within(scenario: str | None) -> str:
+    return "" if scenario is None else f" in scenario '{scenario}'"
+
+
+def require_scenario(s: Session, scenario: str | None) -> None:
+    if scenario is not None and scenario not in s.network.scenarios:
+        raise ActionError(f"There is no scenario '{scenario}'.")
 
 
 class Component(Ref):
@@ -66,27 +79,32 @@ def get_components(
     ] = False,
     limit: Annotated[int, Field(ge=1)] = 100,
     offset: Annotated[int, Field(ge=0)] = 0,
+    scenario: Annotated[
+        str | None, Field(description="By default the one that the human sees")
+    ] = None,
 ) -> Items:
     """Get components and their input values, optionally by type and names.
 
     Attributes at their default value are left out; see describe_type.
     """
+    require_scenario(s, scenario)
+    shown = parts.one_scenario(s.network, scenario) if scenario else s.inputs
     wanted = None if names is None else set(names)
     total = 0
     items: list[Item] = []
     for t in [type] if type else CATALOGUE:
         found = [
             name
-            for name in grid.components(s.network, t).static.index
+            for name in grid.names(s.network, t)
             if wanted is None or name in wanted
         ]
         start = max(0, offset - total)
         page = found[start : start + limit - len(items)]
-        items += grid.read(s.network, t, page, include_series)
+        items += grid.read(shown, t, page, include_series)
         total += len(found)
     result: Items = {"total": total, "items": items}
     if include_series:
-        result["snapshots"] = [str(grid.to_json(x)) for x in s.network.snapshots]
+        result["snapshots"] = [grid.snapshot_label(x) for x in s.network.snapshots]
     return result
 
 
@@ -110,20 +128,25 @@ def create_components(
 
 
 @action(
-    summary=lambda s, components: f"Edit {label(components)}",
+    summary=lambda s, components, scenario=None: (
+        f"Edit {label(components)}{within(scenario)}"
+    ),
     edits_network=True,
 )
 def update_components(
-    s: Session, components: Annotated[list[Update], Field(min_length=1)]
+    s: Session,
+    components: Annotated[list[Update], Field(min_length=1)],
+    scenario: Scenario = None,
 ) -> Json:
     """Change values of components, or rename them. All change, or none."""
+    require_scenario(s, scenario)
     changes: dict[str, dict[str, Json]] = {}
     for c in components:
         grid.require(s.network, c.type, c.name)
         # A component can be listed twice. Its last value counts.
         changes.setdefault(c.type, {}).setdefault(c.name, {}).update(c.values)
     for type_, values in changes.items():
-        grid.set_values(s.network, type_, values)
+        grid.set_values(s.network, type_, values, scenario)
     for c in components:
         if c.new_name is not None and c.new_name != c.name:
             grid.rename(s.network, c.type, c.name, c.new_name)
@@ -134,8 +157,9 @@ def update_components(
 
 
 @action(
-    summary=lambda s, type, attribute, change, value, names=None: (
+    summary=lambda s, type, attribute, change, value, names=None, scenario=None: (
         f"{change.capitalize()} {attribute} of {crowd(type, names)}: {value}"
+        f"{within(scenario)}"
     ),
     edits_network=True,
 )
@@ -148,27 +172,29 @@ def change_many(
     names: Annotated[
         list[str] | None, Field(description="By default all of the type")
     ] = None,
+    scenario: Scenario = None,
 ) -> Json:
     """Change one attribute of many components, for example scale all loads.
 
     `multiply` and `add` also change each value of a time series. `set` replaces it.
     """
-    c = grid.components(s.network, type)
-    chosen = list(c.static.index) if names is None else names
+    require_scenario(s, scenario)
+    chosen = list(grid.names(s.network, type)) if names is None else names
     for name in chosen:
         grid.require(s.network, type, name)
     if not chosen:
         raise ActionError(f"There is no {type}.")
     if change == "set":
-        grid.set_values(s.network, type, {name: {attribute: value} for name in chosen})
+        changes = {name: {attribute: value} for name in chosen}
+        grid.set_values(s.network, type, changes, scenario)
     else:
-        grid.shift_values(s.network, type, attribute, chosen, change, value)
+        grid.shift_values(s.network, type, attribute, chosen, change, value, scenario)
     return {"changed": len(chosen)}
 
 
 @action(
-    summary=lambda s, type, attribute, **_: (
-        f"Import {attribute} of {crowd(type, None)} from CSV"
+    summary=lambda s, type, attribute, scenario=None, **_: (
+        f"Import {attribute} of {crowd(type, None)} from CSV{within(scenario)}"
     ),
     edits_network=True,
 )
@@ -184,12 +210,16 @@ def import_time_series(
         list[str] | None,
         Field(description="Components for the columns, by default as in the header"),
     ] = None,
+    scenario: Scenario = None,
 ) -> Imported:
     """Set a time series of many components from CSV, one column for each component.
 
     Rows are matched by the times in the first column. Without times, or with those of
-    another year, there must be one row for each snapshot, in their order.
+    another year, there must be one row for each snapshot, in their order. With
+    investment periods, give the rows of one period, which all of them get, or a column
+    `period` before the times.
     """
+    require_scenario(s, scenario)
     if (path is None) == (csv is None):
         raise ActionError("Give either `path` or `csv`.")
     if path is not None:
@@ -207,12 +237,12 @@ def import_time_series(
         for name in names:
             grid.require(s.network, type, name)
         table = table.set_axis(names, axis=1)
-    known = table.columns.isin(grid.components(s.network, type).static.index)
+    known = table.columns.isin(grid.names(s.network, type))
     if not known.any():
         raise ActionError(f"No column has the name of a {type}.")
     imported = table.columns[known]
     values = {name: {attribute: table[name].tolist()} for name in imported}
-    grid.set_values(s.network, type, values)
+    grid.set_values(s.network, type, values, scenario)
     return {
         "imported": list(imported),
         "ignored": list(table.columns[~known]),
@@ -236,7 +266,7 @@ def confirm_delete(s: Session, components: list[Ref]) -> str:
         attached = ", ".join(f"{t} '{name}'" for t, name in extra)
         text += f" This also deletes what is attached: {attached}."
     carriers = [c.name for c in components if c.type == "Carrier"]
-    users = grid.count_users(s.network, carriers) if carriers else 0
+    users = grid.count_users(s.inputs, carriers) if carriers else 0
     if users:
         text += f" {users} components still use it, and would lose its emissions."
     return text
