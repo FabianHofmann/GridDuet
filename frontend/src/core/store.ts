@@ -1,6 +1,15 @@
 import { create } from "zustand";
 import { callAction, openSocket, type ActionName, type Arguments } from "./api";
-import type { Attribute, ComponentType, Item, Ref, ResultTables, SessionState, SnapshotState } from "./generated";
+import type { Draft } from "./draft";
+import type {
+  Attribute,
+  ComponentType,
+  Item,
+  Ref,
+  ResultTables,
+  SessionState,
+  SnapshotState,
+} from "./generated";
 
 export const EVERYTHING = 1_000_000;
 
@@ -16,7 +25,7 @@ interface Store {
   /** The snapshot that the views show, or null for the whole period. */
   moment: SnapshotState | null;
   schemas: Partial<Record<ComponentType, Attribute[]>>;
-  draft: ComponentType | null;
+  draft: Draft | null;
   error: string | null;
 }
 
@@ -65,7 +74,10 @@ export function select(refs: Ref[], add = false) {
     components = allSelected ? others : [...others, ...targets];
   }
   set({ draft: null });
-  if (components.length || current.length) void act("select", { components });
+  if (components.length === 0 && current.length === 0) return;
+  // At once, because the next click may build on it before the server answers.
+  set(({ session }) => ({ session: session && { ...session, selection: components } }));
+  void act("select", { components });
 }
 
 /** The attributes can change with the network: a link with three buses adds some. */
@@ -84,6 +96,7 @@ const resultsKey = (s: SessionState | null) =>
 async function receive(session: SessionState) {
   const previous = get().session;
   set({ session });
+  if (previous && previous.network.id !== session.network.id) set({ draft: null });
   const isCurrent = () => get().session?.state_id === session.state_id;
   try {
     if (previous?.state_id !== session.state_id) {

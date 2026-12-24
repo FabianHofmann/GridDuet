@@ -2,6 +2,7 @@ import time
 from typing import Any
 
 import numpy as np
+import pandas as pd
 import pypsa
 import pytest
 
@@ -185,3 +186,33 @@ def test_deleting_a_carrier_says_who_uses_it(call: Any) -> None:
     ref = {"type": "Carrier", "name": "lignite"}
     reason = call("delete_components", components=[ref])["reason"]
     assert "2 components still use it" in reason
+
+
+def test_many_components_change_at_once(call: Any, session: Session) -> None:
+    n = session.network
+    loads = n.loads_t.p_set.copy()
+    call("change_many", type="Load", attribute="p_set", change="multiply", value=1.1)
+    pd.testing.assert_frame_equal(session.network.loads_t.p_set, loads * 1.1)
+
+    some = {"type": "Generator", "names": ["Munich gas", "Frankfurt gas"]}
+    call("change_many", **some, attribute="marginal_cost", change="set", value=50)
+    call("change_many", **some, attribute="marginal_cost", change="add", value=5)
+    costs = session.network.generators.marginal_cost
+    assert costs[some["names"]].tolist() == [55, 55]
+    assert costs["Berlin lignite"] == n.generators.marginal_cost["Berlin lignite"]
+
+    call("change_many", **some, attribute="p_nom_max", change="multiply", value=0)
+    assert session.network.generators.p_nom_max[some["names"]].tolist() == [0, 0]
+    assert "2 generators" in session.log[-1].summary
+
+    with pytest.raises(ActionError, match="no input number 'carrier'"):
+        call("change_many", **some, attribute="carrier", change="add", value=5)
+    with pytest.raises(ActionError, match="does not exist"):
+        call(
+            "change_many",
+            type="Bus",
+            names=["Paris"],
+            attribute="x",
+            change="set",
+            value=2,
+        )

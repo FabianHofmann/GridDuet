@@ -5,10 +5,13 @@ it left, and has its own status and result.
 """
 
 import json
+import os
+import signal
 import subprocess
 import sys
 import tempfile
 from collections.abc import Callable, Iterator
+from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
@@ -35,7 +38,7 @@ class StepPlan:
 class Step:
     __pydantic_config__ = ALWAYS_SENT
     name: str
-    status: Literal["waiting", "running", "solved", "failed"] = "waiting"
+    status: Literal["waiting", "running", "solved", "failed", "cancelled"] = "waiting"
     message: str = ""
 
 
@@ -47,7 +50,7 @@ class Run:
     state_id: int
     started: str
     steps: list[Step]
-    status: Literal["running", "solved", "failed"] = "running"
+    status: Literal["running", "solved", "failed", "cancelled"] = "running"
     message: str = "Optimization is running."
     finished: str | None = None
 
@@ -96,6 +99,8 @@ class RunProcess:
                 stdout=subprocess.PIPE,
                 stderr=output,
                 text=True,
+                # Some solvers are programs of their own. The group ends them too.
+                start_new_session=True,
             )
 
     def events(self) -> Iterator[Event]:
@@ -105,12 +110,16 @@ class RunProcess:
             yield Event(**json.loads(line))
         self._process.wait()
 
+    def output(self) -> str:
+        return (self.folder / "output.txt").read_text(errors="replace")
+
     def last_output(self) -> str:
-        text = (self.folder / "output.txt").read_text(errors="replace")
-        return (text.strip().splitlines() or ["no output"])[-1]
+        return (self.output().strip().splitlines() or ["no output"])[-1]
 
     def kill(self) -> None:
-        self._process.kill()
+        if self._process.poll() is None:
+            with suppress(ProcessLookupError):
+                os.killpg(self._process.pid, signal.SIGKILL)
 
     def clean_up(self) -> None:
         self._folder.cleanup()

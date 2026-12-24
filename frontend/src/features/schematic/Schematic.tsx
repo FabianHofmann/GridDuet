@@ -1,5 +1,6 @@
 import {
   Background,
+  ConnectionMode,
   Controls,
   Handle,
   MarkerType,
@@ -26,7 +27,8 @@ import {
 import { ACCENT, branchColor, css } from "../../core/colors";
 import type { Item, Ref } from "../../core/generated";
 import { useFlows } from "../../core/moment";
-import { sameRef, select, useStore } from "../../core/store";
+import { draftBuses, pick, startDraft } from "../../core/draft";
+import { sameRef, useStore } from "../../core/store";
 import { TypeDot } from "../../ui/TypeDot";
 import { arrange, WIDTH, type Positions } from "./layout";
 import "./schematic.css";
@@ -56,12 +58,13 @@ function BusCard({ data: { bus, assets } }: NodeProps<BusNode>) {
       .map((ref) => `${ref.type}/${ref.name}`)
       .join("\n"),
   ).split("\n");
+  const isDrafted = useStore((s) => draftBuses(s.draft).includes(bus.name));
   const selected = (items: Ref[]) =>
     items.some((item) => chosen.includes(`${item.type}/${item.name}`));
   const size = { width: WIDTH, height: height(assets) };
 
   return (
-    <div className="bus-card" style={size} data-selected={far && chosen[0] !== ""}>
+    <div className="bus-card" style={size} data-selected={far && (chosen[0] !== "" || isDrafted)}>
       {PORTS.map((shift, port) => (
         <Handle
           key={shift}
@@ -75,7 +78,7 @@ function BusCard({ data: { bus, assets } }: NodeProps<BusNode>) {
         <div className="far-name">{bus.name}</div>
       ) : (
         <>
-          <div className="busbar" data-selected={selected([bus])}>
+          <div className="busbar" data-selected={selected([bus]) || isDrafted}>
             {bus.name}
           </div>
           {shown(assets).map(({ type, items }) => (
@@ -85,7 +88,7 @@ function BusCard({ data: { bus, assets } }: NodeProps<BusNode>) {
               data-selected={selected(items)}
               onClick={(e) => {
                 e.stopPropagation();
-                select(items, e.ctrlKey || e.metaKey);
+                pick(items, e.ctrlKey || e.metaKey, bus);
               }}
             >
               <TypeDot type={type} symbol />{" "}
@@ -248,6 +251,7 @@ function Canvas({ network, positions }: { network: Network; positions: Positions
   }, [network, positions, flows, moment, selection, far, scale]);
 
   const moved = useRef(false);
+  const start = useRef<string>(null);
   return (
     <ReactFlow
       nodes={nodes}
@@ -257,13 +261,24 @@ function Canvas({ network, positions }: { network: Network; positions: Positions
       onNodeDragStop={(_, node) => {
         placed.current[node.id] = node.position;
       }}
-      onNodeClick={(e, node) => select([node.data.bus], e.ctrlKey || e.metaKey)}
-      onEdgeClick={(e, edge) => select([edge.data!.item], e.ctrlKey || e.metaKey)}
-      onPaneClick={() => select([])}
+      onNodeClick={(e, node) => pick([node.data.bus], e.ctrlKey || e.metaKey)}
+      onEdgeClick={(e, edge) => pick([edge.data!.item], e.ctrlKey || e.metaKey)}
+      onPaneClick={() => pick([], false)}
       onMoveStart={(event) => {
         if (event) moved.current = true;
       }}
-      nodesConnectable={false}
+      nodesConnectable={!far}
+      connectionMode={ConnectionMode.Loose}
+      connectionLineStyle={{ stroke: css(ACCENT), strokeWidth: 3 }}
+      onConnectStart={(_, { nodeId }) => {
+        start.current = nodeId;
+      }}
+      isValidConnection={({ source, target }) => source !== target}
+      onConnect={({ source, target }) => {
+        // The library orders the ends by the sides of the cards that they touch.
+        const from = start.current ?? source;
+        startDraft(drawnType(), [from, from === source ? target : source]);
+      }}
       deleteKeyCode={null}
       multiSelectionKeyCode={null}
       selectionKeyCode={null}
@@ -277,6 +292,12 @@ function Canvas({ network, positions }: { network: Network; positions: Positions
       <FollowSelection network={network} />
     </ReactFlow>
   );
+}
+
+/** Dragging from bus to bus makes a line, unless another branch was started. */
+function drawnType() {
+  const type = useStore.getState().draft?.type;
+  return type && isBranch(type) ? type : "Line";
 }
 
 /** Show the whole network in a panel of another size, unless the user has moved it. */

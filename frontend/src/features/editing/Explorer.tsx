@@ -1,5 +1,6 @@
 import { Plus, Search } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { startDraft } from "../../core/draft";
 import { select, useStore } from "../../core/store";
 import { CATALOGUE, TYPES } from "../../core/catalogue";
 import type { ComponentType, Item, Ref } from "../../core/generated";
@@ -61,7 +62,7 @@ function TypeList(props: {
   searching: boolean;
 }) {
   const { type, items, count, searching } = props;
-  const draft = useStore((s) => s.draft);
+  const draft = useStore((s) => s.draft?.type);
   const [limit, setLimit] = useState(PAGE);
   const chosen = new Set(props.selection.map((ref) => ref.name));
   const [isOpen, setOpen] = useState(false);
@@ -96,7 +97,7 @@ function TypeList(props: {
             aria-pressed={draft === type}
             onClick={(e) => {
               e.preventDefault();
-              useStore.setState({ draft: type });
+              startDraft(type);
             }}
           >
             <Plus />

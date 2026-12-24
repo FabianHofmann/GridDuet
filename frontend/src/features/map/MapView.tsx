@@ -18,7 +18,8 @@ import {
 } from "../../core/catalogue";
 import type { Item } from "../../core/generated";
 import { useFlows, type Flow } from "../../core/moment";
-import { select, useStore } from "../../core/store";
+import { draftBuses, editDraft, pick } from "../../core/draft";
+import { useStore } from "../../core/store";
 import {
   badgeOffset,
   declutter,
@@ -200,6 +201,8 @@ export default function MapView() {
   const itemsOf = useStore((s) => s.itemsOf);
   const { flows, prices, moment } = useFlows();
   const selection = useStore((s) => s.session!.selection);
+  const draft = useStore((s) => s.draft);
+  const [pointer, setPointer] = useState<Point | null>(null);
   const drawn = useMemo(() => arrange(items), [items]);
 
   useEffect(() => {
@@ -218,7 +221,18 @@ export default function MapView() {
       layers: [],
       onClick: (info: PickingInfo<Bus | Badge | Branch>, event) => {
         const { ctrlKey, metaKey } = event.srcEvent as MouseEvent;
-        select(info.object ? info.object.items : [], ctrlKey || metaKey);
+        const { object, coordinate } = info;
+        if (!object && coordinate && useStore.getState().draft?.type === "Bus") {
+          const [x, y] = coordinate.map((value) => value.toFixed(4)) as [string, string];
+          return editDraft({ x, y });
+        }
+        const bus = object && "bus" in object ? object.bus.items[0] : undefined;
+        pick(object?.items ?? [], ctrlKey || metaKey, bus);
+      },
+      onHover: ({ coordinate }) => {
+        // Only while a line is drawn, because each change draws the map again.
+        if (draftBuses(useStore.getState().draft).length === 1)
+          setPointer((coordinate as Point | undefined) ?? null);
       },
       getTooltip: (info: PickingInfo<Bus | Badge | Branch>) => tooltip.current(info),
     });
@@ -261,7 +275,11 @@ export default function MapView() {
 
   useEffect(() => {
     const { buses, byName, badges, branches } = drawn;
-    const chosen = new Set(selection.map(key));
+    const drafted = draftBuses(draft);
+    // While something new is drawn, only its own buses stand out.
+    const chosen = new Set(
+      drafted.length ? drafted.map((name) => `Bus/${name}`) : selection.map(key),
+    );
     const selected = (item: Item) => chosen.has(key(item));
     const anySelected = ({ items }: Bus | Badge) => items.some(selected);
     const lineWidth = Math.max(1.25, radius / 2);
@@ -270,6 +288,12 @@ export default function MapView() {
       getSourcePosition: (b: Connection) => byName.get(b.from)!.position,
       getTargetPosition: (b: Connection) => byName.get(b.to)!.position,
     };
+
+    const [from, to] = drafted.map((name) => byName.get(name)?.position);
+    const end = to ?? pointer;
+    const newLine = draft && isBranch(draft.type) && from && end ? [{ from, to: end }] : [];
+    const { x, y } = draft?.type === "Bus" ? draft.values : {};
+    const newBus: Point[] = x && y ? [[Number(x), Number(y)]] : [];
 
     overlay.current?.setProps({
       layers: [
@@ -288,7 +312,28 @@ export default function MapView() {
           getColor: (b) => branchColor(b.item.type, flows.get(b.item.name)?.loading),
           getWidth: (b) => lineWidth * (selected(b.item) ? 1.75 : 1),
           // In a list, because deck.gl sees no difference between two maps.
-          updateTriggers: { getColor: [flows], getWidth: [selection, lineWidth] },
+          updateTriggers: { getColor: [flows], getWidth: [selection, draft, lineWidth] },
+        }),
+        new LineLayer<{ from: Point; to: Point }>({
+          id: "new-line",
+          data: newLine,
+          widthUnits: "pixels",
+          getSourcePosition: (d) => d.from,
+          getTargetPosition: (d) => d.to,
+          getColor: [...ACCENT, 170],
+          getWidth: 3,
+        }),
+        new ScatterplotLayer<Point>({
+          id: "new-bus",
+          data: newBus,
+          radiusUnits: "pixels",
+          lineWidthUnits: "pixels",
+          stroked: true,
+          getPosition: (d) => d,
+          getRadius: radius + 3,
+          getFillColor: [...ACCENT, 90],
+          getLineColor: ACCENT,
+          getLineWidth: 2,
         }),
         new TextLayer<Arrow>({
           id: "flows",
@@ -315,8 +360,8 @@ export default function MapView() {
           getLineColor: [255, 255, 255],
           getLineWidth: Math.min(2, radius / 3),
           updateTriggers: {
-            getFillColor: selection,
-            getRadius: [selection, radius],
+            getFillColor: [selection, draft],
+            getRadius: [selection, draft, radius],
             getLineWidth: radius,
           },
         }),
@@ -356,14 +401,14 @@ export default function MapView() {
           getBorderColor: (b) => (anySelected(b) ? ACCENT : [255, 255, 255]),
           getBorderWidth: (b) => (anySelected(b) ? 3 : 1),
           updateTriggers: {
-            getBorderColor: selection,
-            getBorderWidth: selection,
+            getBorderColor: [selection, draft],
+            getBorderWidth: [selection, draft],
             getPixelOffset: radius,
           },
         }),
       ],
     });
-  }, [drawn, flows, moment, selection, visible, radius, zoom]);
+  }, [drawn, flows, moment, selection, visible, radius, zoom, draft, pointer]);
 
   useEffect(() => {
     const points = drawn.buses.map((bus) => bus.position);
@@ -400,7 +445,7 @@ export default function MapView() {
   }, [only?.type, only?.name]);
 
   return (
-    <section className="view" aria-label="Map">
+    <section className="view" aria-label="Map" data-drawing={draft !== null}>
       <div ref={container} className="map" />
       {drawn.unplaced > 0 && (
         <p className="unplaced">

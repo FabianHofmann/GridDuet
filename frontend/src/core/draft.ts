@@ -1,0 +1,69 @@
+import { CATALOGUE, isAttached, isBranch, isBusAttribute } from "./catalogue";
+import type { ComponentType, Item, Ref } from "./generated";
+import { select, useStore } from "./store";
+
+/** A component that the user has started to create. */
+export interface Draft {
+  type: ComponentType;
+  values: Record<string, string | boolean>;
+}
+
+const busFields = (type: ComponentType) => CATALOGUE[type].main_attributes.filter(isBusAttribute);
+export const needsBuses = (type: ComponentType) => busFields(type).length > 0;
+
+/** The draft with a bus in its first empty field, or else in the last one. */
+export function withBus(draft: Draft, bus: string): Draft {
+  const fields = busFields(draft.type);
+  const used = fields.some((field) => draft.values[field] === bus);
+  if (used || fields.length === 0) return draft;
+  const field = fields.find((field) => !draft.values[field]) ?? fields.at(-1)!;
+  return { ...draft, values: { ...draft.values, [field]: bus } };
+}
+
+/** Names are unique in the whole network, not only within a type. */
+export function suggestName({ type, values }: Draft, taken: Set<string>): string {
+  const { bus, bus0, bus1 } = values;
+  if (isBranch(type) && !(bus0 && bus1)) return "";
+  if (isAttached(type) && !bus) return "";
+  const base = isBranch(type)
+    ? `${bus0}-${bus1}`
+    : isAttached(type)
+      ? `${bus} ${type.toLowerCase()}`
+      : `New ${type.toLowerCase()}`;
+  let name = base;
+  for (let i = 2; taken.has(name); i++) name = `${base} ${i}`;
+  return name;
+}
+
+const setDraft = (draft: Draft | null) => useStore.setState({ draft });
+
+/** Start a new component, at the selected buses if there are any. */
+export function startDraft(type: ComponentType, buses?: string[]) {
+  const { selection } = useStore.getState().session!;
+  const chosen = buses ?? selection.filter((ref) => ref.type === "Bus").map((ref) => ref.name);
+  setDraft(chosen.reduce(withBus, { type, values: {} }));
+}
+
+export function editDraft(values: Draft["values"]) {
+  const { draft } = useStore.getState();
+  if (draft) setDraft({ ...draft, values: { ...draft.values, ...values } });
+}
+
+export const endDraft = () => setDraft(null);
+
+/**
+ * A click in a view: select the components, or give the draft the bus that it needs.
+ * Another click does nothing then, so that a slip does not lose the draft.
+ */
+export function pick(items: Ref[], add: boolean, bus?: Ref) {
+  const { draft } = useStore.getState();
+  if (!draft || !(needsBuses(draft.type) || draft.type === "Bus")) return select(items, add);
+  const found = bus ?? items.find((item) => item.type === "Bus");
+  if (found) setDraft(withBus(draft, found.name));
+}
+
+/** The buses that a draft connects so far, to show them in the views. */
+export const draftBuses = (draft: Draft | null): string[] =>
+  draft ? busFields(draft.type).flatMap((field) => draft.values[field] || []).map(String) : [];
+
+export const takenNames = (items: Item[]) => new Set(items.map((item) => item.name));

@@ -1,7 +1,7 @@
 * { box-sizing: border-box; }
 body { margin: 0; }
 h2 { font-size: 16px; font-weight: 650; margin: 0 0 12px; overflow-wrap: anywhere; }
-button, input, select { font: inherit; color: inherit; }
+button, input, select, textarea { font: inherit; color: inherit; }
 button {
   display: inline-flex;
   align-items: center;
@@ -26,7 +26,7 @@ button.icon { padding: 5px; }
 button.link { border: 0; padding: 0; background: none; text-align: left; }
 button.link:hover { text-decoration: underline; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-input:not([type="checkbox"]), select {
+input:not([type="checkbox"]), select, textarea {
   width: 100%;
   border: 1px solid var(--line);
   border-radius: var(--radius-small);
@@ -51,7 +51,7 @@ header { grid-row: 1; padding: 10px 4px 0; }
 header .logo { width: 26px; height: 26px; margin-right: 6px; }
 header strong { font-size: 16px; font-weight: 650; margin-right: 6px; }
 header button.quiet:hover:enabled { background: #efe6da; }
-header > .primary { margin-left: 8px; padding: 7px 16px; }
+header > button:not(.quiet) { margin-left: 8px; padding: 7px 16px; }
 .banner { grid-row: 2; padding: 8px 14px; background: #fcebc8; border-radius: var(--radius-small); justify-content: space-between; }
 nav, main, aside, footer {
   background: var(--surface);

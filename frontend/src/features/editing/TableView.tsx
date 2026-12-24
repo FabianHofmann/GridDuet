@@ -1,0 +1,431 @@
+import { ArrowDown, ArrowUp } from "lucide-react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type KeyboardEvent,
+} from "react";
+import { flushSync } from "react-dom";
+import { CATALOGUE, isBusAttribute, TYPES } from "../../core/catalogue";
+import type { Attribute, ComponentType, Item } from "../../core/generated";
+import { act, loadSchema, select, useStore } from "../../core/store";
+import { BulkBar } from "./BulkBar";
+import { compare, parseBlock, toValue, valueOf } from "./cells";
+import { openSeries } from "./series";
+import "./table.css";
+
+const ROW = 32;
+/** Rows above and below the visible ones, so that scrolling shows no gaps. */
+const SPARE = 10;
+
+interface Sorting {
+  by: string;
+  down: boolean;
+}
+
+/** All components of one type, to edit like a spreadsheet. */
+export default function TableView() {
+  const counts = useStore((s) => s.session!.network.counts);
+  const selection = useStore((s) => s.session!.selection);
+  const [type, setType] = useState<ComponentType>(
+    () => selection[0]?.type ?? TYPES.find((t) => counts[t] > 0 && t !== "Bus") ?? "Bus",
+  );
+  const [query, setQuery] = useState("");
+  // Follow a selection from another view.
+  const chosenType = new Set(selection.map((ref) => ref.type)).size === 1 && selection[0]!.type;
+  useEffect(() => {
+    // But not while the user types in a cell.
+    if (chosenType && !document.activeElement?.closest(".grid-box")) setType(chosenType);
+  }, [chosenType]);
+
+  return (
+    <section className="view table-view" aria-label="Table">
+      <div className="table-bar">
+        <select
+          aria-label="Component type"
+          value={type}
+          onChange={(e) => setType(e.target.value as ComponentType)}
+        >
+          {TYPES.filter((t) => counts[t] > 0 || t === type).map((t) => (
+            <option key={t} value={t}>
+              {t} ({counts[t]})
+            </option>
+          ))}
+        </select>
+        <input
+          type="search"
+          placeholder="Filter by name, bus or carrier"
+          aria-label="Filter"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+      </div>
+      <Table key={type} type={type} query={query.trim().toLowerCase()} />
+    </section>
+  );
+}
+
+function Table({ type, query }: { type: ComponentType; query: string }) {
+  const items = useStore((s) => s.items);
+  const stateId = useStore((s) => s.session!.state_id);
+  const schema = useStore((s) => s.schemas[type]);
+  const selection = useStore((s) => s.session!.selection);
+  const [added, setAdded] = useState<string[]>([]);
+  const [sorting, setSorting] = useState<Sorting | null>(null);
+  const [note, setNote] = useState("");
+  useEffect(() => void loadSchema(type), [type, stateId]);
+
+  const own = useMemo(() => items.filter((item) => item.type === type), [items, type]);
+  const columns = useMemo(() => {
+    const names = ["name", ...CATALOGUE[type].main_attributes, ...added];
+    return names.flatMap((name) => schema?.find((a) => a.name === name) ?? []);
+  }, [schema, type, added]);
+
+  // Editing a value does not move its row. Only sorting again does.
+  const names = own.map((item) => item.name).join("\n");
+  const order = useMemo(() => {
+    const column = columns.find((c) => c.name === sorting?.by);
+    const sorted = column
+      ? own.toSorted((a, b) => compare(valueOf(a, column), valueOf(b, column)))
+      : own;
+    return (sorting?.down ? sorted.toReversed() : sorted).map((item) => item.name);
+  }, [names, sorting]);
+  const byName = useMemo(() => new Map(own.map((item) => [item.name, item])), [own]);
+  const rows = useMemo(() => {
+    const found = order.flatMap((name) => byName.get(name) ?? []);
+    if (!query) return found;
+    const texts = ({ name, values }: Item) =>
+      [name, values.carrier, ...Object.entries(values).flatMap(([k, v]) => (isBusAttribute(k) ? v : []))];
+    return found.filter((item) =>
+      texts(item).some((text) => String(text ?? "").toLowerCase().includes(query)),
+    );
+  }, [order, byName, query]);
+  const chosen = useMemo(
+    () => new Set(selection.filter((ref) => ref.type === type).map((ref) => ref.name)),
+    [selection, type],
+  );
+
+  if (!schema) return null;
+  const others = schema.filter((a) => !columns.includes(a));
+  return (
+    <>
+      <BulkBar
+        key={columns.length}
+        type={type}
+        columns={columns.slice(1)}
+        rows={rows}
+        chosen={rows.filter((row) => chosen.has(row.name))}
+        isFiltered={query !== ""}
+        note={note}
+        onNote={setNote}
+      >
+        <select
+          aria-label="Add a column"
+          value=""
+          onChange={(e) => setAdded([...added, e.target.value])}
+        >
+          <option value="">Add a column …</option>
+          {others.map((a) => (
+            <option key={a.name}>{a.name}</option>
+          ))}
+        </select>
+      </BulkBar>
+      <Grid
+        type={type}
+        columns={columns}
+        rows={rows}
+        chosen={chosen}
+        sorting={sorting}
+        onNote={setNote}
+        onSort={(by) =>
+          setSorting(sorting?.by !== by ? { by, down: false } : sorting.down ? null : { by, down: true })
+        }
+      />
+    </>
+  );
+}
+
+interface GridProps {
+  type: ComponentType;
+  columns: Attribute[];
+  rows: Item[];
+  chosen: Set<string>;
+  sorting: Sorting | null;
+  onSort: (by: string) => void;
+  onNote: (note: string) => void;
+}
+
+function Grid({ type, columns, rows, chosen, sorting, onSort, onNote }: GridProps) {
+  const box = useRef<HTMLDivElement>(null);
+  const [view, setView] = useState({ top: 0, height: 600 });
+  /** The row with the cursor stays in the page, also when it is out of sight. */
+  const [active, setActive] = useState<number | null>(null);
+  const lastChosen = useRef(0);
+  const buses = useStore((s) => s.items).filter((item) => item.type === "Bus");
+  const carriers = useStore((s) => s.items).filter((item) => item.type === "Carrier");
+
+  useLayoutEffect(() => {
+    const observer = new ResizeObserver(([entry]) =>
+      setView((old) => ({ ...old, height: entry!.contentRect.height })),
+    );
+    observer.observe(box.current!);
+    return () => observer.disconnect();
+  }, []);
+
+  const only = chosen.size === 1 ? [...chosen][0] : null;
+  useEffect(() => {
+    const index = rows.findIndex((row) => row.name === only);
+    if (index < 0 || !box.current || box.current.contains(document.activeElement)) return;
+    const { scrollTop, clientHeight } = box.current;
+    if (index * ROW < scrollTop || (index + 2) * ROW > scrollTop + clientHeight)
+      box.current.scrollTop = index * ROW - clientHeight / 2;
+  }, [only]);
+
+  const first = Math.max(0, Math.floor(view.top / ROW) - SPARE);
+  const last = Math.min(rows.length, Math.ceil((view.top + view.height) / ROW) + SPARE);
+  const shown = Array.from({ length: Math.max(0, last - first) }, (_, i) => first + i);
+  if (active !== null && active < rows.length && !shown.includes(active)) shown.push(active);
+
+  const choose = (index: number, withShift: boolean) => {
+    const [from, to] = [lastChosen.current, index].sort((a, b) => a - b) as [number, number];
+    if (withShift) select([...rows.filter((row) => chosen.has(row.name)), ...rows.slice(from, to + 1)].filter(unique));
+    else select([rows[index]!], true);
+    lastChosen.current = index;
+  };
+
+  /** Write a block of texts to the right and down from a cell. */
+  const write = async (row: number, column: number, block: string[][]): Promise<boolean> => {
+    let replaced = 0;
+    const components = block.flatMap((texts, down) => {
+      const item = rows[row + down];
+      if (!item) return [];
+      const cells = texts.flatMap((text, right) => {
+        const attribute = columns[column + right];
+        if (!attribute || attribute.name === "name") return [];
+        const value = toValue(text, attribute);
+        const isSeries = item.series_attributes?.includes(attribute.name);
+        if (value === undefined || (isSeries && text.trim() === "")) return [];
+        if (!isSeries && value === valueOf(item, attribute)) return [];
+        if (isSeries) replaced += 1;
+        return [[attribute.name, value] as const];
+      });
+      return cells.length ? [{ type, name: item.name, values: Object.fromEntries(cells) }] : [];
+    });
+    if (components.length === 0) return true;
+    const isDone = await act("update_components", { components });
+    if (isDone) onNote(replaced ? `Replaced ${replaced} time series by one value each.` : "");
+    return isDone;
+  };
+
+  const goTo = (row: number, column: number) => {
+    const index = Math.min(rows.length - 1, Math.max(0, row));
+    // Draw the row now if it is out of sight. The next key may follow at once.
+    flushSync(() => setActive(index));
+    const cell = box.current?.querySelector<HTMLInputElement>(`[data-cell="${index}/${column}"]`);
+    cell?.focus();
+    cell?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    if (cell?.type === "text") cell.select();
+  };
+
+  const width = 34 + 200 + (columns.length - 1) * 128;
+  return (
+    <div
+      ref={box}
+      className="grid-box"
+      role="table"
+      aria-label={CATALOGUE[type].plural}
+      aria-rowcount={rows.length + 1}
+      onScroll={(e) => setView({ ...view, top: e.currentTarget.scrollTop })}
+    >
+      <datalist id="table-buses">
+        {buses.map(({ name }) => (
+          <option key={name} value={name} />
+        ))}
+      </datalist>
+      <datalist id="table-carriers">
+        {carriers.map(({ name }) => (
+          <option key={name} value={name} />
+        ))}
+      </datalist>
+      <div className="grid-head" role="row" style={{ width }}>
+        <span role="columnheader" aria-label="Selected" />
+        {columns.map(({ name, unit, description, kind }) => (
+          <button
+            key={name}
+            role="columnheader"
+            className={kind === "number" || kind === "integer" ? "number" : ""}
+            aria-sort={sorting?.by !== name ? "none" : sorting.down ? "descending" : "ascending"}
+            title={description}
+            onClick={() => onSort(name)}
+          >
+            {name}
+            {unit && unit !== "n/a" && <small>{unit}</small>}
+            {sorting?.by === name && (sorting.down ? <ArrowDown /> : <ArrowUp />)}
+          </button>
+        ))}
+      </div>
+      <div style={{ height: rows.length * ROW, width, position: "relative" }}>
+        {shown.map((index) => {
+          const item = rows[index]!;
+          return (
+            <div
+              key={item.name}
+              className="grid-row"
+              role="row"
+              aria-rowindex={index + 2}
+              data-selected={chosen.has(item.name)}
+              style={{ top: index * ROW }}
+            >
+              <span role="cell">
+                <input
+                  type="checkbox"
+                  aria-label={`Select ${item.name}`}
+                  checked={chosen.has(item.name)}
+                  onClick={(e) => choose(index, e.shiftKey)}
+                  onChange={() => undefined}
+                />
+              </span>
+              {columns.map((attribute, column) => (
+                <Cell
+                  key={attribute.name}
+                  id={`${index}/${column}`}
+                  item={item}
+                  attribute={attribute}
+                  onFocus={() => setActive(index)}
+                  onWrite={(block) => write(index, column, block)}
+                  onMove={(down, right) => goTo(index + down, column + right)}
+                />
+              ))}
+            </div>
+          );
+        })}
+      </div>
+      {rows.length === 0 && <p className="muted">Nothing to show.</p>}
+    </div>
+  );
+}
+
+const unique = (item: Item, index: number, all: Item[]) => all.indexOf(item) === index;
+
+function Cell(props: {
+  id: string;
+  item: Item;
+  attribute: Attribute;
+  onFocus: () => void;
+  onWrite: (block: string[][]) => Promise<boolean>;
+  onMove: (down: number, right: number) => void;
+}) {
+  const { id, item, attribute, onWrite, onMove } = props;
+  const input = useRef<HTMLInputElement>(null);
+  const value = valueOf(item, attribute);
+  const text = value === null ? "" : String(value);
+  const shown = useRef(text);
+  useEffect(() => {
+    const field = input.current;
+    // A change by the agent does not replace what the user is typing.
+    const isTyping = field === document.activeElement && field?.value !== shown.current;
+    if (field && !isTyping) field.value = text;
+    shown.current = text;
+  }, [text]);
+
+  const onKeyDown = (event: KeyboardEvent) => {
+    const field = input.current;
+    if (event.key === "Escape" && field) field.value = text;
+    // The arrows also choose from a list of suggestions.
+    const isArrow = event.key === "ArrowDown" || event.key === "ArrowUp";
+    if (isArrow && field?.list) return;
+    // Enter presses a button.
+    if (event.key === "Enter" && !field) return;
+    const down = { Enter: event.shiftKey ? -1 : 1, ArrowDown: 1, ArrowUp: -1 }[event.key];
+    if (down === undefined) return;
+    event.preventDefault();
+    // Leaving the cell saves it.
+    field?.blur();
+    onMove(down, 0);
+  };
+
+  const label = `${attribute.name} of ${item.name}`;
+  if (item.series_attributes?.includes(attribute.name))
+    return (
+      <span role="cell">
+        <button
+          className="link series"
+          data-cell={id}
+          aria-label={label}
+          onKeyDown={onKeyDown}
+          onClick={() =>
+            openSeries({ type: item.type, name: item.name, attribute: attribute.name })
+          }
+        >
+          ∿ over time
+        </button>
+      </span>
+    );
+  if (attribute.kind === "boolean")
+    return (
+      <span role="cell">
+        <input
+          type="checkbox"
+          data-cell={id}
+          aria-label={label}
+          checked={value === true}
+          onFocus={props.onFocus}
+          onKeyDown={onKeyDown}
+          onChange={(e) => onWrite([[String(e.target.checked)]])}
+        />
+      </span>
+    );
+
+  const commit = async () => {
+    const field = input.current!;
+    if (field.value === text) return;
+    const next = field.value.trim();
+    const isSame =
+      attribute.name === "name" ? next === text : toValue(next, attribute) === value;
+    if (isSame) {
+      field.value = text;
+      return;
+    }
+    const isDone =
+      attribute.name === "name" ? await rename(item, next) : await onWrite([[next]]);
+    if (!isDone && input.current) input.current.value = shown.current;
+  };
+  const onPaste = (event: ClipboardEvent) => {
+    const block = parseBlock(event.clipboardData.getData("text"));
+    if (attribute.name === "name" || (block.length === 1 && block[0]!.length === 1)) return;
+    event.preventDefault();
+    void onWrite(block);
+  };
+  const isNumber = attribute.kind === "number" || attribute.kind === "integer";
+  return (
+    <span role="cell">
+      <input
+        ref={input}
+        type="text"
+        data-cell={id}
+        className={isNumber ? "number" : ""}
+        aria-label={label}
+        defaultValue={text}
+        data-usual={attribute.name !== "name" && value === attribute.default}
+        list={
+          isBusAttribute(attribute.name)
+            ? "table-buses"
+            : attribute.name === "carrier"
+              ? "table-carriers"
+              : undefined
+        }
+        onFocus={props.onFocus}
+        onBlur={commit}
+        onKeyDown={onKeyDown}
+        onPaste={onPaste}
+      />
+    </span>
+  );
+}
+
+async function rename({ type, name }: Item, next: string): Promise<boolean> {
+  return act("update_components", { components: [{ type, name, new_name: next }] });
+}

@@ -85,6 +85,7 @@ class SessionState(TypedDict):
     results: ResultsInfo | None
     waiting_for_confirmation: list[Pending]
     next_undo: str | None
+    next_redo: str | None
     log: list[LogEntry]
 
 
@@ -93,6 +94,8 @@ class UndoStep:
     summary: str
     state_id: int
     network: pypsa.Network
+    needs_confirmation: bool = False
+    """An agent may not repeat it without the human either."""
 
 
 @dataclass
@@ -105,6 +108,7 @@ class Session:
     undo_steps: deque[UndoStep] = field(
         default_factory=lambda: deque(maxlen=UNDO_STEPS)
     )
+    redo_steps: list[UndoStep] = field(default_factory=list)
     log: deque[LogEntry] = field(default_factory=lambda: deque(maxlen=LOG_ENTRIES))
     pending: dict[str, Pending] = field(default_factory=dict)
     run: Run | None = None
@@ -124,6 +128,7 @@ class Session:
         self._log_ids = count(1)
         self._run_ids = count(1)
         self._process: RunProcess | None = None
+        self._solver_log = ""
 
     @property
     def dirty(self) -> bool:
@@ -166,16 +171,18 @@ class Session:
         self.path = path
         self.selection = []
         self.undo_steps.clear()
+        self.redo_steps.clear()
         self.stop_run()
         self.run = None
         self.step_results = {}
+        self._solver_log = ""
 
-    def file(self, path: str) -> Path:
+    def file(self, path: str, suffix: str = ".nc") -> Path:
         target = (self.workspace / path).resolve()
         if not target.is_relative_to(self.workspace):
             raise ActionError("The file must be inside the workspace folder.")
-        if target.suffix != ".nc":
-            raise ActionError("The file name must end in '.nc'.")
+        if target.suffix != suffix:
+            raise ActionError(f"The file name must end in '{suffix}'.")
         return target
 
     def start_run(self, plan: list[StepPlan]) -> Run:
@@ -190,9 +197,24 @@ class Session:
         ).start()
         return self.run
 
+    def cancel_run(self) -> None:
+        if self.run is None or self.run.status != "running":
+            raise ActionError("No optimization is running.")
+        for step in self.run.steps:
+            if step.status == "running":
+                step.status, step.message = "cancelled", "Cancelled."
+        self.run.status, self.run.message = "cancelled", "Optimization cancelled."
+        self.run.finished = now()
+        self.stop_run()
+
+    def solver_log(self) -> str:
+        """What the solver has printed in the last run, also while it runs."""
+        return self._process.output() if self._process else self._solver_log
+
     def stop_run(self) -> None:
         if self._process is not None:
             self._process.kill()
+            self._solver_log = self._process.output()
             self._process = None
 
     def _follow_run(self, run: Run, process: RunProcess) -> None:
@@ -201,7 +223,7 @@ class Session:
             try:
                 for event in process.events():
                     with self.lock:
-                        if self.run is not run:
+                        if not self._is_running(run):
                             return
                         self._apply(event, run, process.folder)
                     self.publish()
@@ -209,13 +231,18 @@ class Session:
                 process.kill()
                 problem = f"{type(error).__name__}: {error}"
             with self.lock:
-                if self.run is not run:
+                if not self._is_running(run):
                     return
+                self._solver_log = process.output()
                 self._process = None
                 self._end_run(run, problem or process.last_output())
             self.publish()
         finally:
             process.clean_up()
+
+    def _is_running(self, run: Run) -> bool:
+        """False once the run was cancelled, or another network was opened."""
+        return self.run is run and run.status == "running"
 
     def _apply(self, event: Event, run: Run, folder: Path) -> None:
         step = run.steps[event.step]
@@ -281,5 +308,6 @@ class Session:
             },
             "waiting_for_confirmation": list(self.pending.values()),
             "next_undo": self.undo_steps[-1].summary if self.undo_steps else None,
+            "next_redo": self.redo_steps[-1].summary if self.redo_steps else None,
             "log": list(self.log)[-log_limit:] if log_limit else [],
         }
