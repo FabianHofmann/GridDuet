@@ -1,0 +1,109 @@
+"""Serve the GUI, the actions and the MCP endpoint from one local process."""
+
+import asyncio
+from collections.abc import AsyncIterator, Sequence
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI, HTTPException, WebSocket
+from fastapi.staticfiles import StaticFiles
+from fastmcp.utilities.lifespan import combine_lifespans
+from pydantic import BaseModel
+from starlette.websockets import WebSocketDisconnect
+
+from pypsa_gui import actions, registry
+from pypsa_gui.grid import ActionError, Json
+from pypsa_gui.mcp import build_mcp
+from pypsa_gui.security import WEBSOCKET_PROTOCOL, Access, Guard
+from pypsa_gui.session import Session
+from pypsa_gui.terminal import serve_terminal
+
+FRONTEND = Path(__file__).parents[2] / "frontend" / "dist"
+LOG_ENTRIES_SHOWN = 200
+
+
+class Decision(BaseModel):
+    approve: bool
+
+
+def build_app(
+    session: Session, access: Access, terminal_command: Sequence[str]
+) -> FastAPI:
+    mcp_app = build_mcp(session).http_app(path="/", stateless_http=True)
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        yield
+        with session.lock:
+            session.stop_run()
+
+    app = FastAPI(
+        title="PyPSA GUI",
+        lifespan=combine_lifespans(lifespan, mcp_app.lifespan),
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+    )
+    app.add_middleware(Guard, access=access)
+
+    @app.post("/api/actions/{name}")
+    def run_action(name: str, arguments: Json) -> Any:
+        try:
+            return registry.call(session, name, arguments, "human")
+        except ActionError as error:
+            raise HTTPException(422, str(error)) from error
+
+    @app.post("/api/confirmations/{confirmation_id}")
+    def decide(confirmation_id: str, decision: Decision) -> Any:
+        try:
+            return registry.resolve(session, confirmation_id, decision.approve)
+        except ActionError as error:
+            raise HTTPException(422, str(error)) from error
+
+    @app.websocket("/ws/events")
+    async def events(websocket: WebSocket) -> None:
+        await websocket.accept(WEBSOCKET_PROTOCOL)
+        await send_events(websocket, session)
+
+    @app.websocket("/ws/terminal")
+    async def terminal(websocket: WebSocket) -> None:
+        await websocket.accept(WEBSOCKET_PROTOCOL)
+        await serve_terminal(websocket, terminal_command, session.workspace)
+
+    app.mount("/mcp", mcp_app)
+    if FRONTEND.is_dir():
+        app.mount("/", StaticFiles(directory=FRONTEND, html=True))
+    return app
+
+
+async def send_events(websocket: WebSocket, session: Session) -> None:
+    loop = asyncio.get_running_loop()
+    changed = asyncio.Event()
+
+    def notify() -> None:
+        loop.call_soon_threadsafe(changed.set)
+
+    def read_state() -> Json:
+        with session.lock:
+            return actions.get_state(session, LOG_ENTRIES_SHOWN)
+
+    async def push() -> None:
+        while True:
+            changed.clear()
+            await websocket.send_json(await asyncio.to_thread(read_state))
+            await changed.wait()
+
+    async def until_closed() -> None:
+        while True:
+            await websocket.receive_text()
+
+    session.listeners.append(notify)
+    try:
+        async with asyncio.TaskGroup() as group:
+            group.create_task(push())
+            group.create_task(until_closed())
+    except* WebSocketDisconnect:
+        pass
+    finally:
+        session.listeners.remove(notify)
