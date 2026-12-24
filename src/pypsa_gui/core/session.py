@@ -94,6 +94,8 @@ class UndoStep:
     summary: str
     state_id: int
     network: pypsa.Network
+    needs_confirmation: bool = False
+    """An agent may not repeat it without the human either."""
 
 
 @dataclass

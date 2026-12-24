@@ -13,6 +13,13 @@ from pypsa_gui.core.session import Session
 from pypsa_gui.features.editing import csv_series
 
 
+def crowd(type_: ComponentType, names: list[str] | None) -> str:
+    if names is not None and len(names) == 1:
+        return f"{type_} '{names[0]}'"
+    count = "all" if names is None else len(names)
+    return f"{count} {CATALOGUE[type_].plural.replace('_', ' ')}"
+
+
 class Component(Ref):
     values: Annotated[
         dict[str, Any],
@@ -39,6 +46,8 @@ class Imported(TypedDict):
     imported: list[str]
     ignored: list[str]
     """Columns that are not the name of a component."""
+    matched_by: Literal["time", "order"]
+    """How the rows of the file were matched with the snapshots."""
 
 
 @action()
@@ -126,8 +135,7 @@ def update_components(
 
 @action(
     summary=lambda s, type, attribute, change, value, names=None: (
-        f"{change.capitalize()} {attribute} of "
-        f"{'all' if names is None else len(names)} {type}s: {value}"
+        f"{change.capitalize()} {attribute} of {crowd(type, names)}: {value}"
     ),
     edits_network=True,
 )
@@ -159,7 +167,9 @@ def change_many(
 
 
 @action(
-    summary=lambda s, type, attribute, **_: f"Import {attribute} of {type}s from CSV",
+    summary=lambda s, type, attribute, **_: (
+        f"Import {attribute} of {crowd(type, None)} from CSV"
+    ),
     edits_network=True,
 )
 def import_time_series(
@@ -178,7 +188,7 @@ def import_time_series(
     """Set a time series of many components from CSV, one column for each component.
 
     Rows are matched by the times in the first column. Without times, or with those of
-    another year, there must be one row for each snapshot.
+    another year, there must be one row for each snapshot, in their order.
     """
     if (path is None) == (csv is None):
         raise ActionError("Give either `path` or `csv`.")
@@ -187,7 +197,7 @@ def import_time_series(
         if not file.is_file():
             raise ActionError(f"The file '{path}' does not exist.")
         csv = file.read_text(errors="replace")
-    table = csv_series.read(csv or "", s.network.snapshots)
+    table, matched_by = csv_series.read(csv or "", s.network.snapshots)
     if names is not None:
         if len(names) != len(table.columns):
             raise ActionError(
@@ -203,7 +213,11 @@ def import_time_series(
     imported = table.columns[known]
     values = {name: {attribute: table[name].tolist()} for name in imported}
     grid.set_values(s.network, type, values)
-    return {"imported": list(imported), "ignored": list(table.columns[~known])}
+    return {
+        "imported": list(imported),
+        "ignored": list(table.columns[~known]),
+        "matched_by": matched_by,
+    }
 
 
 def deletions(s: Session, components: list[Ref]) -> list[tuple[str, str]]:

@@ -9,8 +9,7 @@ from pypsa_gui.core.grid import ActionError, Json
 from pypsa_gui.core.registry import action
 from pypsa_gui.core.runs import Run, StepPlan
 from pypsa_gui.core.session import Session
-
-Option = str | int | float | bool
+from pypsa_gui.features.optimization.options import Option, check
 
 
 class SolverLog(TypedDict):
@@ -33,7 +32,7 @@ def optimize(
         Field(
             description="Options with the solver's own names. For HiGHS for example "
             "`time_limit` in seconds, `mip_rel_gap`, `threads`, and `solver`: "
-            "'simplex', 'ipm' or 'pdlp'."
+            "'simplex', 'ipm' or 'pdlp'. Others may be refused."
         ),
     ] = None,
     linearized_unit_commitment: Annotated[
@@ -50,7 +49,7 @@ def optimize(
         raise ActionError(f"The solver '{solver}' is not installed. See list_solvers.")
     settings: Json = {
         "solver": solver,
-        "options": options or {},
+        "options": check(solver, options or {}),
         "linearized_unit_commitment": linearized_unit_commitment,
     }
     return s.start_run([StepPlan("optimize", "Optimization", settings)])

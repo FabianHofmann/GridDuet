@@ -13,17 +13,19 @@ interface Props {
   rows: Item[];
   chosen: Item[];
   isFiltered: boolean;
+  note: string;
+  onNote: (note: string) => void;
   children: ReactNode;
 }
 
 /** Changes one attribute of the selected rows, or of all that are shown. */
-export function BulkBar({ type, columns, rows, chosen, isFiltered, children }: Props) {
+export function BulkBar(props: Props) {
+  const { type, columns, rows, chosen, isFiltered, note, onNote, children } = props;
   const [name, setName] = useState(
     () => columns.find((a) => a.kind === "number" && !a.required)?.name ?? columns[0]?.name ?? "",
   );
   const [change, setChange] = useState<Change>("set");
   const [text, setText] = useState("");
-  const [note, setNote] = useState("");
   const attribute = columns.find((a) => a.name === name);
   if (!attribute || rows.length === 0) return <div className="table-bar">{children}</div>;
 
@@ -36,27 +38,28 @@ export function BulkBar({ type, columns, rows, chosen, isFiltered, children }: P
     if (value === undefined) return showError(new Error("Write true or false."));
     const names = targets.map((item) => item.name);
     if (await act("change_many", { type, names, attribute: name, change: kind, value }))
-      setNote(`Changed ${names.length}.`);
+      onNote(`Changed ${names.length}.`);
   };
   const importCsv = async () => {
     const csv = await chooseCsv();
     if (csv === null) return;
     try {
-      const { imported, ignored } = await callAction("import_time_series", {
+      const { imported, ignored, matched_by } = await callAction("import_time_series", {
         type,
         attribute: name,
         csv,
       });
       const rest = ignored.length ? ` Not in the network: ${ignored.slice(0, 5).join(", ")}` : "";
       const more = ignored.length > 5 ? ` and ${ignored.length - 5} more` : "";
-      setNote(`Imported ${imported.length} series.${rest}${more}`);
+      const how = matched_by === "order" ? ", row by row" : "";
+      onNote(`Imported ${imported.length} series${how}.${rest}${more}`);
     } catch (error) {
       showError(error);
     }
   };
 
   return (
-    <form className="table-bar" onSubmit={apply} onChange={() => setNote("")}>
+    <form className="table-bar" onSubmit={apply} onChange={() => onNote("")}>
       <span className="muted">For {scope}:</span>
       <select aria-label="Attribute" value={name} onChange={(e) => setName(e.target.value)}>
         {columns.map((a) => (
@@ -80,18 +83,18 @@ export function BulkBar({ type, columns, rows, chosen, isFiltered, children }: P
         onChange={(e) => setText(e.target.value)}
       />
       <button>Apply</button>
+      <span className="muted note" role="status">
+        {note}
+      </span>
       {attribute.time_series && (
         <button
           type="button"
-          title={`One column for each ${type}, with its name in the first row`}
+          title={`Set ${name} over time: one column for each ${type}, with its name in the first row`}
           onClick={importCsv}
         >
           Import CSV …
         </button>
       )}
-      <span className="muted note" role="status">
-        {note}
-      </span>
       {children}
     </form>
   );

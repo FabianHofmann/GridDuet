@@ -11,9 +11,12 @@ export interface SeriesRef {
 export const useSeries = create<{ open: SeriesRef | null }>(() => ({ open: null }));
 export const openSeries = (open: SeriesRef | null) => useSeries.setState({ open });
 
-/** Numbers between spaces, line breaks, commas or semicolons, such as a pasted column. */
+/**
+ * Numbers between spaces, line breaks, commas or semicolons, such as a pasted column. In
+ * several lines, a comma could also mean decimals, so it is not accepted.
+ */
 export function parseSeries(text: string): { values: number[]; wrong: string | null } {
-  const parts = text.split(/[\s,;]+/).filter(Boolean);
+  const parts = text.split(/\S\s*\n\s*\S/.test(text) ? /[\s;]+/ : /[\s,;]+/).filter(Boolean);
   const wrong = parts.find((part) => !Number.isFinite(Number(part))) ?? null;
   return { values: wrong === null ? parts.map(Number) : [], wrong };
 }

@@ -193,7 +193,10 @@ def shift_values(
         raise ActionError("Give a finite number.")
 
     def shifted(table: Any) -> Any:
-        return table * amount if change == "multiply" else table + amount
+        if change == "add":
+            return table + amount
+        # Zero times infinity would not be a number.
+        return table * amount if amount else table.where(table.isna(), 0.0)
 
     c.static.loc[names, attr] = shifted(c.static.loc[names, attr])
     if attrs.at[attr, "varying"]:

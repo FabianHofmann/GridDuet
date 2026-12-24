@@ -419,6 +419,7 @@ export type ImportTimeSeriesArgs = {
 export type Imported = {
   imported: Array<string>;
   ignored: Array<string>;
+  matched_by: "time" | "order";
 };
 
 export type Item = {
@@ -639,7 +640,7 @@ export interface Actions {
   load_network: { arguments: LoadNetworkArgs; result: NetworkInfo | Waiting };
   new_network: { arguments: NewNetworkArgs; result: NetworkInfo | Waiting };
   optimize: { arguments: OptimizeArgs; result: Run };
-  redo: { arguments: RedoArgs; result: Record<string, unknown> };
+  redo: { arguments: RedoArgs; result: Record<string, unknown> | Waiting };
   save_network: { arguments: SaveNetworkArgs; result: Record<string, unknown> | Waiting };
   select: { arguments: SelectArgs; result: Record<string, unknown> };
   undo: { arguments: UndoArgs; result: Record<string, unknown> };

@@ -10,16 +10,22 @@ export function parseCell(text: string): string | number | null {
   return Number.isFinite(number) ? number : trimmed;
 }
 
-/** The value of a cell for the server, or undefined if the text does not fit. */
-export function toValue(text: string, { kind }: Attribute): Value | undefined {
+/**
+ * The value of a cell for the server, or undefined if the text does not fit. An empty
+ * number becomes the default, because PyPSA cannot calculate without one.
+ */
+export function toValue(text: string, attribute: Attribute): Value | undefined {
+  const { kind } = attribute;
   if (kind === "text") return text.trim();
+  if (kind !== "boolean" && text.trim() === "") return attribute.default;
   if (kind !== "boolean") return parseCell(text);
   const known: Record<string, boolean> = { true: true, "1": true, false: false, "0": false };
   return known[text.trim().toLowerCase()];
 }
 
 export const valueOf = (item: Item, { name, default: usual }: Attribute): Value =>
-  name === "name" ? item.name : (item.values[name] ?? usual);
+  // Null is a value too: a number that is not set.
+  name === "name" ? item.name : name in item.values ? item.values[name]! : usual;
 
 /** Rows and columns of a block that was copied from a spreadsheet. */
 export const parseBlock = (text: string): string[][] =>

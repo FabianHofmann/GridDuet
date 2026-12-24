@@ -33,15 +33,29 @@ def imported(session: Session) -> list[float]:
         lambda t: pd.concat([t.shift(24, freq="h"), t]).to_csv(),
         lambda t: t.tz_localize("UTC").to_csv(),
         lambda t: t.set_axis(t.index - pd.DateOffset(years=10)).to_csv(),
+        lambda t: t.to_csv(sep="\t"),
+        lambda t: t.to_csv(date_format="%d.%m.%Y %H:%M", sep=";", decimal=","),
     ],
-    ids=["plain", "pypsa", "german", "tabs", "shuffled", "longer", "zone", "year"],
+    ids=[
+        "plain",
+        "pypsa",
+        "german",
+        "tabs",
+        "shuffled",
+        "longer",
+        "zone",
+        "year",
+        "copied",
+        "dayfirst",
+    ],
 )
 def test_csv_files_of_many_kinds(
     call: Any, session: Session, table: pd.DataFrame, to_text: Any
 ) -> None:
     text = to_text(table.assign(Atlantis=1.0))
     found = call("import_time_series", type="Load", attribute="p_set", csv=text)
-    assert found == {"imported": NAMES, "ignored": ["Atlantis"]}
+    assert found["imported"] == NAMES
+    assert found["ignored"] == ["Atlantis"]
     assert imported(session) == [float(v) for v in table.to_numpy().ravel()]
     call("undo")
     assert imported(session) != [float(v) for v in table.to_numpy().ravel()]
@@ -74,6 +88,10 @@ def test_one_column_for_a_chosen_component(call: Any, session: Session) -> None:
         ("Atlantis\n" + "1\n" * 24, "No column"),
         ("Berlin load,Berlin load\n" + "1,2\n" * 24, "two columns"),
         ("Berlin load\n" + "1\n" * 23 + "x\n", "no number"),
+        ("Berlin load,Munich load\n-,2\n" + "1,2\n" * 23, "no number"),
+        ("Berlin load,Munich load\n" + "1,2,3\n" * 24, "longer"),
+        ("Berlin load\tMunich load\n" + "1,234\t5\n" * 24, "thousands"),
+        ("Berlin load;Munich load\n" + "1.234;980,5\n" * 24, "thousands"),
     ],
 )
 def test_unusable_files_say_why(call: Any, text: str, message: str) -> None:
@@ -85,3 +103,23 @@ def test_only_some_attributes_vary(call: Any) -> None:
     text = "Berlin load\n" + "1\n" * 24
     with pytest.raises(ActionError, match="time series"):
         call("import_time_series", type="Load", attribute="sign", csv=text)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda t: t.shift(1, freq="h"),
+        lambda t: t.shift(30, freq="D"),
+        lambda t: t.set_axis(t.index - pd.DateOffset(years=10)).iloc[::-1],
+        lambda t: t.tz_localize("Europe/Berlin"),
+    ],
+    ids=["hour", "month", "reversed", "zone"],
+)
+def test_other_times_are_refused_not_guessed(
+    call: Any, session: Session, table: pd.DataFrame, change: Any
+) -> None:
+    before = imported(session)
+    with pytest.raises(ActionError, match="do not match"):
+        text = change(table).to_csv()
+        call("import_time_series", type="Load", attribute="p_set", csv=text)
+    assert imported(session) == before

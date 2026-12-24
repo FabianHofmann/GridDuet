@@ -42,3 +42,22 @@ def test_a_new_change_ends_redo(call: Any) -> None:
     call("create_components", components=[HUB | {"name": "Other"}])
     with pytest.raises(ActionError, match="nothing to redo"):
         call("redo")
+
+
+def test_an_agent_needs_the_human_to_repeat_a_deletion(call: Any) -> None:
+    load = {"type": "Load", "name": "Munich load"}
+    call.confirm(call("delete_components", components=[load]))
+    call("undo")
+    response = call("redo", actor="agent")
+    assert "Munich load" in call.names("Load")
+    call.confirm(response)
+    assert "Munich load" not in call.names("Load")
+    call("undo", actor="agent")
+    call("redo", actor="human")
+    assert "Munich load" not in call.names("Load")
+
+    # What needed no confirmation before needs none now.
+    call("create_components", components=[HUB], actor="agent")
+    call("undo")
+    call("redo", actor="agent")
+    assert "Hub" in call.names("Bus")

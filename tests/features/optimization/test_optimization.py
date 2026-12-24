@@ -1,10 +1,16 @@
+import sys
+import time
+from pathlib import Path
 from typing import Any
 
+import highspy
 import pypsa
 import pytest
 
 from pypsa_gui.core.grid import ActionError
+from pypsa_gui.core.runs import RunProcess, StepPlan
 from pypsa_gui.core.session import Session
+from pypsa_gui.features.optimization.options import OPTIONS
 
 HUB = {"type": "Bus", "name": "Hub", "values": {"x": 9.0, "y": 51.0}}
 
@@ -74,6 +80,39 @@ def test_solver_settings_reach_the_solver(call: Any, session: Session) -> None:
         call("optimize", solver="abacus")
 
 
+@pytest.mark.parametrize(
+    ("options", "message"),
+    [
+        ({"problem_fn": "FILE", "io_api": "lp"}, "'problem_fn' is not supported"),
+        ({"solution_fn": "FILE"}, "not supported"),
+        ({"log_file": "FILE"}, "not supported"),
+        ({"solution_file": "FILE"}, "not supported"),
+        ({"mock_solve": True}, "not supported"),
+        ({"presolv": "off"}, "Supported are time_limit"),
+        ({"presolve": "FILE"}, "must be one of off, choose, on"),
+        ({"threads": 1.5}, "whole number"),
+        ({"time_limit": "60; rm"}, "needs a number"),
+    ],
+)
+def test_options_cannot_reach_files_or_be_misspelt(
+    call: Any, session: Session, tmp_path: Path, options: dict[str, Any], message: str
+) -> None:
+    file = tmp_path / "mine.txt"
+    file.write_text("mine")
+    options = {k: str(file) if v == "FILE" else v for k, v in options.items()}
+    with pytest.raises(ActionError, match=message):
+        call("optimize", options=options, actor="agent")
+    assert session.run is None
+    assert file.read_text() == "mine"
+
+
+def test_the_listed_options_exist_in_highs() -> None:
+    solver = highspy.Highs()
+    for name in OPTIONS["highs"]:
+        status, _ = solver.getOptionType(name)
+        assert status == highspy.HighsStatus.kOk, name
+
+
 def test_a_time_limit_without_a_solution_is_explained(
     call: Any, session: Session
 ) -> None:
@@ -99,3 +138,25 @@ def test_cancel_keeps_the_results_before(call: Any, session: Session) -> None:
     call("optimize")
     call.wait_for_run()
     assert session.run.status == "solved"
+
+
+def test_cancel_ends_programs_that_a_solver_started(
+    session: Session, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # A worker that starts another program, like the solvers CBC and GLPK.
+    fake = tmp_path / "worker.sh"
+    pid = tmp_path / "pid"
+    fake.write_text(f"#!/bin/sh\nsleep 60 &\necho $! > {pid}\nwait\n")
+    fake.chmod(0o755)
+    monkeypatch.setattr(sys, "executable", str(fake))
+    process = RunProcess(session.network, [StepPlan("optimize", "Optimization")])
+    deadline = time.monotonic() + 10
+    while not (pid.exists() and pid.read_text().strip()):
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
+    process.kill()
+    child = Path("/proc") / pid.read_text().strip() / "stat"
+    while child.exists() and child.read_text().split()[2] != "Z":
+        assert time.monotonic() < deadline, "The program still runs."
+        time.sleep(0.02)
+    process.clean_up()

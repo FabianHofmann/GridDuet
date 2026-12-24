@@ -197,8 +197,8 @@ Use the browser for daily work. To check the desktop window without building an 
 - The GUI does not offer new storage units, because PyPSA is going to replace them with stores. Existing ones can be edited.
 - A link or process gets a third bus only through the agent, with `bus2`. After that, the inspector shows it too.
 - Networks with scenarios or investment periods cannot be opened.
-- Undo goes back 50 steps. There is no redo.
-- A running optimization cannot be cancelled.
+- Undo goes back 50 steps. A new change ends redo.
+- Solver options that could write files are refused. Options are supported for HiGHS and Gurobi.
 - The log ends when the server stops.
 - Reloading the page ends the terminal session.
 - The map background comes from [OpenFreeMap](https://openfreemap.org) and needs internet. Without it, the background is plain.

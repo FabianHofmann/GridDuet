@@ -388,6 +388,45 @@ def test_the_table_edits_like_a_spreadsheet(server: Any, page: Page) -> None:
     expect(cell).to_have_value("Munich")
 
 
+def test_the_table_protects_what_is_there(server: Any, page: Page) -> None:
+    page.get_by_role("tab", name="Table").click()
+    page.get_by_label("Component type").select_option("Generator")
+    table = page.get_by_role("table", name="generators")
+    session = server.session
+
+    # Emptying a number means its default, not an unknown number.
+    cell = table.get_by_label("p_nom of Berlin lignite")
+    cell.fill("")
+    cell.press("Enter")
+    expect(cell).to_have_value("0")
+    expect(page.get_by_role("button", name="Undo")).to_be_enabled()
+    assert session.network.generators.p_nom["Berlin lignite"] == 0
+    # The cursor is in a cell, but nothing is typed there.
+    page.keyboard.press("Control+z")
+    expect(cell).to_have_value("2500")
+
+    # A change and a selection by the agent leave alone what the human types.
+    cell.fill("12")
+    change = {"type": "Generator", "name": "Berlin lignite", "values": {"p_nom": 500}}
+    in_thread(use_tool, server, "update_components", components=[change])
+    load = {"type": "Load", "name": "Berlin load"}
+    in_thread(use_tool, server, "select", components=[load])
+    expect(page.get_by_role("heading", name="Load Berlin load")).to_be_visible()
+    cell.press_sequentially("3")
+    expect(cell).to_have_value("123")
+    cell.press("Enter")
+    expect(table.get_by_label("p_nom of Cologne lignite")).to_be_focused()
+    page.wait_for_timeout(300)
+    assert session.network.generators.p_nom["Berlin lignite"] == 123
+
+    # The arrows also pass a time series.
+    cell = table.get_by_label("p_max_pu of Hamburg wind")
+    cell.focus()
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("ArrowDown")
+    expect(table.get_by_label("p_max_pu of Berlin lignite")).to_be_focused()
+
+
 def test_time_series_from_a_dialog_and_from_csv(
     server: Any, page: Page, tmp_path: Any
 ) -> None:
@@ -418,7 +457,9 @@ def test_time_series_from_a_dialog_and_from_csv(
     with page.expect_file_chooser() as chooser:
         page.get_by_role("button", name="Import CSV").click()
     chooser.value.set_files(file)
-    expect(page.get_by_text("Imported 1 series.")).to_contain_text("Atlantis")
+    expect(page.get_by_text("Imported 1 series, row by row.")).to_contain_text(
+        "Atlantis"
+    )
     loads = server.session.network.loads_t.p_set["Berlin load"]
     assert loads.tolist() == list(range(24))
 

@@ -121,7 +121,7 @@ function Series({ of }: { of: SeriesRef }) {
             />
           ) : (
             <p className="no-chart muted">
-              {wrong !== null ? `“${wrong}” is not a number.` : `There must be ${count} values, or one.`}
+              {wrong !== null ? `“${wrong}” is not a number. Write 1.5, for example.` : `There must be ${count} values, or one.`}
             </p>
           )}
           <p className="readout" role="status">

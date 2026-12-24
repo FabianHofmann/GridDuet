@@ -53,11 +53,11 @@ export const endDraft = () => setDraft(null);
 
 /**
  * A click in a view: select the components, or give the draft the bus that it needs.
- * A click beside a bus does nothing then, so that a slip does not lose the draft.
+ * Another click does nothing then, so that a slip does not lose the draft.
  */
 export function pick(items: Ref[], add: boolean, bus?: Ref) {
   const { draft } = useStore.getState();
-  if (!draft || !needsBuses(draft.type)) return select(items, add);
+  if (!draft || !(needsBuses(draft.type) || draft.type === "Bus")) return select(items, add);
   const found = bus ?? items.find((item) => item.type === "Bus");
   if (found) setDraft(withBus(draft, found.name));
 }

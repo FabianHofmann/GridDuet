@@ -36,7 +36,8 @@ export default function TableView() {
   // Follow a selection from another view.
   const chosenType = new Set(selection.map((ref) => ref.type)).size === 1 && selection[0]!.type;
   useEffect(() => {
-    if (chosenType) setType(chosenType);
+    // But not while the user types in a cell.
+    if (chosenType && !document.activeElement?.closest(".grid-box")) setType(chosenType);
   }, [chosenType]);
 
   return (
@@ -73,6 +74,7 @@ function Table({ type, query }: { type: ComponentType; query: string }) {
   const selection = useStore((s) => s.session!.selection);
   const [added, setAdded] = useState<string[]>([]);
   const [sorting, setSorting] = useState<Sorting | null>(null);
+  const [note, setNote] = useState("");
   useEffect(() => void loadSchema(type), [type, stateId]);
 
   const own = useMemo(() => items.filter((item) => item.type === type), [items, type]);
@@ -116,6 +118,8 @@ function Table({ type, query }: { type: ComponentType; query: string }) {
         rows={rows}
         chosen={rows.filter((row) => chosen.has(row.name))}
         isFiltered={query !== ""}
+        note={note}
+        onNote={setNote}
       >
         <select
           aria-label="Add a column"
@@ -134,6 +138,7 @@ function Table({ type, query }: { type: ComponentType; query: string }) {
         rows={rows}
         chosen={chosen}
         sorting={sorting}
+        onNote={setNote}
         onSort={(by) =>
           setSorting(sorting?.by !== by ? { by, down: false } : sorting.down ? null : { by, down: true })
         }
@@ -149,9 +154,10 @@ interface GridProps {
   chosen: Set<string>;
   sorting: Sorting | null;
   onSort: (by: string) => void;
+  onNote: (note: string) => void;
 }
 
-function Grid({ type, columns, rows, chosen, sorting, onSort }: GridProps) {
+function Grid({ type, columns, rows, chosen, sorting, onSort, onNote }: GridProps) {
   const box = useRef<HTMLDivElement>(null);
   const [view, setView] = useState({ top: 0, height: 600 });
   /** The row with the cursor stays in the page, also when it is out of sight. */
@@ -191,6 +197,7 @@ function Grid({ type, columns, rows, chosen, sorting, onSort }: GridProps) {
 
   /** Write a block of texts to the right and down from a cell. */
   const write = async (row: number, column: number, block: string[][]): Promise<boolean> => {
+    let replaced = 0;
     const components = block.flatMap((texts, down) => {
       const item = rows[row + down];
       if (!item) return [];
@@ -198,12 +205,18 @@ function Grid({ type, columns, rows, chosen, sorting, onSort }: GridProps) {
         const attribute = columns[column + right];
         if (!attribute || attribute.name === "name") return [];
         const value = toValue(text, attribute);
-        if (value === undefined || value === valueOf(item, attribute)) return [];
+        const isSeries = item.series_attributes?.includes(attribute.name);
+        if (value === undefined || (isSeries && text.trim() === "")) return [];
+        if (!isSeries && value === valueOf(item, attribute)) return [];
+        if (isSeries) replaced += 1;
         return [[attribute.name, value] as const];
       });
       return cells.length ? [{ type, name: item.name, values: Object.fromEntries(cells) }] : [];
     });
-    return components.length === 0 || act("update_components", { components });
+    if (components.length === 0) return true;
+    const isDone = await act("update_components", { components });
+    if (isDone) onNote(replaced ? `Replaced ${replaced} time series by one value each.` : "");
+    return isDone;
   };
 
   const goTo = (row: number, column: number) => {
@@ -310,9 +323,30 @@ function Cell(props: {
   const input = useRef<HTMLInputElement>(null);
   const value = valueOf(item, attribute);
   const text = value === null ? "" : String(value);
+  const shown = useRef(text);
   useEffect(() => {
-    if (input.current) input.current.value = text;
+    const field = input.current;
+    // A change by the agent does not replace what the user is typing.
+    const isTyping = field === document.activeElement && field?.value !== shown.current;
+    if (field && !isTyping) field.value = text;
+    shown.current = text;
   }, [text]);
+
+  const onKeyDown = (event: KeyboardEvent) => {
+    const field = input.current;
+    if (event.key === "Escape" && field) field.value = text;
+    // The arrows also choose from a list of suggestions.
+    const isArrow = event.key === "ArrowDown" || event.key === "ArrowUp";
+    if (isArrow && field?.list) return;
+    // Enter presses a button.
+    if (event.key === "Enter" && !field) return;
+    const down = { Enter: event.shiftKey ? -1 : 1, ArrowDown: 1, ArrowUp: -1 }[event.key];
+    if (down === undefined) return;
+    event.preventDefault();
+    // Leaving the cell saves it.
+    field?.blur();
+    onMove(down, 0);
+  };
 
   const label = `${attribute.name} of ${item.name}`;
   if (item.series_attributes?.includes(attribute.name))
@@ -322,6 +356,7 @@ function Cell(props: {
           className="link series"
           data-cell={id}
           aria-label={label}
+          onKeyDown={onKeyDown}
           onClick={() =>
             openSeries({ type: item.type, name: item.name, attribute: attribute.name })
           }
@@ -339,6 +374,7 @@ function Cell(props: {
           aria-label={label}
           checked={value === true}
           onFocus={props.onFocus}
+          onKeyDown={onKeyDown}
           onChange={(e) => onWrite([[String(e.target.checked)]])}
         />
       </span>
@@ -346,20 +382,17 @@ function Cell(props: {
 
   const commit = async () => {
     const field = input.current!;
+    if (field.value === text) return;
     const next = field.value.trim();
-    if (next === text) return;
+    const isSame =
+      attribute.name === "name" ? next === text : toValue(next, attribute) === value;
+    if (isSame) {
+      field.value = text;
+      return;
+    }
     const isDone =
       attribute.name === "name" ? await rename(item, next) : await onWrite([[next]]);
-    if (!isDone && input.current) input.current.value = text;
-  };
-  const onKeyDown = (event: KeyboardEvent) => {
-    const down = { Enter: event.shiftKey ? -1 : 1, ArrowDown: 1, ArrowUp: -1 }[event.key];
-    if (event.key === "Escape") input.current!.value = text;
-    if (down === undefined) return;
-    event.preventDefault();
-    // Leaving the cell saves it.
-    input.current!.blur();
-    onMove(down, 0);
+    if (!isDone && input.current) input.current.value = shown.current;
   };
   const onPaste = (event: ClipboardEvent) => {
     const block = parseBlock(event.clipboardData.getData("text"));

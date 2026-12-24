@@ -40,8 +40,9 @@ export function toArguments(settings: Settings): Actions["optimize"]["arguments"
   }
   for (const line of settings.others.split("\n")) {
     const at = line.indexOf("=");
-    const name = line.slice(0, at).trim();
-    if (at > 0 && name) options[name] = option(line.slice(at + 1).trim());
+    // The server refuses a line without a value, and says so.
+    const name = (at < 0 ? line : line.slice(0, at)).trim();
+    if (name) options[name] = at < 0 ? "" : option(line.slice(at + 1).trim());
   }
   return {
     solver: settings.solver,

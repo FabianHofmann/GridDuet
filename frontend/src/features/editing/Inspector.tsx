@@ -14,7 +14,7 @@ import {
 import type { Attribute, ComponentType, Item, Ref } from "../../core/generated";
 import { useShortcut } from "../../ui/shortcuts";
 import { TypeDot } from "../../ui/TypeDot";
-import { parseCell } from "./cells";
+import { toValue, valueOf } from "./cells";
 import { openSeries } from "./series";
 import "./editing.css";
 
@@ -111,7 +111,7 @@ function Editor({ type, name, draft }: { type: ComponentType; name?: string; dra
   const field = (attribute: Attribute) => {
     const id = `field-${attribute.name}`;
     const stored =
-      item?.values[attribute.name] ??
+      (item ? valueOf(item, attribute) : undefined) ??
       (attribute.name === "name" ? (name ?? suggestion) : undefined) ??
       attribute.default ??
       "";
@@ -232,7 +232,5 @@ function Editor({ type, name, draft }: { type: ComponentType; name?: string; dra
   );
 }
 
-function parse(value: string | boolean, { kind }: Attribute): Value {
-  if (typeof value === "boolean" || kind === "text") return value;
-  return parseCell(value);
-}
+const parse = (value: string | boolean, attribute: Attribute): Value =>
+  typeof value === "boolean" ? value : (toValue(value, attribute) ?? null);
