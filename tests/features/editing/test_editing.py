@@ -179,3 +179,9 @@ def test_large_networks_are_read_and_edited_quickly(
     assert time.monotonic() - started < 2
     assert len(items) == 3000
     assert items[-1]["series_attributes"] == ["p_set"]
+
+
+def test_deleting_a_carrier_says_who_uses_it(call: Any) -> None:
+    ref = {"type": "Carrier", "name": "lignite"}
+    reason = call("delete_components", components=[ref])["reason"]
+    assert "2 components still use it" in reason

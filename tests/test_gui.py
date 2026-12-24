@@ -184,6 +184,17 @@ def test_a_crowded_bus_groups_its_components(server: Any, page: Page) -> None:
         expect(form.get_by_role("heading", name=f"Link {name}")).to_be_visible()
 
 
+def test_buses_in_metres_do_not_break_the_map(server: Any, page: Page) -> None:
+    in_thread(use_tool, server, "new_network")
+    metres = {"type": "Bus", "name": "Far", "values": {"x": 500100, "y": 5.9e6}}
+    in_thread(use_tool, server, "create_components", components=[metres])
+    area = page.get_by_role("region", name="Map").first
+    expect(area).to_contain_text("no coordinates in degrees")
+    explorer(page).get_by_role("button", name="Far").click()
+    expect(page.get_by_role("heading", name="Bus Far")).to_be_visible()
+    expect(area.locator("canvas").first).to_be_visible()
+
+
 def test_optimize_and_show_results(page: Page) -> None:
     page.get_by_role("button", name="Optimize").click()
     expect(page.get_by_role("status")).to_contain_text("Solved", timeout=60_000)

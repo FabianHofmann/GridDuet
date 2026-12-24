@@ -56,7 +56,7 @@ function BusCard({ data: { bus, assets } }: NodeProps<BusNode>) {
       .join("\n"),
   ).split("\n");
   const selected = (items: Ref[]) =>
-    items.every((item) => chosen.includes(`${item.type}/${item.name}`));
+    items.some((item) => chosen.includes(`${item.type}/${item.name}`));
   const size = { width: WIDTH, height: height(assets) };
 
   return (
@@ -110,7 +110,11 @@ function BusCard({ data: { bus, assets } }: NodeProps<BusNode>) {
 
 const nodeTypes = { bus: BusCard };
 
-function toNodes({ buses, assets }: Network, positions: Positions): BusNode[] {
+function toNodes(
+  { buses, assets }: Network,
+  positions: Positions,
+  placed: Positions = {},
+): BusNode[] {
   return buses
     .filter((bus) => positions[bus.name])
     .map((bus) => {
@@ -119,7 +123,7 @@ function toNodes({ buses, assets }: Network, positions: Positions): BusNode[] {
       return {
         id: bus.name,
         type: "bus",
-        position: positions[bus.name]!,
+        position: placed[bus.name] ?? positions[bus.name]!,
         data: { bus, assets: own },
         // With these, buses and branches can be drawn before the page has measured them.
         width: WIDTH,
@@ -194,19 +198,14 @@ function Canvas({ network, positions }: { network: Network; positions: Positions
     zoom < FAR ? 2 ** Math.round(Math.log2(zoom)) : 1,
   );
   const far = scale < 1;
+  /** Where the user has put buses. */
+  const placed = useRef<Positions>({});
   const [nodes, setNodes] = useState(() => toNodes(network, positions));
 
-  useEffect(() => setNodes(toNodes(network, positions)), [positions]);
-  useEffect(() => {
-    // An edit keeps the places that the user has given to the buses.
-    setNodes((old) => {
-      const known = new Map(old.map((node) => [node.id, node]));
-      return toNodes(network, positions).map((node) => ({
-        ...node,
-        position: known.get(node.id)?.position ?? node.position,
-      }));
-    });
-  }, [network]);
+  useEffect(
+    () => setNodes(toNodes(network, positions, placed.current)),
+    [network, positions],
+  );
 
   const edges = useMemo<BranchEdge[]>(() => {
     const loading = loadingByName(results);
@@ -250,6 +249,9 @@ function Canvas({ network, positions }: { network: Network; positions: Positions
       edges={edges}
       nodeTypes={nodeTypes}
       onNodesChange={(changes) => setNodes((old) => changes.applyTo(old))}
+      onNodeDragStop={(_, node) => {
+        placed.current[node.id] = node.position;
+      }}
       onNodeClick={(e, node) => select([node.data.bus], e.ctrlKey || e.metaKey)}
       onEdgeClick={(e, edge) => select([edge.data!.item], e.ctrlKey || e.metaKey)}
       onPaneClick={() => select([])}

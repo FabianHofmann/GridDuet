@@ -41,12 +41,15 @@ const BLANK = {
 };
 const FONT = "Figtree Variable, system-ui, sans-serif";
 const MOST_BADGES = 4;
+const MOST_RINGS = 3;
 /** What is visible is decided anew when the zoom has changed this much. */
 const ZOOM_STEP = 0.25;
 
 type Point = [number, number];
+/** One bus, or all buses of a place if there are too many to draw. */
 interface Bus extends Place {
-  item: Item;
+  items: Item[];
+  label: string;
   position: Point;
 }
 interface Badge extends Group {
@@ -60,6 +63,7 @@ interface Branch extends Connection {
 }
 interface Drawn {
   buses: Bus[];
+  /** The drawn bus of each bus. */
   byName: Map<string, Bus>;
   badges: Badge[];
   branches: Branch[];
@@ -72,49 +76,66 @@ const badgeText = ({ type, items }: Group) =>
 const badgeWidth = (text: string) => 14 + text.length * 8;
 const key = (item: Pick<Item, "type" | "name">) => `${item.type}/${item.name}`;
 
+const placeOf = ({ values }: Item) => `${values.x ?? 0} ${values.y ?? 0}`;
+/** A map needs degrees. Some networks have metres, or nothing. */
+const isLocated = ({ values: { x, y } }: Item) =>
+  (x !== undefined || y !== undefined) &&
+  [x ?? 0, y ?? 0].every((value) => typeof value === "number") &&
+  x !== null &&
+  y !== null &&
+  Math.abs(Number(x ?? 0)) <= 180 &&
+  Math.abs(Number(y ?? 0)) <= 90;
+
 function arrange(items: Item[]): Drawn {
   const all = items.filter((item) => item.type === "Bus");
-  const located = all.filter(({ values }) => values.x !== undefined || values.y !== undefined);
-  const ranks = new Map<string, number>();
+  const located = all.filter(isLocated);
   const byName = new Map<string, Bus>();
-  for (const item of located) {
-    const position: Point = [Number(item.values.x ?? 0), Number(item.values.y ?? 0)];
-    const rank = ranks.get(position.join()) ?? 0;
-    ranks.set(position.join(), rank + 1);
-    const labelWidth = 8 + item.name.length * 7;
-    const place = { name: item.name, ...project(...position), rank, labelWidth, badgesWidth: 0 };
-    byName.set(item.name, { ...place, item, position });
-  }
+  const buses: Bus[] = [];
+  const add = (members: Item[], rank: number) => {
+    const [first] = members as [Item];
+    const label = members.length > 1 ? `${first.name} +${members.length - 1}` : first.name;
+    const position: Point = [Number(first.values.x ?? 0), Number(first.values.y ?? 0)];
+    const bus: Bus = {
+      name: first.name,
+      label,
+      ...project(...position),
+      rank,
+      labelWidth: 8 + label.length * 7,
+      badgesWidth: 0,
+      items: members,
+      position,
+    };
+    buses.push(bus);
+    for (const { name } of members) byName.set(name, bus);
+  };
+  for (const members of Map.groupBy(located, placeOf).values())
+    if (members.length > MOST_RINGS) add(members, 0);
+    else members.forEach((item, rank) => add([item], rank));
 
   // A branch between two buses at the same place, like a transformer, has no length.
   const branches: Connection[] = [];
-  const atBus = Map.groupBy(
-    items.filter((item) => isAttached(item.type)),
-    (item) => String(item.values.bus),
-  );
+  const atBus = new Map<Bus, Set<Item>>(buses.map((bus) => [bus, new Set()]));
+  for (const item of items)
+    if (isAttached(item.type)) atBus.get(byName.get(String(item.values.bus))!)?.add(item);
   const degree = new Map<string, number>();
   for (const branch of items.filter((i) => isBranch(i.type)).flatMap(connections)) {
     const [from, to] = [byName.get(branch.from), byName.get(branch.to)];
     if (!from || !to) continue;
     for (const { name } of [from, to]) degree.set(name, (degree.get(name) ?? 0) + 1);
     if (from.position.join() !== to.position.join()) branches.push(branch);
-    else if (!atBus.get(from.name)?.includes(branch.item))
-      atBus.set(from.name, [...(atBus.get(from.name) ?? []), branch.item]);
+    else atBus.get(from)!.add(branch.item);
   }
 
   const badges: Badge[] = [];
-  for (const [name, attached] of atBus) {
-    const bus = byName.get(name);
-    if (!bus) continue;
-    for (const group of grouped(attached, MOST_BADGES)) {
+  for (const [bus, attached] of atBus)
+    for (const group of grouped([...attached], MOST_BADGES)) {
       const text = badgeText(group);
       badges.push({ ...group, bus, text, shift: bus.badgesWidth });
       bus.badgesWidth += badgeWidth(text);
     }
-  }
   const siblings = parallel(branches);
   const importance = (bus: Bus) => degree.get(bus.name) ?? 0;
-  const buses = [...byName.values()].sort((a, b) => importance(b) - importance(a));
+  buses.sort((a, b) => importance(b) - importance(a));
   return {
     buses,
     byName,
@@ -125,12 +146,9 @@ function arrange(items: Item[]): Drawn {
   };
 }
 
-const itemsAt = (object: Bus | Badge | Branch): Item[] =>
-  "items" in object ? object.items : [object.item];
-
 function tooltip({ object }: PickingInfo<Bus | Badge | Branch>) {
   if (!object) return null;
-  const items = itemsAt(object);
+  const { items } = object;
   const names = items.slice(0, 10).map((item) => `${item.type} ${item.name}`);
   if (items.length > names.length) names.push(`and ${items.length - names.length} more`);
   return names.join("\n");
@@ -166,7 +184,7 @@ export default function MapView() {
       layers: [],
       onClick: (info: PickingInfo<Bus | Badge | Branch>, event) => {
         const { ctrlKey, metaKey } = event.srcEvent as MouseEvent;
-        select(info.object ? itemsAt(info.object) : [], ctrlKey || metaKey);
+        select(info.object ? info.object.items : [], ctrlKey || metaKey);
       },
       getTooltip: tooltip,
     });
@@ -199,7 +217,7 @@ export default function MapView() {
   const radius = dotRadius(drawn.distance, zoom);
   const visible = useMemo(() => {
     const chosen = new Set(selection.map(key));
-    const isChosen = (bus: Bus) => chosen.has(key(bus.item));
+    const isChosen = (bus: Bus) => bus.items.some((item) => chosen.has(key(item)));
     const first = drawn.buses.filter(isChosen);
     const order = first.length
       ? [...first, ...drawn.buses.filter((bus) => !isChosen(bus))]
@@ -212,7 +230,7 @@ export default function MapView() {
     const loading = loadingByName(results);
     const chosen = new Set(selection.map(key));
     const selected = (item: Item) => chosen.has(key(item));
-    const anySelected = (badge: Badge) => badge.items.some(selected);
+    const anySelected = ({ items }: Bus | Badge) => items.some(selected);
     const lineWidth = Math.max(1.25, radius / 2);
     const ends = {
       widthUnits: "pixels" as const,
@@ -247,8 +265,8 @@ export default function MapView() {
           lineWidthUnits: "pixels",
           stroked: true,
           getPosition: (b) => b.position,
-          getRadius: (b) => ringRadius(radius, b.rank) + (selected(b.item) ? 3 : 0),
-          getFillColor: (b) => (selected(b.item) ? ACCENT : TYPE_COLORS.Bus),
+          getRadius: (b) => ringRadius(radius, b.rank) + (anySelected(b) ? 3 : 0),
+          getFillColor: (b) => (anySelected(b) ? ACCENT : TYPE_COLORS.Bus),
           getLineColor: [255, 255, 255],
           getLineWidth: Math.min(2, radius / 3),
           updateTriggers: {
@@ -261,7 +279,7 @@ export default function MapView() {
           id: "names",
           data: buses.filter((b) => visible.labels.has(b.name)),
           getPosition: (b) => b.position,
-          getText: (b) => b.name,
+          getText: (b) => b.label,
           getSize: 13,
           getColor: [44, 37, 33],
           getPixelOffset: (b) => [0, visible.labels.get(b.name) ?? 0],
@@ -342,8 +360,8 @@ export default function MapView() {
       {drawn.unplaced > 0 && (
         <p className="unplaced">
           {drawn.buses.length === 0
-            ? "The buses have no coordinates. Set x and y to see them here."
-            : `Not shown, because x and y are missing: ${drawn.unplaced} of the buses.`}
+            ? "The buses have no coordinates in degrees. Set x and y to see them here."
+            : `Not shown, because x and y are not in degrees: ${drawn.unplaced} of the buses.`}
         </p>
       )}
     </section>

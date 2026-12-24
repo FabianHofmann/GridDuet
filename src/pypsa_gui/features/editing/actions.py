@@ -122,6 +122,10 @@ def confirm_delete(s: Session, components: list[Ref]) -> str:
     if extra:
         attached = ", ".join(f"{t} '{name}'" for t, name in extra)
         text += f" This also deletes what is attached: {attached}."
+    carriers = [c.name for c in components if c.type == "Carrier"]
+    users = grid.count_users(s.network, carriers) if carriers else 0
+    if users:
+        text += f" {users} components still use it, and would lose its emissions."
     return text
 
 

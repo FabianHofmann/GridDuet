@@ -52,3 +52,38 @@ def test_types_without_results_over_time_say_so(
     assert call("get_results", type="Carrier", name="gas-carrier")["series"] == {}
     battery = call("get_results", type="StorageUnit", name="battery")["series"]
     assert set(battery) == {"p", "state_of_charge"}
+    chp = call("get_results", type="Link", name="chp")["series"]
+    assert set(chp) == {"p0", "p1", "p2"}
+    assert chp["p2"]["values"] == pytest.approx([-10, -20])
+
+
+def test_zeros_that_pypsa_does_not_write_are_still_results(
+    call: Any, session: Session
+) -> None:
+    n = pypsa.Network(snapshots=range(2))
+    n.add("Bus", ["a", "b"])
+    n.add("Generator", "gas", bus="a", p_nom=100, marginal_cost=10)
+    n.add("Load", "town", bus="a", p_set=40)
+    n.add("Link", "idle", bus0="a", bus1="b", p_nom=100)
+    session.replace_network(n, None)
+    call("optimize")
+    call.wait_for_run()
+    tables = {table["type"]: table for table in call("get_results")["tables"]}
+    assert tables["Link"]["rows"][0]["max_loading"] == 0
+    series = call("get_results", type="Link", name="idle")["series"]
+    assert series["p0"]["values"] == [0, 0]
+
+
+def test_the_loading_of_a_process_ignores_its_rates(
+    call: Any, session: Session
+) -> None:
+    n = pypsa.Network(snapshots=range(2))
+    n.add("Bus", ["a", "b"])
+    n.add("Generator", "gas", bus="a", p_nom=1000, marginal_cost=10)
+    n.add("Load", "town", bus="b", p_set=90)
+    n.add("Process", "plant", bus0="a", bus1="b", rate0=-2, rate1=1, p_nom=100)
+    session.replace_network(n, None)
+    call("optimize")
+    call.wait_for_run()
+    tables = {table["type"]: table for table in call("get_results")["tables"]}
+    assert tables["Process"]["rows"][0]["max_loading"] == pytest.approx(0.9)

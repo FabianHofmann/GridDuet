@@ -138,7 +138,7 @@ The look is in `shell/theme.css`: colours, corners and shadows. Colours on the m
 
 ### Add a component type
 
-Add an entry to `core/catalogue.py` and update the TypeScript types. The type then appears in the explorer, the inspector, the schematic, the map and the results, and the agent can edit it. Its attributes decide how: a type with `bus` belongs to a bus, one with `bus0` and `bus1` connects them.
+Add an entry to `core/catalogue.py` and update the TypeScript types. The type then appears in the explorer, the inspector, the schematic, the map and the results, and the agent can edit it. Its attributes decide how: a type with `bus` belongs to a bus, one with `bus0` and `bus1` connects them. With `measure` it gets a result table.
 
 Related types share a colour, because few colours are easy to tell apart. The symbol tells them apart.
 

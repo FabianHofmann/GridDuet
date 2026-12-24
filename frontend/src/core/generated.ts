@@ -15,6 +15,10 @@ export const CATALOGUE = {
       "marginal_price"
     ],
     "capacity": null,
+    "measure": [
+      "price",
+      "marginal_price"
+    ],
     "outdated": false
   },
   "Line": {
@@ -35,6 +39,10 @@ export const CATALOGUE = {
       "p0"
     ],
     "capacity": "s_nom",
+    "measure": [
+      "loading",
+      "p0"
+    ],
     "outdated": false
   },
   "Transformer": {
@@ -56,6 +64,10 @@ export const CATALOGUE = {
       "p0"
     ],
     "capacity": "s_nom",
+    "measure": [
+      "loading",
+      "p0"
+    ],
     "outdated": false
   },
   "Link": {
@@ -78,6 +90,10 @@ export const CATALOGUE = {
       "p1"
     ],
     "capacity": "p_nom",
+    "measure": [
+      "loading",
+      "p0"
+    ],
     "outdated": false
   },
   "Process": {
@@ -96,10 +112,15 @@ export const CATALOGUE = {
       "capital_cost"
     ],
     "result_series": [
+      "p",
       "p0",
       "p1"
     ],
     "capacity": "p_nom",
+    "measure": [
+      "loading",
+      "p"
+    ],
     "outdated": false
   },
   "Generator": {
@@ -119,6 +140,10 @@ export const CATALOGUE = {
       "p"
     ],
     "capacity": "p_nom",
+    "measure": [
+      "energy",
+      "p"
+    ],
     "outdated": false
   },
   "Load": {
@@ -133,6 +158,7 @@ export const CATALOGUE = {
       "p"
     ],
     "capacity": null,
+    "measure": null,
     "outdated": false
   },
   "Store": {
@@ -157,6 +183,10 @@ export const CATALOGUE = {
       "e"
     ],
     "capacity": "e_nom",
+    "measure": [
+      "level",
+      "e"
+    ],
     "outdated": false
   },
   "StorageUnit": {
@@ -182,6 +212,10 @@ export const CATALOGUE = {
       "state_of_charge"
     ],
     "capacity": "p_nom",
+    "measure": [
+      "level",
+      "state_of_charge"
+    ],
     "outdated": true
   },
   "ShuntImpedance": {
@@ -193,10 +227,9 @@ export const CATALOGUE = {
       "g",
       "b"
     ],
-    "result_series": [
-      "p"
-    ],
+    "result_series": [],
     "capacity": null,
+    "measure": null,
     "outdated": false
   },
   "Carrier": {
@@ -211,6 +244,7 @@ export const CATALOGUE = {
     ],
     "result_series": [],
     "capacity": null,
+    "measure": null,
     "outdated": false
   },
   "GlobalConstraint": {
@@ -225,6 +259,7 @@ export const CATALOGUE = {
     ],
     "result_series": [],
     "capacity": null,
+    "measure": null,
     "outdated": false
   }
 } as const;

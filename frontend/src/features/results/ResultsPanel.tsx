@@ -2,13 +2,11 @@ import { useEffect, useState } from "react";
 import { callAction } from "../../core/api";
 import { LineChart } from "../../ui/LineChart";
 import { select, showError, useStore } from "../../core/store";
-import type { ResultSeries, ResultTables } from "../../core/generated";
+import type { ComponentType, ResultSeries, ResultTables } from "../../core/generated";
 import "./results.css";
 
 const TITLES: Record<string, string> = {
   p: "Power",
-  p0: "Flow from bus0 to bus1",
-  p1: "Power taken from bus1",
   e: "Stored energy",
   state_of_charge: "Stored energy",
   marginal_price: "Marginal price",
@@ -28,6 +26,14 @@ const format = (value: string | number | null | undefined, digits = 0) =>
           minimumFractionDigits: digits,
           maximumFractionDigits: digits,
         });
+
+function title(type: ComponentType, output: string) {
+  const port = /^p(\d+)$/.exec(output)?.[1];
+  if (!port) return TITLES[output] ?? output;
+  // Lines and transformers lose nothing in the optimization, so one flow says it all.
+  if (type === "Line" || type === "Transformer") return "Flow from bus0 to bus1";
+  return `Power taken from bus${port}`;
+}
 
 /** Small amounts need decimals, but all rows of a column should have the same. */
 function formatter({ key, kind }: Column, rows: Table["rows"]) {
@@ -117,7 +123,7 @@ function SelectedSeries({ results }: { results: ResultTables }) {
   return Object.entries(data.series).map(([key, { unit, values }]) => (
     <LineChart
       key={key}
-      title={`${ref.name}: ${TITLES[key] ?? key}`}
+      title={`${ref.name}: ${title(ref.type, key)}`}
       unit={unit ?? ""}
       labels={data.snapshots}
       values={values.map((value) => value ?? 0)}

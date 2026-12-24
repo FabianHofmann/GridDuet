@@ -64,17 +64,28 @@ function TypeList(props: {
   const draft = useStore((s) => s.draft);
   const [limit, setLimit] = useState(PAGE);
   const chosen = new Set(props.selection.map((ref) => ref.name));
+  const [isOpen, setOpen] = useState(false);
   const current = useRef<HTMLButtonElement>(null);
   // The selected ones are always in the list, also beyond its end.
   const shown = items.filter((item, index) => index < limit || chosen.has(item.name));
   const only = chosen.size === 1 ? [...chosen][0] : null;
 
+  // Short lists start open, and a selection opens any. Only the user closes them.
+  const isShort = count > 0 && count <= PAGE;
+  useEffect(() => {
+    if (isShort || chosen.size > 0) setOpen(true);
+  }, [isShort, chosen.size > 0]);
   useEffect(() => {
     if (only) current.current?.scrollIntoView({ block: "nearest" });
   }, [only]);
 
   return (
-    <details open={items.length > 0 && (searching || count <= PAGE || chosen.size > 0)}>
+    <details
+      open={searching ? items.length > 0 : isOpen}
+      onToggle={(e) => {
+        if (!searching) setOpen(e.currentTarget.open);
+      }}
+    >
       <summary data-empty={count === 0}>
         <TypeDot type={type} /> {type} <small>{count}</small>
         {!CATALOGUE[type].outdated && (

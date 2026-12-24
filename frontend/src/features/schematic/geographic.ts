@@ -8,9 +8,9 @@ const ROOM = 3;
 const x = (bus: Item) => Number(bus.values.x ?? 0);
 const y = (bus: Item) => Number(bus.values.y ?? 0);
 
-/** Whether the coordinates tell most buses apart. */
+/** Whether the coordinates spread the buses. Several can share a place. */
 export const isMapped = (buses: Item[]) =>
-  new Set(buses.map((bus) => `${x(bus)} ${y(bus)}`)).size > buses.length / 2;
+  new Set(buses.map((bus) => `${x(bus)} ${y(bus)}`)).size > Math.sqrt(buses.length);
 
 /** Put each bus into the free cell of a grid that is closest to its place on the map. */
 export function geographic(

@@ -1,7 +1,6 @@
 """Turn a solved network into tables and time series.
 
-Which numbers a table has depends on the shape of the type: a branch has a loading, a
-store has a highest energy. A new type of the catalogue gets its table from that.
+The catalogue says what the table of a type measures, such as a loading or an energy.
 """
 
 from typing import Literal, TypedDict
@@ -9,15 +8,24 @@ from typing import Literal, TypedDict
 import pandas as pd
 import pypsa
 
-from pypsa_gui.core.catalogue import CATALOGUE, ComponentType
-from pypsa_gui.core.grid import Amount, Json, components, require, to_json
+from pypsa_gui.core.catalogue import CATALOGUE, ComponentType, Measure
+from pypsa_gui.core.grid import (
+    Amount,
+    Json,
+    bus_attributes,
+    components,
+    require,
+    to_json,
+)
+
+Kind = Literal["text", "amount", "price", "share"]
 
 
 class Column(TypedDict):
     key: str
     label: str
     unit: str
-    kind: Literal["text", "amount", "price", "share"]
+    kind: Kind
 
 
 class Table(TypedDict):
@@ -45,7 +53,33 @@ class ResultSeries(Head):
     series: dict[str, Series]
 
 
-ENERGY = ("e", "state_of_charge")
+LABELS: dict[Measure, tuple[str, str, Kind]] = {
+    "price": ("Mean price", "per MWh", "price"),
+    "loading": ("Highest loading", "", "share"),
+    "level": ("Highest energy", "MWh", "amount"),
+    "energy": ("Energy", "MWh", "amount"),
+}
+
+
+def output(n: pypsa.Network, type_: ComponentType, attr: str) -> pd.DataFrame:
+    """An output of all components over time.
+
+    PyPSA leaves out series that are zero throughout when it writes a file.
+    """
+    c = components(n, type_)
+    return c.dynamic[attr].reindex(columns=c.static.index, fill_value=0.0)
+
+
+def output_names(n: pypsa.Network, type_: ComponentType, name: str) -> list[str]:
+    """The outputs of the catalogue, and one for each further bus of a link."""
+    c = components(n, type_)
+    ports = [
+        f"p{attr[3:]}"
+        for attr in bus_attributes(n, type_)
+        if attr[3:] not in {"", "0", "1"} and c.static.at[name, attr]
+    ]
+    known = [*CATALOGUE[type_].result_series, *sorted(ports)]
+    return [attr for attr in known if attr in c.dynamic]
 
 
 def result_series(n: pypsa.Network, type_: ComponentType, name: str) -> Json:
@@ -57,10 +91,9 @@ def result_series(n: pypsa.Network, type_: ComponentType, name: str) -> Json:
         "series": {
             attr: {
                 "unit": None if pd.isna(units[attr]) else units[attr],
-                "values": [to_json(v) for v in c.dynamic[attr][name]],
+                "values": [to_json(v) for v in output(n, type_, attr)[name]],
             }
-            for attr in CATALOGUE[type_].result_series
-            if name in c.dynamic[attr].columns
+            for attr in output_names(n, type_, name)
         },
     }
 
@@ -74,40 +107,33 @@ def result_tables(n: pypsa.Network, limit: int) -> list[Table]:
 def result_table(n: pypsa.Network, type_: ComponentType, limit: int) -> Table | None:
     c = components(n, type_)
     info = CATALOGUE[type_]
-    outputs = info.result_series
-    if c.static.empty or (info.capacity is None and type_ != "Bus"):
+    if c.static.empty or info.measure is None:
         return None
+    measure, attr = info.measure
+    series = output(n, type_, attr)
+    capacity = c.static[f"{info.capacity}_opt"] if info.capacity else None
 
-    columns: list[Column] = []
-    data: dict[str, pd.Series] = {}
+    if measure == "price":
+        key, values = "mean_price", series.mean()
+    elif measure == "loading":
+        assert capacity is not None
+        key, values = "max_loading", series.abs().max() / capacity.where(capacity > 0)
+    elif measure == "level":
+        key, values = "max_energy", series.max()
+    else:
+        hours = n.snapshot_weightings.generators
+        key, values = "energy", series.mul(hours, axis=0).sum()
 
-    def add(
-        key: str, label: str, unit: str, kind: Literal["amount", "price", "share"]
-    ) -> None:
-        columns.append({"key": key, "label": label, "unit": unit, "kind": kind})
-
-    if type_ == "Bus":
-        add("mean_price", "Mean price", "per MWh", "price")
-        data["mean_price"] = c.dynamic.marginal_price.mean()
+    label, unit, kind = LABELS[measure]
+    columns: list[Column] = [{"key": key, "label": label, "unit": unit, "kind": kind}]
+    table = pd.DataFrame({key: values}, index=c.static.index)
     if info.capacity:
         unit = c.defaults.unit[info.capacity]
-        capacity = c.static[f"{info.capacity}_opt"]
-        energy = [attr for attr in ENERGY if attr in outputs]
-        if "p0" in outputs:
-            add("max_loading", "Highest loading", "", "share")
-            flow = c.dynamic.p0.abs().max()
-            data["max_loading"] = flow / capacity.where(capacity > 0)
-        elif energy:
-            add("max_energy", "Highest energy", "MWh", "amount")
-            data["max_energy"] = c.dynamic[energy[0]].max()
-        else:
-            add("energy", "Energy", "MWh", "amount")
-            hours = n.snapshot_weightings.generators
-            data["energy"] = c.dynamic.p.mul(hours, axis=0).sum()
-        add("capacity", "Capacity", unit, "amount")
-        data["capacity"] = capacity
-    table = pd.DataFrame(data, index=c.static.index)
-    table = table.sort_values(columns[0]["key"], ascending=False).head(limit)
+        columns.append(
+            {"key": "capacity", "label": "Capacity", "unit": unit, "kind": "amount"}
+        )
+        table["capacity"] = capacity
+    table = table.sort_values(key, ascending=False).head(limit)
     if "bus" in info.main_attributes:
         columns.insert(0, {"key": "bus", "label": "Bus", "unit": "", "kind": "text"})
         table.insert(0, "bus", c.static.bus)

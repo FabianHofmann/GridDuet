@@ -7,6 +7,9 @@ from PyPSA itself.
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
+Measure = Literal["price", "loading", "level", "energy"]
+"""Mean price, highest share of the capacity, highest stored energy, or total energy."""
+
 
 @dataclass(frozen=True)
 class ComponentInfo:
@@ -23,6 +26,8 @@ class ComponentInfo:
     """Outputs that the results show over time."""
     capacity: str | None = None
     """The attribute with the size of the component."""
+    measure: tuple[Measure, str] | None = None
+    """What the result table shows, and the output it comes from."""
     outdated: bool = False
     """PyPSA is going to remove it. Existing ones can be edited, but the GUI does not
     offer new ones."""
@@ -40,6 +45,7 @@ CATALOGUE: dict[str, ComponentInfo] = {
         color="#2c2521",
         main_attributes=("x", "y", "v_nom", "carrier"),
         result_series=("marginal_price",),
+        measure=("price", "marginal_price"),
     ),
     "Line": ComponentInfo(
         plural="lines",
@@ -57,6 +63,7 @@ CATALOGUE: dict[str, ComponentInfo] = {
         ),
         result_series=("p0",),
         capacity="s_nom",
+        measure=("loading", "p0"),
     ),
     "Transformer": ComponentInfo(
         plural="transformers",
@@ -75,6 +82,7 @@ CATALOGUE: dict[str, ComponentInfo] = {
         ),
         result_series=("p0",),
         capacity="s_nom",
+        measure=("loading", "p0"),
     ),
     "Link": ComponentInfo(
         plural="links",
@@ -93,6 +101,7 @@ CATALOGUE: dict[str, ComponentInfo] = {
         ),
         result_series=("p0", "p1"),
         capacity="p_nom",
+        measure=("loading", "p0"),
     ),
     "Process": ComponentInfo(
         plural="processes",
@@ -109,8 +118,9 @@ CATALOGUE: dict[str, ComponentInfo] = {
             "p_nom_extendable",
             "capital_cost",
         ),
-        result_series=("p0", "p1"),
+        result_series=("p", "p0", "p1"),
         capacity="p_nom",
+        measure=("loading", "p"),
     ),
     "Generator": ComponentInfo(
         plural="generators",
@@ -127,6 +137,7 @@ CATALOGUE: dict[str, ComponentInfo] = {
         ),
         result_series=("p",),
         capacity="p_nom",
+        measure=("energy", "p"),
     ),
     "Load": ComponentInfo(
         plural="loads",
@@ -154,6 +165,7 @@ CATALOGUE: dict[str, ComponentInfo] = {
         ),
         result_series=("p", "e"),
         capacity="e_nom",
+        measure=("level", "e"),
     ),
     "StorageUnit": ComponentInfo(
         plural="storage_units",
@@ -175,6 +187,7 @@ CATALOGUE: dict[str, ComponentInfo] = {
         ),
         result_series=("p", "state_of_charge"),
         capacity="p_nom",
+        measure=("level", "state_of_charge"),
         outdated=True,
     ),
     "ShuntImpedance": ComponentInfo(
@@ -182,7 +195,7 @@ CATALOGUE: dict[str, ComponentInfo] = {
         symbol="Z",
         color=GRID,
         main_attributes=("bus", "g", "b"),
-        result_series=("p",),
+        result_series=(),
     ),
     "Carrier": ComponentInfo(
         plural="carriers",
