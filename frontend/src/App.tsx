@@ -16,6 +16,12 @@ export function App() {
   const [view, setView] = useState<(typeof VIEWS)[number]>("Both");
   useEffect(() => (hasToken ? connect() : undefined), []);
 
+  const unsaved = session?.network.unsaved_changes;
+  const title = session?.network.name || "Unnamed network";
+  useEffect(() => {
+    if (session) document.title = `${unsaved ? "● " : ""}${title} – PyPSA GUI`;
+  }, [title, unsaved, session === null]);
+
   if (!hasToken)
     return (
       <p className="notice">

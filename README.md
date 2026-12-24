@@ -23,9 +23,23 @@ The browser opens with an example network of six German cities. The GUI can open
 | --- | --- |
 | `file` | Network to open, relative to the workspace |
 | `--workspace` | Folder for network files, by default the current one |
-| `--port` | Port, by default 8765 |
+| `--port` | Port, by default 8765; 0 picks a free one |
 | `--terminal` | Command that the terminal runs |
 | `--no-browser` | Do not open the browser |
+| `--stop-with-stdin` | Stop when the standard input closes; the desktop app uses it |
+
+## Desktop app
+
+The app is one installer with its own Python, so its users need neither Python nor Node.js. It opens and saves networks in `Documents/PyPSA`, or in `~/PyPSA` if there is no documents folder. To use another folder, pass it when you start the app: `pypsa-gui <folder>`. If the terminal should run Claude Code, install that separately.
+
+Build it on the system you want it for. You also need [Rust and the Tauri system packages](https://v2.tauri.app/start/prerequisites/).
+
+```bash
+npm --prefix desktop ci
+npm --prefix desktop run build
+```
+
+The installer is in `desktop/src-tauri/target/release/bundle`: `.deb` on Linux, `.dmg` on macOS. The Linux app is tested. **The macOS build is not tested yet**, and it is not signed. Windows does not work yet, because the terminal needs a Unix system.
 
 ## Work with the agent
 
@@ -91,6 +105,8 @@ The agent can use it at once, with undo and a log entry. A button in the GUI cal
 | `mcp.py`, `server.py` | The two ways in |
 | `security.py`, `terminal.py`, `cli.py` | Access checks, terminal, start |
 
+The desktop app in `desktop` adds no functions. It starts the Python server on a free port, shows its page in a window, and stops it at the end. The page gets no access to Tauri commands.
+
 ## Develop
 
 ```bash
@@ -109,6 +125,8 @@ npm --prefix frontend run dev
 ```
 
 Then open the printed address with port 5173 instead of 8765.
+
+Use the browser for daily work. To check the desktop window without building an installer, run `npm --prefix desktop run dev` with a built frontend. It uses the Python of this repository.
 
 ## Limits
 

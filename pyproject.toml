@@ -28,6 +28,7 @@ pypsa = { git = "https://github.com/PyPSA/PyPSA.git", rev = "ac2161aaf6c6f3315b4
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/pypsa_gui"]
+artifacts = ["src/pypsa_gui/static"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

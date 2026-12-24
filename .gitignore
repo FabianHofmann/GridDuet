@@ -5,5 +5,8 @@ __pycache__/
 .ruff_cache/
 .mypy_cache/
 node_modules/
-frontend/dist/
+src/pypsa_gui/static/
+desktop/src-tauri/gen/
+desktop/src-tauri/runtime/
+desktop/src-tauri/target/
 *.tsbuildinfo

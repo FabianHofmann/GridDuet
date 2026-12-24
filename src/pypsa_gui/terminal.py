@@ -32,7 +32,7 @@ def start(command: Sequence[str], folder: Path) -> tuple[int, subprocess.Popen[b
     controller, terminal = pty.openpty()
     try:
         process = subprocess.Popen(
-            [sys.executable, "-c", TAKE_TERMINAL, *command],
+            [sys.executable, "-I", "-c", TAKE_TERMINAL, *command],
             stdin=terminal,
             stdout=terminal,
             stderr=terminal,

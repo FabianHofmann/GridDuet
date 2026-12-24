@@ -19,7 +19,7 @@ from pypsa_gui.security import WEBSOCKET_PROTOCOL, Access, Guard
 from pypsa_gui.session import Session
 from pypsa_gui.terminal import serve_terminal
 
-FRONTEND = Path(__file__).parents[2] / "frontend" / "dist"
+FRONTEND = Path(__file__).parent / "static"
 LOG_ENTRIES_SHOWN = 200
 
 

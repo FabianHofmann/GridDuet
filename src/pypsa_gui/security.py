@@ -12,7 +12,7 @@ WEBSOCKET_PROTOCOL = "pypsa-gui"
 CONTENT_SECURITY_POLICY = "; ".join(
     [
         "default-src 'self'",
-        "connect-src 'self' https://tiles.openfreemap.org",
+        "connect-src 'self' {sockets} https://tiles.openfreemap.org",
         "img-src 'self' data: blob: https://tiles.openfreemap.org",
         "style-src 'self' 'unsafe-inline'",
         "worker-src 'self' blob:",
@@ -40,6 +40,11 @@ class Access:
     @property
     def hosts(self) -> set[str]:
         return {urlsplit(origin).netloc for origin in self.origins}
+
+    @property
+    def content_security_policy(self) -> str:
+        sockets = " ".join(f"ws://{host}" for host in sorted(self.hosts))
+        return CONTENT_SECURITY_POLICY.format(sockets=sockets)
 
     def problem(self, scope: Scope) -> tuple[int, str] | None:
         headers = Headers(scope=scope)
@@ -79,7 +84,7 @@ class Guard:
             return await self.app(scope, receive, send)
         problem = self.access.problem(scope)
         if problem is None:
-            return await self.app(scope, receive, with_headers(send))
+            return await self.app(scope, receive, self.with_headers(send))
         if scope["type"] == "websocket":
             await receive()
             return await send({"type": "websocket.close", "code": 1008})
@@ -88,16 +93,17 @@ class Guard:
         response = PlainTextResponse(text, status, headers)
         return await response(scope, receive, send)
 
+    def with_headers(self, send: Send) -> Send:
+        policy = self.access.content_security_policy.encode()
 
-def with_headers(send: Send) -> Send:
-    async def wrapped(message: Message) -> None:
-        if message["type"] == "http.response.start":
-            message["headers"] = [
-                *message.get("headers", []),
-                (b"content-security-policy", CONTENT_SECURITY_POLICY.encode()),
-                (b"referrer-policy", b"no-referrer"),
-                (b"x-content-type-options", b"nosniff"),
-            ]
-        await send(message)
+        async def wrapped(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                message["headers"] = [
+                    *message.get("headers", []),
+                    (b"content-security-policy", policy),
+                    (b"referrer-policy", b"no-referrer"),
+                    (b"x-content-type-options", b"nosniff"),
+                ]
+            await send(message)
 
-    return wrapped
+        return wrapped

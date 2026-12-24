@@ -151,7 +151,7 @@ class Session:
         folder = tempfile.TemporaryDirectory(prefix="pypsa-gui-run-")
         self.network.export_to_netcdf(Path(folder.name) / "input.nc")
         self._process = subprocess.Popen(
-            [sys.executable, "-m", "pypsa_gui.solver", folder.name],
+            [sys.executable, "-I", "-m", "pypsa_gui.solver", folder.name],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
