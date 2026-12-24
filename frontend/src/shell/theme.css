@@ -11,6 +11,9 @@
   --accent: #c2491d;
   --accent-hover: #a83c15;
   --accent-soft: #fdeee6;
+  /* What the agent proposes; also in core/colors.ts. */
+  --added: #2f7d4f;
+  --changed: #a5650c;
   --danger: #b3261e;
   --radius: 14px;
   --radius-small: 8px;

@@ -1,0 +1,136 @@
+import { ChevronDown, ChevronUp, Sparkles } from "lucide-react";
+import { useState } from "react";
+import { CATALOGUE } from "../../core/catalogue";
+import type { Change, Item, Preview, ProposalInfo, ValueChange } from "../../core/generated";
+import { SIGNS, isOnlyProposed, refKey } from "../../core/preview";
+import { act, select, useStore } from "../../core/store";
+import { TypeDot } from "../../ui/TypeDot";
+import "./proposal.css";
+
+/** A longer list cannot be read anyway. */
+const MOST_ROWS = 200;
+
+/** Shows what the agent wants to change, until the user applies or discards it. */
+export function ProposalBar() {
+  const proposal = useStore((s) => s.session!.proposal);
+  return proposal && <Bar key={proposal.id} proposal={proposal} />;
+}
+
+function Bar({ proposal }: { proposal: ProposalInfo }) {
+  const preview = useStore((s) => s.preview);
+  const [isOpen, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const { version, title, then, counts, dropped } = proposal;
+  // Only what the views show can be applied.
+  const isShown = preview?.version === version;
+  const total = counts.added + counts.changed + counts.removed;
+  const answer = async (run: () => Promise<boolean>) => {
+    setBusy(true);
+    await run();
+    setBusy(false);
+  };
+
+  return (
+    <section className="proposal" aria-label="Proposed changes">
+      <div className="proposal-head">
+        <Sparkles />
+        <div className="proposal-title">
+          <strong>{title}</strong>
+          <span className="counts">
+            {(["added", "changed", "removed"] as const)
+              .filter((kind) => counts[kind] > 0)
+              .map((kind) => (
+                <span key={kind} data-kind={kind}>
+                  {SIGNS[kind]}
+                  {counts[kind]} {kind}
+                </span>
+              ))}
+            {total === 0 && <span className="muted">Nothing changes</span>}
+            {then && <span className="muted">Next: {then}</span>}
+          </span>
+        </div>
+        <button className="quiet" aria-expanded={isOpen} onClick={() => setOpen(!isOpen)}>
+          Details {isOpen ? <ChevronUp /> : <ChevronDown />}
+        </button>
+        <button disabled={busy} onClick={() => answer(() => act("discard_proposal"))}>
+          Discard
+        </button>
+        <button
+          className="primary"
+          disabled={busy || !isShown || total === 0}
+          onClick={() => answer(() => act("apply_proposal", { version }))}
+        >
+          Apply
+        </button>
+      </div>
+      {dropped.length > 0 && (
+        <p className="warning">
+          Left out, because the network changed since: {dropped.join("; ")}
+        </p>
+      )}
+      {isOpen && preview && <Changes preview={preview} />}
+    </section>
+  );
+}
+
+function Changes({ preview }: { preview: Preview }) {
+  const { changes, items } = preview;
+  const byKey = new Map(items.map((item) => [refKey(item), item]));
+  return (
+    <ul className="changes">
+      {changes.slice(0, MOST_ROWS).map((change) => (
+        <li key={refKey(change)}>
+          <span className="sign" data-kind={change.kind} title={change.kind}>
+            {SIGNS[change.kind]}
+          </span>
+          <TypeDot type={change.type} symbol />
+          <button
+            className="link"
+            disabled={isOnlyProposed(change)}
+            title={`${change.type} ${change.name}`}
+            onClick={() => select([change])}
+          >
+            {change.name}
+          </button>
+          <span className="values">{describe(change, byKey.get(refKey(change)))}</span>
+        </li>
+      ))}
+      {changes.length > MOST_ROWS && (
+        <li className="muted">and {changes.length - MOST_ROWS} more</li>
+      )}
+    </ul>
+  );
+}
+
+function describe(change: Change, item: Item | undefined) {
+  if (change.kind === "removed") return `${change.type}, removed`;
+  if (change.kind === "changed")
+    return change.values.map((value) => (
+      <span key={value.attribute}>
+        {value.attribute} <s>{show(value, "before")}</s> → <b>{show(value, "after")}</b>
+      </span>
+    ));
+  const values = Object.entries(item?.values ?? {});
+  const main: readonly string[] = CATALOGUE[change.type].main_attributes;
+  const rank = (name: string) => (main.includes(name) ? main.indexOf(name) : main.length);
+  return [
+    ...values
+      .sort(([a], [b]) => rank(a) - rank(b))
+      .map(([name, value]) => (
+        <span key={name}>
+          {name} <b>{format(value)}</b>
+        </span>
+      )),
+    ...(item?.series_attributes ?? []).map((name) => <span key={name}>{name} ∿ over time</span>),
+  ];
+}
+
+const show = (value: ValueChange, side: "before" | "after") =>
+  value[`series_${side}`] ? `∿ mean ${format(value[side])}` : format(value[side]);
+
+function format(value: Item["values"][string] | undefined) {
+  if (value === null || value === undefined || value === "") return "not set";
+  if (typeof value === "boolean") return value ? "yes" : "no";
+  if (typeof value === "number") return value.toLocaleString(undefined, { maximumSignificantDigits: 6 });
+  return value === "inf" ? "∞" : value;
+}

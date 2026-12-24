@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Dispatch } from "../../core/generated";
 import { showMoment, useFlows } from "../../core/moment";
-import { useStore } from "../../core/store";
+import { useRequest } from "../../core/opened";
+import { select, useStore } from "../../core/store";
 import { formatShort, readable, shortTime } from "../../ui/scale";
 import { TimeChart } from "../../ui/TimeChart";
 import { NoResults, useResult } from "./useResult";
@@ -45,6 +46,12 @@ function DispatchView() {
   // A bus that is newer than the results has none.
   const only = selected?.type === "Bus" && prices.has(selected.name) ? selected.name : null;
   const bus = onlyBus ? only : null;
+
+  useRequest("dispatch", (request) => {
+    // For one bus, or for the whole network.
+    setOnlyBus(request.bus !== null);
+    if (request.bus !== null) select([{ type: "Bus", name: request.bus }]);
+  });
 
   const choices = useMemo(() => spans(snapshots), [snapshots.count, snapshots.first, snapshots.last]);
   const length = choices.find(([name]) => name === span)?.[1];

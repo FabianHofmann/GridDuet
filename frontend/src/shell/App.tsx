@@ -1,7 +1,9 @@
 import { useEffect } from "react";
 import { hasToken } from "../core/api";
+import { useOpenedByAgent } from "../core/opened";
 import { connect, useStore } from "../core/store";
 import { BottomPanel } from "./BottomPanel";
+import { RightArea } from "./RightArea";
 import { MainArea } from "./MainArea";
 import { Slot } from "./Slot";
 import { TopBar } from "./TopBar";
@@ -9,6 +11,8 @@ import { TopBar } from "./TopBar";
 export function App() {
   const { connected, session, error } = useStore();
   useEffect(() => (hasToken ? connect() : undefined), []);
+
+  useOpenedByAgent();
 
   const unsaved = session?.network.unsaved_changes;
   const title = session?.network.name || "Unnamed network";
@@ -37,7 +41,7 @@ export function App() {
       )}
       <Slot name="left" />
       <MainArea />
-      <Slot name="right" />
+      <RightArea />
       <BottomPanel />
       <Slot name="overlay" />
     </div>

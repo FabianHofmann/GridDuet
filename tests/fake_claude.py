@@ -1,0 +1,103 @@
+"""Plays Claude Code for the tests: the same options and output, but no model.
+
+It really calls the PyPSA tools. What it does depends on words in the prompt.
+"""
+
+import argparse
+import asyncio
+import json
+import sys
+import uuid
+from pathlib import Path
+from typing import Any
+
+from fastmcp import Client
+
+WIND = [
+    {"type": "Bus", "name": "Bremen", "values": {"x": 8.8, "y": 53.08}},
+    {"type": "Generator", "name": "Wind", "values": {"bus": "Bremen", "p_nom": 500}},
+    {
+        "type": "Line",
+        "name": "Bremen-Hamburg",
+        "values": {"bus0": "Bremen", "bus1": "Hamburg", "s_nom": 900, "x": 10},
+    },
+]
+
+
+def emit(**event: Any) -> None:
+    print(json.dumps(event | {"session_id": SESSION}), flush=True)
+
+
+def say(text: str, **more: Any) -> None:
+    if not more:
+        emit(type="stream_event", event={"type": "content_block_start", "index": 0})
+        for word in text.split(" "):
+            delta = {"type": "text_delta", "text": word + " "}
+            emit(
+                type="stream_event",
+                event={"type": "content_block_delta", "index": 0, "delta": delta},
+            )
+    content = [{"type": "text", "text": text}]
+    emit(type="assistant", message={"content": content}, **more)
+
+
+async def use(tools: Any, name: str, **arguments: Any) -> None:
+    call = f"toolu_{uuid.uuid4().hex}"
+    block = {"type": "tool_use", "id": call, "name": f"mcp__pypsa__{name}"}
+    emit(type="assistant", message={"content": [block | {"input": arguments}]})
+    result = await tools.call_tool(name, arguments, raise_on_error=False)
+    answer = {"type": "tool_result", "tool_use_id": call, "is_error": result.is_error}
+    emit(type="user", message={"content": [answer]})
+
+
+def fail(text: str) -> None:
+    emit(type="result", subtype="success", is_error=True, result=text)
+    raise SystemExit(1)
+
+
+async def answer(prompt: str, tools: Any) -> None:
+    if "Go on" in prompt:
+        await use(tools, "optimize")
+        await use(tools, "get_state", wait=50)
+        await use(tools, "open_panel", panel="dispatch", bus="Bremen")
+        say("Solved. The price is in the **Dispatch**.")
+    elif "wind" in prompt:
+        say("I add a wind farm.")
+        await use(tools, "create_components", components=WIND)
+        await use(tools, "propose_changes", title="Add wind", then="optimize")
+        say("Please apply it.")
+    elif "slowly" in prompt:
+        say("One moment.")
+        await asyncio.sleep(60)
+    elif "sign in" in prompt:
+        say("Please run /login", error="authentication_failed")
+        fail("Please run /login")
+    elif "crash" in prompt:
+        print("out of memory", file=sys.stderr)
+        raise SystemExit(3)
+    elif "wrong" in prompt:
+        await use(tools, "select", components=[{"type": "Bus", "name": "Atlantis"}])
+        say("There is no such bus.")
+    else:
+        say(f"Resumed: {OPTIONS.resume}. Prompt: {prompt}")
+
+
+async def main() -> None:
+    config = json.loads(Path(OPTIONS.mcp_config).read_text())
+    emit(type="system", subtype="init")
+    try:
+        async with Client(config) as tools:
+            await answer(sys.stdin.read(), tools)
+    except asyncio.CancelledError:
+        emit(type="result", subtype="error_during_execution", is_error=True)
+        raise SystemExit(1) from None
+    emit(type="result", subtype="success", is_error=False, result="")
+
+
+parser = argparse.ArgumentParser(allow_abbrev=False)
+parser.add_argument("--mcp-config", required=True)
+parser.add_argument("--resume")
+OPTIONS = parser.parse_known_args()[0]
+SESSION = OPTIONS.resume or str(uuid.uuid4())
+print("Welcome to this computer!")  # A login shell may do this.
+asyncio.run(main())

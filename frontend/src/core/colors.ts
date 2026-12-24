@@ -1,5 +1,6 @@
 import { CATALOGUE, TYPES } from "./catalogue";
 import type { ComponentType } from "./generated";
+import type { Kind } from "./preview";
 
 export type Rgb = [number, number, number];
 
@@ -12,6 +13,13 @@ export const TYPE_COLORS = Object.fromEntries(
 ) as Record<ComponentType, Rgb>;
 const LOW: Rgb = fromHex("#e3a567");
 const HIGH: Rgb = fromHex("#7d2a12");
+
+/** What the agent proposes. The same as in shell/theme.css. */
+export const KIND_COLORS: Record<Kind, Rgb> = {
+  added: fromHex("#2f7d4f"),
+  changed: fromHex("#a5650c"),
+  removed: fromHex("#b3261e"),
+};
 
 /** Without a loading, a branch has the colour of its type. */
 export function branchColor(type: ComponentType, loading: number | null | undefined): Rgb {

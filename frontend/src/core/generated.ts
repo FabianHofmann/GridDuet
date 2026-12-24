@@ -266,6 +266,12 @@ export const CATALOGUE = {
 
 export type ComponentType = keyof typeof CATALOGUE;
 
+export type PanelName = "schematic" | "map" | "table" | "results" | "dispatch" | "details" | "solver" | "log";
+
+export type ApplyProposalArgs = {
+  version: number;
+};
+
 export type Area = {
   type: ComponentType | null;
   carrier: string;
@@ -317,12 +323,26 @@ export type CarrierRow = {
   market_value: number | "inf" | "-inf" | null;
 };
 
+export type Change = {
+  kind: "added" | "changed" | "removed";
+  type: ComponentType;
+  name: string;
+  values: Array<ValueChange>;
+};
+
 export type ChangeManyArgs = {
   type: ComponentType;
   attribute: string;
   change: "set" | "multiply" | "add";
   value: unknown;
   names?: Array<string> | null;
+};
+
+export type ChatUpdate = {
+  conversation: number;
+  working: boolean;
+  status: string | null;
+  entries: Array<Entry>;
 };
 
 export type Column = {
@@ -338,6 +358,12 @@ export type Component = {
   values?: Record<string, unknown>;
 };
 
+export type Counts = {
+  added: number;
+  changed: number;
+  removed: number;
+};
+
 export type CreateComponentsArgs = {
   components: Array<Component>;
 };
@@ -348,6 +374,9 @@ export type DeleteComponentsArgs = {
 
 export type DescribeTypeArgs = {
   type: ComponentType;
+};
+
+export type DiscardProposalArgs = {
 };
 
 export type Dispatch = {
@@ -366,6 +395,14 @@ export type Dispatch = {
   mean_price: number | "inf" | "-inf" | null;
 };
 
+export type Entry = {
+  id: number;
+  kind: "human" | "agent" | "step" | "note" | "error";
+  text: string;
+  status: "running" | "done" | "failed" | null;
+  needs_sign_in: boolean;
+};
+
 export type GetComponentsArgs = {
   type?: ComponentType | null;
   names?: Array<string> | null;
@@ -381,6 +418,10 @@ export type GetDispatchArgs = {
   count?: number | null;
   points?: number;
   step?: string | null;
+};
+
+export type GetProposalArgs = {
+  limit?: number;
 };
 
 export type GetResultsArgs = {
@@ -402,6 +443,7 @@ export type GetSolverLogArgs = {
 
 export type GetStateArgs = {
   log_entries?: number;
+  wait?: number;
 };
 
 export type GetStatisticsArgs = {
@@ -451,7 +493,7 @@ export type LogEntry = {
   time: string;
   actor: "human" | "agent";
   action: string;
-  outcome: "done" | "waiting" | "denied" | "failed";
+  outcome: "done" | "proposed" | "waiting" | "denied" | "failed";
   summary: string;
 };
 
@@ -471,6 +513,21 @@ export type NewNetworkArgs = {
   hours?: number;
 };
 
+export type OpenPanelArgs = {
+  panel: PanelName;
+  type?: ComponentType | null;
+  bus?: string | null;
+  snapshot?: number | null;
+};
+
+export type Opened = {
+  id: number;
+  panel: PanelName;
+  type: ComponentType | null;
+  bus: string | null;
+  snapshot: number | null;
+};
+
 export type OptimizeArgs = {
   solver?: string;
   options?: Record<string, string | number | boolean> | null;
@@ -486,9 +543,31 @@ export type Pending = {
   reason: string;
 };
 
+export type Preview = {
+  version: number;
+  total: number;
+  changes: Array<Change>;
+  items: Array<Item>;
+};
+
 export type Price = {
   bus_carrier: string;
   price: number | "inf" | "-inf" | null;
+};
+
+export type ProposalInfo = {
+  id: number;
+  version: number;
+  title: string;
+  then: string | null;
+  steps: Array<string>;
+  dropped: Array<string>;
+  counts: Counts;
+};
+
+export type ProposeChangesArgs = {
+  title: string;
+  then?: string | null;
 };
 
 export type RedoArgs = {
@@ -555,9 +634,16 @@ export type SessionState = {
   optimization: Run | null;
   results: ResultsInfo | null;
   waiting_for_confirmation: Array<Pending>;
+  preview: boolean;
+  proposal: ProposalInfo | null;
+  opened: Opened | null;
   next_undo: string | null;
   next_redo: string | null;
   log: Array<LogEntry>;
+};
+
+export type SetPreviewArgs = {
+  on: boolean;
 };
 
 export type SnapshotState = {
@@ -614,6 +700,14 @@ export type UpdateComponentsArgs = {
   components: Array<Update>;
 };
 
+export type ValueChange = {
+  attribute: string;
+  before: string | number | boolean | null;
+  after: string | number | boolean | null;
+  series_before: boolean;
+  series_after: boolean;
+};
+
 export type Waiting = {
   status: "waiting_for_confirmation";
   confirmation_id: string;
@@ -622,13 +716,16 @@ export type Waiting = {
 };
 
 export interface Actions {
+  apply_proposal: { arguments: ApplyProposalArgs; result: Record<string, unknown> };
   cancel_optimization: { arguments: CancelOptimizationArgs; result: Record<string, unknown> };
   change_many: { arguments: ChangeManyArgs; result: Record<string, unknown> };
   create_components: { arguments: CreateComponentsArgs; result: Record<string, unknown> };
   delete_components: { arguments: DeleteComponentsArgs; result: Record<string, unknown> | Waiting };
   describe_type: { arguments: DescribeTypeArgs; result: Array<Attribute> };
+  discard_proposal: { arguments: DiscardProposalArgs; result: Record<string, unknown> };
   get_components: { arguments: GetComponentsArgs; result: Items };
   get_dispatch: { arguments: GetDispatchArgs; result: Dispatch };
+  get_proposal: { arguments: GetProposalArgs; result: Preview | null };
   get_results: { arguments: GetResultsArgs; result: ResultTables | ResultSeries };
   get_snapshot: { arguments: GetSnapshotArgs; result: SnapshotState };
   get_solver_log: { arguments: GetSolverLogArgs; result: SolverLog };
@@ -639,10 +736,13 @@ export interface Actions {
   list_solvers: { arguments: ListSolversArgs; result: Array<string> };
   load_network: { arguments: LoadNetworkArgs; result: NetworkInfo | Waiting };
   new_network: { arguments: NewNetworkArgs; result: NetworkInfo | Waiting };
+  open_panel: { arguments: OpenPanelArgs; result: Opened };
   optimize: { arguments: OptimizeArgs; result: Run };
+  propose_changes: { arguments: ProposeChangesArgs; result: ProposalInfo };
   redo: { arguments: RedoArgs; result: Record<string, unknown> | Waiting };
   save_network: { arguments: SaveNetworkArgs; result: Record<string, unknown> | Waiting };
   select: { arguments: SelectArgs; result: Record<string, unknown> };
-  undo: { arguments: UndoArgs; result: Record<string, unknown> };
+  set_preview: { arguments: SetPreviewArgs; result: Record<string, unknown> };
+  undo: { arguments: UndoArgs; result: Record<string, unknown> | Waiting };
   update_components: { arguments: UpdateComponentsArgs; result: Record<string, unknown> };
 }

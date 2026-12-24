@@ -31,6 +31,7 @@ def confirm_replace(s: Session, **_: Any) -> str | None:
 @action(
     summary=lambda s, template, **_: f"New network ({template})",
     confirm=confirm_replace,
+    works_on_draft=False,
 )
 def new_network(
     s: Session,
@@ -53,7 +54,11 @@ def new_network(
     return s.summary(0)["network"]
 
 
-@action(summary=lambda s, path: f"Load '{path}'", confirm=confirm_replace)
+@action(
+    summary=lambda s, path: f"Load '{path}'",
+    confirm=confirm_replace,
+    works_on_draft=False,
+)
 def load_network(s: Session, path: str) -> NetworkInfo:
     """Open a network file from the workspace folder.
 
@@ -83,6 +88,7 @@ def confirm_overwrite(s: Session, path: str | None) -> str | None:
 @action(
     summary=lambda s, path: f"Save as '{save_path(s, path)}'",
     confirm=confirm_overwrite,
+    works_on_draft=False,
 )
 def save_network(s: Session, path: str | None = None) -> Json:
     """Save the network to a file in the workspace folder, by default to its own.

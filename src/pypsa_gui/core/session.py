@@ -2,7 +2,8 @@
 
 import threading
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from itertools import count
@@ -15,12 +16,14 @@ from pypsa_gui.core import grid
 from pypsa_gui.core.catalogue import CATALOGUE, ComponentType
 from pypsa_gui.core.example import build_example
 from pypsa_gui.core.grid import ActionError, Amount, Json
+from pypsa_gui.core.panels import PanelName
+from pypsa_gui.core.proposal import Decision, Proposal, ProposalInfo
 from pypsa_gui.core.runs import Actor, Event, Run, RunProcess, Step, StepPlan
 
 UNDO_STEPS = 50
 LOG_ENTRIES = 1000
 
-Outcome = Literal["done", "waiting", "denied", "failed"]
+Outcome = Literal["done", "proposed", "waiting", "denied", "failed"]
 
 
 def now() -> str:
@@ -76,6 +79,17 @@ class ResultsInfo(TypedDict):
     outdated: bool
 
 
+class Opened(TypedDict):
+    """What the agent has opened for the human."""
+
+    id: int
+    """Changes each time."""
+    panel: PanelName
+    type: ComponentType | None
+    bus: str | None
+    snapshot: int | None
+
+
 class SessionState(TypedDict):
     state_id: int
     network: NetworkInfo
@@ -84,6 +98,10 @@ class SessionState(TypedDict):
     optimization: Run | None
     results: ResultsInfo | None
     waiting_for_confirmation: list[Pending]
+    preview: bool
+    """The changes of the agent wait as a proposal until the human applies them."""
+    proposal: ProposalInfo | None
+    opened: Opened | None
     next_undo: str | None
     next_redo: str | None
     log: list[LogEntry]
@@ -111,6 +129,11 @@ class Session:
     redo_steps: list[UndoStep] = field(default_factory=list)
     log: deque[LogEntry] = field(default_factory=lambda: deque(maxlen=LOG_ENTRIES))
     pending: dict[str, Pending] = field(default_factory=dict)
+    preview: bool = False
+    proposal: Proposal | None = None
+    decision: Decision | None = None
+    """The last one about a proposal."""
+    opened: Opened | None = None
     run: Run | None = None
     results: pypsa.Network | None = None
     results_state_id: int | None = None
@@ -127,6 +150,7 @@ class Session:
         self._state_ids = count(1)
         self._log_ids = count(1)
         self._run_ids = count(1)
+        self._proposal_ids = count(1)
         self._process: RunProcess | None = None
         self._solver_log = ""
 
@@ -158,6 +182,32 @@ class Session:
             if ref["name"] in grid.components(self.network, ref["type"]).static.index
         ]
 
+    def start_proposal(self) -> Proposal:
+        self.proposal = Proposal(
+            next(self._proposal_ids), self.state_id, self.network.copy(), self.state_id
+        )
+        return self.proposal
+
+    def decide(self, applied: bool) -> Proposal:
+        """End the proposal. The caller puts its network in place."""
+        proposal = self.proposal
+        if proposal is None:
+            raise ActionError("The agent proposes no changes.")
+        self.decision = Decision(proposal.id, applied, proposal.then)
+        self.proposal = None
+        return proposal
+
+    @contextmanager
+    def on_draft(self, proposal: Proposal) -> Iterator[None]:
+        """Let actions work on the network of a proposal. Needs the lock."""
+        real = self.network, self.state_id
+        self.network, self.state_id = proposal.network, proposal.state_id
+        try:
+            yield
+        finally:
+            proposal.network, proposal.state_id = self.network, self.state_id
+            self.network, self.state_id = real
+
     def replace_network(self, network: pypsa.Network, path: str | None) -> None:
         self.results = network if network.is_solved else None
         self.network = network.copy() if network.is_solved else network
@@ -170,6 +220,8 @@ class Session:
         self.results_state_id = self.state_id if self.results is not None else None
         self.path = path
         self.selection = []
+        if self.proposal is not None:
+            self.decide(False)
         self.undo_steps.clear()
         self.redo_steps.clear()
         self.stop_run()
@@ -307,6 +359,9 @@ class Session:
                 "outdated": self.results_outdated,
             },
             "waiting_for_confirmation": list(self.pending.values()),
+            "preview": self.preview,
+            "proposal": self.proposal.info() if self.proposal else None,
+            "opened": self.opened,
             "next_undo": self.undo_steps[-1].summary if self.undo_steps else None,
             "next_redo": self.redo_steps[-1].summary if self.redo_steps else None,
             "log": list(self.log)[-log_limit:] if log_limit else [],

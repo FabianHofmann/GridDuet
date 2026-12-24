@@ -1,7 +1,7 @@
 import type { ComponentType as ReactComponent } from "react";
 
 /**
- * Where the shell shows a panel. Panels in `main` and `bottom` get a tab each.
+ * Where the shell shows a panel. Panels in `main`, `bottom` and `right` get a tab each.
  * The others are always visible, side by side.
  */
 export type Slot =
@@ -9,6 +9,7 @@ export type Slot =
   | "left"
   | "main"
   | "main-status"
+  | "main-header"
   | "main-footer"
   | "right"
   | "bottom"

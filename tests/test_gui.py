@@ -9,6 +9,7 @@ import pypsa
 import pytest
 from playwright.sync_api import Page, expect, sync_playwright
 
+from pypsa_gui.core.panels import PANELS
 from pypsa_gui.transport.server import FRONTEND
 
 pytestmark = pytest.mark.e2e
@@ -497,3 +498,92 @@ def test_terminal_runs_in_the_gui(page: Page) -> None:
     expect(page.locator(".xterm-rows")).to_contain_text(re.compile(r"[#$]"))
     page.keyboard.type("echo $((6*7))\n")
     expect(page.locator(".xterm-rows")).to_contain_text("42")
+
+
+def test_the_chat_proposes_changes_and_goes_on(server: Any, page: Page) -> None:
+    server.session.preview = True
+    page.get_by_role("tab", name="Agent").click()
+    field = page.get_by_label("Message to the agent")
+    field.fill("Add wind in Bremen")
+    field.press("Enter")
+    chat = page.get_by_role("log", name="Conversation")
+    expect(chat).to_contain_text("Please apply it.")
+
+    bar = page.get_by_role("region", name="Proposed changes")
+    expect(bar).to_contain_text("+3 added")
+    card = schematic(page).locator(".busbar", has_text="Bremen")
+    expect(card).to_have_attribute("data-proposed", "added")
+    card.click()  # It is not there yet, so it cannot be selected.
+    bar.get_by_role("button", name="Details").click()
+    expect(bar.get_by_role("list")).to_contain_text("p_nom 500")
+    expect(explorer(page).get_by_role("button", name="Bremen")).to_have_count(0)
+    assert server.session.selection == []
+
+    bar.get_by_role("button", name="Apply").click()
+    expect(bar).to_be_hidden()
+    expect(card).not_to_have_attribute("data-proposed", "added")
+    # The agent optimizes, and opens the chart for the new bus.
+    expect(chat.locator("strong", has_text="Dispatch")).to_be_visible()
+    expect(page.get_by_role("tab", name="Dispatch")).to_have_attribute(
+        "aria-selected", "true"
+    )
+    expect(page.get_by_label("Only Bremen")).to_be_checked()
+
+    page.reload()
+    page.get_by_role("tab", name="Agent").click()
+    expect(chat).to_contain_text("Applied. Next: optimize")
+    page.get_by_role("button", name="New conversation").click()
+    expect(chat).to_contain_text("Ask about the network")
+
+
+def test_changes_and_deletions_are_marked(server: Any, page: Page) -> None:
+    server.session.preview = True
+    load = {"type": "Load", "name": "Berlin load"}
+    line = {"type": "Line", "name": "Hamburg-Berlin"}
+    in_thread(use_tool, server, "delete_components", components=[load])
+    change = line | {"values": {"s_nom": 9}}
+    in_thread(use_tool, server, "update_components", components=[change])
+    bar = page.get_by_role("region", name="Proposed changes")
+    bar.get_by_role("button", name="Details").click()
+    expect(bar.get_by_role("listitem").first).to_contain_text("s_nom 1,500 → 9")
+    asset = schematic(page).get_by_role("button", name="Berlin load")
+    expect(asset).to_have_attribute("data-proposed", "removed")
+    # A change of the human goes on below the proposal.
+    page.get_by_role("tab", name="Agent").click()
+    explorer(page).get_by_role("button", name="Add Bus").click()
+    form = page.get_by_role("complementary", name="Inspector")
+    form.get_by_label("name", exact=True).fill("Kiel")
+    form.get_by_role("button", name="Create").click()
+    expect(explorer(page).get_by_role("button", name="Kiel")).to_be_visible()
+    expect(bar).to_contain_text("~1 changed")
+    bar.get_by_role("button", name="Discard").click()
+    expect(bar).to_be_hidden()
+    expect(asset).not_to_have_attribute("data-proposed", "removed")
+
+
+def test_the_agent_opens_panels(server: Any, page: Page) -> None:
+    def is_open(name: str) -> None:
+        tab = page.get_by_role("tab", name=name, exact=True)
+        expect(tab).to_have_attribute("aria-selected", "true")
+
+    in_thread(use_tool, server, "optimize")
+    in_thread(use_tool, server, "get_state", wait=50)
+    titles = {name: name.capitalize() for name in PANELS}
+    # The map is in the view that is open first, next to the schematic.
+    for name in sorted(PANELS, key=lambda name: name != "table"):
+        in_thread(use_tool, server, "open_panel", panel=name)
+        is_open(titles[name])
+    in_thread(use_tool, server, "open_panel", panel="table", type="Load")
+    expect(page.get_by_label("Component type")).to_have_value("Load")
+    in_thread(use_tool, server, "open_panel", panel="dispatch", snapshot=3)
+    expect(page.get_by_label("Snapshot", exact=True)).to_have_value("3")
+
+
+def test_the_chat_helps_to_sign_in(page: Page) -> None:
+    page.get_by_role("tab", name="Agent").click()
+    page.get_by_label("Message to the agent").fill("I did not sign in")
+    page.get_by_role("button", name="Send").click()
+    page.get_by_role("button", name="Open the terminal").click()
+    expect(page.get_by_role("tab", name="Terminal")).to_have_attribute(
+        "aria-selected", "true"
+    )

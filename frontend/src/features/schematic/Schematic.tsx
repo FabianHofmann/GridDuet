@@ -24,21 +24,24 @@ import {
   parallel,
   type Connection,
 } from "../../core/catalogue";
-import { ACCENT, branchColor, css } from "../../core/colors";
+import { ACCENT, KIND_COLORS, branchColor, css } from "../../core/colors";
 import type { Item, Ref } from "../../core/generated";
 import { useFlows } from "../../core/moment";
 import { draftBuses, pick, startDraft } from "../../core/draft";
+import { refKey, useShown, type Kinds } from "../../core/preview";
 import { sameRef, useStore } from "../../core/store";
 import { TypeDot } from "../../ui/TypeDot";
 import { arrange, WIDTH, type Positions } from "./layout";
 import "./schematic.css";
 
-type BusNode = Node<{ bus: Item; assets: Item[] }, "bus">;
+type BusNode = Node<{ bus: Item; assets: Item[]; kinds: Kinds }, "bus">;
 type BranchEdge = Edge<{ item: Item }>;
 interface Network {
   buses: Item[];
   branches: Connection[];
   assets: Map<string, Item[]>;
+  /** What the agent proposes to do with each component. */
+  kinds: Kinds;
 }
 
 /** Below this zoom, text is too small to read and buses are plain blocks. */
@@ -49,7 +52,7 @@ const PORTS = [0, -26, 26, -52, 52, -78, 78];
 const shown = (assets: Item[]) => grouped(assets, MOST_ASSETS);
 const height = (assets: Item[] = []) => 34 + shown(assets).length * 26;
 
-function BusCard({ data: { bus, assets } }: NodeProps<BusNode>) {
+function BusCard({ data: { bus, assets, kinds } }: NodeProps<BusNode>) {
   const far = useViewportStore((s) => s.transform[2] < FAR);
   // A plain text, so that only the cards with a change are drawn again.
   const chosen = useStore((s) =>
@@ -61,10 +64,15 @@ function BusCard({ data: { bus, assets } }: NodeProps<BusNode>) {
   const isDrafted = useStore((s) => draftBuses(s.draft).includes(bus.name));
   const selected = (items: Ref[]) =>
     items.some((item) => chosen.includes(`${item.type}/${item.name}`));
+  /** The kind that all of these share. */
+  const proposed = (items: Ref[]) => {
+    const found = new Set(items.map((item) => kinds.get(refKey(item))));
+    return found.size === 1 ? [...found][0] : "changed";
+  };
   const size = { width: WIDTH, height: height(assets) };
 
   return (
-    <div className="bus-card" style={size} data-selected={far && (chosen[0] !== "" || isDrafted)}>
+    <div className="bus-card" style={size} data-proposed={proposed([bus])} data-selected={far && (chosen[0] !== "" || isDrafted)}>
       {PORTS.map((shift, port) => (
         <Handle
           key={shift}
@@ -78,7 +86,7 @@ function BusCard({ data: { bus, assets } }: NodeProps<BusNode>) {
         <div className="far-name">{bus.name}</div>
       ) : (
         <>
-          <div className="busbar" data-selected={selected([bus]) || isDrafted}>
+          <div className="busbar" data-selected={selected([bus]) || isDrafted} data-proposed={proposed([bus])}>
             {bus.name}
           </div>
           {shown(assets).map(({ type, items }) => (
@@ -86,6 +94,7 @@ function BusCard({ data: { bus, assets } }: NodeProps<BusNode>) {
               key={type + items[0]!.name}
               className="asset nodrag"
               data-selected={selected(items)}
+              data-proposed={proposed(items)}
               onClick={(e) => {
                 e.stopPropagation();
                 pick(items, e.ctrlKey || e.metaKey, bus);
@@ -115,7 +124,7 @@ function BusCard({ data: { bus, assets } }: NodeProps<BusNode>) {
 const nodeTypes = { bus: BusCard };
 
 function toNodes(
-  { buses, assets }: Network,
+  { buses, assets, kinds }: Network,
   positions: Positions,
   placed: Positions = {},
 ): BusNode[] {
@@ -128,7 +137,7 @@ function toNodes(
         id: bus.name,
         type: "bus",
         position: placed[bus.name] ?? positions[bus.name]!,
-        data: { bus, assets: own },
+        data: { bus, assets: own, kinds },
         // With these, buses and branches can be drawn before the page has measured them.
         width: WIDTH,
         height: bottom,
@@ -151,7 +160,7 @@ function toNodes(
 }
 
 export default function Schematic() {
-  const items = useStore((s) => s.items);
+  const { items, kinds } = useShown();
   const itemsOf = useStore((s) => s.itemsOf);
   const [layout, setLayout] = useState<{ of: number | null; positions: Positions }>();
 
@@ -163,8 +172,9 @@ export default function Schematic() {
         items.filter((i) => isAttached(i.type)),
         (item) => String(item.values.bus),
       ),
+      kinds,
     }),
-    [items],
+    [items, kinds],
   );
 
   const { buses, branches, assets } = network;
@@ -218,7 +228,8 @@ function Canvas({ network, positions }: { network: Network; positions: Positions
       const { id, item, from, to } = branch;
       const port = siblings(branch).indexOf(branch) % PORTS.length;
       const flow = flows.get(item.name);
-      const color = css(branchColor(item.type, flow?.loading));
+      const kind = network.kinds.get(refKey(item));
+      const color = css(kind ? KIND_COLORS[kind] : branchColor(item.type, flow?.loading));
       const selected = chosen.has(`${item.type}/${item.name}`);
       // Branches leave a bus at the bottom, so the upper bus comes first.
       const upwards = (positions[from]?.y ?? 0) > (positions[to]?.y ?? 0);
@@ -237,11 +248,12 @@ function Canvas({ network, positions }: { network: Network; positions: Positions
         sourceHandle: `out${port}`,
         targetHandle: `in${port}`,
         data: { item },
-        ariaLabel: `${item.type} ${item.name}`,
+        ariaLabel: `${item.type} ${item.name}${kind ? `, ${kind} by the agent` : ""}`,
         interactionWidth: 16 / scale,
         ...arrow,
         style: {
           stroke: color,
+          strokeDasharray: kind && kind !== "changed" ? `${7 / scale} ${5 / scale}` : undefined,
           filter: selected && !far ? `drop-shadow(0 0 3px ${css(ACCENT)})` : undefined,
           strokeWidth: (selected ? 5 : far ? 1.5 : 3) / scale,
           ...(selected && far ? { stroke: css(ACCENT) } : {}),

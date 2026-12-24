@@ -11,6 +11,7 @@ import {
 import { flushSync } from "react-dom";
 import { CATALOGUE, isBusAttribute, TYPES } from "../../core/catalogue";
 import type { Attribute, ComponentType, Item } from "../../core/generated";
+import { useRequest } from "../../core/opened";
 import { act, loadSchema, select, useStore } from "../../core/store";
 import { BulkBar } from "./BulkBar";
 import { compare, parseBlock, toValue, valueOf } from "./cells";
@@ -40,6 +41,9 @@ export default function TableView() {
     // But not while the user types in a cell.
     if (chosenType && !document.activeElement?.closest(".grid-box")) setType(chosenType);
   }, [chosenType]);
+  useRequest("table", (request) => {
+    if (request.type) setType(request.type);
+  });
 
   return (
     <section className="view table-view" aria-label="Table">

@@ -1,0 +1,204 @@
+import { ArrowUp, Check, LoaderCircle, SquarePen, Square, X } from "lucide-react";
+import { memo, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import Markdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+import type { Entry } from "../../core/generated";
+import { openPanel } from "../../core/opened";
+import { act, useStore } from "../../core/store";
+import { inBlocks } from "./conversation";
+import { useConversation } from "./useConversation";
+import "./chat.css";
+
+/** Closer to the end than this, new text scrolls into view. */
+const NEAR = 60;
+
+function ideas(hasResults: boolean, selected: string | undefined): string[] {
+  return [
+    selected ? `What does ${selected} do in this network?` : "Give me an overview of this network",
+    hasResults ? "When is the price highest, and why?" : "Optimize it and sum up the results",
+    "Add a 500 MW wind farm where it helps most",
+  ];
+}
+
+export default function ChatPanel({ visible }: { visible: boolean }) {
+  const { conversation, tell } = useConversation();
+  const [text, setText] = useState("");
+  const session = useStore((s) => s.session!);
+  const list = useRef<HTMLDivElement>(null);
+  const field = useRef<HTMLTextAreaElement>(null);
+  const isAtEnd = useRef(true);
+  const entries = conversation?.entries ?? [];
+  const working = conversation?.working ?? false;
+
+  useLayoutEffect(() => {
+    if (isAtEnd.current && list.current) list.current.scrollTop = list.current.scrollHeight;
+  }, [conversation, visible]);
+  // The field grows with its text.
+  useLayoutEffect(() => {
+    if (!field.current) return;
+    field.current.style.height = "auto";
+    field.current.style.height = `${field.current.scrollHeight + 2}px`;
+  }, [text, visible]);
+
+  const send = (message: string) => {
+    if (!message.trim() || working || !conversation?.connected) return;
+    isAtEnd.current = true;
+    tell({ send: message });
+    setText("");
+  };
+  const onKeyDown = (event: KeyboardEvent) => {
+    // With some keyboards, Enter first ends the word that is being composed.
+    if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+    event.preventDefault();
+    send(text);
+  };
+
+  const { selection } = session;
+  const selected = selection.length === 1 ? `${selection[0]!.type} ${selection[0]!.name}` : undefined;
+  const isWaiting = working && entries.at(-1)?.status !== "running";
+  return (
+    <div className="chat">
+      <div
+        className="messages"
+        role="log"
+        aria-label="Conversation"
+        tabIndex={0}
+        ref={list}
+        onScroll={({ currentTarget: { scrollHeight, scrollTop, clientHeight } }) => {
+          isAtEnd.current = scrollHeight - scrollTop - clientHeight < NEAR;
+        }}
+      >
+        {conversation && entries.length === 0 && (
+          <div className="welcome">
+            <p>Ask about the network, or say what to change.</p>
+            {ideas(session.results !== null, selected).map((idea) => (
+              <button key={idea} onClick={() => send(idea)}>
+                {idea}
+              </button>
+            ))}
+          </div>
+        )}
+        {inBlocks(entries).map((block) =>
+          block[0]!.kind === "step" ? (
+            <Steps key={block[0]!.id} steps={block} />
+          ) : (
+            <Message key={block[0]!.id} entry={block[0]!} />
+          ),
+        )}
+        {isWaiting && (
+          <p className="waiting muted" role="status">
+            <LoaderCircle className="spin" /> {conversation?.status ?? "Thinking …"}
+          </p>
+        )}
+      </div>
+      <form
+        className="write"
+        onSubmit={(event) => {
+          event.preventDefault();
+          send(text);
+        }}
+      >
+        <textarea
+          ref={field}
+          rows={1}
+          aria-label="Message to the agent"
+          placeholder={selected ? `Ask about ${selected}` : "Ask or tell the agent"}
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+          onKeyDown={onKeyDown}
+        />
+        {working ? (
+          <button type="button" className="icon" aria-label="Stop" title="Stop" onClick={() => tell({ stop: true })}>
+            <Square />
+          </button>
+        ) : (
+          <button
+            className="primary icon"
+            aria-label="Send"
+            title="Send (Enter)"
+            disabled={!text.trim() || !conversation?.connected}
+          >
+            <ArrowUp />
+          </button>
+        )}
+      </form>
+      <div className="chat-options">
+        <label title="Changes of the agent wait until you apply them. Without this, they happen at once, and you can undo them.">
+          <input
+            type="checkbox"
+            checked={session.preview}
+            onChange={(event) => act("set_preview", { on: event.target.checked })}
+          />{" "}
+          Preview changes first
+        </label>
+        <button
+          className="quiet icon"
+          aria-label="New conversation"
+          title="New conversation"
+          disabled={entries.length === 0}
+          onClick={() => tell({ restart: true })}
+        >
+          <SquarePen />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+const Message = memo(function Message({ entry }: { entry: Entry }) {
+  if (entry.kind === "agent")
+    return (
+      <div className="answer">
+        <Markdown
+          remarkPlugins={[remarkGfm]}
+          disallowedElements={["img"]}
+          components={{
+            a: ({ href, children }) => (
+              <a href={href} target="_blank" rel="noreferrer">
+                {children}
+              </a>
+            ),
+          }}
+        >
+          {entry.text}
+        </Markdown>
+      </div>
+    );
+  return (
+    <div className={entry.kind} role={entry.kind === "error" ? "alert" : undefined}>
+      {entry.text}
+      {entry.needs_sign_in && (
+        <>
+          <p>Open the terminal. Claude Code starts there and asks you to sign in.</p>
+          <button onClick={() => openPanel("terminal")}>Open the terminal</button>
+        </>
+      )}
+    </div>
+  );
+});
+
+const ICONS = {
+  running: <LoaderCircle className="spin" />,
+  done: <Check />,
+  failed: <X />,
+};
+
+function Steps({ steps }: { steps: Entry[] }) {
+  const last = steps.at(-1)!;
+  const line = (step: Entry) => (
+    <span className="step" data-status={step.status}>
+      {ICONS[step.status ?? "done"]} {step.text}
+    </span>
+  );
+  if (steps.length === 1) return <div className="steps">{line(last)}</div>;
+  return (
+    <details className="steps">
+      <summary>
+        {last.status === "running" ? line(last) : <span>{steps.length} steps</span>}
+      </summary>
+      {steps.map((step) => (
+        <div key={step.id}>{line(step)}</div>
+      ))}
+    </details>
+  );
+}

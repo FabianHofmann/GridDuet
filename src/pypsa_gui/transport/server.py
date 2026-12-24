@@ -15,6 +15,7 @@ from starlette.websockets import WebSocketDisconnect
 from pypsa_gui.core import registry
 from pypsa_gui.core.grid import ActionError, Json
 from pypsa_gui.core.session import Session
+from pypsa_gui.transport.chat import Chat, serve_chat
 from pypsa_gui.transport.mcp import build_mcp
 from pypsa_gui.transport.security import WEBSOCKET_PROTOCOL, Access, Guard
 from pypsa_gui.transport.terminal import serve_terminal
@@ -28,13 +29,25 @@ class Decision(BaseModel):
 
 
 def build_app(
-    session: Session, access: Access, terminal_command: Sequence[str]
+    session: Session,
+    access: Access,
+    terminal_command: Sequence[str],
+    chat_command: Sequence[str],
 ) -> FastAPI:
+    chat = Chat(session, chat_command)
     mcp_app = build_mcp(session).http_app(path="/", stateless_http=True)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        loop = asyncio.get_running_loop()
+
+        def follow() -> None:
+            loop.call_soon_threadsafe(chat.follow_session)
+
+        session.listeners.append(follow)
         yield
+        session.listeners.remove(follow)
+        await chat.close()
         with session.lock:
             session.stop_run()
 
@@ -70,6 +83,11 @@ def build_app(
     async def terminal(websocket: WebSocket) -> None:
         await websocket.accept(WEBSOCKET_PROTOCOL)
         await serve_terminal(websocket, terminal_command, session.workspace)
+
+    @app.websocket("/ws/chat")
+    async def talk(websocket: WebSocket) -> None:
+        await websocket.accept(WEBSOCKET_PROTOCOL)
+        await serve_chat(websocket, chat)
 
     app.mount("/mcp", mcp_app)
     if FRONTEND.is_dir():

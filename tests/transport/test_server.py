@@ -23,7 +23,9 @@ def test_http_and_mcp_offer_the_same_actions(server: Any) -> None:
             return await agent.list_tools()
 
     tools = asyncio.run(list_tools())
-    assert {t.name for t in tools} == set(ACTIONS)
+    assert {t.name for t in tools} == {
+        a.name for a in ACTIONS.values() if not a.human_only
+    }
     for tool in tools:
         schema = ACTIONS[tool.name].parameters.model_json_schema()
         assert tool.input_schema["properties"].keys() == schema["properties"].keys()

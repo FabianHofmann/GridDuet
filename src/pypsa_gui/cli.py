@@ -5,7 +5,6 @@ import contextlib
 import json
 import os
 import shlex
-import shutil
 import signal
 import socket
 import sys
@@ -19,8 +18,10 @@ import uvicorn
 from pypsa_gui.core.registry import call
 from pypsa_gui.core.session import Session
 from pypsa_gui.features import load_features
+from pypsa_gui.transport.chat import chat_command
 from pypsa_gui.transport.security import Access
 from pypsa_gui.transport.server import FRONTEND, build_app
+from pypsa_gui.transport.shell import runnable
 
 HOST = "127.0.0.1"
 
@@ -44,6 +45,13 @@ def parse_arguments() -> argparse.Namespace:
         help="command for the terminal; {mcp} is the path of the MCP configuration "
         "(default: claude --mcp-config {mcp} --allowedTools mcp__pypsa)",
         default="claude --mcp-config {mcp} --allowedTools mcp__pypsa",
+    )
+    parser.add_argument(
+        "--claude",
+        metavar="COMMAND",
+        help="Claude Code for the chat, for example 'claude --model sonnet' "
+        "(default: claude)",
+        default="claude",
     )
     parser.add_argument(
         "--dev-origin",
@@ -76,10 +84,9 @@ def listen(port: int) -> socket.socket:
 
 
 def terminal_command(template: str, config: Path) -> list[str]:
-    command = [part.replace("{mcp}", str(config)) for part in shlex.split(template)]
-    if shutil.which(command[0]) or "SHELL" not in os.environ:
-        return command
-    return [os.environ["SHELL"], "-l", "-i", "-c", f"exec {shlex.join(command)}"]
+    return runnable(
+        [part.replace("{mcp}", str(config)) for part in shlex.split(template)]
+    )
 
 
 def stop_with_stdin(server: uvicorn.Server) -> None:
@@ -98,7 +105,7 @@ def main() -> None:
     if not args.workspace.is_dir():
         raise SystemExit(f"The workspace '{args.workspace}' is not a folder.")
     load_features()
-    session = Session(args.workspace)
+    session = Session(args.workspace, preview=True)
     if args.file:
         call(session, "load_network", {"path": args.file}, "human")
     listener = listen(args.port)
@@ -109,7 +116,12 @@ def main() -> None:
         config = Path(folder) / "mcp.json"
         config.touch(mode=0o600)
         config.write_text(mcp_config(access))
-        app = build_app(session, access, terminal_command(args.terminal, config))
+        app = build_app(
+            session,
+            access,
+            terminal_command(args.terminal, config),
+            chat_command(shlex.split(args.claude), str(config)),
+        )
         server = uvicorn.Server(
             uvicorn.Config(app, log_level="warning", timeout_graceful_shutdown=3)
         )

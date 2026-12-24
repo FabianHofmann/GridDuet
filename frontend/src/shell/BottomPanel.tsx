@@ -1,5 +1,6 @@
 import { ChevronsDown, ChevronsUp } from "lucide-react";
 import { useState } from "react";
+import { useOpenRequest } from "../core/opened";
 import { panelsIn } from "./features";
 import { Show, Slot } from "./Slot";
 
@@ -10,6 +11,12 @@ export function BottomPanel() {
   const [used, setUsed] = useState<string[]>([]);
   const [tall, setTall] = useState(false);
 
+  const show = (id: string) => {
+    setOpen(id);
+    setUsed((old) => (old.includes(id) ? old : [...old, id]));
+  };
+  useOpenRequest((id) => PANELS.some((panel) => panel.id === id), show);
+
   return (
     <footer className={tall ? "tall" : ""}>
       <div className="tabs" role="tablist" aria-label="Panel">
@@ -18,10 +25,7 @@ export function BottomPanel() {
             key={id}
             role="tab"
             aria-selected={id === open}
-            onClick={() => {
-              setOpen(id);
-              if (!used.includes(id)) setUsed([...used, id]);
-            }}
+            onClick={() => show(id)}
           >
             {title}
           </button>
