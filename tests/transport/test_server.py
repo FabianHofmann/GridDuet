@@ -1,5 +1,6 @@
 import asyncio
 import json
+import re
 import time
 from typing import Any
 
@@ -133,7 +134,7 @@ def test_terminal_is_a_real_tty_without_the_human_token(server: Any) -> None:
         terminal.send(json.dumps({"resize": [33, 101]}))
         terminal.send(json.dumps({"input": "tty; stty size; env; echo do''ne\n"}))
         output = read_until(terminal, "done")
-        assert "/dev/pts/" in output
+        assert re.search("/dev/(pts/|ttys)[0-9]", output)
         assert "33 101" in output
         assert server.access.human_token not in output
         terminal.send(json.dumps({"input": "exit\n"}))

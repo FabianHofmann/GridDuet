@@ -55,7 +55,8 @@ impl Backend {
 
         let mut command = Command::new(python(app)?);
         command
-            .args(["-I", "-m", "pypsa_gui.cli"])
+            // Without -B, Python writes into the app, which breaks its signature.
+            .args(["-I", "-B", "-m", "pypsa_gui.cli"])
             .args([
                 "--no-browser",
                 "--stop-with-stdin",

@@ -94,7 +94,14 @@ class RunProcess:
         (self.folder / PLAN).write_text(json.dumps(steps))
         with (self.folder / "output.txt").open("w") as output:
             self._process = subprocess.Popen(
-                [sys.executable, "-I", "-m", "pypsa_gui.worker", str(self.folder)],
+                [
+                    sys.executable,
+                    "-I",
+                    "-B",
+                    "-m",
+                    "pypsa_gui.worker",
+                    str(self.folder),
+                ],
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=output,

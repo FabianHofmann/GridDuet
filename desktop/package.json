@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "scripts": {
     "dev": "tauri dev",
-    "build": "uv run --no-sync python build_runtime.py && tauri build --config src-tauri/tauri.bundle.conf.json"
+    "build": "uv run --no-sync python build_runtime.py && tauri build --config src-tauri/tauri.bundle.conf.json && uv run --no-sync python pack.py"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.13.1"

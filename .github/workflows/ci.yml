@@ -46,3 +46,5 @@ jobs:
       - run: npm --prefix frontend test
       - run: uv run playwright install --with-deps chromium
       - run: uv run pytest
+      # The desktop app ships fewer packages and files. This finds out if one is needed.
+      - run: uv run python desktop/build_runtime.py
