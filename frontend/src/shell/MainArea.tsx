@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useOpenRequest } from "../core/opened";
 import type { Panel } from "../core/panels";
 import { panelsIn } from "./features";
 import { Show, Slot } from "./Slot";
@@ -15,6 +16,11 @@ const VIEWS = views();
 
 export function MainArea() {
   const [open, setOpen] = useState(VIEWS.find((v) => v.panels.length > 1) ?? VIEWS[0]);
+  useOpenRequest(
+    // A view that shows the panel already can stay.
+    (id) => !open?.panels.some((panel) => panel.id === id),
+    (id) => setOpen((old) => VIEWS.find(({ panels }) => panels[0]?.id === id) ?? old),
+  );
   return (
     <main>
       <div className="tabs" role="tablist" aria-label="View">
@@ -30,6 +36,7 @@ export function MainArea() {
         ))}
         <Slot name="main-status" />
       </div>
+      <Slot name="main-header" />
       <div className="views">
         {open?.panels.map((panel) => <Show key={panel.id} panel={panel} />)}
       </div>

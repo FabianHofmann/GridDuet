@@ -1,0 +1,20 @@
+.proposal { border-top: 1px solid var(--line); background: var(--accent-soft); padding: 9px 12px 9px 14px; }
+.proposal-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.proposal-head > svg { width: 18px; height: 18px; flex: none; color: var(--accent); }
+.proposal-title { flex: 1 1 220px; min-width: 0; line-height: 1.35; }
+.proposal-title strong { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.counts { display: flex; flex-wrap: wrap; column-gap: 12px; font-size: 13px; }
+.proposal [data-kind="added"] { color: var(--added); }
+.proposal [data-kind="changed"] { color: var(--changed); }
+.proposal [data-kind="removed"] { color: var(--danger); }
+.proposal .warning { margin: 6px 0 0; }
+.changes { list-style: none; margin: 8px 0 0; padding: 6px 12px; max-height: 210px; overflow: auto; background: var(--surface); border-radius: var(--radius-small); scrollbar-width: thin; }
+.changes li { display: grid; grid-template-columns: 12px 16px minmax(90px, 180px) minmax(0, 1fr); gap: 8px; align-items: baseline; padding: 4px 0; }
+.changes li + li { border-top: 1px solid var(--soft); }
+.changes li.muted { display: block; }
+.changes .sign { font-weight: 700; text-align: center; }
+.changes .dot { align-self: center; width: 16px; height: 16px; font-size: 10px; font-weight: 700; color: #fff; }
+.changes button { justify-content: flex-start; font-weight: 600; overflow-wrap: anywhere; }
+.changes button:disabled { opacity: 1; }
+.changes .values { display: flex; flex-wrap: wrap; column-gap: 14px; font-size: 13px; color: var(--muted); }
+.changes .values b { font-weight: 600; color: var(--ink); }

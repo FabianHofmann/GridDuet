@@ -1,0 +1,34 @@
+import { useState } from "react";
+import { useOpenRequest } from "../core/opened";
+import { panelsIn } from "./features";
+import { Show } from "./Slot";
+
+const PANELS = panelsIn("right");
+
+/** Panels beside the network, one at a time. Each stays alive once it was open. */
+export function RightArea() {
+  const [open, setOpen] = useState(PANELS[0]?.id);
+  const [used, setUsed] = useState(PANELS.slice(0, 1).map(({ id }) => id));
+  const show = (id: string) => {
+    setOpen(id);
+    setUsed((old) => (old.includes(id) ? old : [...old, id]));
+  };
+  useOpenRequest((id) => PANELS.some((panel) => panel.id === id), show);
+
+  return (
+    <section className="right">
+      <div className="tabs" role="tablist" aria-label="Beside the network">
+        {PANELS.map(({ id, title }) => (
+          <button key={id} role="tab" aria-selected={id === open} onClick={() => show(id)}>
+            {title}
+          </button>
+        ))}
+      </div>
+      {PANELS.filter(({ id }) => used.includes(id)).map((panel) => (
+        <div key={panel.id} className="beside" hidden={panel.id !== open}>
+          <Show panel={panel} visible={panel.id === open} />
+        </div>
+      ))}
+    </section>
+  );
+}

@@ -1,0 +1,213 @@
+from typing import Any
+
+import pytest
+
+from pypsa_gui.core.grid import ActionError
+from pypsa_gui.core.session import Session
+
+BREMEN = {"type": "Bus", "name": "Bremen", "values": {"x": 8.8, "y": 53.08}}
+WIND = {"type": "Generator", "name": "Wind", "values": {"bus": "Bremen", "p_nom": 500}}
+
+
+@pytest.fixture
+def agent(call: Any, session: Session) -> Any:
+    session.preview = True
+
+    def act(action: str, **arguments: Any) -> Any:
+        return call(action, actor="agent", **arguments)
+
+    return act
+
+
+def edit(name: str, **values: Any) -> dict[str, Any]:
+    return {"components": [{"type": "Generator", "name": name, "values": values}]}
+
+
+def test_changes_wait_until_they_are_applied(
+    agent: Any, call: Any, session: Session
+) -> None:
+    before = session.state_id
+    agent("create_components", components=[BREMEN])
+    agent("create_components", components=[WIND])
+    agent("change_many", type="Load", attribute="p_set", change="multiply", value=2)
+    agent("delete_components", components=[{"type": "Bus", "name": "Munich"}])
+    assert "Bremen" in {i["name"] for i in agent("get_components", type="Bus")["items"]}
+    assert "Bremen" not in call.names("Bus")
+    assert session.state_id == before
+    assert session.pending == {}
+
+    info = agent("propose_changes", title="Move Munich to Bremen", then="optimize")
+    assert info["counts"]["added"] == 2
+    preview = call("get_proposal")
+    kinds = {(c["type"], c["name"]): c["kind"] for c in preview["changes"]}
+    assert kinds["Bus", "Bremen"] == "added"
+    assert kinds["Load", "Berlin load"] == "changed"
+    assert kinds["Generator", "Munich gas"] == "removed"
+    items = {item["name"]: item for item in preview["items"]}
+    assert items["Wind"]["values"]["p_nom"] == 500
+    assert "Munich" not in items
+
+    call("apply_proposal", version=preview["version"])
+    assert "Bremen" in call.names("Bus")
+    assert "Munich" not in call.names("Bus")
+    assert session.proposal is None
+    call("undo")
+    assert "Munich" in call.names("Bus")
+    assert session.state_id == before
+    call("redo")
+    assert "Munich" not in call.names("Bus")
+
+
+def test_values_are_compared(agent: Any, call: Any, session: Session) -> None:
+    hours = len(session.network.snapshots)
+    agent(
+        "update_components", **edit("Berlin lignite", p_nom=1, p_max_pu=[0.5] * hours)
+    )
+    agent("update_components", **edit("Hamburg wind", p_max_pu=1))
+    agent("update_components", **edit("Munich solar", p_nom=4500))  # As it is.
+    changes = {c["name"]: c["values"] for c in call("get_proposal")["changes"]}
+    assert set(changes) == {"Berlin lignite", "Hamburg wind"}
+    lignite = {v["attribute"]: v for v in changes["Berlin lignite"]}
+    assert (lignite["p_nom"]["before"], lignite["p_nom"]["after"]) == (2500, 1)
+    assert not lignite["p_max_pu"]["series_before"]
+    assert lignite["p_max_pu"]["series_after"]
+    assert lignite["p_max_pu"]["after"] == 0.5
+    [wind] = changes["Hamburg wind"]
+    assert wind["series_before"]
+    assert not wind["series_after"]
+
+
+def test_the_proposal_follows_changes_of_the_human(
+    agent: Any, call: Any, session: Session
+) -> None:
+    agent("update_components", **edit("Berlin lignite", p_nom=1))
+    agent("update_components", **edit("Munich gas", p_nom=2))
+    seen = call("get_proposal")["version"]
+    call("update_components", **edit("Cologne lignite", p_nom=3))
+    call.confirm(
+        call("delete_components", components=[{"type": "Bus", "name": "Munich"}])
+    )
+    with pytest.raises(ActionError, match="Look at it again"):
+        call("apply_proposal", version=seen)
+    info = session.summary(0)["proposal"]
+    assert info is not None
+    assert len(info["steps"]) == 1
+    assert "Munich gas" in info["dropped"][0]
+    assert info["counts"] == {"added": 0, "changed": 1, "removed": 0}
+    call("apply_proposal", version=info["version"])
+    p_nom = session.network.generators.p_nom
+    assert (p_nom["Berlin lignite"], p_nom["Cologne lignite"]) == (1, 3)
+
+
+def test_the_agent_undoes_its_own_steps(
+    agent: Any, call: Any, session: Session
+) -> None:
+    call("update_components", **edit("Berlin lignite", p_nom=7))
+    agent("create_components", components=[BREMEN])
+    agent("create_components", components=[WIND])
+    agent("undo")
+    assert [c["name"] for c in call("get_proposal")["changes"]] == ["Bremen"]
+    agent("undo")
+    assert session.proposal is None
+    assert session.network.generators.p_nom["Berlin lignite"] == 7
+    # A change of the human is not the agent's to take back.
+    assert agent("undo")["status"] == "waiting_for_confirmation"
+    assert session.network.generators.p_nom["Berlin lignite"] == 7
+
+
+def test_nothing_else_happens_while_changes_wait(
+    agent: Any, call: Any, session: Session
+) -> None:
+    agent("create_components", components=[BREMEN])
+    for action, arguments in {
+        "optimize": {},
+        "save_network": {"path": "x.nc"},
+        "new_network": {},
+        "redo": {},
+    }.items():
+        with pytest.raises(ActionError, match="propose_changes"):
+            agent(action, **arguments)
+    with pytest.raises(ActionError, match="Unknown action"):
+        agent("apply_proposal", version=1)
+    call("save_network", path="x.nc")
+    assert (
+        "Bremen"
+        in agent("get_components", type="Bus", names=["Bremen"])["items"][0]["name"]
+    )
+    call("new_network")
+    assert session.proposal is None
+
+
+def test_a_failed_change_leaves_no_proposal(agent: Any, session: Session) -> None:
+    with pytest.raises(ActionError, match="does not exist"):
+        agent("create_components", components=[WIND])
+    assert session.proposal is None
+    agent("create_components", components=[BREMEN])
+    version = session.proposal and session.proposal.state_id
+    with pytest.raises(ActionError, match="already exists"):
+        agent("create_components", components=[BREMEN])
+    assert session.proposal and session.proposal.state_id == version
+
+
+def test_the_selection_of_the_human_stays(
+    agent: Any, call: Any, session: Session
+) -> None:
+    ref = {"type": "Generator", "name": "Munich gas"}
+    call("select", components=[ref])
+    agent("update_components", components=[ref | {"new_name": "Gas"}])
+    agent("delete_components", components=[{"type": "Bus", "name": "Munich"}])
+    assert session.selection == [ref]
+
+
+def test_discard_and_direct_changes(agent: Any, call: Any, session: Session) -> None:
+    agent("create_components", components=[BREMEN])
+    call("discard_proposal")
+    assert "Bremen" not in call.names("Bus")
+    call("set_preview", on=False)
+    agent("create_components", components=[BREMEN])
+    assert "Bremen" in call.names("Bus")
+    with pytest.raises(ActionError, match="applied already"):
+        agent("propose_changes", title="Late")
+    gone = agent("delete_components", components=[{"type": "Bus", "name": "Bremen"}])
+    assert gone["status"] == "waiting_for_confirmation"
+
+
+def test_an_approved_undo_is_the_one_that_was_asked_for(
+    agent: Any, call: Any, session: Session
+) -> None:
+    call("update_components", **edit("Berlin lignite", p_nom=7))
+    request = agent("undo")
+    agent("create_components", components=[BREMEN])
+    call.confirm(request)
+    assert session.network.generators.p_nom["Berlin lignite"] == 2500
+    assert [c["name"] for c in call("get_proposal")["changes"]] == ["Bremen"]
+
+
+def test_the_agent_cannot_replace_the_network_alone(agent: Any) -> None:
+    assert agent("new_network")["status"] == "waiting_for_confirmation"
+
+
+def test_a_step_returns_when_it_fits_again(
+    agent: Any, call: Any, session: Session
+) -> None:
+    agent("update_components", **edit("Munich gas", p_nom=2))
+    agent("update_components", **edit("Berlin lignite", p_nom=1))
+    call.confirm(
+        call("delete_components", components=[{"type": "Bus", "name": "Munich"}])
+    )
+    assert session.proposal and len(session.proposal.dropped) == 1
+    call("undo")
+    assert session.proposal.dropped == []
+    names = {c["name"] for c in call("get_proposal")["changes"]}
+    assert names == {"Munich gas", "Berlin lignite"}
+
+
+def test_the_agent_learns_that_its_changes_were_applied(
+    agent: Any, call: Any, session: Session
+) -> None:
+    agent("create_components", components=[BREMEN])
+    info = session.summary(0)["proposal"]
+    assert info and not info["is_complete"]
+    call("apply_proposal", version=info["version"])
+    with pytest.raises(ActionError, match="applied your last changes already"):
+        agent("propose_changes", title="Add Bremen")

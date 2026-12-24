@@ -1,5 +1,6 @@
 import json
 import socket
+import sys
 import threading
 import time
 from collections.abc import Iterator
@@ -13,15 +14,18 @@ from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
 from websockets.sync.client import connect
 
+from pypsa_gui.cli import mcp_config
 from pypsa_gui.core import registry
 from pypsa_gui.core.catalogue import CATALOGUE
 from pypsa_gui.core.runs import Actor
 from pypsa_gui.core.session import Session
 from pypsa_gui.features import load_features
+from pypsa_gui.transport.chat import chat_command
 from pypsa_gui.transport.security import Access
 from pypsa_gui.transport.server import build_app
 
 load_features()
+FAKE_CLAUDE = Path(__file__).with_name("fake_claude.py")
 
 
 class Caller:
@@ -53,7 +57,9 @@ class Caller:
 
 @pytest.fixture
 def session(tmp_path: Path) -> Session:
-    return Session(tmp_path)
+    folder = tmp_path / "workspace"
+    folder.mkdir()
+    return Session(folder)
 
 
 @pytest.fixture
@@ -69,7 +75,10 @@ class Server:
         self.session = session
         self.access = Access(port)
         self.url = f"http://127.0.0.1:{port}"
-        app = build_app(session, self.access, command)
+        self.mcp_file = session.workspace.parent / "mcp.json"
+        self.mcp_file.write_text(mcp_config(self.access))
+        chat = chat_command([sys.executable, str(FAKE_CLAUDE)], str(self.mcp_file))
+        app = build_app(session, self.access, command, chat)
         config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning")
         self.uvicorn = uvicorn.Server(config)
         self.thread = threading.Thread(target=self.uvicorn.run, daemon=True)

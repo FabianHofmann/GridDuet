@@ -23,7 +23,7 @@ def list_solvers(s: Session) -> list[str]:
     return list(linopy.available_solvers)
 
 
-@action(summary=lambda s, **_: "Start the optimization")
+@action(summary=lambda s, **_: "Start the optimization", works_on_draft=False)
 def optimize(
     s: Session,
     solver: Annotated[str, Field(description="See list_solvers")] = "highs",
@@ -42,7 +42,7 @@ def optimize(
 ) -> Run:
     """Start the cost optimization and return at once.
 
-    Poll get_state until `optimization.status` is no longer 'running', then call
+    Call get_state with `wait` until `optimization.status` is no longer 'running', then
     get_statistics. See get_solver_log if it takes long or fails.
     """
     if solver not in linopy.available_solvers:
