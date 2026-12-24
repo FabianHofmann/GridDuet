@@ -1,3 +1,4 @@
+import { Plus, Search } from "lucide-react";
 import { useState } from "react";
 import { sameRef, select, useStore } from "../../core/store";
 import { TYPES } from "../../core/catalogue";
@@ -13,18 +14,23 @@ export function Explorer() {
 
   return (
     <nav aria-label="Components">
-      <input
-        type="search"
-        placeholder="Find a component"
-        aria-label="Find a component"
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-      />
+      <div className="search">
+        <Search />
+        <input
+          type="search"
+          placeholder="Find a component"
+          aria-label="Find a component"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+      </div>
       {TYPES.map((type) => (
         <details key={type} open>
           <summary>
             <TypeDot type={type} /> {type} <small>{network.counts[type]}</small>
             <button
+              className="quiet icon"
+              title={`Add ${type}`}
               aria-label={`Add ${type}`}
               aria-pressed={draft === type}
               onClick={(e) => {
@@ -32,7 +38,7 @@ export function Explorer() {
                 useStore.setState({ draft: type });
               }}
             >
-              +
+              <Plus />
             </button>
           </summary>
           {items

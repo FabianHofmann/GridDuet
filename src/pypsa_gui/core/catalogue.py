@@ -25,14 +25,14 @@ CATALOGUE: dict[str, ComponentInfo] = {
     "Bus": ComponentInfo(
         plural="buses",
         symbol="B",
-        color="#1f2937",
+        color="#2c2521",
         main_attributes=("x", "y", "v_nom", "carrier"),
         result_series=("marginal_price",),
     ),
     "Line": ComponentInfo(
         plural="lines",
         symbol="L",
-        color="#64748b",
+        color="#a39689",
         main_attributes=(
             "bus0",
             "bus1",
@@ -48,7 +48,7 @@ CATALOGUE: dict[str, ComponentInfo] = {
     "Generator": ComponentInfo(
         plural="generators",
         symbol="G",
-        color="#257de0",
+        color="#d0801a",
         main_attributes=(
             "bus",
             "carrier",
@@ -63,14 +63,14 @@ CATALOGUE: dict[str, ComponentInfo] = {
     "Load": ComponentInfo(
         plural="loads",
         symbol="L",
-        color="#f47230",
+        color="#84407f",
         main_attributes=("bus", "p_set"),
         result_series=("p",),
     ),
     "Store": ComponentInfo(
         plural="stores",
         symbol="S",
-        color="#00b894",
+        color="#0f9a83",
         main_attributes=(
             "bus",
             "carrier",

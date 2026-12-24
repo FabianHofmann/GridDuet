@@ -134,6 +134,8 @@ export default defineFeature({
 
 In the component, `act("scale_loads", { factor: 1.1 })` calls the action. The slots are listed in `core/panels.ts`. Tests go to `tests/features/<name>/`.
 
+The look is in `shell/theme.css`: colours, corners and shadows. Colours on the map are in `core/colors.ts`, and those of the component types in the catalogue.
+
 ### Add a component type
 
 Add an entry to `core/catalogue.py` and update the TypeScript types. The type then appears in the explorer, the inspector, the schematic and the map, and the agent can edit it. The result tables in `features/results` are still written for each type.

@@ -1,1 +1,4 @@
 .map { position: absolute; inset: 0; }
+/* Warms up the grey background map, but not the network on top of it. */
+.map .maplibregl-canvas { filter: sepia(0.1); }
+.map .maplibregl-ctrl-group { border-radius: var(--radius-small); box-shadow: var(--shadow); }

@@ -12,7 +12,7 @@ export default function TerminalPanel({ visible }: { visible: boolean }) {
 
   useEffect(() => {
     let active = true;
-    const terminal = new Terminal({ fontSize: 13, cursorBlink: true, theme: { background: "#111827" } });
+    const terminal = new Terminal({ fontSize: 13, cursorBlink: true, theme: { background: "#2a2320" } });
     const fit = new FitAddon();
     terminal.loadAddon(fit);
     terminal.open(container.current!);

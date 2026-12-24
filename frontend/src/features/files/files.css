@@ -1,2 +1,2 @@
 .files { list-style: none; padding: 0; max-height: 40vh; overflow: auto; }
-.files button { width: 100%; text-align: left; margin-bottom: 4px; }
+.files button { width: 100%; justify-content: flex-start; margin-bottom: 4px; }

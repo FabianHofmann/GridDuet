@@ -1,3 +1,4 @@
+import { MousePointerClick } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { callAction } from "../../core/api";
 import { act, loadSchema, showError, useStore } from "../../core/store";
@@ -19,10 +20,10 @@ export function Inspector() {
   return (
     <aside aria-label="Inspector">
       {selection.length === 0 ? (
-        <p className="muted">
-          Select a component to edit it. Hold Ctrl or ⌘ to select several. Add one with “+” on
-          the left.
-        </p>
+        <div className="empty muted">
+          <MousePointerClick />
+          <p>Select a component to edit it. Hold Ctrl or ⌘ to select several.</p>
+        </div>
       ) : (
         <>
           <h2>{selection.length} selected</h2>
@@ -90,7 +91,7 @@ function Editor({ type, name }: { type: ComponentType; name?: string }) {
         <label htmlFor={id}>
           {attribute.name}
           {attribute.unit && <small> {attribute.unit}</small>}
-          {attribute.time_series && <small> · list for a time series</small>}
+          {attribute.time_series && <small className="series"> ∿</small>}
         </label>
         {attribute.kind === "boolean" ? (
           <input
@@ -156,6 +157,10 @@ function Editor({ type, name }: { type: ComponentType; name?: string }) {
           <summary>{others.length} more attributes</summary>
           {others.map(field)}
         </details>
+        <p className="hint muted">
+          <span className="series">∿</span> takes one value, or a list with one value per
+          snapshot, such as 1, 2, 3.
+        </p>
         <div className="actions">
           <button className="primary" disabled={!changed}>
             {name === undefined ? "Create" : "Apply"}

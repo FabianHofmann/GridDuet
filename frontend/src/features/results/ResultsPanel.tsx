@@ -99,7 +99,9 @@ export default function ResultsPanel() {
     <div className="panel results">
       <div>
         <p>
-          Objective <strong>{format(results.objective)}</strong>
+          <span className="muted">Objective</span>
+          <br />
+          <span className="objective">{format(results.objective)}</span>
           {results.outdated && (
             <span className="warning"> ⚠ Outdated: the network changed since.</span>
           )}

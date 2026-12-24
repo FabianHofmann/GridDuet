@@ -1,2 +1,6 @@
 .run { margin-left: 10px; color: var(--muted); }
-.run.failed { color: #b02a2d; }
+.run::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; background: #0f9a83; vertical-align: 1px; }
+.run.running::before { background: #d0801a; animation: pulse 1.2s ease-in-out infinite alternate; }
+.run.failed { color: var(--danger); }
+.run.failed::before { background: var(--danger); }
+@keyframes pulse { to { opacity: 0.25; } }

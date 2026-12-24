@@ -4,5 +4,5 @@ figcaption { display: flex; justify-content: space-between; gap: 10px; }
 figure svg text { font-size: 11px; fill: var(--muted); }
 figure svg .grid { stroke: var(--line); }
 figure svg .cursor { stroke: var(--muted); }
-figure svg .series { fill: none; stroke: #257de0; stroke-width: 2; stroke-linejoin: round; }
-figure svg circle { fill: #257de0; stroke: #fff; stroke-width: 2; }
+figure svg .series { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+figure svg circle { fill: var(--accent); stroke: #fff; stroke-width: 2; }

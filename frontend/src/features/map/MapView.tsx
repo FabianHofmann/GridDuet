@@ -18,7 +18,7 @@ const BLANK = {
   version: 8 as const,
   sources: {},
   layers: [
-    { id: "background", type: "background" as const, paint: { "background-color": "#f1f4f7" } },
+    { id: "background", type: "background" as const, paint: { "background-color": "#f3f3f3" } },
   ],
 };
 
@@ -101,10 +101,19 @@ export default function MapView() {
     const buses = items.filter((i) => i.type === "Bus");
     const lines = items.filter((i) => isBranch(i.type));
     const at = (bus: unknown) => position.get(String(bus)) ?? ([0, 0] as [number, number]);
-    const updateTriggers = { getColor: [selection, results], getWidth: selection };
+    const updateTriggers = { getColor: results, getWidth: selection };
 
     overlay.current?.setProps({
       layers: [
+        new LineLayer<Item>({
+          id: "selected-lines",
+          data: lines.filter(selected),
+          widthUnits: "pixels",
+          getSourcePosition: (l) => at(l.values.bus0),
+          getTargetPosition: (l) => at(l.values.bus1),
+          getColor: [...ACCENT, 90],
+          getWidth: 14,
+        }),
         new LineLayer<Item>({
           id: "lines",
           data: lines,
@@ -112,7 +121,7 @@ export default function MapView() {
           widthUnits: "pixels",
           getSourcePosition: (l) => at(l.values.bus0),
           getTargetPosition: (l) => at(l.values.bus1),
-          getColor: (l) => (selected(l) ? ACCENT : loadingColor(loading.get(l.name))),
+          getColor: (l) => loadingColor(loading.get(l.name)),
           getWidth: (l) => (selected(l) ? 7 : 4),
           updateTriggers,
         }),
@@ -136,12 +145,12 @@ export default function MapView() {
           getPosition: (b) => at(b.name),
           getText: (b) => b.name,
           getSize: 13,
-          getColor: [31, 41, 55],
+          getColor: [44, 37, 33],
           getPixelOffset: [0, -20],
           characterSet: "auto",
-          fontFamily: "system-ui, sans-serif",
+          fontFamily: "Figtree Variable, system-ui, sans-serif",
           background: true,
-          getBackgroundColor: [255, 255, 255, 200],
+          getBackgroundColor: [255, 255, 255, 215],
           backgroundPadding: [3, 1],
         }),
         new TextLayer<Placed>({
@@ -153,7 +162,7 @@ export default function MapView() {
           getText: (a) => CATALOGUE[a.item.type].symbol,
           getSize: 12,
           getColor: [255, 255, 255],
-          fontFamily: "system-ui, sans-serif",
+          fontFamily: "Figtree Variable, system-ui, sans-serif",
           fontWeight: 700,
           background: true,
           backgroundPadding: [5, 2],

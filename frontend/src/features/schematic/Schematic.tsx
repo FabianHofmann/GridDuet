@@ -24,7 +24,7 @@ type Positions = Record<string, { x: number; y: number }>;
 
 const elk = new ELK();
 const WIDTH = 190;
-const height = (assets: number) => 40 + assets * 26;
+const height = (assets: number) => 34 + assets * 26;
 
 function BusCard({ data: { bus, assets, selection } }: NodeProps<BusNode>) {
   const selected = (ref: Ref) => selection.some((other) => sameRef(other, ref));
@@ -142,7 +142,8 @@ export default function Schematic() {
         ariaLabel: `${line.type} ${line.name}`,
         interactionWidth: 16,
         style: {
-          stroke: css(selected ? ACCENT : loadingColor(loading.get(line.name))),
+          stroke: css(loadingColor(loading.get(line.name))),
+          filter: selected ? `drop-shadow(0 0 3px ${css(ACCENT)})` : undefined,
           strokeWidth: selected ? 5 : 3,
         },
       };

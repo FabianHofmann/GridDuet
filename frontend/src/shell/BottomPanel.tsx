@@ -1,3 +1,4 @@
+import { ChevronsDown, ChevronsUp } from "lucide-react";
 import { useState } from "react";
 import { panelsIn } from "./features";
 import { Show, Slot } from "./Slot";
@@ -27,7 +28,14 @@ export function BottomPanel() {
         ))}
         <Slot name="bottom-status" />
         <span className="spacer" />
-        <button onClick={() => setTall(!tall)}>{tall ? "Smaller" : "Larger"}</button>
+        <button
+          className="quiet icon"
+          aria-label={tall ? "Smaller" : "Larger"}
+          title={tall ? "Smaller" : "Larger"}
+          onClick={() => setTall(!tall)}
+        >
+          {tall ? <ChevronsDown /> : <ChevronsUp />}
+        </button>
       </div>
       {PANELS.filter(({ id, keepAlive }) => id === open || (keepAlive && used.includes(id))).map(
         (panel) => (

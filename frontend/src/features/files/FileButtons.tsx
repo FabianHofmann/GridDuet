@@ -1,3 +1,4 @@
+import { FilePlus2, FolderOpen, Save, SaveAll } from "lucide-react";
 import { useRef, useState, type FormEvent } from "react";
 import { callAction } from "../../core/api";
 import { act, showError, useStore } from "../../core/store";
@@ -33,10 +34,21 @@ export function FileButtons() {
 
   return (
     <>
-      <button onClick={() => show("new")}>New</button>
-      <button onClick={() => show("open")}>Open</button>
-      <button onClick={() => (network.path ? run("save_network") : show("save"))}>Save</button>
-      <button onClick={() => show("save")}>Save as</button>
+      <button className="quiet" onClick={() => show("new")}>
+        <FilePlus2 /> New
+      </button>
+      <button className="quiet" onClick={() => show("open")}>
+        <FolderOpen /> Open
+      </button>
+      <button
+        className="quiet"
+        onClick={() => (network.path ? run("save_network") : show("save"))}
+      >
+        <Save /> Save
+      </button>
+      <button className="quiet" onClick={() => show("save")}>
+        <SaveAll /> Save as
+      </button>
 
       <dialog ref={dialog}>
         {mode === "open" ? (
