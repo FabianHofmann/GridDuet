@@ -426,6 +426,14 @@ def test_the_table_protects_what_is_there(server: Any, page: Page) -> None:
     page.keyboard.press("ArrowDown")
     expect(table.get_by_label("p_max_pu of Berlin lignite")).to_be_focused()
 
+    # Fast keys are not lost while the cursor moves.
+    table.get_by_label("marginal_cost of Berlin lignite").select_text()
+    page.keyboard.type("31\n32\n33\n")
+    expect(table.get_by_label("marginal_cost of Frankfurt gas")).to_have_value("33")
+    names = ["Berlin lignite", "Cologne lignite", "Frankfurt gas"]
+    page.wait_for_timeout(500)
+    assert session.network.generators.marginal_cost[names].tolist() == [31, 32, 33]
+
 
 def test_time_series_from_a_dialog_and_from_csv(
     server: Any, page: Page, tmp_path: Any

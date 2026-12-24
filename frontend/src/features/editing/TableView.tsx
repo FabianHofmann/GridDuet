@@ -8,6 +8,7 @@ import {
   type ClipboardEvent,
   type KeyboardEvent,
 } from "react";
+import { flushSync } from "react-dom";
 import { CATALOGUE, isBusAttribute, TYPES } from "../../core/catalogue";
 import type { Attribute, ComponentType, Item } from "../../core/generated";
 import { act, loadSchema, select, useStore } from "../../core/store";
@@ -221,14 +222,12 @@ function Grid({ type, columns, rows, chosen, sorting, onSort, onNote }: GridProp
 
   const goTo = (row: number, column: number) => {
     const index = Math.min(rows.length - 1, Math.max(0, row));
-    setActive(index);
-    // The row may have to be drawn first.
-    requestAnimationFrame(() => {
-      const cell = box.current?.querySelector<HTMLInputElement>(`[data-cell="${index}/${column}"]`);
-      cell?.focus();
-      cell?.scrollIntoView({ block: "nearest", inline: "nearest" });
-      if (cell?.type === "text") cell.select();
-    });
+    // Draw the row now if it is out of sight. The next key may follow at once.
+    flushSync(() => setActive(index));
+    const cell = box.current?.querySelector<HTMLInputElement>(`[data-cell="${index}/${column}"]`);
+    cell?.focus();
+    cell?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    if (cell?.type === "text") cell.select();
   };
 
   const width = 34 + 200 + (columns.length - 1) * 128;
