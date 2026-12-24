@@ -1,0 +1,117 @@
+name: Desktop app
+
+# Mac time costs ten times as much as Linux time, so this runs only when needed.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/desktop.yml
+      - desktop/**
+      - pyproject.toml
+      - uv.lock
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: ubuntu-latest
+            program: xvfb-run -a uv run --no-sync python desktop/check_app.py /usr/bin/pypsa-gui
+          - system: macos-latest
+            program: uv run --no-sync python desktop/check_app.py "/Applications/PyPSA GUI.app/Contents/MacOS/pypsa-gui"
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            desktop/package-lock.json
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes libwebkit2gtk-4.1-dev librsvg2-dev lsof xvfb
+      - run: uv sync --locked
+      - run: npm --prefix frontend ci
+      - run: npm --prefix desktop ci
+
+      # The main workflow tests on Linux only.
+      - if: runner.os == 'macOS'
+        run: |
+          npm --prefix frontend run build
+          uv run pytest -m "not e2e"
+
+      # Without a certificate, the app gets a signature for tests only. A pull request
+      # never gets the certificate.
+      - name: Get the certificate
+        if: runner.os == 'macOS' && github.event_name == 'workflow_dispatch'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -z "$APPLE_CERTIFICATE" ]; then
+            echo "::warning::There is no certificate, so this app is for tests only."
+            exit
+          fi
+          keychain="$RUNNER_TEMP/build.keychain-db"
+          password="$(openssl rand -hex 20)"
+          echo "$APPLE_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -t 3600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" \
+            -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/certificate.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" login.keychain
+          identity="$(security find-identity -v -p codesigning "$keychain" | sed -n 's/.*"\(Developer ID Application.*\)"/\1/p' | head -1)"
+          test -n "$identity"
+          for name in APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
+            test -n "${!name}"
+            echo "$name=${!name}" >> "$GITHUB_ENV"
+          done
+          echo "APPLE_SIGNING_IDENTITY=$identity" >> "$GITHUB_ENV"
+
+      - run: npm --prefix desktop run build
+
+      - name: Install the app like a user does
+        working-directory: desktop/src-tauri/target/release/bundle
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            sudo apt-get install --yes ./deb/*.deb
+            du -sh "/usr/lib/PyPSA GUI"
+          else
+            hdiutil attach dmg/*.dmg -mountpoint "$RUNNER_TEMP/image"
+            cp -R "$RUNNER_TEMP/image/PyPSA GUI.app" /Applications
+            hdiutil detach "$RUNNER_TEMP/image"
+            codesign --verify --deep --strict "/Applications/PyPSA GUI.app"
+            du -sh "/Applications/PyPSA GUI.app"
+          fi
+      - run: ${{ matrix.program }}
+
+      - if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installer-${{ runner.os }}
+          path: |
+            desktop/src-tauri/target/release/bundle/deb/*.deb
+            desktop/src-tauri/target/release/bundle/dmg/*.dmg
+          retention-days: 7
+          compression-level: 0

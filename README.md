@@ -40,13 +40,17 @@ npm --prefix desktop ci
 npm --prefix desktop run build
 ```
 
-The installer is in `desktop/src-tauri/target/release/bundle`. It is about 450 MB, and 1.4 GB once installed.
+The installer is in `desktop/src-tauri/target/release/bundle`. It is about 190 MB, and 850 MB once installed.
 
 | System | State |
 | --- | --- |
 | Linux | Works, as a `.deb` package |
-| macOS | Planned. The build is set up for a `.dmg`, but nobody has built, tested or signed it yet |
+| macOS 15 or newer, Apple silicon | Works, as a `.dmg`. It is not signed yet, so macOS warns before it opens it |
 | Windows | Does not work, because the terminal needs a Unix system |
+
+The workflow *Desktop app* on GitHub builds both packages, installs them and starts the app. It runs for changes to the app or its dependencies. When you start it by hand, you can download the installers from its page.
+
+To sign the macOS app, add these secrets to the repository: `APPLE_CERTIFICATE` (a *Developer ID Application* certificate as `.p12`, in base64), `APPLE_CERTIFICATE_PASSWORD`, `APPLE_ID`, `APPLE_PASSWORD` (an app-specific password) and `APPLE_TEAM_ID`. Then start the workflow by hand. It signs the app and has Apple check it.
 
 ## Edit a network
 

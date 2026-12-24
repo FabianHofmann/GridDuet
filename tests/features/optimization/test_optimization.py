@@ -1,3 +1,4 @@
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -155,8 +156,8 @@ def test_cancel_ends_programs_that_a_solver_started(
         assert time.monotonic() < deadline
         time.sleep(0.02)
     process.kill()
-    child = Path("/proc") / pid.read_text().strip() / "stat"
-    while child.exists() and child.read_text().split()[2] != "Z":
+    state = ["ps", "-o", "stat=", "-p", pid.read_text().strip()]
+    while subprocess.run(state, capture_output=True, text=True).stdout.strip("Z+ \n"):
         assert time.monotonic() < deadline, "The program still runs."
         time.sleep(0.02)
     process.clean_up()
