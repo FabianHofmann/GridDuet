@@ -8,7 +8,8 @@ interface Store {
   connected: boolean;
   session: SessionState | null;
   items: Item[];
-  itemsOf: string;
+  /** The id of the network that `items` belong to. */
+  itemsOf: number | null;
   results: ResultTables | null;
   schemas: Partial<Record<ComponentType, Attribute[]>>;
   draft: ComponentType | null;
@@ -19,7 +20,7 @@ export const useStore = create<Store>(() => ({
   connected: false,
   session: null,
   items: [],
-  itemsOf: "",
+  itemsOf: null,
   results: null,
   schemas: {},
   draft: null,
@@ -47,20 +48,22 @@ export async function act<N extends ActionName>(
 
 export const sameRef = (a: Ref, b: Ref) => a.type === b.type && a.name === b.name;
 
-export function select(ref: Ref | null, add = false) {
+/** Select components. With `add`, add them to the selection, or remove them from it. */
+export function select(refs: Ref[], add = false) {
   const current = get().session?.selection ?? [];
-  const target = ref && { type: ref.type, name: ref.name };
-  let components = target ? [target] : [];
-  if (target && add) {
-    const others = current.filter((other) => !sameRef(other, target));
-    components = others.length < current.length ? others : [...current, target];
+  const targets = refs.map(({ type, name }) => ({ type, name }));
+  let components = targets;
+  if (add) {
+    const others = current.filter((other) => !targets.some((ref) => sameRef(ref, other)));
+    const allSelected = others.length === current.length - targets.length;
+    components = allSelected ? others : [...others, ...targets];
   }
   set({ draft: null });
   if (components.length || current.length) void act("select", { components });
 }
 
+/** The attributes can change with the network: a link with three buses adds some. */
 export async function loadSchema(type: ComponentType) {
-  if (get().schemas[type]) return;
   try {
     const schema = await callAction("describe_type", { type });
     set((s) => ({ schemas: { ...s.schemas, [type]: schema } }));
@@ -81,13 +84,13 @@ async function receive(session: SessionState) {
       const { items } = await callAction("get_components", {
         limit: EVERYTHING,
       });
-      if (isCurrent()) set({ items, itemsOf: `${session.network.path} ${session.network.name}` });
+      if (isCurrent()) set({ items, itemsOf: session.network.id });
     }
     if (resultsKey(previous) !== resultsKey(session)) {
       const results = session.results
         ? await callAction("get_results", { limit: EVERYTHING })
         : null;
-      if (isCurrent()) set({ results: results && "lines" in results ? results : null });
+      if (isCurrent()) set({ results: results && "tables" in results ? results : null });
     }
   } catch (error) {
     showError(error);
@@ -116,6 +119,11 @@ export function connect(): () => void {
   };
 }
 
-/** The highest loading of each line in the last results, by name. */
+/** The highest loading of each branch in the last results. PyPSA has no name twice. */
 export const loadingByName = (results: ResultTables | null) =>
-  new Map(results?.lines.map((line) => [line.name, line.max_loading]));
+  new Map(
+    results?.tables
+      .flatMap((table) => table.rows)
+      .filter((row) => typeof row.max_loading === "number")
+      .map((row) => [String(row.name), Number(row.max_loading)]),
+  );

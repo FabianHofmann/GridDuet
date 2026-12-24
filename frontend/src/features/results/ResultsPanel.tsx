@@ -2,54 +2,85 @@ import { useEffect, useState } from "react";
 import { callAction } from "../../core/api";
 import { LineChart } from "../../ui/LineChart";
 import { select, showError, useStore } from "../../core/store";
-import type { ComponentType, ResultSeries, ResultTables } from "../../core/generated";
+import type { ResultSeries, ResultTables } from "../../core/generated";
 import "./results.css";
 
 const TITLES: Record<string, string> = {
   p: "Power",
   p0: "Flow from bus0 to bus1",
+  p1: "Power taken from bus1",
   e: "Stored energy",
+  state_of_charge: "Stored energy",
   marginal_price: "Marginal price",
 };
+const MOST_ROWS = 200;
+
+type Table = ResultTables["tables"][number];
+type Column = Table["columns"][number];
+
 /** Infinite values come as the text "inf". */
-const format = (value: number | "inf" | "-inf" | null, digits = 0) =>
-  value === null ? "–" : typeof value === "string" ? value : value.toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits });
+const format = (value: string | number | null | undefined, digits = 0) =>
+  value == null
+    ? "–"
+    : typeof value === "string"
+      ? value
+      : value.toLocaleString(undefined, {
+          minimumFractionDigits: digits,
+          maximumFractionDigits: digits,
+        });
 
-type Column<T> = [string, (row: T) => string];
+/** Small amounts need decimals, but all rows of a column should have the same. */
+function formatter({ key, kind }: Column, rows: Table["rows"]) {
+  if (kind === "price") return (row: Table["rows"][number]) => format(row[key], 2);
+  if (kind === "share")
+    return ({ [key]: value }: Table["rows"][number]) =>
+      typeof value === "number" ? `${format(value * 100)} %` : format(value);
+  const largest = rows.reduce((most, row) => {
+    const value = row[key];
+    return typeof value === "number" ? Math.max(most, Math.abs(value)) : most;
+  }, 0);
+  const digits = largest === 0 || largest >= 100 ? 0 : largest >= 10 ? 1 : 2;
+  return (row: Table["rows"][number]) => format(row[key], digits);
+}
 
-function Table<T extends { name: string }>(props: {
-  type: ComponentType;
-  rows: T[];
-  columns: Column<T>[];
-}) {
-  if (props.rows.length === 0) return null;
+function ResultTable({ table: { type, columns, rows } }: { table: Table }) {
+  const cells = columns.map((column) => ({ ...column, text: formatter(column, rows) }));
+  const align = (column: Column) => (column.kind === "text" ? undefined : "number");
   return (
     <table>
       <thead>
         <tr>
-          <th>{props.type}</th>
-          {props.columns.map(([title]) => (
-            <th key={title} className="number">
-              {title}
+          <th>{type}</th>
+          {cells.map((column) => (
+            <th key={column.key} className={align(column)}>
+              {column.label}
+              {column.unit && `, ${column.unit}`}
             </th>
           ))}
         </tr>
       </thead>
       <tbody>
-        {props.rows.slice(0, 200).map((row) => (
+        {rows.slice(0, MOST_ROWS).map((row) => (
           <tr key={row.name}>
             <td>
-              <button className="link" onClick={() => select({ type: props.type, name: row.name })}>
+              <button className="link" onClick={() => select([{ type, name: String(row.name) }])}>
                 {row.name}
               </button>
             </td>
-            {props.columns.map(([title, read]) => (
-              <td key={title} className="number">
-                {read(row)}
+            {cells.map((column) => (
+              <td key={column.key} className={align(column)}>
+                {column.text(row)}
               </td>
             ))}
           </tr>
         ))}
+        {rows.length > MOST_ROWS && (
+          <tr>
+            <td className="muted" colSpan={columns.length + 1}>
+              The first {MOST_ROWS} of {rows.length.toLocaleString()}
+            </td>
+          </tr>
+        )}
       </tbody>
     </table>
   );
@@ -81,6 +112,8 @@ function SelectedSeries({ results }: { results: ResultTables }) {
   if (!ref) return <p className="muted">Select one component to see its time series.</p>;
   if (missing) return <p className="muted">{ref.name} is not part of these results.</p>;
   if (!data) return null;
+  if (Object.keys(data.series).length === 0)
+    return <p className="muted">{ref.name} has no results over time.</p>;
   return Object.entries(data.series).map(([key, { unit, values }]) => (
     <LineChart
       key={key}
@@ -109,35 +142,9 @@ export default function ResultsPanel() {
         </p>
         <SelectedSeries results={results} />
       </div>
-      <Table
-        type="Generator"
-        rows={results.generators}
-        columns={[
-          ["Energy, MWh", (g) => format(g.energy_mwh)],
-          ["Capacity, MW", (g) => format(g.capacity_mw)],
-        ]}
-      />
-      <Table
-        type="Line"
-        rows={results.lines}
-        columns={[
-          ["Highest loading", (l) => (l.max_loading === null ? "–" : `${format(l.max_loading * 100)} %`)],
-          ["Capacity, MVA", (l) => format(l.capacity_mva)],
-        ]}
-      />
-      <Table
-        type="Bus"
-        rows={results.buses}
-        columns={[["Mean price, per MWh", (b) => format(b.mean_price, 2)]]}
-      />
-      <Table
-        type="Store"
-        rows={results.stores}
-        columns={[
-          ["Highest energy, MWh", (s) => format(s.max_energy_mwh)],
-          ["Capacity, MWh", (s) => format(s.capacity_mwh)],
-        ]}
-      />
+      {results.tables.map((table) => (
+        <ResultTable key={table.type} table={table} />
+      ))}
     </div>
   );
 }

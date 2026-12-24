@@ -20,7 +20,8 @@ def test_optimize_edit_save_and_reload(call: Any, session: Session) -> None:
     assert session.run.status == "solved", session.run.message
 
     results = call("get_results")
-    supply = sum(g["energy_mwh"] for g in results["generators"])
+    generators = next(t for t in results["tables"] if t["type"] == "Generator")
+    supply = sum(g["energy"] for g in generators["rows"])
     demand = session.network.loads_t.p_set.sum().sum()
     assert supply >= demand
     assert not results["outdated"]

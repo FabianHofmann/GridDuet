@@ -47,4 +47,4 @@ def get_results(
     }
     if type is not None and name is not None:
         return cast(ResultSeries, head | result_series(results, type, name))
-    return cast(ResultTables, head | result_tables(results, limit))
+    return cast(ResultTables, head | {"tables": result_tables(results, limit)})

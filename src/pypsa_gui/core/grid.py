@@ -6,6 +6,7 @@ from typing import Any, Literal, NotRequired, TypedDict
 import numpy as np
 import pandas as pd
 import pypsa
+from pypsa.descriptors import _update_ports_component_attrs
 
 from pypsa_gui.core.catalogue import CATALOGUE, ComponentType
 
@@ -86,26 +87,33 @@ def require(n: pypsa.Network, type_: ComponentType, name: str) -> None:
         raise ActionError(f"{type_} '{name}' does not exist.")
 
 
-def read(n: pypsa.Network, type_: ComponentType, name: str, with_series: bool) -> Item:
+def read(
+    n: pypsa.Network, type_: ComponentType, names: list[str], with_series: bool = False
+) -> list[Item]:
+    """The input values that differ from the default, for many components at once."""
     c = components(n, type_)
     attrs = inputs(n, type_)
-    row = c.static.loc[name]
-    values = {}
-    for attr in attrs.index.intersection(c.static.columns):
-        value, default = to_json(row[attr]), to_json(attrs.at[attr, "default"])
-        if value != default:
-            values[attr] = value
-    series = {
-        attr: c.dynamic[attr][name]
-        for attr in attrs.index[attrs.varying]
-        if name in c.dynamic[attr].columns
-    }
-    out: Item = {"type": type_, "name": name, "values": values}
-    if series and with_series:
-        out["series"] = {a: [to_json(v) for v in s] for a, s in series.items()}
-    elif series:
-        out["series_attributes"] = list(series)
-    return out
+    table = c.static.loc[names]
+    items: list[Item] = [{"type": type_, "name": x, "values": {}} for x in names]
+    for attr in attrs.index.intersection(table.columns):
+        default = to_json(attrs.at[attr, "default"])
+        for item, raw in zip(items, table[attr].tolist(), strict=True):
+            value = to_json(raw)
+            if value != default:
+                item["values"][attr] = value
+    for attr in attrs.index[attrs.varying]:
+        series = c.dynamic[attr]
+        if series.columns.empty:
+            continue
+        for item in items:
+            if item["name"] not in series.columns:
+                continue
+            if with_series:
+                values = [to_json(v) for v in series[item["name"]].tolist()]
+                item.setdefault("series", {})[attr] = values
+            else:
+                item.setdefault("series_attributes", []).append(attr)
+    return items
 
 
 def coerce(attr: str, kind: str, value: Any) -> Any:
@@ -128,6 +136,7 @@ def coerce(attr: str, kind: str, value: Any) -> Any:
 
 
 def set_values(n: pypsa.Network, type_: ComponentType, name: str, values: Json) -> None:
+    add_ports(n, type_, values)
     c = components(n, type_)
     attrs = inputs(n, type_).drop("name")
     for attr, value in values.items():
@@ -158,22 +167,35 @@ def set_series(
     c.dynamic[attr][name] = pd.Series(values, index=n.snapshots)
 
 
-def bus_attributes(n: pypsa.Network, type_: ComponentType) -> list[str]:
-    """The attributes that connect a type to buses: `bus`, or `bus0` and `bus1`."""
-    return [
-        attr
-        for attr in inputs(n, type_).index
-        if attr == "bus" or (attr.startswith("bus") and attr[3:].isdigit())
-    ]
+def bus_attributes(n: pypsa.Network, type_: ComponentType) -> dict[str, bool]:
+    """The attributes that connect a type to buses, and whether each is required.
+
+    That is `bus`, or `bus0` and `bus1`, and more ports for links and processes.
+    """
+    status = inputs(n, type_).status
+    return {
+        attr: "required" in status[attr] for attr in status.index if is_bus(str(attr))
+    }
+
+
+def is_bus(attr: str) -> bool:
+    return attr == "bus" or (attr.startswith("bus") and attr[3:].isdigit())
+
+
+def add_ports(n: pypsa.Network, type_: ComponentType, values: Json) -> None:
+    """Let links and processes connect more than two buses, with `bus2` and so on."""
+    known = inputs(n, type_).index
+    ports = [a for a in values if is_bus(a) and a not in known]
+    if ports and type_ in n.controllable_branch_components:
+        _update_ports_component_attrs(n, where=ports, c_name=type_)
 
 
 def check_buses(n: pypsa.Network, type_: ComponentType, name: str) -> None:
     row = components(n, type_).static.loc[name]
-    buses = [row[a] for a in bus_attributes(n, type_)]
-    for bus in buses:
-        if bus not in n.buses.index:
-            raise ActionError(f"{type_} '{name}': bus '{bus}' does not exist.")
-    if len(buses) != len(set(buses)):
+    for attr, required in bus_attributes(n, type_).items():
+        if (required or row[attr]) and row[attr] not in n.buses.index:
+            raise ActionError(f"{type_} '{name}': bus '{row[attr]}' does not exist.")
+    if "bus0" in row and row["bus0"] == row["bus1"]:
         raise ActionError(f"{type_} '{name}' needs two different buses.")
 
 
@@ -182,7 +204,8 @@ def create(n: pypsa.Network, type_: ComponentType, name: str, values: Json) -> N
         raise ActionError("A component needs a name.")
     if name in components(n, type_).static.index:
         raise ActionError(f"{type_} '{name}' already exists.")
-    buses = {k: values[k] for k in bus_attributes(n, type_) if k in values}
+    add_ports(n, type_, values)
+    buses = {k: values[k] for k in bus_attributes(n, type_) if values.get(k)}
     unknown = [b for b in buses.values() if b not in n.buses.index]
     if unknown:
         raise ActionError(f"{type_} '{name}': bus {unknown[0]!r} does not exist.")
@@ -203,9 +226,7 @@ def rename(n: pypsa.Network, type_: ComponentType, old: str, new: str) -> None:
 
 
 def bus_columns(c: Any) -> list[str]:
-    return [a for a in c.static.columns if a.startswith("bus") and a[3:].isdigit()] + [
-        a for a in c.static.columns if a == "bus"
-    ]
+    return [a for a in c.static.columns if is_bus(a)]
 
 
 def attached(n: pypsa.Network, buses: list[str]) -> list[tuple[str, str]]:

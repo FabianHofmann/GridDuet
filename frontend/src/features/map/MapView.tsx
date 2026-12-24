@@ -4,11 +4,29 @@ import { MapboxOverlay } from "@deck.gl/mapbox";
 import { Map as MapLibre, NavigationControl, setWorkerUrl } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
-import { useEffect, useMemo, useRef } from "react";
-import { ACCENT, TYPE_COLORS, loadingColor } from "../../core/colors";
-import { CATALOGUE, isAttached, isBranch } from "../../core/catalogue";
-import type { Item, Ref } from "../../core/generated";
-import { loadingByName, sameRef, select, useStore } from "../../core/store";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ACCENT, TYPE_COLORS, branchColor } from "../../core/colors";
+import {
+  CATALOGUE,
+  connections,
+  grouped,
+  isAttached,
+  isBranch,
+  parallel,
+  type Connection,
+  type Group,
+} from "../../core/catalogue";
+import type { Item } from "../../core/generated";
+import { loadingByName, select, useStore } from "../../core/store";
+import {
+  badgeOffset,
+  declutter,
+  dotRadius,
+  project,
+  ringRadius,
+  usualDistance,
+  type Place,
+} from "./declutter";
 import "./map.css";
 
 setWorkerUrl(workerUrl);
@@ -21,41 +39,116 @@ const BLANK = {
     { id: "background", type: "background" as const, paint: { "background-color": "#f3f3f3" } },
   ],
 };
+const FONT = "Figtree Variable, system-ui, sans-serif";
+const MOST_BADGES = 4;
+/** What is visible is decided anew when the zoom has changed this much. */
+const ZOOM_STEP = 0.25;
 
-interface Placed {
+type Point = [number, number];
+interface Bus extends Place {
   item: Item;
-  position: [number, number];
-  offset: [number, number];
+  position: Point;
+}
+interface Badge extends Group {
+  bus: Bus;
+  shift: number;
+  text: string;
+}
+interface Branch extends Connection {
+  /** This one, and others that it covers. */
+  items: Item[];
+}
+interface Drawn {
+  buses: Bus[];
+  byName: Map<string, Bus>;
+  badges: Badge[];
+  branches: Branch[];
+  distance: number;
+  unplaced: number;
 }
 
-function place(items: Item[]) {
-  const position = new Map<string, [number, number]>();
-  const placed: Placed[] = [];
-  const count = new Map<string, number>();
-  for (const item of items)
-    if (item.type === "Bus")
-      position.set(item.name, [Number(item.values.x ?? 0), Number(item.values.y ?? 0)]);
-  for (const item of items) {
-    const bus = String(item.values.bus ?? "");
-    const at = position.get(bus);
-    if (!isAttached(item.type) || !at) continue;
-    const index = count.get(bus) ?? 0;
-    count.set(bus, index + 1);
-    placed.push({ item, position: at, offset: [20 + index * 22, 0] });
+const badgeText = ({ type, items }: Group) =>
+  items.length > 1 ? `${CATALOGUE[type].symbol} ${items.length}` : CATALOGUE[type].symbol;
+const badgeWidth = (text: string) => 14 + text.length * 8;
+const key = (item: Pick<Item, "type" | "name">) => `${item.type}/${item.name}`;
+
+function arrange(items: Item[]): Drawn {
+  const all = items.filter((item) => item.type === "Bus");
+  const located = all.filter(({ values }) => values.x !== undefined || values.y !== undefined);
+  const ranks = new Map<string, number>();
+  const byName = new Map<string, Bus>();
+  for (const item of located) {
+    const position: Point = [Number(item.values.x ?? 0), Number(item.values.y ?? 0)];
+    const rank = ranks.get(position.join()) ?? 0;
+    ranks.set(position.join(), rank + 1);
+    const labelWidth = 8 + item.name.length * 7;
+    const place = { name: item.name, ...project(...position), rank, labelWidth, badgesWidth: 0 };
+    byName.set(item.name, { ...place, item, position });
   }
-  return { position, placed };
+
+  // A branch between two buses at the same place, like a transformer, has no length.
+  const branches: Connection[] = [];
+  const atBus = Map.groupBy(
+    items.filter((item) => isAttached(item.type)),
+    (item) => String(item.values.bus),
+  );
+  const degree = new Map<string, number>();
+  for (const branch of items.filter((i) => isBranch(i.type)).flatMap(connections)) {
+    const [from, to] = [byName.get(branch.from), byName.get(branch.to)];
+    if (!from || !to) continue;
+    for (const { name } of [from, to]) degree.set(name, (degree.get(name) ?? 0) + 1);
+    if (from.position.join() !== to.position.join()) branches.push(branch);
+    else if (!atBus.get(from.name)?.includes(branch.item))
+      atBus.set(from.name, [...(atBus.get(from.name) ?? []), branch.item]);
+  }
+
+  const badges: Badge[] = [];
+  for (const [name, attached] of atBus) {
+    const bus = byName.get(name);
+    if (!bus) continue;
+    for (const group of grouped(attached, MOST_BADGES)) {
+      const text = badgeText(group);
+      badges.push({ ...group, bus, text, shift: bus.badgesWidth });
+      bus.badgesWidth += badgeWidth(text);
+    }
+  }
+  const siblings = parallel(branches);
+  const importance = (bus: Bus) => degree.get(bus.name) ?? 0;
+  const buses = [...byName.values()].sort((a, b) => importance(b) - importance(a));
+  return {
+    buses,
+    byName,
+    badges,
+    branches: branches.map((b) => ({ ...b, items: siblings(b).map(({ item }) => item) })),
+    distance: usualDistance(buses),
+    unplaced: all.length - located.length,
+  };
+}
+
+const itemsAt = (object: Bus | Badge | Branch): Item[] =>
+  "items" in object ? object.items : [object.item];
+
+function tooltip({ object }: PickingInfo<Bus | Badge | Branch>) {
+  if (!object) return null;
+  const items = itemsAt(object);
+  const names = items.slice(0, 10).map((item) => `${item.type} ${item.name}`);
+  if (items.length > names.length) names.push(`and ${items.length - names.length} more`);
+  return names.join("\n");
 }
 
 export default function MapView() {
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<MapLibre>(null);
   const overlay = useRef<MapboxOverlay>(null);
-  const fitted = useRef("");
+  const fitted = useRef<number>(null);
+  const fit = useRef(() => {});
+  const moved = useRef(false);
+  const [zoom, setZoom] = useState(4.5);
   const items = useStore((s) => s.items);
+  const itemsOf = useStore((s) => s.itemsOf);
   const results = useStore((s) => s.results);
-  const network = useStore((s) => s.itemsOf);
   const selection = useStore((s) => s.session!.selection);
-  const { position, placed } = useMemo(() => place(items), [items]);
+  const drawn = useMemo(() => arrange(items), [items]);
 
   useEffect(() => {
     const view = new MapLibre({
@@ -63,24 +156,32 @@ export default function MapView() {
       style: BLANK,
       center: [10, 51],
       zoom: 4.5,
+      dragRotate: false,
+      touchPitch: false,
       attributionControl: { compact: true },
     });
+    view.touchZoomRotate.disableRotation();
+    view.keyboard.disableRotation();
     const layers = new MapboxOverlay({
       layers: [],
-      onClick: (info: PickingInfo<Item | Placed>, event) => {
-        const picked = info.object && ("item" in info.object ? info.object.item : info.object);
+      onClick: (info: PickingInfo<Bus | Badge | Branch>, event) => {
         const { ctrlKey, metaKey } = event.srcEvent as MouseEvent;
-        select(picked ?? null, ctrlKey || metaKey);
+        select(info.object ? itemsAt(info.object) : [], ctrlKey || metaKey);
       },
-      getTooltip: ({ object }: PickingInfo<Item | Placed>) => {
-        if (!object) return null;
-        const item = "item" in object ? object.item : object;
-        return `${item.type} ${item.name}`;
-      },
+      getTooltip: tooltip,
     });
     const stop = new AbortController();
-    view.addControl(new NavigationControl({ showCompass: false }));
+    view.addControl(new NavigationControl({ showCompass: false }), "bottom-left");
     view.addControl(layers);
+    // Round down, so that everything fits until the next step.
+    view.on("zoom", () => setZoom(Math.floor(view.getZoom() / ZOOM_STEP) * ZOOM_STEP));
+    // Show the whole network in a panel of another size, unless the user has moved it.
+    view.on("movestart", ({ originalEvent }) => {
+      if (originalEvent) moved.current = true;
+    });
+    view.on("resize", () => {
+      if (!moved.current) fit.current();
+    });
     fetch(BASEMAP, { signal: stop.signal })
       .then((response) => {
         if (response.ok) view.setStyle(BASEMAP);
@@ -88,112 +189,163 @@ export default function MapView() {
       .catch(() => undefined);
     map.current = view;
     overlay.current = layers;
-    fitted.current = "";
+    fitted.current = null;
     return () => {
       stop.abort();
       view.remove();
     };
   }, []);
 
+  const radius = dotRadius(drawn.distance, zoom);
+  const visible = useMemo(() => {
+    const chosen = new Set(selection.map(key));
+    const isChosen = (bus: Bus) => chosen.has(key(bus.item));
+    const first = drawn.buses.filter(isChosen);
+    const order = first.length
+      ? [...first, ...drawn.buses.filter((bus) => !isChosen(bus))]
+      : drawn.buses;
+    return declutter(order, zoom, radius);
+  }, [drawn, zoom, radius, selection]);
+
   useEffect(() => {
+    const { buses, byName, badges, branches } = drawn;
     const loading = loadingByName(results);
-    const selected = (ref: Ref) => selection.some((other) => sameRef(other, ref));
-    const buses = items.filter((i) => i.type === "Bus");
-    const lines = items.filter((i) => isBranch(i.type));
-    const at = (bus: unknown) => position.get(String(bus)) ?? ([0, 0] as [number, number]);
-    const updateTriggers = { getColor: results, getWidth: selection };
+    const chosen = new Set(selection.map(key));
+    const selected = (item: Item) => chosen.has(key(item));
+    const anySelected = (badge: Badge) => badge.items.some(selected);
+    const lineWidth = Math.max(1.25, radius / 2);
+    const ends = {
+      widthUnits: "pixels" as const,
+      getSourcePosition: (b: Connection) => byName.get(b.from)!.position,
+      getTargetPosition: (b: Connection) => byName.get(b.to)!.position,
+    };
 
     overlay.current?.setProps({
       layers: [
-        new LineLayer<Item>({
+        new LineLayer<Branch>({
           id: "selected-lines",
-          data: lines.filter(selected),
-          widthUnits: "pixels",
-          getSourcePosition: (l) => at(l.values.bus0),
-          getTargetPosition: (l) => at(l.values.bus1),
+          data: branches.filter((b) => selected(b.item)),
+          ...ends,
           getColor: [...ACCENT, 90],
-          getWidth: 14,
+          getWidth: lineWidth * 2 + 6,
         }),
-        new LineLayer<Item>({
+        new LineLayer<Branch>({
           id: "lines",
-          data: lines,
+          data: branches,
           pickable: true,
-          widthUnits: "pixels",
-          getSourcePosition: (l) => at(l.values.bus0),
-          getTargetPosition: (l) => at(l.values.bus1),
-          getColor: (l) => loadingColor(loading.get(l.name)),
-          getWidth: (l) => (selected(l) ? 7 : 4),
-          updateTriggers,
+          ...ends,
+          getColor: (b) => branchColor(b.item.type, loading.get(b.item.name)),
+          getWidth: (b) => lineWidth * (selected(b.item) ? 1.75 : 1),
+          updateTriggers: { getColor: results, getWidth: [selection, lineWidth] },
         }),
-        new ScatterplotLayer<Item>({
+        new ScatterplotLayer<Bus>({
           id: "buses",
-          data: buses,
+          // The largest ring is drawn first, so that all of them can be clicked.
+          data: [...buses].sort((a, b) => b.rank - a.rank),
           pickable: true,
           radiusUnits: "pixels",
           lineWidthUnits: "pixels",
           stroked: true,
-          getPosition: (b) => at(b.name),
-          getRadius: (b) => (selected(b) ? 11 : 8),
-          getFillColor: (b) => (selected(b) ? ACCENT : TYPE_COLORS.Bus),
+          getPosition: (b) => b.position,
+          getRadius: (b) => ringRadius(radius, b.rank) + (selected(b.item) ? 3 : 0),
+          getFillColor: (b) => (selected(b.item) ? ACCENT : TYPE_COLORS.Bus),
           getLineColor: [255, 255, 255],
-          getLineWidth: 2,
-          updateTriggers: { getFillColor: selection, getRadius: selection },
+          getLineWidth: Math.min(2, radius / 3),
+          updateTriggers: {
+            getFillColor: selection,
+            getRadius: [selection, radius],
+            getLineWidth: radius,
+          },
         }),
-        new TextLayer<Item>({
+        new TextLayer<Bus>({
           id: "names",
-          data: buses,
-          getPosition: (b) => at(b.name),
+          data: buses.filter((b) => visible.labels.has(b.name)),
+          getPosition: (b) => b.position,
           getText: (b) => b.name,
           getSize: 13,
           getColor: [44, 37, 33],
-          getPixelOffset: [0, -20],
+          getPixelOffset: (b) => [0, visible.labels.get(b.name) ?? 0],
           characterSet: "auto",
-          fontFamily: "Figtree Variable, system-ui, sans-serif",
+          fontFamily: FONT,
           background: true,
           getBackgroundColor: [255, 255, 255, 215],
           backgroundPadding: [3, 1],
+          updateTriggers: { getPixelOffset: visible },
         }),
-        new TextLayer<Placed>({
+        new TextLayer<Badge>({
           id: "assets",
-          data: placed,
+          data: badges.filter((b) => visible.badges.has(b.bus.name)),
           pickable: true,
-          getPosition: (a) => a.position,
-          getPixelOffset: (a) => a.offset,
-          getText: (a) => CATALOGUE[a.item.type].symbol,
+          getPosition: (b) => b.bus.position,
+          getPixelOffset: (b) => {
+            const [right, down] = badgeOffset(radius, b.bus.rank);
+            return [right + b.shift + badgeWidth(b.text) / 2, down];
+          },
+          getText: (b) => b.text,
           getSize: 12,
           getColor: [255, 255, 255],
-          fontFamily: "Figtree Variable, system-ui, sans-serif",
+          characterSet: "auto",
+          fontFamily: FONT,
           fontWeight: 700,
           background: true,
           backgroundPadding: [5, 2],
-          getBackgroundColor: (a) => TYPE_COLORS[a.item.type],
-          getBorderColor: (a) => (selected(a.item) ? ACCENT : [255, 255, 255]),
-          getBorderWidth: (a) => (selected(a.item) ? 3 : 1),
-          updateTriggers: { getBorderColor: selection, getBorderWidth: selection },
+          getBackgroundColor: (b) => TYPE_COLORS[b.type],
+          getBorderColor: (b) => (anySelected(b) ? ACCENT : [255, 255, 255]),
+          getBorderWidth: (b) => (anySelected(b) ? 3 : 1),
+          updateTriggers: {
+            getBorderColor: selection,
+            getBorderWidth: selection,
+            getPixelOffset: radius,
+          },
         }),
       ],
     });
-  }, [items, results, selection, position, placed]);
+  }, [drawn, results, selection, visible, radius]);
 
   useEffect(() => {
-    const points = [...position.values()];
-    if (points.length === 0) fitted.current = "";
-    if (points.length === 0 || fitted.current === network) return;
-    fitted.current = network;
-    const xs = points.map((p) => p[0]);
-    const ys = points.map((p) => p[1]);
-    const box: [number, number, number, number] = [
-      Math.min(...xs),
-      Math.max(-85, Math.min(...ys)),
-      Math.max(...xs),
-      Math.min(85, Math.max(...ys)),
+    const points = drawn.buses.map((bus) => bus.position);
+    if (points.length === 0) fitted.current = null;
+    if (points.length === 0) return;
+    const range = (values: number[], low: number, high: number) => [
+      Math.max(low, values.reduce((a, b) => Math.min(a, b))),
+      Math.min(high, values.reduce((a, b) => Math.max(a, b))),
     ];
-    map.current?.fitBounds(box, { padding: 60, maxZoom: 9, animate: false });
-  }, [position, network]);
+    const [west, east] = range(points.map((p) => p[0]), -Infinity, Infinity);
+    const [south, north] = range(points.map((p) => p[1]), -85, 85);
+    fit.current = () =>
+      map.current?.fitBounds([west!, south!, east!, north!], {
+        padding: { top: 60, bottom: 60, left: 90, right: 90 },
+        maxZoom: 9,
+        animate: false,
+      });
+    if (fitted.current === itemsOf) return;
+    fitted.current = itemsOf;
+    moved.current = false;
+    fit.current();
+  }, [drawn, itemsOf]);
+
+  const only = selection.length === 1 ? selection[0]! : null;
+  useEffect(() => {
+    // Bring a component into view that was selected elsewhere.
+    if (!only || !map.current) return;
+    const bus =
+      (only.type === "Bus" && drawn.byName.get(only.name)) ||
+      drawn.badges.find((b) => b.items.some((item) => key(item) === key(only)))?.bus ||
+      drawn.byName.get(drawn.branches.find((b) => key(b.item) === key(only))?.from ?? "");
+    if (bus && !map.current.getBounds().contains(bus.position))
+      map.current.panTo(bus.position, { duration: 300 });
+  }, [only?.type, only?.name]);
 
   return (
     <section className="view" aria-label="Map">
       <div ref={container} className="map" />
+      {drawn.unplaced > 0 && (
+        <p className="unplaced">
+          {drawn.buses.length === 0
+            ? "The buses have no coordinates. Set x and y to see them here."
+            : `Not shown, because x and y are missing: ${drawn.unplaced} of the buses.`}
+        </p>
+      )}
     </section>
   );
 }

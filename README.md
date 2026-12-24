@@ -138,7 +138,9 @@ The look is in `shell/theme.css`: colours, corners and shadows. Colours on the m
 
 ### Add a component type
 
-Add an entry to `core/catalogue.py` and update the TypeScript types. The type then appears in the explorer, the inspector, the schematic and the map, and the agent can edit it. The result tables in `features/results` are still written for each type.
+Add an entry to `core/catalogue.py` and update the TypeScript types. The type then appears in the explorer, the inspector, the schematic, the map and the results, and the agent can edit it. Its attributes decide how: a type with `bus` belongs to a bus, one with `bus0` and `bus1` connects them.
+
+Related types share a colour, because few colours are easy to tell apart. The symbol tells them apart.
 
 ### Add a step to a run
 
@@ -153,6 +155,7 @@ uv run playwright install chromium
 uv run pytest
 uv run ruff check . && uv run mypy && uv run lint-imports
 npm --prefix frontend run check
+npm --prefix frontend test
 ```
 
 The browser tests need the built frontend. `uv run pytest -m "not e2e"` skips them. Set `CHROMIUM_PATH` to use a Chromium you already have.
@@ -170,7 +173,9 @@ Use the browser for daily work. To check the desktop window without building an 
 
 ## Limits
 
-- Buses, lines, generators, loads and stores can be edited. Other components of a network are kept and optimized, but not shown.
+- Line types, transformer types and shapes are kept and used, but not shown.
+- The GUI does not offer new storage units, because PyPSA is going to replace them with stores. Existing ones can be edited.
+- A link or process gets a third bus only through the agent, with `bus2`. After that, the inspector shows it too.
 - Networks with scenarios or investment periods cannot be opened.
 - Undo goes back 50 steps. There is no redo.
 - A running optimization cannot be cancelled.

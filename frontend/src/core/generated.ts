@@ -13,7 +13,9 @@ export const CATALOGUE = {
     ],
     "result_series": [
       "marginal_price"
-    ]
+    ],
+    "capacity": null,
+    "outdated": false
   },
   "Line": {
     "plural": "lines",
@@ -31,7 +33,74 @@ export const CATALOGUE = {
     ],
     "result_series": [
       "p0"
-    ]
+    ],
+    "capacity": "s_nom",
+    "outdated": false
+  },
+  "Transformer": {
+    "plural": "transformers",
+    "symbol": "T",
+    "color": "#a39689",
+    "main_attributes": [
+      "bus0",
+      "bus1",
+      "s_nom",
+      "x",
+      "r",
+      "tap_ratio",
+      "phase_shift",
+      "s_nom_extendable",
+      "capital_cost"
+    ],
+    "result_series": [
+      "p0"
+    ],
+    "capacity": "s_nom",
+    "outdated": false
+  },
+  "Link": {
+    "plural": "links",
+    "symbol": "\u21c4",
+    "color": "#2f6db5",
+    "main_attributes": [
+      "bus0",
+      "bus1",
+      "carrier",
+      "p_nom",
+      "efficiency",
+      "p_min_pu",
+      "marginal_cost",
+      "p_nom_extendable",
+      "capital_cost"
+    ],
+    "result_series": [
+      "p0",
+      "p1"
+    ],
+    "capacity": "p_nom",
+    "outdated": false
+  },
+  "Process": {
+    "plural": "processes",
+    "symbol": "P",
+    "color": "#2f6db5",
+    "main_attributes": [
+      "bus0",
+      "bus1",
+      "carrier",
+      "p_nom",
+      "rate0",
+      "rate1",
+      "marginal_cost",
+      "p_nom_extendable",
+      "capital_cost"
+    ],
+    "result_series": [
+      "p0",
+      "p1"
+    ],
+    "capacity": "p_nom",
+    "outdated": false
   },
   "Generator": {
     "plural": "generators",
@@ -48,7 +117,9 @@ export const CATALOGUE = {
     ],
     "result_series": [
       "p"
-    ]
+    ],
+    "capacity": "p_nom",
+    "outdated": false
   },
   "Load": {
     "plural": "loads",
@@ -60,7 +131,9 @@ export const CATALOGUE = {
     ],
     "result_series": [
       "p"
-    ]
+    ],
+    "capacity": null,
+    "outdated": false
   },
   "Store": {
     "plural": "stores",
@@ -82,7 +155,77 @@ export const CATALOGUE = {
     "result_series": [
       "p",
       "e"
-    ]
+    ],
+    "capacity": "e_nom",
+    "outdated": false
+  },
+  "StorageUnit": {
+    "plural": "storage_units",
+    "symbol": "U",
+    "color": "#0f9a83",
+    "main_attributes": [
+      "bus",
+      "carrier",
+      "p_nom",
+      "max_hours",
+      "cyclic_state_of_charge",
+      "state_of_charge_initial",
+      "efficiency_store",
+      "efficiency_dispatch",
+      "inflow",
+      "marginal_cost",
+      "p_nom_extendable",
+      "capital_cost"
+    ],
+    "result_series": [
+      "p",
+      "state_of_charge"
+    ],
+    "capacity": "p_nom",
+    "outdated": true
+  },
+  "ShuntImpedance": {
+    "plural": "shunt_impedances",
+    "symbol": "Z",
+    "color": "#a39689",
+    "main_attributes": [
+      "bus",
+      "g",
+      "b"
+    ],
+    "result_series": [
+      "p"
+    ],
+    "capacity": null,
+    "outdated": false
+  },
+  "Carrier": {
+    "plural": "carriers",
+    "symbol": "C",
+    "color": "#7a6f66",
+    "main_attributes": [
+      "nice_name",
+      "color",
+      "co2_emissions",
+      "max_growth"
+    ],
+    "result_series": [],
+    "capacity": null,
+    "outdated": false
+  },
+  "GlobalConstraint": {
+    "plural": "global_constraints",
+    "symbol": "\u2264",
+    "color": "#7a6f66",
+    "main_attributes": [
+      "type",
+      "carrier_attribute",
+      "sense",
+      "constant"
+    ],
+    "result_series": [],
+    "capacity": null,
+    "outdated": false
   }
 } as const;
 
@@ -98,9 +241,11 @@ export type Attribute = {
   description: string;
 };
 
-export type BusRow = {
-  name: string;
-  mean_price: number | "inf" | "-inf" | null;
+export type Column = {
+  key: string;
+  label: string;
+  unit: string;
+  kind: "text" | "amount" | "price" | "share";
 };
 
 export type Component = {
@@ -119,13 +264,6 @@ export type DeleteComponentsArgs = {
 
 export type DescribeTypeArgs = {
   type: ComponentType;
-};
-
-export type GeneratorRow = {
-  name: string;
-  bus: string;
-  energy_mwh: number | "inf" | "-inf" | null;
-  capacity_mw: number | "inf" | "-inf" | null;
 };
 
 export type GetComponentsArgs = {
@@ -160,12 +298,6 @@ export type Items = {
   items: Array<Item>;
 };
 
-export type LineRow = {
-  name: string;
-  max_loading: number | null;
-  capacity_mva: number | "inf" | "-inf" | null;
-};
-
 export type ListFilesArgs = {
 };
 
@@ -183,6 +315,7 @@ export type LogEntry = {
 };
 
 export type NetworkInfo = {
+  id: number;
   name: string;
   path: string | null;
   unsaved_changes: boolean;
@@ -224,10 +357,7 @@ export type ResultSeries = {
 export type ResultTables = {
   outdated: boolean;
   objective: number | "inf" | "-inf" | null;
-  generators: Array<GeneratorRow>;
-  lines: Array<LineRow>;
-  stores: Array<StoreRow>;
-  buses: Array<BusRow>;
+  tables: Array<Table>;
 };
 
 export type ResultsInfo = {
@@ -288,10 +418,10 @@ export type Step = {
   message: string;
 };
 
-export type StoreRow = {
-  name: string;
-  max_energy_mwh: number | "inf" | "-inf" | null;
-  capacity_mwh: number | "inf" | "-inf" | null;
+export type Table = {
+  type: ComponentType;
+  columns: Array<Column>;
+  rows: Array<Record<string, string | number | "inf" | "-inf" | null>>;
 };
 
 export type UndoArgs = {

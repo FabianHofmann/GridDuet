@@ -33,7 +33,10 @@ export function LineChart({ title, unit, labels, values }: Props) {
   const x = (i: number) =>
     LEFT + (i / Math.max(1, values.length - 1)) * (WIDTH - LEFT - RIGHT);
   const y = (v: number) => TOP + ((top - v) / (top - bottom)) * (HEIGHT - TOP - BOTTOM);
-  const time = (i: number) => labels[i]!.slice(5, 16).replace("T", " ");
+  const time = (i: number) => {
+    const [, date, clock] = /^\d{4}-(\d\d-\d\d)T(\d\d:\d\d)/.exec(labels[i]!) ?? [];
+    return date ? `${date} ${clock}` : labels[i]!;
+  };
   const text = (v: number) => v.toLocaleString(undefined, { maximumFractionDigits: 2 });
 
   const move = (event: PointerEvent<SVGSVGElement>) => {

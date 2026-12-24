@@ -59,6 +59,8 @@ class Snapshots(TypedDict):
 
 
 class NetworkInfo(TypedDict):
+    id: int
+    """Changes when another network is opened, but not when this one is edited."""
     name: str
     path: str | None
     unsaved_changes: bool
@@ -107,6 +109,7 @@ class Session:
     results: pypsa.Network | None = None
     results_state_id: int | None = None
     step_results: dict[str, pypsa.Network] = field(default_factory=dict)
+    network_id: int = 0
     state_id: int = 0
     saved_state_id: int = 0
     lock: threading.RLock = field(default_factory=threading.RLock)
@@ -152,6 +155,7 @@ class Session:
         self.network = network.copy() if network.is_solved else network
         if self.results is not None:
             grid.drop_results(self.network)
+        self.network_id += 1
         self.mark_changed()
         self.saved_state_id = self.state_id
         self.results_state_id = self.state_id if self.results is not None else None
@@ -243,11 +247,12 @@ class Session:
             for c in n.components
             if len(c.static)
             and c.name not in CATALOGUE
-            and c.name not in {"Carrier", "LineType", "TransformerType", "SubNetwork"}
+            and c.name not in {"LineType", "TransformerType", "SubNetwork"}
         }
         return {
             "state_id": self.state_id,
             "network": {
+                "id": self.network_id,
                 "name": n.name,
                 "path": self.path,
                 "unsaved_changes": self.dirty,

@@ -1,5 +1,8 @@
+import time
 from typing import Any
 
+import numpy as np
+import pypsa
 import pytest
 
 from pypsa_gui.core.grid import ActionError
@@ -7,7 +10,8 @@ from pypsa_gui.core.session import Session
 
 HUB = {"type": "Bus", "name": "Hub", "values": {"x": 9.0, "y": 51.0}}
 AT_HAMBURG = {"bus": "Hamburg"}
-NEW_LINE = {"bus0": "Hamburg", "bus1": "Munich", "x": 100, "s_nom": 500}
+TWO_BUSES = {"bus0": "Hamburg", "bus1": "Munich"}
+NEW_LINE = TWO_BUSES | {"x": 100, "s_nom": 500}
 
 
 @pytest.mark.parametrize(
@@ -18,6 +22,13 @@ NEW_LINE = {"bus0": "Hamburg", "bus1": "Munich", "x": 100, "s_nom": 500}
         ("Generator", AT_HAMBURG, {"p_nom": 100.0, "p_nom_extendable": True}),
         ("Load", AT_HAMBURG, {"p_set": 50.0}),
         ("Store", AT_HAMBURG, {"e_nom": 10.0}),
+        ("StorageUnit", AT_HAMBURG, {"p_nom": 10.0, "max_hours": 6.0}),
+        ("ShuntImpedance", AT_HAMBURG, {"b": 0.1}),
+        ("Link", TWO_BUSES, {"p_nom": 100.0, "efficiency": 0.9}),
+        ("Process", TWO_BUSES, {"p_nom": 100.0, "rate1": 0.5}),
+        ("Transformer", TWO_BUSES | {"x": 0.1}, {"tap_ratio": 1.1}),
+        ("Carrier", {"co2_emissions": 0.2}, {"nice_name": "Hard coal"}),
+        ("GlobalConstraint", {"sense": "<="}, {"constant": 5.0}),
     ],
 )
 def test_create_edit_rename_delete(
@@ -63,7 +74,15 @@ def test_create_edit_rename_delete(
             {"type": "Load", "name": "l", "values": AT_HAMBURG | {"p_set": [1, 2]}},
             "needs 24 values",
         ),
-        ({"type": "Link", "name": "l"}, "Input should be"),
+        ({"type": "LineType", "name": "l"}, "Input should be"),
+        (
+            {"type": "Link", "name": "l", "values": TWO_BUSES | {"bus2": "?"}},
+            "does not exist",
+        ),
+        (
+            {"type": "Line", "name": "l", "values": NEW_LINE | {"bus2": "Berlin"}},
+            "no input attribute",
+        ),
     ],
 )
 def test_invalid_input_changes_nothing(
@@ -113,3 +132,50 @@ def test_deleting_a_bus_names_and_removes_what_is_attached(
     assert session.network.links.empty
     call("undo")
     assert "Hamburg-Berlin" in call.names("Line")
+
+
+def test_a_link_can_get_and_lose_a_third_bus(call: Any) -> None:
+    ref = {"type": "Link", "name": "chp"}
+    call("create_components", components=[ref | {"values": TWO_BUSES}])
+    third = {"bus2": "Berlin", "efficiency2": 0.4}
+    call("update_components", components=[ref | {"values": third}])
+    item = call("get_components", type="Link")["items"][0]
+    assert item["values"].items() >= third.items()
+    attributes = {a["name"]: a for a in call("describe_type", type="Link")}
+    assert not attributes["bus2"]["required"]
+
+    call("update_components", components=[ref | {"values": {"bus2": ""}}])
+    assert "bus2" not in call("get_components", type="Link")["items"][0]["values"]
+    call("undo")
+    call("undo")
+    assert "bus2" not in {a["name"] for a in call("describe_type", type="Link")}
+
+
+def test_pages_go_through_all_types(call: Any) -> None:
+    everything = call("get_components")
+    names = [item["name"] for item in everything["items"]]
+    assert everything["total"] == len(names)
+    pages = [
+        call("get_components", limit=7, offset=offset)["items"]
+        for offset in range(0, len(names) + 7, 7)
+    ]
+    assert [item["name"] for page in pages for item in page] == names
+
+
+def test_large_networks_are_read_and_edited_quickly(
+    call: Any, session: Session
+) -> None:
+    n = pypsa.Network(snapshots=range(24))
+    buses = [f"bus {i}" for i in range(1000)]
+    n.add("Bus", buses, x=range(1000))
+    n.add("Generator", buses, suffix=" gas", bus=buses, p_nom=range(1000))
+    n.add("Load", buses, suffix=" load", bus=buses, p_set=np.ones((24, 1000)))
+    session.replace_network(n, None)
+    started = time.monotonic()
+    ref = {"type": "Generator", "name": "bus 7 gas"}
+    call("update_components", components=[ref | {"values": {"p_nom": 1}}])
+    items = call("get_components", limit=10_000)["items"]
+    # It takes about 0.1 s. The first version needed 5 s.
+    assert time.monotonic() - started < 2
+    assert len(items) == 3000
+    assert items[-1]["series_attributes"] == ["p_set"]
