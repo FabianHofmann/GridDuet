@@ -31,7 +31,7 @@ packages = ["src/pypsa_gui"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-n 4"
+addopts = "-n auto"
 markers = ["e2e: needs the built frontend and Chromium"]
 
 [tool.ruff.lint]

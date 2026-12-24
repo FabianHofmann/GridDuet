@@ -4,6 +4,8 @@ import argparse
 import json
 import os
 import shlex
+import signal
+import sys
 import tempfile
 import webbrowser
 from pathlib import Path
@@ -58,6 +60,7 @@ def main() -> None:
     if args.file:
         call(session, "load_network", {"path": args.file}, "human")
     access = Access(args.port, tuple(args.dev_origin))
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
 
     with tempfile.TemporaryDirectory(prefix="pypsa-gui-") as folder:
         config = Path(folder) / "mcp.json"
