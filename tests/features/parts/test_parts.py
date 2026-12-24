@@ -195,6 +195,7 @@ def test_the_agent_proposes_scenarios(small: Any, session: Session) -> None:
     small("set_investment_periods", actor="agent", years=[2030, 2040])
     proposal = small("propose_changes", actor="agent", title="Two periods")
     assert proposal["counts"]["changed"] == 0
+    assert proposal["parts"][0].startswith("Investment periods: 2030 (10 years")
     small("apply_proposal", version=proposal["version"])
     assert session.network.has_periods
 
@@ -210,3 +211,96 @@ def test_the_example_with_scenarios(small: Any) -> None:
     assert small("get_state")["network"]["counts"] == before
     solve(small)
     assert small("get_statistics")["carriers"]
+
+
+def test_the_proposal_shows_what_differs_between_scenarios(small: Any) -> None:
+    small("set_scenarios", weights=HALVES)
+    small.session.preview = True
+
+    def agent(scenario: str | None, type_: str = "Generator", **values: Any) -> None:
+        name = "l" if type_ == "Load" else "cheap"
+        edit(small, name, type_, actor="agent", values=values, scenario=scenario)
+
+    agent("calm", marginal_cost=61)
+    agent("windy", p_nom_max=100)
+    agent("calm", "Load", p_set=7)
+    agent("windy", "Load", p_set=999)
+    agent(None, efficiency=0.5)
+    changes = small("get_proposal")["changes"]
+    shown = {
+        (v["attribute"], v["scenario"], v["after"])
+        for change in changes
+        for v in change["values"]
+    }
+    assert shown == {
+        ("marginal_cost", "calm", 61),
+        ("p_nom_max", "windy", 100),
+        ("p_set", "calm", 7),
+        ("p_set", "windy", 999),
+        ("efficiency", None, 0.5),
+    }
+    load = {"type": "Load", "name": "new", "values": {"bus": "b", "p_set": 1}}
+    small("create_components", actor="agent", components=[load])
+    edit(small, "new", actor="agent", values={"p_set": 2}, scenario="windy")
+    (added,) = [c for c in small("get_proposal")["changes"] if c["kind"] == "added"]
+    after = {(v["scenario"], v["after"]) for v in added["values"]}
+    assert after == {("calm", 1), ("windy", 2)}
+
+
+def test_the_agent_looks_into_its_own_scenarios(small: Any, session: Session) -> None:
+    session.preview = True
+    small("set_scenarios", actor="agent", weights=HALVES)
+    edit(small, "l", actor="agent", values={"p_set": 9}, scenario="windy")
+    found = small("get_components", actor="agent", type="Load", scenario="windy")
+    assert found["items"][0]["values"]["p_set"] == 9
+    small("show_part", actor="agent", scenario="windy")
+    found = small("get_components", actor="agent", type="Load")
+    assert found["items"][0]["values"]["p_set"] == 9
+
+
+def test_a_series_at_the_default_overrides_the_value_of_others(small: Any) -> None:
+    small("set_scenarios", weights=HALVES)
+    edit(small, "cheap", "Generator", values={"p_max_pu": 0.4})
+    values = {"p_max_pu": [1, 1, 1]}
+    edit(small, "cheap", "Generator", values=values, scenario="windy")
+    # The cheap generator can only cover the demand of 5 MW where it is available.
+    solve(small)
+    prices = []
+    for scenario in HALVES:
+        small("show_part", scenario=scenario)
+        prices.append(small("get_statistics")["prices"][0]["price"])
+    assert prices == pytest.approx([50, 20])
+    small("save_network", path="default.nc")
+    small("load_network", path="default.nc")
+    small("show_part", scenario="calm")
+    assert value(small, "Generator", "cheap", "p_max_pu") == 0.4
+    small("show_part", scenario="windy")
+    assert value(small, "Generator", "cheap", "p_max_pu") is None  # The default.
+
+
+def test_a_value_that_is_not_set_is_no_series(small: Any) -> None:
+    small("set_scenarios", weights=HALVES)
+    values = {"p_set": [1, 2, 3]}
+    edit(small, "cheap", "Generator", values=values, scenario="windy")
+    assert value(small, "Generator", "cheap", "p_set") is None
+    small("show_part", scenario="windy")
+    assert value(small, "Generator", "cheap", "p_set") == [1, 2, 3]
+
+
+def test_a_lifetime_is_the_same_in_all_scenarios(small: Any) -> None:
+    small("set_scenarios", weights=HALVES)
+    values = {"lifetime": 20}
+    with pytest.raises(ActionError, match="'lifetime' must be the same"):
+        edit(small, "cheap", "Generator", values=values, scenario="windy")
+    edit(small, "cheap", "Generator", values=values)
+    solve(small)
+
+
+def test_results_keep_their_scenarios_after_undo(small: Any) -> None:
+    small("set_scenarios", weights=HALVES)
+    solve(small)
+    small("undo")
+    assert small("get_state")["parts"]["scenarios"] == []
+    small("show_part", scenario="windy")
+    results = small("get_state")["results"]
+    assert (results["scenario"], results["scenarios"]) == ("windy", ["calm", "windy"])

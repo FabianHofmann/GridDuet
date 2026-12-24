@@ -3,6 +3,7 @@ import os
 import re
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from typing import Any
 
 import pypsa
@@ -735,3 +736,39 @@ def test_scenarios_and_periods(server: Any, page: Page) -> None:
     )
     page.get_by_role("tab", name="Dispatch").click()
     expect(page.get_by_role("slider", name="Snapshot")).to_have_attribute("max", "23")
+
+
+def test_typed_values_stay_in_their_scenario(server: Any, page: Page) -> None:
+    call = partial(registry.call, server.session, actor="human")
+    call("set_scenarios", {"weights": {"calm": 0.5, "windy": 0.5}})
+    page.get_by_role("button", name="only calm").click()
+    explorer(page).get_by_role("button", name="Hamburg wind").click()
+    field = page.locator("#field-p_nom")
+    before = field.input_value()
+    field.fill("123")
+    scenario = page.get_by_role("group", name="Scenario")
+    scenario.get_by_role("button", name="windy").click()
+    expect(field).to_have_value(before)
+
+    # Another network starts with edits in all scenarios.
+    expect(page.get_by_role("button", name="only windy")).to_have_attribute(
+        "aria-pressed", "true"
+    )
+    call("new_network", {"template": "example"})
+    for pending in list(server.session.pending):
+        registry.resolve(server.session, pending, True)
+    call("set_scenarios", {"weights": {"calm": 0.5, "windy": 0.5}})
+    expect(page.get_by_role("button", name="only windy")).to_have_attribute(
+        "aria-pressed", "false"
+    )
+
+
+def test_apply_scenarios_of_the_agent(server: Any, page: Page) -> None:
+    server.session.preview = True
+    weights = {"calm": 0.5, "windy": 0.5}
+    in_thread(use_tool, server, "set_scenarios", weights=weights)
+    in_thread(use_tool, server, "propose_changes", title="Two winds")
+    bar = page.get_by_role("region", name="Proposed changes")
+    expect(bar).to_contain_text("calm 0.5, windy 0.5")
+    bar.get_by_role("button", name="Apply").click()
+    expect(page.get_by_role("group", name="Scenario")).to_be_visible()

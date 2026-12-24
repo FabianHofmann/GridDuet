@@ -3,12 +3,19 @@ import { test } from "node:test";
 import { discountRate } from "../src/features/parts/discount.ts";
 import { shortTime } from "../src/ui/scale.ts";
 
-test("the discount rate comes back from the weight of a period", () => {
-  let weight = 0;
-  for (let year = 0; year < 10; year++) weight += 1.05 ** -year;
-  assert.equal(discountRate(10, weight), 5);
-  assert.equal(discountRate(10, 10), 0);
-  assert.equal(discountRate(1, 1), 0);
+test("the discount rate comes back from the weights of the periods", () => {
+  const periods = (rate: number, years: number[], length: number) =>
+    years.map((year) => {
+      let weight = 0;
+      for (let t = year; t < year + length; t++) weight += (1 + rate) ** -(t - years[0]!);
+      return { year, years: length, weight };
+    });
+  assert.equal(discountRate(periods(0.05, [2030, 2040], 10)), 5);
+  assert.equal(discountRate(periods(0.05, [2030, 2031, 2032], 1)), 5);
+  assert.equal(discountRate(periods(0, [2030], 1)), 0);
+  assert.equal(discountRate([]), 0);
+  assert.equal(discountRate(periods(0.05, [2030, 2040], 5)), null);
+  assert.equal(discountRate([{ year: 2030, years: 10, weight: 30 }]), null);
 });
 
 test("a time keeps its investment period", () => {

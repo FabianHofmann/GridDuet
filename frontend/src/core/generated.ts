@@ -506,6 +506,7 @@ export type GetComponentsArgs = {
   include_series?: boolean;
   limit?: number;
   offset?: number;
+  scenario?: string | null;
 };
 
 export type GetDayPatternArgs = {
@@ -707,6 +708,7 @@ export type ProposalInfo = {
   steps: Array<string>;
   dropped: Array<string>;
   counts: Counts;
+  parts: Array<string>;
 };
 
 export type ProposeChangesArgs = {
@@ -742,6 +744,7 @@ export type ResultsInfo = {
   snapshots: Snapshots;
   scenarios: Array<string>;
   periods: Array<number>;
+  scenario: string | null;
   period: number | null;
 };
 
@@ -884,6 +887,7 @@ export type ValueChange = {
   after: string | number | boolean | null;
   series_before: boolean;
   series_after: boolean;
+  scenario: string | null;
 };
 
 export type Waiting = {

@@ -7,7 +7,7 @@ from pydantic import Field
 from pypsa_gui.core import grid
 from pypsa_gui.core.catalogue import CATALOGUE
 from pypsa_gui.core.grid import ActionError, Item, Json
-from pypsa_gui.core.proposal import Change, Proposal, ProposalInfo, same_parts
+from pypsa_gui.core.proposal import Change, Proposal, ProposalInfo
 from pypsa_gui.core.registry import action
 from pypsa_gui.core.session import Session, UndoStep
 
@@ -90,7 +90,7 @@ def apply_proposal(s: Session, version: int) -> Json:
     """Make the proposed changes. They become one step for undo."""
     if require(s).state_id != version:
         raise ActionError("The proposal has changed. Look at it again.")
-    if not require(s).changes and same_parts(s.network, require(s).network):
+    if not require(s).changes and not require(s).parts:
         raise ActionError("The proposal changes nothing.")
     proposal = s.decide(True)
     needs_confirmation = any(c["kind"] == "removed" for c in proposal.changes)

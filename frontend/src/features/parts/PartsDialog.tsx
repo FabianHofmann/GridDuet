@@ -42,9 +42,8 @@ function Periods({ parts: { periods }, close }: FormProps) {
   const exist = periods.length > 0;
   const [years, setYears] = useState(periods.map(({ year }) => year).join(", "));
   const [length, setLength] = useState(String(periods.at(-1)?.years ?? 10));
-  const [rate, setRate] = useState(
-    String(periods[0] ? discountRate(periods[0].years, periods[0].weight) : 0),
-  );
+  const known = discountRate(periods);
+  const [rate, setRate] = useState(String(known ?? ""));
   const list = years.split(/[\s,;]+/).filter(Boolean).map(Number);
   const isValid =
     list.length > 0 && list.every((y, i) => Number.isInteger(y) && (i === 0 || y > list[i - 1]!));
@@ -99,6 +98,11 @@ function Periods({ parts: { periods }, close }: FormProps) {
           />
         </label>
       </div>
+      {known === null && (
+        <p className="muted">
+          The weights of these periods follow no single rate. A change here replaces them.
+        </p>
+      )}
       <button className={exist ? "" : "primary"} disabled={!isValid}>
         {exist ? "Change length and discount" : "Set periods"}
       </button>

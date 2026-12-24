@@ -92,6 +92,8 @@ The panel at the bottom has more:
 
 The numbers are those of PyPSA's own `n.statistics`, and the agent reads the same ones. Ask it, for example, why the price rises in the evening.
 
+With investment periods, costs are those of one year in the period. PyPSA multiplies them by the weight of the period, which has its length and discount.
+
 ## Work with the agent
 
 Open the **Agent** tab beside the network and write what you want. For example:

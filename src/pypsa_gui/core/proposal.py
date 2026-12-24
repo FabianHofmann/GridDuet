@@ -19,6 +19,8 @@ class ValueChange(TypedDict):
     """The mean, if the value is a time series."""
     series_before: bool
     series_after: bool
+    scenario: str | None
+    """Only if the change is not the same in all scenarios."""
 
 
 class Change(TypedDict):
@@ -26,7 +28,7 @@ class Change(TypedDict):
     type: ComponentType
     name: str
     values: list[ValueChange]
-    """Only for a changed component."""
+    """For a changed component. For an added one, what differs between scenarios."""
 
 
 class Counts(TypedDict):
@@ -48,6 +50,8 @@ class ProposalInfo(TypedDict):
     dropped: list[str]
     """Steps that do not fit now, because the human has changed the network."""
     counts: Counts
+    parts: list[str]
+    """New scenarios or investment periods, in words."""
 
 
 @dataclass
@@ -79,6 +83,12 @@ class Proposal:
     then: str | None = None
     steps: list[ProposedStep] = field(default_factory=list)
     changes: list[Change] = field(default_factory=list)
+    parts: list[str] = field(default_factory=list)
+
+    def follow(self, base: pypsa.Network) -> None:
+        """Find out what differs from the network of the human."""
+        self.changes = compare(base, self.network)
+        self.parts = new_parts(base, self.network)
 
     @property
     def fitting(self) -> list[str]:
@@ -112,29 +122,77 @@ class Proposal:
                 "changed": kinds.count("changed"),
                 "removed": kinds.count("removed"),
             },
+            "parts": self.parts,
         }
 
 
-def compare(old: pypsa.Network, new: pypsa.Network) -> list[Change]:
-    """What differs in the input values. A renamed component is removed and added.
+Key = tuple[Literal["added", "changed", "removed"], ComponentType, str]
 
-    What differs in several scenarios counts once, with the values of the first.
-    """
-    found: dict[tuple[str, str, str], Change] = {}
-    for name in new.scenarios if new.has_scenarios else [None]:
-        a, b = parts.one_scenario(old, name), parts.one_scenario(new, name)
-        for change in compare_simple(a, b):
+
+def compare(old: pypsa.Network, new: pypsa.Network) -> list[Change]:
+    """What differs in the input values. A renamed component is removed and added."""
+    if not new.has_scenarios:
+        return compare_simple(old, new)
+    names = list(new.scenarios)
+    drafts = {name: parts.one_scenario(new, name) for name in names}
+    found: dict[Key, Change] = {}
+    values: dict[Key, dict[str, list[ValueChange]]] = {}
+    for scenario, draft in drafts.items():
+        for change in compare_simple(parts.one_scenario(old, scenario), draft):
             key = change["kind"], change["type"], change["name"]
             found.setdefault(key, change)
+            by_attribute = values.setdefault(key, {})
+            for value in change["values"]:
+                same = by_attribute.setdefault(value["attribute"], [])
+                same.append({**value, "scenario": scenario})
+    for key, by_attribute in values.items():
+        found[key]["values"] = [
+            value for given in by_attribute.values() for value in joined(given, names)
+        ]
+    for type_ in CATALOGUE:
+        added = pd.Index([key[2] for key in found if key[:2] == ("added", type_)])
+        if added.empty:
+            continue
+        first = drafts[names[0]]
+        differing: dict[tuple[str, str], list[ValueChange]] = {}
+        for scenario in names[1:]:
+            changed = changed_values(first, drafts[scenario], type_, added)
+            for name, own in changed.items():
+                for value in own:
+                    differing.setdefault((name, value["attribute"]), []).append(
+                        {**value, "scenario": scenario}
+                    )
+        for (name, _), given in differing.items():
+            start: ValueChange = {
+                **given[0],
+                "after": given[0]["before"],
+                "series_after": given[0]["series_before"],
+                "scenario": names[0],
+            }
+            found["added", type_, name]["values"] += [start, *given]
     return list(found.values())
 
 
-def same_parts(old: pypsa.Network, new: pypsa.Network) -> bool:
-    return (
-        parts.scenarios(old) == parts.scenarios(new)
-        and parts.periods(old) == parts.periods(new)
-        and old.snapshots.equals(new.snapshots)
-    )
+def joined(values: list[ValueChange], scenarios: list[str]) -> list[ValueChange]:
+    """One entry if the change is the same in all scenarios."""
+    first: ValueChange = {**values[0], "scenario": None}
+    is_same = all({**value, "scenario": None} == first for value in values)
+    return [first] if is_same and len(values) == len(scenarios) else values
+
+
+def new_parts(old: pypsa.Network, new: pypsa.Network) -> list[str]:
+    found = []
+    scenarios, periods = parts.scenarios(new), parts.periods(new)
+    if scenarios != parts.scenarios(old):
+        shares = (f"{s['name']} {s['weight']:.4g}" for s in scenarios)
+        found.append(f"Scenarios with their probability: {', '.join(shares)}")
+    if periods != parts.periods(old):
+        texts = (
+            f"{p['year']} ({p['years']:g} years, weight {p['weight']:.4g})"
+            for p in periods
+        )
+        found.append(f"Investment periods: {', '.join(texts)}")
+    return found
 
 
 def compare_simple(old: pypsa.Network, new: pypsa.Network) -> list[Change]:
@@ -195,6 +253,7 @@ def changed_values(
                     "after": grid.to_json(b_series[name].mean() if is_new else b[name]),
                     "series_before": is_old,
                     "series_after": is_new,
+                    "scenario": None,
                 }
             )
     return found

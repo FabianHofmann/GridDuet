@@ -1,4 +1,4 @@
-import { useScope } from "../../core/parts";
+import { setOnlyShown, useOnlyShown } from "../../core/parts";
 import { act, useStore } from "../../core/store";
 import "./parts.css";
 
@@ -9,9 +9,11 @@ const MOST_BUTTONS = 5;
 export function PartsBar() {
   const { scenarios, scenario } = useStore((s) => s.session!.parts);
   const results = useStore((s) => s.session!.results);
-  const onlyShown = useScope((s) => s.onlyShown);
+  const onlyShown = useOnlyShown();
   const periods = results?.periods ?? [];
-  if (scenarios.length === 0 && periods.length === 0) return null;
+  // After undo, the results can still have scenarios that the network has not.
+  const onlyResults = scenario === null ? (results?.scenario ?? null) : null;
+  if (scenario === null && onlyResults === null && periods.length === 0) return null;
   return (
     <div className="parts">
       {scenario !== null && (
@@ -26,9 +28,17 @@ export function PartsBar() {
             label="Edits change"
             options={["all scenarios", `only ${scenario}`]}
             value={onlyShown ? `only ${scenario}` : "all scenarios"}
-            onChange={(next) => useScope.setState({ onlyShown: next !== "all scenarios" })}
+            onChange={(next) => setOnlyShown(next !== "all scenarios")}
           />
         </>
+      )}
+      {onlyResults !== null && (
+        <Choice
+          label="Results of scenario"
+          options={results!.scenarios}
+          value={onlyResults}
+          onChange={(next) => act("show_part", { scenario: next })}
+        />
       )}
       {results && results.period !== null && (
         <Choice

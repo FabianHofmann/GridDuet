@@ -7,7 +7,6 @@ from pydantic import Field
 
 from pypsa_gui.core import grid
 from pypsa_gui.core.grid import ActionError, Json
-from pypsa_gui.core.proposal import compare
 from pypsa_gui.core.refs import Ref, label
 from pypsa_gui.core.registry import action
 from pypsa_gui.core.session import Session, SessionState, UndoStep
@@ -70,7 +69,7 @@ def undo_proposed(s: Session) -> Json:
     with s.on_draft(draft):
         s.network = step.before
         s.mark_changed()
-    draft.changes = compare(s.network, draft.network)
+    draft.follow(s.network)
     return {"undone": step.summary}
 
 

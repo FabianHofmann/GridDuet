@@ -4,7 +4,7 @@ from typing import Annotated, Any, Literal, NotRequired, TypedDict
 
 from pydantic import Field
 
-from pypsa_gui.core import grid
+from pypsa_gui.core import grid, parts
 from pypsa_gui.core.catalogue import CATALOGUE, ComponentType
 from pypsa_gui.core.grid import ActionError, Attribute, Item, Json
 from pypsa_gui.core.refs import Ref, label
@@ -79,11 +79,16 @@ def get_components(
     ] = False,
     limit: Annotated[int, Field(ge=1)] = 100,
     offset: Annotated[int, Field(ge=0)] = 0,
+    scenario: Annotated[
+        str | None, Field(description="By default the one that the human sees")
+    ] = None,
 ) -> Items:
     """Get components and their input values, optionally by type and names.
 
     Attributes at their default value are left out; see describe_type.
     """
+    require_scenario(s, scenario)
+    shown = parts.one_scenario(s.network, scenario) if scenario else s.inputs
     wanted = None if names is None else set(names)
     total = 0
     items: list[Item] = []
@@ -95,7 +100,7 @@ def get_components(
         ]
         start = max(0, offset - total)
         page = found[start : start + limit - len(items)]
-        items += grid.read(s.inputs, t, page, include_series)
+        items += grid.read(shown, t, page, include_series)
         total += len(found)
     result: Items = {"total": total, "items": items}
     if include_series:

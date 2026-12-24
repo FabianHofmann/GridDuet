@@ -6,6 +6,7 @@ from typing import Any, Literal, NotRequired, TypedDict
 import numpy as np
 import pandas as pd
 import pypsa
+from pypsa.constants import RE_INVARIANT_ATTRS
 from pypsa.descriptors import _update_ports_component_attrs
 
 from pypsa_gui.core import parts
@@ -159,8 +160,20 @@ def set_values(
 
     In one scenario, or in all of them with None.
     """
+    check_scenario({attr for new in changes.values() for attr in new}, scenario)
     add_ports(n, type_, {attr: None for new in changes.values() for attr in new})
     parts.change(n, type_, scenario, lambda part: set_in_part(part, type_, changes))
+
+
+def check_scenario(attrs: set[str], scenario: str | None) -> None:
+    """Some attributes must be the same everywhere, or PyPSA cannot optimize."""
+    if scenario is None:
+        return
+    for attr in sorted(attrs):
+        if RE_INVARIANT_ATTRS.fullmatch(attr):
+            raise ActionError(
+                f"'{attr}' must be the same in all scenarios. Change it in all of them."
+            )
 
 
 def set_in_part(
@@ -214,6 +227,7 @@ def shift_values(
 
     In one scenario, or in all of them with None.
     """
+    check_scenario({attr}, scenario)
     parts.change(
         n,
         type_,

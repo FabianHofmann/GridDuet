@@ -11,6 +11,7 @@ import "./editing.css";
 /** A dialog for one time series: a chart, its values, and import from CSV. */
 export function SeriesEditor() {
   const open = useSeries((s) => s.open);
+  const scenario = useStore((s) => s.session!.parts.scenario);
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     if (open) dialog.current?.showModal();
@@ -18,7 +19,7 @@ export function SeriesEditor() {
   }, [open]);
   return (
     <dialog ref={dialog} className="wide" aria-label="Time series" onClose={() => openSeries(null)}>
-      {open && <Series key={`${open.type} ${open.name} ${open.attribute}`} of={open} />}
+      {open && <Series key={`${scenario} ${open.type} ${open.name} ${open.attribute}`} of={open} />}
     </dialog>
   );
 }

@@ -82,8 +82,9 @@ class ResultsInfo(TypedDict):
     snapshots: Snapshots
     scenarios: list[str]
     periods: list[int]
+    scenario: str | None
+    """The one that all results show, like the period."""
     period: int | None
-    """The one that all results show."""
 
 
 class Opened(TypedDict):
@@ -435,6 +436,7 @@ class Session:
                 "snapshots": snapshots(results),
                 "scenarios": [s["name"] for s in parts.scenarios(self.solved)],
                 "periods": [p["year"] for p in parts.periods(self.solved)],
+                "scenario": self.shown_in(self.solved)[0],
                 "period": self.shown_in(self.solved)[1],
             },
             "waiting_for_confirmation": list(self.pending.values()),

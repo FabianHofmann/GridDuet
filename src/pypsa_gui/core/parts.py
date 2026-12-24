@@ -4,9 +4,10 @@ PyPSA stores scenarios and periods as further levels of its tables. The rest of 
 application does not know them: it reads and changes simple networks.
 """
 
+import math
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, TypedDict
+from typing import Any, TypedDict, cast
 
 import pandas as pd
 import pypsa
@@ -65,8 +66,9 @@ def one_scenario(n: pypsa.Network, scenario: str | None) -> pypsa.Network:
         for attr in inputs.intersection(list(c.dynamic)):
             # See `complete`: these are no time series in this scenario.
             series = c.dynamic[attr]
-            constant = (series == c.static[attr].reindex(series.columns)).all()
-            c.dynamic[attr] = series.loc[:, ~constant]
+            value = c.static[attr].reindex(series.columns)
+            constant = (series == value) | (series.isna() & value.isna())
+            c.dynamic[attr] = series.loc[:, ~constant.all()]
     return part
 
 
@@ -98,7 +100,7 @@ def results(
         # The solver sees the cost of a scenario times its probability.
         weight = next(s["weight"] for s in scenarios(n) if s["name"] == scenario)
         prices = part.c.buses.dynamic["marginal_price"]
-        part.c.buses.dynamic["marginal_price"] = prices / (weight or 1.0)
+        part.c.buses.dynamic["marginal_price"] = prices / (weight or math.nan)
     return one_period(part, period)
 
 
@@ -108,11 +110,15 @@ def change(
     scenario: str | None,
     edit: Callable[[pypsa.Network], None],
 ) -> None:
-    """Change components of one type in one scenario, or in all of them with None."""
+    """Change components of one type in one scenario, or in all of them with None.
+
+    `edit` gets a network with this type and the buses only, because a copy of all
+    would take long.
+    """
     if not n.has_scenarios:
         return edit(n)
     plural = CATALOGUE[type_].plural
-    found = {name: n.get_scenario(name) for name in n.scenarios}
+    found = {name: extract(n, name, {plural, "buses"}) for name in n.scenarios}
     for name in found if scenario is None else [scenario]:
         edit(found[name])
     c = n.c[plural]
@@ -123,6 +129,19 @@ def change(
         series = {k: part.c[plural].dynamic[attr] for k, part in found.items()}
         c.dynamic[attr] = pd.concat(series, axis=1, names=["scenario"])
     complete(n, c)
+
+
+def extract(n: pypsa.Network, scenario: str, plurals: set[str]) -> pypsa.Network:
+    part = pypsa.Network()
+    part.set_snapshots(cast(Any, n.snapshots))
+    for plural in plurals:
+        old, new = n.c[plural], part.c[plural]
+        new.ctype = old.ctype
+        new.static = old.static.xs(scenario, level="scenario")
+        for attr, series in old.dynamic.items():
+            own = series.columns.get_level_values("scenario") == scenario
+            new.dynamic[attr] = series.loc[:, own].droplevel("scenario", axis=1)
+    return part
 
 
 def load(file: Path) -> pypsa.Network:
@@ -137,7 +156,9 @@ def complete(n: pypsa.Network, c: Any) -> None:
     """Give each component a time series in all scenarios or in none.
 
     PyPSA cannot take one scenario out of a network otherwise, and writes files in
-    which the constant values of the other scenarios are missing.
+    which the constant values of the other scenarios are missing. It also leaves out
+    a series that is always at the default, so a value that never changes counts as
+    the constant one too.
     """
     for attr, series in c.dynamic.items():
         every = pd.MultiIndex.from_product(
@@ -145,9 +166,13 @@ def complete(n: pypsa.Network, c: Any) -> None:
         )
         known = series.loc[:, series.notna().any()]
         missing = every.difference(known.columns)
+        is_input = c.defaults.status[attr].startswith("Input")
+        if is_input and len(known.columns):
+            steady = known.columns[(known == known.iloc[0]).all()]
+            c.static.loc[steady, attr] = known.iloc[0][steady]
         if missing.empty or known.columns.empty:
             continue
-        if c.defaults.status[attr].startswith("Input"):
+        if is_input:
             values = c.static.loc[missing, attr].to_numpy()
         else:
             values = [c.defaults.default[attr]] * len(missing)

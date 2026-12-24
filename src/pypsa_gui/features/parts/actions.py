@@ -27,9 +27,11 @@ def show_part(
 ) -> Parts:
     """Choose the scenario and the investment period that all views and tools show.
 
-    get_state lists them in `parts`. Without a value, the choice stays as it is.
+    get_state lists them in `parts`. Without a value, the choice stays as it is. Costs
+    are those of one year in the period, without its discounted weight.
     """
-    networks = [n for n in (s.network, s.solved) if n is not None]
+    draft = s.proposal.network if s.proposal else None
+    networks = [n for n in (s.network, s.solved, draft) if n is not None]
     if scenario is not None:
         if not any(scenario in n.scenarios for n in networks):
             raise ActionError(f"There is no scenario '{scenario}'.")
@@ -49,7 +51,7 @@ def show_part(
 def set_scenarios(
     s: Session,
     weights: Annotated[
-        dict[str, Annotated[float, Field(ge=0, le=1)]],
+        dict[str, Annotated[float, Field(gt=0, le=1)]],
         Field(min_length=1, description="Probability of each, which add up to 1"),
     ],
 ) -> Parts:

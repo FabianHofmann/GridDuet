@@ -25,6 +25,7 @@ type Value = Attribute["default"];
 export function Inspector() {
   const draft = useStore((s) => s.draft);
   const selection = useStore((s) => s.session!.selection);
+  const scenario = useStore((s) => s.session!.parts.scenario);
   const only = selection.length === 1 ? selection[0] : undefined;
   useShortcut(({ key }) => {
     if (key === "Escape" && draft) endDraft();
@@ -33,7 +34,9 @@ export function Inspector() {
   });
 
   if (draft) return <Editor key={`new ${draft.type}`} type={draft.type} draft={draft} />;
-  if (only) return <Editor key={`${only.type} ${only.name}`} type={only.type} name={only.name} />;
+  // What is typed belongs to one scenario.
+  if (only)
+    return <Editor key={`${scenario} ${only.type} ${only.name}`} type={only.type} name={only.name} />;
   return (
     <aside aria-label="Inspector">
       {selection.length === 0 ? (
