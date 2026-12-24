@@ -20,7 +20,7 @@ function Bar({ proposal }: { proposal: ProposalInfo }) {
   const preview = useStore((s) => s.preview);
   const [isOpen, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const { version, title, then, counts, dropped } = proposal;
+  const { version, title, then, counts, dropped, is_complete } = proposal;
   // Only what the views show can be applied.
   const isShown = preview?.version === version;
   const total = counts.added + counts.changed + counts.removed;
@@ -46,6 +46,7 @@ function Bar({ proposal }: { proposal: ProposalInfo }) {
                 </span>
               ))}
             {total === 0 && <span className="muted">Nothing changes</span>}
+            {!is_complete && <span className="muted">The agent is still working on it</span>}
             {then && <span className="muted">Next: {then}</span>}
           </span>
         </div>
@@ -60,12 +61,12 @@ function Bar({ proposal }: { proposal: ProposalInfo }) {
           disabled={busy || !isShown || total === 0}
           onClick={() => answer(() => act("apply_proposal", { version }))}
         >
-          Apply
+          {is_complete ? "Apply" : "Apply so far"}
         </button>
       </div>
       {dropped.length > 0 && (
         <p className="warning">
-          Left out, because the network changed since: {dropped.join("; ")}
+          Left out, because it does not fit the network now: {dropped.join("; ")}
         </p>
       )}
       {isOpen && preview && <Changes preview={preview} />}

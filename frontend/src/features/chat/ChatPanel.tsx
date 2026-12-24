@@ -1,5 +1,5 @@
 import { ArrowUp, Check, LoaderCircle, SquarePen, Square, X } from "lucide-react";
-import { memo, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { Entry } from "../../core/generated";
@@ -27,6 +27,7 @@ export default function ChatPanel({ visible }: { visible: boolean }) {
   const list = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const isAtEnd = useRef(true);
+  const sent = useRef<string>(null);
   const entries = conversation?.entries ?? [];
   const working = conversation?.working ?? false;
 
@@ -43,9 +44,15 @@ export default function ChatPanel({ visible }: { visible: boolean }) {
   const send = (message: string) => {
     if (!message.trim() || working || !conversation?.connected) return;
     isAtEnd.current = true;
+    sent.current = message;
     tell({ send: message });
-    setText("");
   };
+  // Keep the text until the server has it, which does not take one while the agent works.
+  const lastHuman = entries.findLast(({ kind }) => kind === "human")?.id;
+  useEffect(() => {
+    if (sent.current !== null) setText((now) => (now === sent.current ? "" : now));
+    sent.current = null;
+  }, [lastHuman]);
   const onKeyDown = (event: KeyboardEvent) => {
     // With some keyboards, Enter first ends the word that is being composed.
     if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;

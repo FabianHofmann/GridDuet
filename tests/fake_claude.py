@@ -6,6 +6,7 @@ It really calls the PyPSA tools. What it does depends on words in the prompt.
 import argparse
 import asyncio
 import json
+import os
 import sys
 import uuid
 from pathlib import Path
@@ -78,6 +79,8 @@ async def answer(prompt: str, tools: Any) -> None:
     elif "wrong" in prompt:
         await use(tools, "select", components=[{"type": "Bus", "name": "Atlantis"}])
         say("There is no such bus.")
+    elif "environment" in prompt:
+        say(f"attachments: {os.environ.get('CLAUDE_CODE_DISABLE_ATTACHMENTS')}")
     else:
         say(f"Resumed: {OPTIONS.resume}. Prompt: {prompt}")
 

@@ -40,6 +40,9 @@ export function useOpenedByAgent() {
     const isNew = known.current !== undefined && opened && opened.id !== known.current;
     known.current = opened?.id ?? null;
     if (!isNew) return;
+    // The panel may disappear. Leaving a cell saves what the user has typed in it.
+    const { activeElement } = document;
+    if (activeElement instanceof HTMLElement && activeElement.closest("main")) activeElement.blur();
     useOpened.setState({ request: opened });
     openPanel(opened.panel);
     if (useStore.getState().session?.results) void showMoment(opened.snapshot);

@@ -76,11 +76,12 @@ Open the **Agent** tab beside the network and write what you want. For example:
 
 - **You decide on its changes.** The agent works on a copy first. A bar above the views sums up what it proposes, and the map and the schematic mark it: green is new, amber is changed, red goes away. **Apply** makes the changes as one step for undo, **Discard** drops them. If the agent has more to do, such as optimizing, it goes on after you apply.
 - You can edit meanwhile. The proposal follows your changes, and says so if a part no longer fits.
+- Opening another network, taking back a change of yours and overwriting a file need your confirmation.
 - Without **Preview changes first**, its changes happen at once. You can undo them.
 - It sees what you have selected, and can select components and open panels and charts to show you something.
 - The log shows who did what and when.
 
-The chat runs the [Claude Code](https://code.claude.com/docs) on your computer with your own sign-in. The app never sees your password or key. If you are not signed in yet, the **Terminal** tab starts Claude Code, which asks you to.
+The chat runs the [Claude Code](https://code.claude.com/docs) on your computer with your own sign-in. The app never sees your password or key. It was tested with version 2.1.358, and older ones may miss an option that keeps the chat away from your files. If you are not signed in yet, the **Terminal** tab starts Claude Code, which asks you to.
 
 The **Terminal** is for those who know Claude Code. There it can also use files and the shell. To use an agent outside the GUI, copy the `claude --mcp-config …` command that `pypsa-gui` prints at its start. The file it names is valid until you stop `pypsa-gui`. Changes from all of these are previewed in the same way.
 

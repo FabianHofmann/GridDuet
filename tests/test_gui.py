@@ -9,6 +9,7 @@ import pypsa
 import pytest
 from playwright.sync_api import Page, expect, sync_playwright
 
+from pypsa_gui.core import registry
 from pypsa_gui.core.panels import PANELS
 from pypsa_gui.transport.server import FRONTEND
 
@@ -587,3 +588,36 @@ def test_the_chat_helps_to_sign_in(page: Page) -> None:
     expect(page.get_by_role("tab", name="Terminal")).to_have_attribute(
         "aria-selected", "true"
     )
+
+
+def test_the_agent_does_not_interrupt_typing(server: Any, page: Page) -> None:
+    page.get_by_role("tab", name="Table").click()
+    page.get_by_label("Component type").select_option("Line")
+    cell = page.get_by_label("s_nom of Hamburg-Berlin")
+    cell.select_text()
+    page.keyboard.type("123")
+    in_thread(use_tool, server, "open_panel", panel="map")
+    expect(cell).to_have_count(0)
+    page.get_by_role("tab", name="Table").click()
+    page.get_by_label("Component type").select_option("Line")
+    expect(cell).to_have_value("123")
+
+
+def test_marks_go_away_with_the_proposal_while_offline(server: Any, page: Page) -> None:
+    server.session.preview = True
+    sockets: list[Any] = []
+
+    def pass_on(socket: Any) -> None:
+        sockets.append(socket)
+        socket.connect_to_server()
+
+    page.route_web_socket(re.compile("/ws/events"), pass_on)
+    page.reload()
+    card = schematic(page).locator(".busbar", has_text="Bremen")
+    in_thread(use_tool, server, "create_components", components=[BREMEN])
+    expect(card).to_be_visible()
+    sockets[-1].close()
+    registry.call(server.session, "discard_proposal", {}, "human")
+    expect(schematic(page).get_by_text("Berlin", exact=True)).to_be_visible()
+    expect(card).to_have_count(0)
+    assert len(sockets) == 2

@@ -20,6 +20,9 @@ from pypsa_gui.core.session import Session
 from pypsa_gui.transport.shell import runnable
 
 TOOLS = "mcp__pypsa__"
+NO_FILES = {"CLAUDE_CODE_DISABLE_ATTACHMENTS": "1"}
+"""Without this, `@path` in a prompt puts any file of the computer into it, also when it
+comes from the name of a component."""
 LONGEST_LINE = 64 * 1024 * 1024
 SECONDS_TO_STOP = 5
 SECONDS_BETWEEN_UPDATES = 0.05
@@ -185,6 +188,8 @@ class Chat:
         self.task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await self.task
+        # A task that was cancelled before its first step has not done this itself.
+        self.task = None
 
     async def _turn(self, prompt: str) -> None:
         resume = [f"--resume={self.claude_session}"] if self.claude_session else []
@@ -205,7 +210,15 @@ class Chat:
                     self._changed(entry)
             self._steps = {}
             self._changed()
+        self._complete_proposal()
         self.follow_session()
+
+    def _complete_proposal(self) -> None:
+        """The agent has ended its turn, perhaps without a call of propose_changes."""
+        proposal = self.session.proposal
+        if proposal and proposal.id in self._proposals and proposal.title is None:
+            proposal.title = proposal.headline
+            self.session.publish()
 
     def _not_installed(self) -> None:
         self._add(
@@ -221,6 +234,7 @@ class Chat:
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
             cwd=self.session.workspace,
+            env=os.environ | NO_FILES,
             start_new_session=True,
             limit=LONGEST_LINE,
         )
@@ -323,7 +337,8 @@ class Chat:
         """What a step does, in the words of the log if it has some."""
         plain = name.replace("_", " ").capitalize()
         action = registry.ACTIONS.get(name)
-        if action is None or action.summary is None:
+        # What these take back or repeat is another thing once they have run.
+        if action is None or action.summary is None or name in {"undo", "redo"}:
             return plain
         with self.session.lock:
             try:
@@ -348,6 +363,11 @@ class Chat:
             self._news = "The human discarded the changes that you proposed. "
             return
         self._news = "The human applied the changes that you proposed. "
+        if decision.dropped:
+            self._news += (
+                "But these no longer fitted and were left out: "
+                f"{json.dumps(decision.dropped, ensure_ascii=False)}. "
+            )
         if decision.then:
             self._add("note", f"Applied. Next: {decision.then}")
             self._start(f"Go on: {decision.then}")

@@ -560,6 +560,7 @@ export type ProposalInfo = {
   version: number;
   title: string;
   then: string | null;
+  is_complete: boolean;
   steps: Array<string>;
   dropped: Array<string>;
   counts: Counts;

@@ -3,7 +3,7 @@
 import inspect
 import uuid
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Literal, TypedDict, get_type_hints
 
 from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError, create_model
@@ -38,6 +38,7 @@ class Action:
     works_on_draft: bool
     human_only: bool
     wait: Callable[..., None] | None
+    on_draft: Callable[..., Any] | None
 
     @property
     def read_only(self) -> bool:
@@ -54,6 +55,7 @@ def action(
     works_on_draft: bool = True,
     human_only: bool = False,
     wait: Callable[..., None] | None = None,
+    on_draft: Callable[..., Any] | None = None,
 ) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
     """Register a function as an action.
 
@@ -62,6 +64,7 @@ def action(
     Without a `summary` for the log, the action only reads.
     Without `works_on_draft`, the agent cannot use it while its changes are a proposal.
     With `human_only`, the agent does not get it at all.
+    `on_draft` runs instead while changes of the agent wait, and only on those.
     `wait` runs first, and does not keep others from using the session meanwhile.
     """
 
@@ -88,6 +91,7 @@ def action(
             works_on_draft=works_on_draft,
             human_only=human_only,
             wait=wait,
+            on_draft=on_draft,
         )
         return fn
 
@@ -125,6 +129,14 @@ def call(session: Session, name: str, arguments: Json, actor: Actor) -> Any:
             if actor == "agent" and (session.preview or session.proposal):
                 if act.edits_network:
                     return propose(session, act, kwargs)
+                if session.proposal and act.on_draft:
+                    result = act.result.dump_python(act.on_draft(session, **kwargs))
+                    session.record(
+                        act.name,
+                        "proposed",
+                        f"{act.name.capitalize()} the last proposed step",
+                    )
+                    return result
                 if session.proposal and not act.works_on_draft:
                     raise ActionError(
                         "Not while your changes wait for the human. Call "
@@ -222,22 +234,25 @@ def follow_network(session: Session) -> None:
     if old is None or old.base_id == session.state_id:
         return
     new = Proposal(
-        old.id, session.state_id, session.network.copy(), old.state_id, old.title
+        old.id,
+        session.state_id,
+        session.network.copy(),
+        old.state_id,
+        old.title,
+        old.then,
     )
-    new.then, new.dropped = old.then, list(old.dropped)
     selection = [ref.copy() for ref in session.selection]
     with session.on_draft(new):
         for step in old.steps:
             before = session.network.copy()
+            problem = None
             try:
                 ACTIONS[step.action].run(session, **step.arguments)
             except Exception as error:
                 session.network = before
-                new.dropped.append(f"{step.summary}: {error}")
-            else:
-                new.steps.append(
-                    ProposedStep(step.action, step.arguments, step.summary, before)
-                )
+                problem = str(error) or type(error).__name__
+            # It stays in the list, because it may fit again after the next change.
+            new.steps.append(replace(step, before=before, problem=problem))
         session.mark_changed()
     session.selection = selection
     new.changes = compare(session.network, new.network)

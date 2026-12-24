@@ -115,6 +115,42 @@ def test_stop_and_start_again(server: Any) -> None:
         assert "Resumed: None" in text
 
 
+def test_a_message_can_be_cancelled_at_once(session: Any) -> None:
+    async def restart() -> bool:
+        chat = Chat(session, ["cat"])
+        chat.send("Hello")
+        await chat.restart()
+        return chat.working
+
+    assert not asyncio.run(restart())
+
+
+def test_the_agent_hears_what_was_left_out(
+    server: Any, session: Any, call: Any
+) -> None:
+    session.preview = True
+    with talking(server) as talk:
+        talk.ask("Add wind in Bremen")
+        session.proposal.then = None
+        step = {"type": "Line", "name": "Hamburg-Berlin", "values": {"s_nom": 1}}
+        call("update_components", actor="agent", components=[step])
+        call.confirm(call("delete_components", components=[step_ref(step)]))
+        call("apply_proposal", version=session.proposal.state_id)
+        [(_, text)] = talk.ask("Hello")
+    assert "left out" in text
+    assert "Hamburg-Berlin" in text
+
+
+def step_ref(step: dict[str, Any]) -> dict[str, Any]:
+    return {"type": step["type"], "name": step["name"]}
+
+
+def test_a_prompt_cannot_read_files(server: Any) -> None:
+    with talking(server) as talk:
+        [(_, text)] = talk.ask("What is the environment?")
+    assert "attachments: 1" in text
+
+
 def test_problems_are_told(server: Any) -> None:
     with talking(server) as talk:
         [(kind, text)] = talk.ask("I did not sign in")

@@ -170,3 +170,44 @@ def test_discard_and_direct_changes(agent: Any, call: Any, session: Session) -> 
         agent("propose_changes", title="Late")
     gone = agent("delete_components", components=[{"type": "Bus", "name": "Bremen"}])
     assert gone["status"] == "waiting_for_confirmation"
+
+
+def test_an_approved_undo_is_the_one_that_was_asked_for(
+    agent: Any, call: Any, session: Session
+) -> None:
+    call("update_components", **edit("Berlin lignite", p_nom=7))
+    request = agent("undo")
+    agent("create_components", components=[BREMEN])
+    call.confirm(request)
+    assert session.network.generators.p_nom["Berlin lignite"] == 2500
+    assert [c["name"] for c in call("get_proposal")["changes"]] == ["Bremen"]
+
+
+def test_the_agent_cannot_replace_the_network_alone(agent: Any) -> None:
+    assert agent("new_network")["status"] == "waiting_for_confirmation"
+
+
+def test_a_step_returns_when_it_fits_again(
+    agent: Any, call: Any, session: Session
+) -> None:
+    agent("update_components", **edit("Munich gas", p_nom=2))
+    agent("update_components", **edit("Berlin lignite", p_nom=1))
+    call.confirm(
+        call("delete_components", components=[{"type": "Bus", "name": "Munich"}])
+    )
+    assert session.proposal and len(session.proposal.dropped) == 1
+    call("undo")
+    assert session.proposal.dropped == []
+    names = {c["name"] for c in call("get_proposal")["changes"]}
+    assert names == {"Munich gas", "Berlin lignite"}
+
+
+def test_the_agent_learns_that_its_changes_were_applied(
+    agent: Any, call: Any, session: Session
+) -> None:
+    agent("create_components", components=[BREMEN])
+    info = session.summary(0)["proposal"]
+    assert info and not info["is_complete"]
+    call("apply_proposal", version=info["version"])
+    with pytest.raises(ActionError, match="applied your last changes already"):
+        agent("propose_changes", title="Add Bremen")

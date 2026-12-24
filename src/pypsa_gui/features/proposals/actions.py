@@ -26,6 +26,15 @@ def require(s: Session) -> Proposal:
     return s.proposal
 
 
+def why_nothing(s: Session) -> str:
+    if not s.preview:
+        return "Your changes are applied already, because the preview is off."
+    if s.decision is None:
+        return "You have changed nothing yet."
+    done = "applied" if s.decision.applied else "discarded"
+    return f"The human has {done} your last changes already. Go on from there."
+
+
 @action(summary=lambda s, title, **_: f"Propose: {title}")
 def propose_changes(
     s: Session,
@@ -44,14 +53,7 @@ def propose_changes(
     save before that: put it in `then`, and you are asked to go on with it.
     """
     if s.proposal is None:
-        raise ActionError(
-            "Nothing to propose. "
-            + (
-                "You have changed nothing yet."
-                if s.preview
-                else "Your changes are applied already, because the preview is off."
-            )
-        )
+        raise ActionError(f"Nothing to propose. {why_nothing(s)}")
     s.proposal.title, s.proposal.then = title, then
     return s.proposal.info()
 

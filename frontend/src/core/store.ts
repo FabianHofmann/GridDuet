@@ -140,7 +140,7 @@ export function connect(): () => void {
   let socket: WebSocket;
   const open = () => {
     socket = openSocket("/ws/events");
-    socket.onopen = () => set({ connected: true, session: null });
+    socket.onopen = () => set({ connected: true, session: null, preview: null });
     socket.onmessage = (event) => void receive(JSON.parse(event.data));
     socket.onclose = () => {
       if (stopped) return;

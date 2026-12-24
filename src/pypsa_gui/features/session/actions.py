@@ -7,7 +7,7 @@ from pydantic import Field
 
 from pypsa_gui.core import grid
 from pypsa_gui.core.grid import ActionError, Json
-from pypsa_gui.core.proposal import Proposal, compare
+from pypsa_gui.core.proposal import compare
 from pypsa_gui.core.refs import Ref, label
 from pypsa_gui.core.registry import action
 from pypsa_gui.core.session import Session, SessionState, UndoStep
@@ -53,42 +53,16 @@ def select(s: Session, components: list[Ref]) -> Json:
     return {"selection": s.selection}
 
 
-def draft_of_agent(s: Session) -> Proposal | None:
-    return s.proposal if s.actor == "agent" else None
-
-
-def next_undo(s: Session) -> str:
-    draft = draft_of_agent(s)
-    steps = draft.steps if draft else s.undo_steps
-    return f"Undo: {steps[-1].summary}" if steps else "Undo nothing"
-
-
 def confirm_undo(s: Session) -> str | None:
-    is_direct = s.actor == "human" or not s.preview
-    if is_direct or s.proposal is not None or not s.undo_steps:
+    if s.actor == "human" or not s.preview or not s.undo_steps:
         return None
     return f"Take back the last change: {s.undo_steps[-1].summary}."
 
 
-@action(confirm=confirm_undo, summary=next_undo)
-def undo(s: Session) -> Json:
-    """Take back the last change of the network, whoever made it.
-
-    While your changes wait as a proposal, this takes back your last one.
-    """
-    draft = draft_of_agent(s)
-    if draft is not None:
-        return undo_proposed(s, draft)
-    if not s.undo_steps:
-        raise ActionError("There is nothing to undo.")
-    step = s.undo_steps.pop()
-    s.redo_steps.append(go_to(s, step))
-    return {"undone": step.summary}
-
-
-def undo_proposed(s: Session, draft: Proposal) -> Json:
-    if not draft.steps:
-        raise ActionError("There is nothing to undo.")
+def undo_proposed(s: Session) -> Json:
+    """Take back the last step of a proposal."""
+    draft = s.proposal
+    assert draft is not None
     step = draft.steps.pop()
     if not draft.steps:
         s.proposal = None
@@ -100,8 +74,27 @@ def undo_proposed(s: Session, draft: Proposal) -> Json:
     return {"undone": step.summary}
 
 
+@action(
+    confirm=confirm_undo,
+    on_draft=undo_proposed,
+    summary=lambda s: (
+        f"Undo: {s.undo_steps[-1].summary}" if s.undo_steps else "Undo nothing"
+    ),
+)
+def undo(s: Session) -> Json:
+    """Take back the last change of the network, whoever made it.
+
+    While your changes wait as a proposal, this takes back your last one.
+    """
+    if not s.undo_steps:
+        raise ActionError("There is nothing to undo.")
+    step = s.undo_steps.pop()
+    s.redo_steps.append(go_to(s, step))
+    return {"undone": step.summary}
+
+
 def confirm_redo(s: Session) -> str | None:
-    if s.actor == "human" or s.proposal is not None or not s.redo_steps:
+    if s.actor == "human" or not s.redo_steps:
         return None
     step = s.redo_steps[-1]
     if not (step.needs_confirmation or s.preview):

@@ -23,9 +23,11 @@ def list_files(s: Session) -> list[str]:
 
 
 def confirm_replace(s: Session, **_: Any) -> str | None:
-    if not s.dirty:
-        return None
-    return "Replace the open network. Its unsaved changes will be lost."
+    if s.dirty:
+        return "Replace the open network. Its unsaved changes will be lost."
+    if s.actor == "agent" and s.preview:
+        return "Replace the open network. This also ends undo."
+    return None
 
 
 @action(
@@ -43,7 +45,7 @@ def new_network(
 ) -> NetworkInfo:
     """Open a new network: empty with hourly snapshots, or the example.
 
-    Needs a confirmation if there are unsaved changes.
+    The human may have to confirm it.
     """
     if template == "example":
         network = build_example()
@@ -62,7 +64,7 @@ def new_network(
 def load_network(s: Session, path: str) -> NetworkInfo:
     """Open a network file from the workspace folder.
 
-    Needs a confirmation if there are unsaved changes.
+    The human may have to confirm it.
     """
     file = s.file(path)
     if not file.is_file():

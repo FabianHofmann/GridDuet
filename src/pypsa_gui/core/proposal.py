@@ -42,9 +42,11 @@ class ProposalInfo(TypedDict):
     title: str
     then: str | None
     """What the agent wants to do once the human has applied the changes."""
+    is_complete: bool
+    """False while the agent still adds to it."""
     steps: list[str]
     dropped: list[str]
-    """Steps that no longer fit, because the human has changed the network."""
+    """Steps that do not fit now, because the human has changed the network."""
     counts: Counts
 
 
@@ -54,6 +56,8 @@ class ProposedStep:
     arguments: Json
     summary: str
     before: pypsa.Network
+    problem: str | None = None
+    """Why it does not fit the network of the human now."""
 
 
 @dataclass
@@ -61,6 +65,7 @@ class Decision:
     proposal_id: int
     applied: bool
     then: str | None
+    dropped: list[str]
 
 
 @dataclass
@@ -73,16 +78,24 @@ class Proposal:
     title: str | None = None
     then: str | None = None
     steps: list[ProposedStep] = field(default_factory=list)
-    dropped: list[str] = field(default_factory=list)
     changes: list[Change] = field(default_factory=list)
 
     @property
+    def fitting(self) -> list[str]:
+        return [step.summary for step in self.steps if step.problem is None]
+
+    @property
+    def dropped(self) -> list[str]:
+        return [f"{s.summary}: {s.problem}" for s in self.steps if s.problem]
+
+    @property
     def headline(self) -> str:
-        if self.title or not self.steps:
+        steps = self.fitting
+        if self.title or not steps:
             return self.title or "Changes of the agent"
-        others = len(self.steps) - 1
+        others = len(steps) - 1
         more = f" and {others} more step{'s' * (others > 1)}" if others else ""
-        return self.steps[0].summary + more
+        return steps[0] + more
 
     def info(self) -> ProposalInfo:
         kinds = [change["kind"] for change in self.changes]
@@ -91,7 +104,8 @@ class Proposal:
             "version": self.state_id,
             "title": self.headline,
             "then": self.then,
-            "steps": [step.summary for step in self.steps],
+            "is_complete": self.title is not None,
+            "steps": self.fitting,
             "dropped": self.dropped,
             "counts": {
                 "added": kinds.count("added"),

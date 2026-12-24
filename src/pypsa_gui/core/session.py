@@ -193,7 +193,7 @@ class Session:
         proposal = self.proposal
         if proposal is None:
             raise ActionError("The agent proposes no changes.")
-        self.decision = Decision(proposal.id, applied, proposal.then)
+        self.decision = Decision(proposal.id, applied, proposal.then, proposal.dropped)
         self.proposal = None
         return proposal
 
