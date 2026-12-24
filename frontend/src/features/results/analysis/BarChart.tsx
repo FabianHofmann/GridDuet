@@ -1,6 +1,6 @@
 import type { Analysis } from "../../../core/generated";
 import { format, ticks } from "../../../ui/scale";
-import { number, scaleOf, show } from "./numbers";
+import { extent, number, scaleOf, show } from "./numbers";
 import type { OnPick, OnTip } from "./parts";
 
 interface Props {
@@ -18,7 +18,7 @@ export function BarChart({ data, isSplit, plain, focus, onPick, onTip }: Props) 
   const rows = data.groups.map((group) => {
     let [low, high] = [0, 0];
     const pieces = data.parts.map((part, i) => {
-      const value = number(group.values[i]) ?? 0;
+      const value = extent(group.values[i]);
       const from = value < 0 ? (low += value) : (high += value) - value;
       const color = isSplit ? part.color : (plain ?? group.color);
       return { part, value, from, size: Math.abs(value), color };

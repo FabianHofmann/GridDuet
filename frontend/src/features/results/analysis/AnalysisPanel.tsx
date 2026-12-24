@@ -19,6 +19,7 @@ const PieMap = lazy(() => import("./PieMap"));
 const THEMES = ["Energy", "Capacity", "Money"] as const;
 /** Groups that a colour can tell apart. */
 const COLOURED = ["carrier", "type", "bus_carrier"];
+const NEEDS_PRICES = ["price", "revenue", "market_value"];
 const ACCENT = "var(--accent)";
 const MOST_BARS = 25;
 const MOST_ROWS = 500;
@@ -64,19 +65,19 @@ function Analysis({ choices }: { choices: AnalysisChoices }) {
   const { only } = chosen;
   const isTime = ["time", "duration", "days"].includes(setup.view);
   const filter = { where: setup.where, components: only };
-  const { metric } = setup.metric.key === "price" && !choices.has_prices ? { metric: null } : setup;
+  const isUnknown = NEEDS_PRICES.includes(setup.metric.key) && !choices.has_prices;
 
   /** Select the components behind a mark. The rest of the small groups has no name. */
   const pickBy = (groupBy: string, splitBy: string | null): OnPick => {
     return (group, part, add) => {
-      const where = { ...setup.where };
-      if (group !== null) where[groupBy] = [group];
-      if (part !== null && splitBy) where[splitBy] = [part];
-      if (Object.values(where).flat().includes(OTHER)) return;
+      const groups: Resolved["where"] = {};
+      if (group !== null) groups[groupBy] = [group];
+      if (part !== null && splitBy) groups[splitBy] = [part];
+      if (Object.values(groups).flat().includes(OTHER)) return;
       callAction("find_result_components", {
         metric: setup.metric.key,
-        where,
-        components: only,
+        ...filter,
+        groups,
       })
         .then((found) => select(found as Ref[], add))
         .catch(showError);
@@ -89,7 +90,7 @@ function Analysis({ choices }: { choices: AnalysisChoices }) {
       <div className="analysis-main">
         <Controls choices={choices} setup={setup} />
         {outdated && <p className="warning">⚠ Outdated: the network changed since.</p>}
-        {metric === null ? (
+        {isUnknown ? (
           <p className="muted">
             Unknown. A run finds no prices if units are on or off, or built as a whole.
           </p>
@@ -324,7 +325,10 @@ function Comparison(props: {
         )}
       </header>
       {isEmpty && !isMap ? (
-        <p className="muted">Nothing to show with these filters.</p>
+        <p className="muted">
+          Nothing to show with these filters.
+          {data.unit === "MW" && " Stores have a storage capacity instead."}
+        </p>
       ) : (
         <div className="analysis-body">
           {isMap ? (

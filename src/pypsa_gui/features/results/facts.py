@@ -13,6 +13,7 @@ from typing import Any, Literal
 import numpy as np
 import pandas as pd
 import pypsa
+from pypsa.statistics.expressions import get_operation
 
 from pypsa_gui.core.catalogue import CATALOGUE
 from pypsa_gui.core.grid import components, is_bus
@@ -23,6 +24,9 @@ GRID = ("Line", "Transformer")
 KEY = ["type", "name", "port"]
 KNOWN_ELSEWHERE = {"carrier", "type", "unit", "control", "generator", "sub_network"}
 """Texts of a bus that say nothing about where it is."""
+
+OWN = {*KEY, "bus", "bus_carrier", "carrier"}
+"""Columns of the rows, which a column of the buses must not replace."""
 
 Quantity = Literal["power", "price", "stored"]
 STORED = {"Store": "e", "StorageUnit": "state_of_charge"}
@@ -52,13 +56,24 @@ def by_port(n: pypsa.Network, c: str, port: str = "", **_: Any) -> list[pd.Serie
     ]
 
 
+def first_port(n: pypsa.Network, type_: str) -> str:
+    """The port that carries what a component has only once, such as its cost."""
+    return "0" if type_ in n.branch_components else ""
+
+
+def active(c: Any) -> pd.Index:
+    return c.static.index[c.get_active_assets()]
+
+
 def regions(n: pypsa.Network) -> list[str]:
     """Columns with which the network groups its buses, such as `country`."""
     static = n.buses
     defaults = components(n, "Bus").defaults.index
     found = []
     for column in static.columns:
-        if column in KNOWN_ELSEWHERE or (column in defaults and column != "location"):
+        if column in KNOWN_ELSEWHERE | OWN or (
+            column in defaults and column != "location"
+        ):
             continue
         values = static[column]
         is_text = pd.api.types.is_string_dtype(values)
@@ -124,9 +139,9 @@ class Facts:
         )
         table = table.astype({column: object for column in columns})
         buses = n.buses.reindex(table.bus)
-        table["bus_carrier"] = buses.carrier.to_numpy(object)
+        table["bus_carrier"] = buses.carrier.fillna("").to_numpy(object)
         for region in self.regions:
-            table[region] = buses[region].to_numpy(object)
+            table[region] = buses[region].fillna("").to_numpy(object)
         return table.set_index(KEY, drop=False).rename_axis(["_type", "_name", "_port"])
 
     def _statistic(self, name: str, **options: Any) -> pd.Series:
@@ -152,7 +167,14 @@ class Facts:
         return (self.supply - self.balance).clip(lower=0)
 
     @cached_property
+    def has_prices(self) -> bool:
+        """A run with whole units has none."""
+        return not self.price.dropna().empty
+
+    @cached_property
     def revenue(self) -> pd.Series:
+        if not self.has_prices:
+            return pd.Series(np.nan, index=self.rows.index)
         return self._statistic("revenue", at_port="all")
 
     @cached_property
@@ -175,8 +197,17 @@ class Facts:
     @cached_property
     def operation(self) -> pd.Series:
         """The mean over time of what a component does, regardless of its direction."""
-        factor = self._statistic("capacity_factor")
-        return factor.where(self.capacity != 0, 0.0) * self.capacity
+        n, found = self.n, []
+        hours = n.snapshot_weightings.generators.to_numpy()
+        for type_, info in CATALOGUE.items():
+            c = components(n, type_)
+            if info.capacity is None or c.static.empty:
+                continue
+            series = get_operation(n, type_)
+            names = series.columns.intersection(active(c))
+            means = hours @ np.nan_to_num(np.abs(series[names].to_numpy()))
+            found.append(self._at_first_port(type_, names, means / hours.sum()))
+        return self._joined(found)
 
     @cached_property
     def operated_energy(self) -> pd.Series:
@@ -185,6 +216,11 @@ class Facts:
     @cached_property
     def capital_cost(self) -> pd.Series:
         return self._statistic("capex")
+
+    @cached_property
+    def fixed_cost(self) -> pd.Series:
+        """What it costs to keep a capacity ready, which `capex` leaves out."""
+        return self._statistic("fom")
 
     @cached_property
     def operating_cost(self) -> pd.Series:
@@ -208,7 +244,8 @@ class Facts:
 
     @cached_property
     def total_cost(self) -> pd.Series:
-        parts = pd.concat([self.capital_cost, self.operating_cost], axis=1)
+        costs = [self.capital_cost, self.fixed_cost, self.operating_cost]
+        parts = pd.concat(costs, axis=1)
         return parts.sum(axis=1, min_count=1)
 
     @cached_property
@@ -222,40 +259,43 @@ class Facts:
             c = components(n, type_)
             if "p_max_pu" not in c.dynamic or "p" not in c.dynamic:
                 continue
-            names = c.dynamic["p_max_pu"].columns.intersection(c.static.index)
+            names = c.dynamic["p_max_pu"].columns.intersection(active(c))
             if names.empty:
                 continue
             available = c.dynamic["p_max_pu"][names].to_numpy()
             available = available * c.static.p_nom_opt[names].to_numpy()
             unused = np.clip(available - c.dynamic["p"][names].to_numpy(), 0, None)
-            port = "0" if type_ in n.branch_components else ""
-            index = pd.MultiIndex.from_product([[type_], names, [port]])
             hours = n.snapshot_weightings.generators.to_numpy()
-            found.append(pd.Series(hours @ unused, index=index))
-        if not found:
-            return pd.Series(np.nan, index=self.rows.index)
-        return pd.concat(found).reindex(self.rows.index)
+            found.append(self._at_first_port(type_, names, hours @ unused))
+        return self._joined(found)
 
     @cached_property
     def price(self) -> pd.Series:
         means = time_mean(self.n, output(self.n, "Bus", "marginal_price"))
-        index = pd.MultiIndex.from_product([["Bus"], means.index, [""]])
-        return pd.Series(means.to_numpy(), index=index).reindex(self.rows.index)
+        return self._joined([self._at_first_port("Bus", means.index, means)])
 
     @cached_property
     def stored(self) -> pd.Series:
         """The mean energy in stores."""
-        found = [pd.Series(dtype=float)]
+        found = []
         for type_, attr in STORED.items():
             level = components(self.n, type_).dynamic[attr]
             if not level.empty:
-                index = pd.MultiIndex.from_product([[type_], level.columns, [""]])
                 means = time_mean(self.n, level)
-                found.append(pd.Series(means.to_numpy(), index=index))
-        found = [part for part in found if len(part)]
-        if not found:
+                found.append(self._at_first_port(type_, level.columns, means))
+        return self._joined(found)
+
+    def _at_first_port(self, type_: str, names: pd.Index, values: Any) -> pd.Series:
+        port = first_port(self.n, type_)
+        index = pd.MultiIndex.from_product([[type_], names, [port]])
+        return pd.Series(np.asarray(values, dtype=float), index=index)
+
+    def _joined(self, parts: list[pd.Series]) -> pd.Series:
+        """One value for each row, and NaN where no part has one."""
+        parts = [part for part in parts if len(part)]
+        if not parts:
             return pd.Series(np.nan, index=self.rows.index)
-        return pd.concat(found).reindex(self.rows.index)
+        return pd.concat(parts).reindex(self.rows.index)
 
     def over_time(
         self,

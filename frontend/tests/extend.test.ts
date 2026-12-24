@@ -22,11 +22,27 @@ const sizes = (name: string) =>
   );
 
 test("a selection grows by carrier, bus and type", () => {
-  assert.deepEqual(sizes("wind a"), { "Same carrier": 2, "All at this bus": 3 });
+  assert.deepEqual(sizes("wind a"), {
+    "Same carrier": 2,
+    "All at this bus": 3,
+    "All generators": 3,
+  });
   assert.deepEqual(sizes("a"), { "All at this bus": 3, "All buses": 2 });
 });
 
 test("nothing is offered that would change nothing", () => {
   assert.deepEqual(extensions(ALL, ALL), []);
   assert.deepEqual(extensions(ALL, []), []);
+});
+
+test("groups of the same size are not the same group", () => {
+  const all = [
+    item("Bus", "a"),
+    item("Generator", "gas a", { bus: "a", carrier: "gas" }),
+    item("Load", "town", { bus: "a" }),
+    item("Generator", "gas b", { bus: "b", carrier: "gas" }),
+    item("Generator", "gas c", { bus: "c", carrier: "gas" }),
+  ];
+  const labels = extensions(all, [all[1]!]).map(({ label }) => label);
+  assert.deepEqual(labels, ["Same carrier", "All at this bus"]);
 });

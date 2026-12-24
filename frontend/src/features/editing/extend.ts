@@ -43,6 +43,9 @@ export function extensions(all: Item[], selection: Ref[]): Extension[] {
       grow(`All ${CATALOGUE[type].plural.replaceAll("_", " ")}`, (item) => item.type === type),
     );
   // Two ways to the same selection are one too many.
-  const sizes = new Set([selected.length]);
-  return found.filter(({ items }) => !sizes.has(items.length) && sizes.add(items.length));
+  const known = new Set([JSON.stringify(selected.map(id))]);
+  return found.filter(({ items }) => {
+    const key = JSON.stringify(items.map(id));
+    return !known.has(key) && known.add(key);
+  });
 }

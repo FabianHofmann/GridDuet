@@ -272,3 +272,112 @@ def test_a_network_without_lines_or_loads(call: Any, session: Session) -> None:
             call("get_analysis_over_time", metric=metric["key"], sort=True)
     call("get_statistics")
     call("get_dispatch")
+
+
+@pytest.fixture
+def small(call: Any, session: Session) -> Any:
+    """Solves one bus with a gas plant and whatever a test adds."""
+
+    def solve(change: Any) -> Any:
+        n = pypsa.Network(snapshots=pd.date_range("2030-01-01", periods=4, freq="h"))
+        n.add("Bus", ["a", "b"], carrier="AC")
+        n.add("Load", "town", bus="a", p_set=[80, 90, 110, 120])
+        n.add("Generator", "gas", bus="a", carrier="gas", p_nom=100, marginal_cost=50)
+        n.add("Line", "a-b", bus0="a", bus1="b", x=0.1, s_nom=50)
+        change(n)
+        session.replace_network(n, None)
+        call("optimize")
+        call.wait_for_run()
+        return call
+
+    return solve
+
+
+def shed(n: pypsa.Network) -> None:
+    options = {"bus": "a", "carrier": "shed", "marginal_cost": 1000}
+    n.add("Generator", "shed", p_nom=np.inf, **options)
+
+
+def test_an_infinite_capacity_hides_nothing(small: Any) -> None:
+    call = small(shed)
+    assert totals(call("get_analysis", metric="capacity")) == {
+        "gas": 100,
+        "shed": "inf",
+    }
+    values = totals(call("get_analysis", metric="market_value"))
+    assert values["shed"] == pytest.approx(1000)
+    rows = {row["carrier"]: row for row in call("get_statistics")["carriers"]}
+    assert rows["shed"]["market_value"] == pytest.approx(1000)
+
+
+def test_inactive_components_curtail_nothing(small: Any) -> None:
+    def change(n: pypsa.Network) -> None:
+        shed(n)
+        options = {"bus": "a", "carrier": "wind", "p_nom": 70}
+        n.add("Generator", "wind", p_max_pu=[0.5] * 4, active=False, **options)
+
+    assert totals(small(change)("get_analysis", metric="curtailment")) == {}
+
+
+@pytest.mark.parametrize("column", ["port", "bus_carrier", "type"])
+def test_columns_of_the_buses_can_have_any_name(small: Any, column: str) -> None:
+    def change(n: pypsa.Network) -> None:
+        shed(n)
+        n.add("Bus", "c", carrier="AC")
+        n.buses[column] = ["r1", "r1", "r2"]
+
+    call = small(change)
+    assert call("get_analysis_choices")["main_bus_carrier"] == "AC"
+    assert totals(call("get_analysis", metric="supply"))["gas"] == pytest.approx(370)
+    call("get_dispatch")
+
+
+def test_unknown_prices_are_not_zero(small: Any) -> None:
+    def change(n: pypsa.Network) -> None:
+        shed(n)
+        n.generators["committable"] = n.generators.index == "gas"
+
+    call = small(change)
+    assert not call("get_analysis_choices")["has_prices"]
+    for metric in ("revenue", "market_value", "price"):
+        assert totals(call("get_analysis", metric=metric)) == {}
+
+
+def test_the_total_cost_is_that_of_pypsa(small: Any, session: Session) -> None:
+    def change(n: pypsa.Network) -> None:
+        shed(n)
+        n.generators.loc["gas", ["fom_cost", "capital_cost"]] = [7, 3]
+
+    found = small(change)("get_analysis", metric="total_cost")
+    assert session.results is not None
+    expected = session.results.statistics.system_cost().sum()
+    assert found["total"] == pytest.approx(expected)
+
+
+def test_a_selected_line_is_shown(small: Any) -> None:
+    line = [{"type": "Line", "name": "a-b"}]
+    found = small(shed)("get_analysis", metric="capacity", components=line)
+    assert totals(found) == {"Line": 50}
+
+
+def test_a_component_counts_where_the_filter_looks(solved: Any) -> None:
+    question = {"metric": "capacity", "where": {"type": ["Line"], "country": ["FR"]}}
+    found = totals(solved("get_analysis", group_by="country", **question))
+    assert found == {"FR": pytest.approx(40)}
+    # Without the filter it counts in one of its countries, and is only found there.
+    question["where"] = {"type": ["Line"]}
+    (place,) = totals(solved("get_analysis", group_by="country", **question))
+    for country in ("DE", "FR"):
+        groups = {"country": [country]}
+        members = solved("find_result_components", groups=groups, **question)
+        assert len(members) == (country == place)
+
+
+def test_buses_without_a_country_are_found(solved: Any, session: Session) -> None:
+    session.network.buses.loc["FR", "country"] = np.nan
+    solved("optimize")
+    solved.wait_for_run()
+    question = {"metric": "supply", "where": AC}
+    assert "" in totals(solved("get_analysis", group_by="country", **question))
+    found = solved("find_result_components", groups={"country": [""]}, **question)
+    assert {"type": "Generator", "name": "FR gas"} in found

@@ -5,7 +5,7 @@ import { branchColor, css } from "../../../core/colors";
 import type { Analysis } from "../../../core/generated";
 import { useStore } from "../../../core/store";
 import { createMap } from "../../../ui/basemap";
-import { number, scaleOf, show, slice, slices } from "./numbers";
+import { extent, number, scaleOf, show, slice, slices } from "./numbers";
 import type { OnPick, OnTip } from "./parts";
 
 const LARGEST = 34;
@@ -38,7 +38,7 @@ export default function PieMap({ data, withLines, focus, onPick, onTip }: Props)
       data.groups.flatMap((group) => {
         const place = group.place as Position | null;
         if (!place || !isDegrees(place)) return [];
-        const values = group.values.map((value) => number(value) ?? 0);
+        const values = group.values.map(extent);
         return [{ group, place, total: number(group.total), values, ...slices(values) }];
       }),
     [data],
@@ -103,7 +103,7 @@ export default function PieMap({ data, withLines, focus, onPick, onTip }: Props)
   }, [outline]);
 
   const isPie = data.is_sum;
-  const totals = places.map(({ total }) => total ?? 0);
+  const totals = places.map(({ group }) => extent(group.total));
   const low = totals.reduce((a, b) => Math.min(a, b), Infinity);
   const high = totals.reduce((a, b) => Math.max(a, b), -Infinity);
   const most = places.reduce((a, { size }) => Math.max(a, size), 0) || 1;
@@ -115,6 +115,17 @@ export default function PieMap({ data, withLines, focus, onPick, onTip }: Props)
   const plain = Math.max(5, Math.min(PLAIN, 0.2 * space));
   const shade = (value: number | null) =>
     value === null ? "#b9aea3" : css(branchColor("Line", high > low ? (value - low) / (high - low) : 0));
+
+  const radiusOf = (size: number) =>
+    isPie ? Math.max(SMALLEST, largest * Math.sqrt(size / most)) : plain;
+  // Buses of different kinds are often at the same place. They stand side by side.
+  const ends = new Map<string, number>();
+  const shifted = (place: Position, radius: number) => {
+    const end = ends.get(place.join());
+    const shift = end === undefined ? 0 : end + radius + 2;
+    ends.set(place.join(), shift + radius);
+    return shift;
+  };
 
   const shapes = useMemo(() => {
     const view = map.current;
@@ -140,8 +151,8 @@ export default function PieMap({ data, withLines, focus, onPick, onTip }: Props)
         <g ref={drawing}>
           <path className="grid-lines" d={shapes?.strokes} />
           {!isUnplaced &&
-            shapes?.spots.map(({ group, at, size, slices, values, total }) => {
-              const radius = isPie ? Math.max(SMALLEST, largest * Math.sqrt(size / most)) : plain;
+            shapes?.spots.map(({ group, place, at, size, slices, values, total }) => {
+              const radius = radiusOf(size);
               const rows = isPie
                 ? slices
                     .map(({ part }) => ({ ...data.parts[part]!, amount: values[part]! }))
@@ -156,12 +167,18 @@ export default function PieMap({ data, withLines, focus, onPick, onTip }: Props)
                 <g
                   key={group.key}
                   className="spot"
-                  transform={`translate(${at.x} ${at.y})`}
+                  transform={`translate(${at.x + shifted(place, radius)} ${at.y})`}
                   role="button"
+                  tabIndex={0}
                   aria-label={group.label}
                   onPointerMove={(e) => onTip(e, { title: group.label, rows })}
                   onPointerLeave={() => onTip(null)}
                   onClick={(e) => onPick(group.key, null, e.ctrlKey || e.metaKey)}
+                  onKeyDown={(e) => {
+                    if (e.key !== "Enter" && e.key !== " ") return;
+                    e.preventDefault();
+                    onPick(group.key, null, e.ctrlKey || e.metaKey);
+                  }}
                 >
                   {/* Easy to hit, also if the pie is tiny. */}
                   <circle r={Math.max(radius, 8)} className="target" />

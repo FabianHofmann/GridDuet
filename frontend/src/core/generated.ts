@@ -269,7 +269,7 @@ export type ComponentType = keyof typeof CATALOGUE;
 export type Analysis = {
   outdated: boolean;
   objective: number | "inf" | "-inf" | null;
-  metric: "energy_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "total_cost" | "capital_cost" | "operating_cost" | "revenue" | "market_value" | "price";
+  metric: "energy_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "total_cost" | "capital_cost" | "fixed_cost" | "operating_cost" | "revenue" | "market_value" | "price";
   label: string;
   unit: string;
   is_sum: boolean;
@@ -298,7 +298,7 @@ export type AnalysisGroup = {
 export type AnalysisOverTime = {
   outdated: boolean;
   objective: number | "inf" | "-inf" | null;
-  metric: "energy_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "total_cost" | "capital_cost" | "operating_cost" | "revenue" | "market_value" | "price";
+  metric: "energy_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "total_cost" | "capital_cost" | "fixed_cost" | "operating_cost" | "revenue" | "market_value" | "price";
   label: string;
   unit: string;
   is_sum: boolean;
@@ -394,7 +394,7 @@ export type CreateComponentsArgs = {
 export type DayPattern = {
   outdated: boolean;
   objective: number | "inf" | "-inf" | null;
-  metric: "energy_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "total_cost" | "capital_cost" | "operating_cost" | "revenue" | "market_value" | "price";
+  metric: "energy_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "total_cost" | "capital_cost" | "fixed_cost" | "operating_cost" | "revenue" | "market_value" | "price";
   label: string;
   unit: string;
   parts: Array<GroupKey>;
@@ -430,13 +430,14 @@ export type Dispatch = {
 
 export type FindResultComponentsArgs = {
   where?: Record<string, Array<string>> | null;
-  metric?: "energy_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "total_cost" | "capital_cost" | "operating_cost" | "revenue" | "market_value" | "price" | null;
+  metric?: "energy_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "total_cost" | "capital_cost" | "fixed_cost" | "operating_cost" | "revenue" | "market_value" | "price" | null;
   components?: Array<Ref> | null;
+  groups?: Record<string, Array<string>> | null;
   step?: string | null;
 };
 
 export type GetAnalysisArgs = {
-  metric: "energy_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "total_cost" | "capital_cost" | "operating_cost" | "revenue" | "market_value" | "price";
+  metric: "energy_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "total_cost" | "capital_cost" | "fixed_cost" | "operating_cost" | "revenue" | "market_value" | "price";
   group_by?: string;
   split_by?: string | null;
   where?: Record<string, Array<string>> | null;
@@ -450,7 +451,7 @@ export type GetAnalysisChoicesArgs = {
 };
 
 export type GetAnalysisOverTimeArgs = {
-  metric: "energy_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "total_cost" | "capital_cost" | "operating_cost" | "revenue" | "market_value" | "price";
+  metric: "energy_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "total_cost" | "capital_cost" | "fixed_cost" | "operating_cost" | "revenue" | "market_value" | "price";
   split_by?: string;
   where?: Record<string, Array<string>> | null;
   components?: Array<Ref> | null;
@@ -470,7 +471,7 @@ export type GetComponentsArgs = {
 };
 
 export type GetDayPatternArgs = {
-  metric: "energy_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "total_cost" | "capital_cost" | "operating_cost" | "revenue" | "market_value" | "price";
+  metric: "energy_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "total_cost" | "capital_cost" | "fixed_cost" | "operating_cost" | "revenue" | "market_value" | "price";
   split_by?: string;
   part?: string | null;
   where?: Record<string, Array<string>> | null;
@@ -574,7 +575,7 @@ export type LogEntry = {
 };
 
 export type MetricChoice = {
-  key: "energy_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "total_cost" | "capital_cost" | "operating_cost" | "revenue" | "market_value" | "price";
+  key: "energy_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "total_cost" | "capital_cost" | "fixed_cost" | "operating_cost" | "revenue" | "market_value" | "price";
   label: string;
   theme: "Energy" | "Capacity" | "Money";
   unit: string;

@@ -18,6 +18,7 @@ from pypsa_gui.features.results.facts import (
     Facts,
     Quantity,
     facts,
+    first_port,
 )
 from pypsa_gui.features.results.statistics import main_kind
 from pypsa_gui.features.results.tables import Head
@@ -45,6 +46,7 @@ Metric = Literal[
     "capacity_factor",
     "total_cost",
     "capital_cost",
+    "fixed_cost",
     "operating_cost",
     "revenue",
     "market_value",
@@ -68,6 +70,8 @@ class MetricInfo:
     """The only component types that have it."""
     without: tuple[str, ...] = ()
     """Types that are left out unless the filter names them."""
+    never: tuple[str, ...] = ()
+    """Types that would need another unit."""
     is_mean: bool = False
     over_time: tuple[Quantity, Direction] | None = None
 
@@ -109,10 +113,15 @@ METRICS: dict[str, MetricInfo] = {
         over_time=("stored", "both"),
     ),
     "capacity": MetricInfo(
-        "Capacity", "Capacity", "MW", "capacity", without=(*GRID, "Store")
+        "Capacity", "Capacity", "MW", "capacity", without=GRID, never=("Store",)
     ),
     "capacity_added": MetricInfo(
-        "Added capacity", "Capacity", "MW", "capacity_added", without=(*GRID, "Store")
+        "Added capacity",
+        "Capacity",
+        "MW",
+        "capacity_added",
+        without=GRID,
+        never=("Store",),
     ),
     "storage_capacity": MetricInfo(
         "Storage capacity", "Capacity", "MWh", "storage_capacity", types=STORES
@@ -123,10 +132,12 @@ METRICS: dict[str, MetricInfo] = {
         "%",
         "operation",
         per="capacity",
-        without=(*GRID, "Store"),
+        without=GRID,
+        never=("Store",),
     ),
     "total_cost": MetricInfo("Total cost", "Money", "", "total_cost"),
     "capital_cost": MetricInfo("Capital cost", "Money", "", "capital_cost"),
+    "fixed_cost": MetricInfo("Fixed O&M cost", "Money", "", "fixed_cost"),
     "operating_cost": MetricInfo("Operating cost", "Money", "", "operating_cost"),
     "revenue": MetricInfo("Revenue", "Money", "", "revenue", at_buses=True),
     "market_value": MetricInfo(
@@ -286,31 +297,37 @@ def pick(
 ) -> pd.DataFrame:
     """The rows of a metric that pass the filters.
 
-    A component with one value only, such as a cost, counts once. It passes if any of
-    its buses does.
+    A component with one value only, such as a cost, counts once, at the first of its
+    buses that passes.
     """
     where = where or {}
     check(known, *where)
     rows = table(known)
+    refs = [(ref.type, ref.name) for ref in chosen or []]
     if info.types is not None:
         rows = rows[rows.type.isin(info.types)]
     else:
         named = where.get("type", [])
-        hidden = [t for t in ("Bus", *info.without) if t not in named]
-        rows = rows[~rows.type.isin(hidden)]
+        hidden = rows.type.isin([t for t in info.without if t not in named])
+        hidden &= ~component_of(rows).isin(refs)
+        rows = rows[~hidden & ~rows.type.isin(("Bus", *info.never))]
     mask = pd.Series(True, index=rows.index)
     for key, values in where.items():
         mask &= rows[key].isin(values)
     if chosen is not None:
         buses = [ref.name for ref in chosen if ref.type == "Bus"]
-        refs = [(ref.type, ref.name) for ref in chosen]
         is_chosen = component_of(rows).isin(refs)
         mask &= is_chosen | rows.bus.isin(buses)
     if info.at_buses:
         return rows[mask]
-    passed = component_of(rows[mask])
-    first = rows.port.isin(("", "0"))
-    return rows[first & component_of(rows).isin(passed)]
+    rows = rows[mask]
+    rows = rows[~component_of(rows).duplicated()]
+    # The value itself is known for the first port.
+    ports = [first_port(known.n, type_) for type_ in rows.type]
+    index = pd.MultiIndex.from_arrays(
+        [rows.type, rows["name"], ports], names=rows.index.names
+    )
+    return rows.set_axis(index)
 
 
 def component_of(rows: pd.DataFrame) -> pd.MultiIndex:
@@ -409,7 +426,7 @@ def choices(n: pypsa.Network, colors: pypsa.Network) -> AnalysisChoices:
         ],
         "groupings": found,
         "main_bus_carrier": main_kind(n),
-        "has_prices": not known.price.dropna().empty,
+        "has_prices": known.has_prices,
     }
 
 
@@ -461,7 +478,9 @@ def analyze(
 
     cells = combined(["group", "part"])
     if is_sum(info):
-        largest = cells.abs().max() if len(cells) else 0.0
+        # A capacity can be infinite, next to which everything would be negligible.
+        finite = cells[np.isfinite(cells)].abs()
+        largest = finite.max() if len(finite) else 0.0
         cells = cells[cells.abs() > NEGLIGIBLE * largest]
         data = data[pd.MultiIndex.from_frame(data[["group", "part"]]).isin(cells.index)]
     else:
@@ -545,7 +564,7 @@ def series_of(
     if info.is_mean:
         found = known.over_time(info.over_time[0], parts, info.over_time[1])
         found /= parts.value_counts().reindex(found.columns)
-        if known.price.dropna().empty:
+        if not known.has_prices:
             found[:] = np.nan
         order = found.mean().sort_values(ascending=False).index
         return found[order[:MOST_PARTS]]
@@ -681,14 +700,24 @@ def members(
     metric: Metric | None,
     where: Where | None,
     chosen: list[Ref] | None,
+    groups: Where | None,
 ) -> list[Selected]:
+    """The components behind a mark of a chart.
+
+    `groups` says which mark. It applies after the filters, so that a component is found
+    where the chart counted it.
+    """
     known = facts(n)
     info = (
         resolve(metric, where)
         if metric
         else MetricInfo("", "Energy", "", "", at_buses=True)
     )
-    rows = pick(known, info, where, chosen).drop_duplicates(["type", "name"])
+    rows = pick(known, info, where, chosen)
+    check(known, *(groups or {}))
+    for key, values in (groups or {}).items():
+        rows = rows[rows[key].isin(values)]
+    rows = rows.drop_duplicates(["type", "name"])
     return [
         {"type": cast(ComponentType, type_), "name": name}
         for type_, name in zip(rows.type, rows.name, strict=True)

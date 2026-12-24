@@ -73,7 +73,7 @@
 .spot { pointer-events: auto; cursor: pointer; }
 .spot path, .spot circle:not(.target) { stroke: var(--surface); stroke-width: 1; }
 .spot .target { fill: transparent; }
-.spot:hover path, .spot:hover circle:not(.target) { stroke: var(--ink); }
+.spot:hover path, .spot:hover circle:not(.target), .spot:focus-visible path, .spot:focus-visible circle:not(.target) { stroke: var(--ink); }
 .map-scale, .unplaced-note { position: absolute; margin: 0; padding: 6px 12px; border-radius: var(--radius-small); background: var(--surface); box-shadow: var(--shadow); color: var(--muted); }
 .map-scale { right: 10px; bottom: 10px; display: flex; align-items: center; gap: 8px; font-size: 12px; pointer-events: none; }
 .map-scale circle { fill: none; stroke: var(--muted); }

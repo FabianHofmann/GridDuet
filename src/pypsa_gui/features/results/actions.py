@@ -236,8 +236,12 @@ def find_result_components(
         Metric | None, Field(description="Only components that have this metric")
     ] = None,
     components: Chosen = None,
+    groups: Annotated[
+        dict[str, list[str]] | None,
+        Field(description="The groups of the chart, by what it is grouped by"),
+    ] = None,
     step: Step = None,
 ) -> list[Selected]:
     """Find the components behind a group of an analysis, for example to select them."""
     results, _ = solved(s, step)
-    return analysis.members(results, metric, where, components)
+    return analysis.members(results, metric, where, components, groups)

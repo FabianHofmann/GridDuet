@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { scaleOf, show, slices, toCsv } from "../src/features/results/analysis/numbers.ts";
+import { extent, number, scaleOf, show, slice, slices, toCsv } from "../src/features/results/analysis/numbers.ts";
 
 test("a pie without negative values goes all the way round", () => {
   const { size, slices: found } = slices([1, 0, 3]);
@@ -28,4 +28,19 @@ test("large amounts get a readable unit", () => {
 
 test("names cannot break a table or run as a formula", () => {
   assert.equal(toCsv([["a,b", 'c"d', -1, null], ["=1+1", "x", 2, ""]]), '"a,b","c""d",-1,\r\n\'=1+1,x,2,\r\n');
+});
+
+test("a slice that is nearly the whole pie is still there", () => {
+  for (const [radius, values] of [[2.5, [1000, 0.1]], [34, [1e6, 15]], [14, [1]]] as const) {
+    const [{ from, to }] = slices([...values]).slices as [{ from: number; to: number }];
+    const points = slice(radius, from, to).match(/-?[\d.]+ -?[\d.]+(?=A|Z)/g)!;
+    points.slice(1).forEach((point, i) => assert.notEqual(point, points[i]));
+  }
+});
+
+test("an infinite capacity has a name but no length", () => {
+  assert.equal(show(number("inf")), "∞");
+  assert.equal(extent("inf"), 0);
+  assert.deepEqual(scaleOf([Infinity, 25_000], "MW"), { factor: 1000, unit: "GW" });
+  assert.equal(toCsv([[Infinity]]), "inf\r\n");
 });

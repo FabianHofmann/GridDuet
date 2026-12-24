@@ -116,7 +116,7 @@ def statistics(n: pypsa.Network, colors: pypsa.Network) -> Json:
             "market_value": total(known.revenue) / total(known.operated_energy),
         }
     ).dropna(how="all")
-    has_prices = not known.price[rows.type == "Bus"].isna().all()
+    has_prices = known.has_prices
     found: list[Json] = []
     for key, row in table.iterrows():
         type_, carrier = cast(tuple[str, str], key)

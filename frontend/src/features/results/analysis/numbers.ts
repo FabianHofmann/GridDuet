@@ -1,6 +1,14 @@
 import { formatShort, readable } from "../../../ui/scale";
 
-export const number = (value: unknown) => (typeof value === "number" ? value : null);
+/** A value of the server, which sends what JSON has no number for as a text. */
+export const number = (value: unknown) =>
+  typeof value === "number" ? value : value === "inf" ? Infinity : value === "-inf" ? -Infinity : null;
+
+/** The length of a mark. Nothing on a chart can be as long as an infinite capacity. */
+export const extent = (value: unknown) => {
+  const amount = number(value);
+  return amount !== null && Number.isFinite(amount) ? amount : 0;
+};
 
 const LARGE = [
   [1e9, "billion"],
@@ -9,7 +17,8 @@ const LARGE = [
 ] as const;
 
 /** Bring values to a unit in which the largest one is easy to read. */
-export function scaleOf(values: (number | null)[], unit: string) {
+export function scaleOf(all: (number | null)[], unit: string) {
+  const values = all.filter((value) => value !== null && Number.isFinite(value));
   if (unit === "MW" || unit === "MWh") return readable(values, unit);
   if (unit !== "") return { factor: 1, unit };
   const largest = values.reduce<number>((most, v) => Math.max(most, Math.abs(v ?? 0)), 0);
@@ -19,17 +28,18 @@ export function scaleOf(values: (number | null)[], unit: string) {
 
 /** Rounded for reading. What would be 0.00 or even -0.00 is just zero. */
 export const show = (value: number | null, factor = 1) =>
-  value === null ? "–" : formatShort(Math.abs(value / factor) < 0.005 ? 0 : value / factor);
+  value === null || Number.isNaN(value) ? "–" : formatShort(Math.abs(value / factor) < 0.005 ? 0 : value / factor);
 
 /** The outline of a slice, from one angle to another. Zero is at the top. */
 export function slice(radius: number, from: number, to: number): string {
   const at = (angle: number) =>
     `${(radius * Math.sin(angle)).toFixed(2)} ${(-radius * Math.cos(angle)).toFixed(2)}`;
-  // An arc cannot end where it starts, so a full circle needs two.
-  if (to - from >= 2 * Math.PI - 1e-6)
-    return `M${at(0)}A${radius} ${radius} 0 1 1 ${at(Math.PI)}A${radius} ${radius} 0 1 1 ${at(0)}Z`;
-  const isLarge = to - from > Math.PI ? 1 : 0;
-  return `M0 0L${at(from)}A${radius} ${radius} 0 ${isLarge} 1 ${at(to)}Z`;
+  const arc = (angle: number) => `A${radius} ${radius} 0 0 1 ${at(angle)}`;
+  // An arc cannot end where it starts, also after rounding, so a large one is two.
+  const middle = (from + to) / 2;
+  const arcs = to - from > Math.PI ? arc(middle) + arc(to) : arc(to);
+  // A full circle has no edge to its centre.
+  return to - from >= 2 * Math.PI - 1e-6 ? `M${at(from)}${arcs}Z` : `M0 0L${at(from)}${arcs}Z`;
 }
 
 /**
@@ -57,7 +67,7 @@ export function slices(values: number[]) {
 /** A table as text that spreadsheets can open. */
 export function toCsv(rows: (string | number | null)[][]): string {
   const cell = (value: string | number | null) => {
-    if (typeof value === "number") return String(value);
+    if (typeof value === "number") return String(value).replace("Infinity", "inf");
     // A spreadsheet would run a name that starts like a formula.
     const text = (value ?? "").replace(/^(?=[=+\-@\t\r])/, "'");
     return /[",\n\r]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
