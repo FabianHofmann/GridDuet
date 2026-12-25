@@ -50,8 +50,10 @@ export default function ChatPanel({ visible }: { visible: boolean }) {
   // Keep the text until the server has it, which does not take one while the agent works.
   const lastHuman = entries.findLast(({ kind }) => kind === "human")?.id;
   useEffect(() => {
-    if (sent.current !== null) setText((now) => (now === sent.current ? "" : now));
+    // React may call the function below later, when the ref is empty already.
+    const message = sent.current;
     sent.current = null;
+    if (message !== null) setText((now) => (now === message ? "" : now));
   }, [lastHuman]);
   const onKeyDown = (event: KeyboardEvent) => {
     // With some keyboards, Enter first ends the word that is being composed.
