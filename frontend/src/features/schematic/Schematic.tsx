@@ -15,7 +15,15 @@ import {
   type Viewport,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
 import {
   CATALOGUE,
   connections,
@@ -25,7 +33,7 @@ import {
   parallel,
   type Connection,
 } from "../../core/catalogue";
-import { ACCENT, KIND_COLORS, branchColor, css } from "../../core/colors";
+import { ACCENT, FADED, KIND_COLORS, branchColor, css } from "../../core/colors";
 import type { Item, Ref } from "../../core/generated";
 import { busesOf } from "../../core/look";
 import { useRequest } from "../../core/opened";
@@ -59,6 +67,9 @@ const PORTS = [0, -26, 26, -52, 52, -78, 78];
 const shown = (assets: Item[]) => grouped(assets, MOST_ASSETS);
 const height = (assets: Item[] = []) => 34 + shown(assets).length * 26;
 
+/** Whether what is not selected fades. */
+const Fading = createContext(false);
+
 function BusCard({ data: { bus, assets, kinds } }: NodeProps<BusNode>) {
   const far = useViewportStore((s) => s.transform[2] < FAR);
   // A plain text, so that only the cards with a change are drawn again.
@@ -76,10 +87,21 @@ function BusCard({ data: { bus, assets, kinds } }: NodeProps<BusNode>) {
     const found = new Set(items.map((item) => kinds.get(refKey(item))));
     return found.size === 1 ? [...found][0] : "changed";
   };
+  const isFading = useContext(Fading);
+  /** The selection keeps its colours, and so does what the agent proposes. */
+  const faded = (items: Ref[]) =>
+    isFading && !selected(items) && !items.some((item) => kinds.has(refKey(item)));
   const size = { width: WIDTH, height: height(assets) };
 
   return (
-    <div className="bus-card" style={size} data-proposed={proposed([bus])} data-selected={far && (chosen[0] !== "" || isDrafted)}>
+    <div
+      className="bus-card"
+      style={size}
+      data-proposed={proposed([bus])}
+      data-selected={far && chosen[0] !== ""}
+      data-drafted={far && isDrafted}
+      data-faded={faded([bus, ...assets])}
+    >
       {PORTS.map((shift, port) => (
         <Handle
           key={shift}
@@ -93,7 +115,13 @@ function BusCard({ data: { bus, assets, kinds } }: NodeProps<BusNode>) {
         <div className="far-name">{bus.name}</div>
       ) : (
         <>
-          <div className="busbar" data-selected={selected([bus]) || isDrafted} data-proposed={proposed([bus])}>
+          <div
+            className="busbar"
+            data-selected={selected([bus])}
+            data-drafted={isDrafted}
+            data-proposed={proposed([bus])}
+            data-faded={faded([bus])}
+          >
             {bus.name}
           </div>
           {shown(assets).map(({ type, items }) => (
@@ -103,6 +131,7 @@ function BusCard({ data: { bus, assets, kinds } }: NodeProps<BusNode>) {
               className="asset nodrag"
               data-selected={selected(items)}
               data-proposed={proposed(items)}
+              data-faded={faded(items)}
               onClick={(e) => {
                 e.stopPropagation();
                 pick(items, e.ctrlKey || e.metaKey, bus);
@@ -228,6 +257,21 @@ interface CanvasProps {
 function Canvas({ of, network, positions, withResults }: CanvasProps) {
   const { flows, moment } = useFlows(withResults);
   const selection = useStore((s) => s.session!.selection);
+  const isDrafting = useStore((s) => s.draft !== null);
+  // Nothing fades if no part of the selection is drawn, or while something new is drawn.
+  const isFading = useMemo(() => {
+    const { buses, branches, assets } = network;
+    const chosen = new Set(selection.map(refKey));
+    const isDrawn = (item: Item) => chosen.has(refKey(item));
+    return (
+      !isDrafting &&
+      chosen.size > 0 &&
+      (buses.some(isDrawn) ||
+        branches.some(({ item }) => isDrawn(item)) ||
+        // Without its bus, a component is not drawn.
+        buses.some(({ name }) => assets.get(name)?.some(isDrawn)))
+    );
+  }, [network, selection, isDrafting]);
   // Branches keep their width on the screen when far away. In steps, to draw them rarely.
   const scale = useViewportStore(({ transform: [, , zoom] }) =>
     zoom < FAR ? 2 ** Math.round(Math.log2(zoom)) : 1,
@@ -249,7 +293,7 @@ function Canvas({ of, network, positions, withResults }: CanvasProps) {
   );
 
   const edges = useMemo<BranchEdge[]>(() => {
-    const chosen = new Set(selection.map((ref) => `${ref.type}/${ref.name}`));
+    const chosen = new Set(selection.map(refKey));
     const siblings = parallel(network.branches);
     return network.branches.map((branch) => {
       const { id, item, from, to } = branch;
@@ -257,7 +301,7 @@ function Canvas({ of, network, positions, withResults }: CanvasProps) {
       const flow = flows.get(item.name);
       const kind = network.kinds.get(refKey(item));
       const color = css(kind ? KIND_COLORS[kind] : branchColor(item.type, flow?.loading));
-      const selected = chosen.has(`${item.type}/${item.name}`);
+      const selected = chosen.has(refKey(item));
       // Branches leave a bus at the bottom, so the upper bus comes first.
       const upwards = (positions[from]?.y ?? 0) > (positions[to]?.y ?? 0);
       // Links have a direction. Other branches have one at a moment, if power flows.
@@ -281,13 +325,12 @@ function Canvas({ of, network, positions, withResults }: CanvasProps) {
         style: {
           stroke: color,
           strokeDasharray: kind && kind !== "changed" ? `${7 / scale} ${5 / scale}` : undefined,
-          filter: selected && !far ? `drop-shadow(0 0 3px ${css(ACCENT)})` : undefined,
+          opacity: isFading && !selected && !kind ? FADED : undefined,
           strokeWidth: (selected ? 5 : far ? 1.5 : 3) / scale,
-          ...(selected && far ? { stroke: css(ACCENT) } : {}),
         },
       };
     });
-  }, [network, positions, flows, moment, selection, far, scale]);
+  }, [network, positions, flows, moment, selection, isFading, far, scale]);
 
   const [before] = useState(() => recall<Viewport>(viewport, of));
   const moved = useRef(before !== undefined);
@@ -295,62 +338,64 @@ function Canvas({ of, network, positions, withResults }: CanvasProps) {
   /** The buses inside the box that the user draws. */
   const boxed = useRef<Item[]>([]);
   return (
-    <ReactFlow
-      data-agent="select look_at place_in_schematic create_components"
-      nodes={nodes}
-      edges={edges}
-      nodeTypes={nodeTypes}
-      onNodesChange={(changes) => setNodes((old) => changes.applyTo(old))}
-      onNodeDragStop={(_, node) => {
-        placed.current[node.id] = node.position;
-        keep("placed buses", of, placed.current);
-      }}
-      onNodeClick={(e, node) => pick([node.data.bus], e.ctrlKey || e.metaKey)}
-      onEdgeClick={(e, edge) => pick([edge.data!.item], e.ctrlKey || e.metaKey)}
-      onPaneClick={() => pick([], false)}
-      onMoveStart={(event) => {
-        if (event) moved.current = true;
-      }}
-      onMoveEnd={(_, now) => {
-        if (moved.current) keep(viewport, of, now);
-      }}
-      nodesConnectable={!far && !withResults}
-      connectionMode={ConnectionMode.Loose}
-      connectionLineStyle={{ stroke: css(ACCENT), strokeWidth: 3 }}
-      onConnectStart={(_, { nodeId }) => {
-        start.current = nodeId;
-      }}
-      isValidConnection={({ source, target }) => source !== target}
-      onConnect={({ source, target }) => {
-        // The library orders the ends by the sides of the cards that they touch.
-        const from = start.current ?? source;
-        startDraft(drawnType(), [from, from === source ? target : source]);
-      }}
-      deleteKeyCode={null}
-      multiSelectionKeyCode={null}
-      selectionKeyCode="Shift"
-      onSelectionStart={() => {
-        boxed.current = [];
-      }}
-      onSelectionChange={({ nodes }) => {
-        boxed.current = nodes.map((node) => (node as BusNode).data.bus);
-      }}
-      onSelectionEnd={(e) => {
-        pick(boxed.current, e.ctrlKey || e.metaKey);
-        // The library marks what is inside a box by itself. The selection does that here.
-        setNodes((old) => old.map((node) => ({ ...node, selected: false })));
-      }}
-      onlyRenderVisibleElements
-      fitView={!before}
-      defaultViewport={before}
-      minZoom={0.01}
-    >
-      <Background />
-      <Controls data-agent="look_at.zoom" showInteractive={false} />
-      <KeepFitted moved={moved} />
-      <FollowSelection network={network} />
-      {nodes.length > 0 && <FollowAgent network={network} moved={moved} placed={placed} onPlace={place} />}
-    </ReactFlow>
+    <Fading value={isFading}>
+      <ReactFlow
+        data-agent="select look_at place_in_schematic create_components"
+        nodes={nodes}
+        edges={edges}
+        nodeTypes={nodeTypes}
+        onNodesChange={(changes) => setNodes((old) => changes.applyTo(old))}
+        onNodeDragStop={(_, node) => {
+          placed.current[node.id] = node.position;
+          keep("placed buses", of, placed.current);
+        }}
+        onNodeClick={(e, node) => pick([node.data.bus], e.ctrlKey || e.metaKey)}
+        onEdgeClick={(e, edge) => pick([edge.data!.item], e.ctrlKey || e.metaKey)}
+        onPaneClick={() => pick([], false)}
+        onMoveStart={(event) => {
+          if (event) moved.current = true;
+        }}
+        onMoveEnd={(_, now) => {
+          if (moved.current) keep(viewport, of, now);
+        }}
+        nodesConnectable={!far && !withResults}
+        connectionMode={ConnectionMode.Loose}
+        connectionLineStyle={{ stroke: css(ACCENT), strokeWidth: 3 }}
+        onConnectStart={(_, { nodeId }) => {
+          start.current = nodeId;
+        }}
+        isValidConnection={({ source, target }) => source !== target}
+        onConnect={({ source, target }) => {
+          // The library orders the ends by the sides of the cards that they touch.
+          const from = start.current ?? source;
+          startDraft(drawnType(), [from, from === source ? target : source]);
+        }}
+        deleteKeyCode={null}
+        multiSelectionKeyCode={null}
+        selectionKeyCode="Shift"
+        onSelectionStart={() => {
+          boxed.current = [];
+        }}
+        onSelectionChange={({ nodes }) => {
+          boxed.current = nodes.map((node) => (node as BusNode).data.bus);
+        }}
+        onSelectionEnd={(e) => {
+          pick(boxed.current, e.ctrlKey || e.metaKey);
+          // The library marks what is inside a box by itself. The selection does that here.
+          setNodes((old) => old.map((node) => ({ ...node, selected: false })));
+        }}
+        onlyRenderVisibleElements
+        fitView={!before}
+        defaultViewport={before}
+        minZoom={0.01}
+      >
+        <Background />
+        <Controls data-agent="look_at.zoom" showInteractive={false} />
+        <KeepFitted moved={moved} />
+        <FollowSelection network={network} />
+        {nodes.length > 0 && <FollowAgent network={network} moved={moved} placed={placed} onPlace={place} />}
+      </ReactFlow>
+    </Fading>
   );
 }
 

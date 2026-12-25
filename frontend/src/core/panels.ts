@@ -20,7 +20,7 @@ export type Slot =
   | "overlay";
 
 /** The two halves of `main`: what goes into the optimization, and what comes out. */
-export type Group = "network" | "results";
+export type Group = "input" | "output";
 
 export interface PanelProps {
   visible: boolean;
@@ -40,7 +40,7 @@ export interface Panel {
   keepAlive?: boolean;
   /** Where a `main` panel belongs. */
   group?: Group;
-  /** A `main` panel that draws the network. It can show the results, too. */
+  /** A `main` panel that draws the network. It can show the results, too. All of these share a tab. */
   isDrawing?: boolean;
   /** A `main` panel that needs the network above it, drawn with the results. */
   hasDrawing?: boolean;

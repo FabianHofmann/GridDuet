@@ -1,4 +1,5 @@
 import type { PointerEvent } from "react";
+import { Tip as Frame } from "../../../ui/Tip";
 
 /** Select the components of a group, and of one part of it. */
 export type OnPick = (group: string | null, part: string | null, add: boolean) => void;
@@ -18,11 +19,8 @@ export interface ShownTip extends Tip {
 
 export function Tooltip({ tip }: { tip: ShownTip | null }) {
   if (!tip) return null;
-  // On the side of the pointer that has more space.
-  const side = tip.x > window.innerWidth / 2 ? { right: window.innerWidth - tip.x + 14 } : { left: tip.x + 14 };
-  const end = tip.y > window.innerHeight / 2 ? { bottom: window.innerHeight - tip.y + 10 } : { top: tip.y + 10 };
   return (
-    <div className="tip" role="tooltip" style={{ ...side, ...end }}>
+    <Frame x={tip.x} y={tip.y}>
       <p>{tip.title}</p>
       {tip.rows.map(({ color, label, value }) => (
         <div key={label}>
@@ -30,7 +28,7 @@ export function Tooltip({ tip }: { tip: ShownTip | null }) {
           <strong>{value}</strong> {label}
         </div>
       ))}
-    </div>
+    </Frame>
   );
 }
 

@@ -12,7 +12,7 @@ export function PartsBar() {
   const results = useStore((s) => s.session!.results);
   const onlyShown = useOnlyShown();
   // The network itself is the same in all periods.
-  const isResults = useArea(({ group }) => group === "results");
+  const isResults = useArea(({ group }) => group === "output");
   const period = isResults ? (results?.period ?? null) : null;
   // After undo, the results can still have scenarios that the network has not.
   const onlyResults = isResults && scenario === null ? (results?.scenario ?? null) : null;

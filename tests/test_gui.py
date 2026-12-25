@@ -46,6 +46,18 @@ def map_view(page: Page) -> Any:
     return page.locator("section[aria-label=Map]")
 
 
+def draw_as(page: Page, name: str) -> None:
+    """Draw the network in the open view as a map or as a schematic."""
+    if not switch(page, name).is_visible():
+        page.get_by_role("tab", name="Network").click()
+    switch(page, name).click()
+
+
+def switch(page: Page, name: str) -> Any:
+    group = page.get_by_role("group", name="Draw the network as")
+    return group.get_by_role("button", name=name)
+
+
 def explorer(page: Page) -> Any:
     return page.get_by_role("navigation", name="Components")
 
@@ -151,7 +163,7 @@ def test_click_on_the_map_selects(server: Any, page: Page) -> None:
     in_thread(use_tool, server, "new_network")
     in_thread(use_tool, server, "create_components", components=[BREMEN])
     expect(listed(page, "Bus", "Bremen")).to_be_visible()
-    page.get_by_role("tab", name="Map").click()
+    draw_as(page, "Map")
     area = page.get_by_role("region", name="Map").first
     expect(area.locator("canvas")).to_have_count(2)
     bus = listed(page, "Bus", "Bremen")
@@ -159,6 +171,74 @@ def test_click_on_the_map_selects(server: Any, page: Page) -> None:
     page.wait_for_timeout(500)
     area.locator(".map").click()
     expect(bus).to_have_attribute("aria-pressed", "true")
+
+
+def test_the_map_says_what_is_under_the_pointer(server: Any, page: Page) -> None:
+    in_thread(use_tool, server, "new_network")
+    in_thread(use_tool, server, "create_components", components=[BREMEN])
+    expect(listed(page, "Bus", "Bremen")).to_be_visible()
+    draw_as(page, "Map")
+    page.wait_for_timeout(1000)
+    box = map_view(page).bounding_box()
+    assert box
+    middle = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    corner = box["x"] + box["width"] - 8, box["y"] + box["height"] - 8
+    tip = page.get_by_role("tooltip")
+    page.mouse.move(*middle)
+    expect(tip).to_have_text("Bus Bremen")
+
+    # At the edge of the map, too, it can be read.
+    page.mouse.down()
+    page.mouse.move(*corner, steps=5)
+    page.wait_for_timeout(300)  # Without a pause, the map slides on.
+    page.mouse.up()
+    page.mouse.move(*middle)
+    expect(tip).to_have_count(0)
+    page.mouse.move(*corner)
+    expect(tip).to_have_text("Bus Bremen")
+    # Nothing covers it or cuts it off.
+    tip.evaluate("e => { e.style.pointerEvents = 'auto'; }")
+    shown = tip.bounding_box()
+    assert shown
+    for x in (shown["x"] + 9, shown["x"] + shown["width"] - 9):
+        for y in (shown["y"] + 9, shown["y"] + shown["height"] - 9):
+            on_top = "([x, y]) => !!document.elementFromPoint(x, y)?.closest('.tip')"
+            assert page.evaluate(on_top, [x, y])
+    tip.evaluate("e => { e.style.pointerEvents = ''; }")
+    page.mouse.move(box["x"] - 50, box["y"] + 50)
+    expect(tip).to_have_count(0)
+
+
+def test_what_is_not_selected_fades(server: Any, page: Page) -> None:
+    faded = schematic(page).locator('[data-faded="true"]')
+    line = schematic(page).get_by_role("group", name="Line Berlin-Munich")
+    path = line.locator(".react-flow__edge-path")
+    munich = schematic(page).locator(".bus-card").filter(has_text="Munich solar")
+    berlin = schematic(page).locator(".bus-card").filter(has_text="Berlin lignite")
+    expect(faded).to_have_count(0)
+
+    in_thread(use_tool, server, "select", components=[MUNICH])
+    expect(munich).to_have_attribute("data-faded", "false")
+    expect(munich.locator(".busbar")).to_have_attribute("data-faded", "false")
+    expect(munich.locator(".asset").first).to_have_attribute("data-faded", "true")
+    expect(berlin).to_have_css("opacity", "0.22")
+    expect(path).to_have_css("opacity", "0.22")
+    # The selection keeps its colour.
+    expect(munich.locator(".busbar")).to_have_css("background-color", "rgb(44, 37, 33)")
+
+    # While a line is drawn, all buses can be clicked.
+    add(page, "Line")
+    expect(faded).to_have_count(0)
+    page.keyboard.press("Escape")
+
+    listed(page, "Line", "Berlin-Munich").click()
+    expect(path).to_have_css("opacity", "1")
+    expect(munich).to_have_attribute("data-faded", "true")
+    # A carrier alone is not drawn, so nothing else fades for it.
+    gas = {"type": "Carrier", "name": "gas"}
+    in_thread(use_tool, server, "select", components=[gas])
+    expect(faded).to_have_count(0)
+    expect(path).to_have_css("opacity", "1")
 
 
 def large_network() -> pypsa.Network:
@@ -216,7 +296,7 @@ def test_buses_in_metres_do_not_break_the_map(server: Any, page: Page) -> None:
     in_thread(use_tool, server, "new_network")
     metres = {"type": "Bus", "name": "Far", "values": {"x": 500100, "y": 5.9e6}}
     in_thread(use_tool, server, "create_components", components=[metres])
-    page.get_by_role("tab", name="Map").click()
+    draw_as(page, "Map")
     area = page.get_by_role("region", name="Map").first
     expect(area).to_contain_text("no coordinates in degrees")
     listed(page, "Bus", "Far").click()
@@ -225,7 +305,7 @@ def test_buses_in_metres_do_not_break_the_map(server: Any, page: Page) -> None:
 
 
 def test_optimize_and_explain_the_results(server: Any, page: Page) -> None:
-    page.get_by_role("tab", name="Results").click()
+    page.get_by_role("tab", name="Output").click()
     expect(page.get_by_text("No results yet")).to_be_visible()
     page.get_by_role("main").get_by_role("button", name="Optimize").click()
     expect(page.get_by_role("status")).to_contain_text("Solved", timeout=60_000)
@@ -248,15 +328,16 @@ def test_optimize_and_explain_the_results(server: Any, page: Page) -> None:
 
 
 def test_inputs_and_results_are_apart(server: Any, page: Page) -> None:
-    results = page.get_by_role("tab", name="Results")
+    results = page.get_by_role("tab", name="Output")
     legend = page.get_by_text("Highest loading")
-    page.get_by_role("tab", name="Map").click()
+    draw_as(page, "Map")
     page.get_by_role("button", name="Optimize").click()
     # A run does not take the user away, but says that there is something new.
     expect(results.get_by_role("img", name="new")).to_be_visible(timeout=60_000)
-    expect(page.get_by_role("tab", name="Map")).to_have_attribute(
+    expect(page.get_by_role("tab", name="Input")).to_have_attribute(
         "aria-selected", "true"
     )
+    expect(map_view(page)).to_be_visible()
     expect(legend).to_have_count(0)
     expect(page.get_by_role("slider", name="Snapshot")).to_have_count(0)
 
@@ -266,7 +347,7 @@ def test_inputs_and_results_are_apart(server: Any, page: Page) -> None:
     expect(legend).to_be_visible()
     # It draws the network like the last view of the network, or as the user likes.
     expect(page.get_by_role("region", name="Map").first).to_be_visible()
-    page.get_by_role("button", name="Schematic").click()
+    draw_as(page, "Schematic")
     expect(schematic(page)).to_be_visible()
 
     # An edit makes the results outdated, which is said once.
@@ -275,11 +356,13 @@ def test_inputs_and_results_are_apart(server: Any, page: Page) -> None:
     page.get_by_role("button", name="Apply", exact=True).click()
     expect(results).to_contain_text("outdated")
 
-    # Each group remembers its view, and new components belong to the network.
-    page.get_by_role("tab", name="Network").click()
-    expect(page.get_by_role("region", name="Map").first).to_be_visible()
+    # Each group remembers its view, and both draw the network in the same way.
+    page.get_by_role("tab", name="Input").click()
+    expect(schematic(page)).to_be_visible()
+    page.get_by_role("tab", name="Table").click()
     results.click()
     expect(page.get_by_role("img", name="Supply and demand")).to_be_visible()
+    # New components belong to the input.
     add(page, "Line")
     expect(page.get_by_role("tab", name="Network")).to_have_attribute(
         "aria-selected", "true"
@@ -288,7 +371,7 @@ def test_inputs_and_results_are_apart(server: Any, page: Page) -> None:
 
 
 def test_views_remember_what_the_user_did(server: Any, page: Page) -> None:
-    results = page.get_by_role("tab", name="Results")
+    results = page.get_by_role("tab", name="Output")
     page.get_by_role("button", name="Optimize").click()
     expect(results.get_by_role("img", name="new")).to_be_visible(timeout=60_000)
 
@@ -322,11 +405,11 @@ def test_views_remember_what_the_user_did(server: Any, page: Page) -> None:
     expect(page.get_by_role("button", name="By component")).to_have_attribute(
         "aria-pressed", "true"
     )
-    page.get_by_role("tab", name="Network").click()
+    page.get_by_role("tab", name="Input").click()
     expect(card).to_have_attribute("style", re.compile(re.escape(placed)))
 
     # Each new component is drawn in the network, not only the first one.
-    network = page.get_by_role("tab", name="Network")
+    network = page.get_by_role("tab", name="Input")
     for name in ["Line", "Link"]:
         results.click()
         add(page, name)
@@ -352,7 +435,7 @@ def test_views_remember_what_the_user_did(server: Any, page: Page) -> None:
 
 def test_the_map_stays_where_the_user_left_it(server: Any, page: Page) -> None:
     form = page.get_by_role("complementary", name="Inspector")
-    page.get_by_role("tab", name="Map").click()
+    draw_as(page, "Map")
     area = page.get_by_role("region", name="Map").first
     page.wait_for_timeout(1000)
     box = area.bounding_box()
@@ -379,7 +462,7 @@ def test_the_map_stays_where_the_user_left_it(server: Any, page: Page) -> None:
     moved = place()
     assert abs(moved[0] - start[0]) > 0.2
     page.get_by_role("tab", name="Table").click()
-    page.get_by_role("tab", name="Map").click()
+    page.get_by_role("tab", name="Network").click()
     page.wait_for_timeout(1500)
     assert place() == pytest.approx(moved, abs=0.02)
 
@@ -396,7 +479,7 @@ def test_a_failed_run_opens_the_solver_log(server: Any, page: Page) -> None:
 
 
 def test_the_time_slider_moves_the_dispatch(server: Any, page: Page) -> None:
-    page.get_by_role("tab", name="Results").click()
+    page.get_by_role("tab", name="Output").click()
     page.get_by_role("tab", name="Dispatch").click()
     expect(page.get_by_role("slider", name="Snapshot")).to_have_count(0)
     page.get_by_role("banner").get_by_role("button", name="Optimize").click()
@@ -449,7 +532,7 @@ def test_another_network_shows_its_own_results(server: Any, page: Page) -> None:
         n.export_to_netcdf(server.session.workspace / f"{name}.nc")
 
     in_thread(use_tool, server, "load_network", path="heat.nc")
-    page.get_by_role("tab", name="Results").click()
+    page.get_by_role("tab", name="Output").click()
     page.get_by_role("tab", name="Dispatch").click()
     page.get_by_label("Kind of bus").select_option("heat")
     expect(page.get_by_role("cell", name="boiler")).to_be_visible()
@@ -471,7 +554,7 @@ def test_another_network_shows_its_own_results(server: Any, page: Page) -> None:
 
 def test_the_statistics_answer_with_charts(server: Any, page: Page) -> None:
     page.get_by_role("button", name="Optimize").click()
-    page.get_by_role("tab", name="Results").click()
+    page.get_by_role("tab", name="Output").click()
     page.get_by_role("tab", name="Statistics").click()
     area = page.get_by_role("region", name="Statistics")
     kind = area.get_by_label("Chart", exact=True)
@@ -526,7 +609,7 @@ def test_groups_are_selected_together(server: Any, page: Page) -> None:
     expect(form.get_by_role("heading", name="2 selected")).to_be_visible()
 
     for view in ["Schematic", "Map"]:
-        page.get_by_role("tab", name=view).click()
+        draw_as(page, view)
         page.wait_for_timeout(1000)
         area = page.get_by_role("region", name=view).first
         box = area.bounding_box()
@@ -579,7 +662,7 @@ def test_a_line_is_drawn_between_two_buses(server: Any, page: Page) -> None:
 
 def test_a_new_bus_is_placed_on_the_map(page: Page) -> None:
     form = page.get_by_role("complementary", name="Inspector")
-    page.get_by_role("tab", name="Map").click()
+    draw_as(page, "Map")
     add(page, "Bus")
     canvas = page.get_by_role("region", name="Map").locator("canvas").first
     canvas.click(position={"x": 20, "y": 200})
@@ -619,8 +702,9 @@ def test_the_table_edits_like_a_spreadsheet(server: Any, page: Page) -> None:
     assert values("p_nom")["Frankfurt gas"] == 11
 
     # Changes of many are one step to undo.
-    for name in ["Frankfurt gas", "Munich gas"]:
-        table.get_by_label(f"Select {name}").click()
+    listed(page, "Generator", "Frankfurt gas").click()
+    listed(page, "Generator", "Munich gas").click(modifiers=["ControlOrMeta"])
+    expect(table.locator('.grid-row[data-selected="true"]')).to_have_count(2)
     page.get_by_label("Attribute").select_option("p_nom")
     page.get_by_label("Change", exact=True).select_option("multiply")
     page.get_by_label("Value", exact=True).fill("10")
@@ -800,7 +884,7 @@ def test_changes_and_deletions_are_marked(server: Any, page: Page) -> None:
     change = line | {"values": {"s_nom": 9}}
     in_thread(use_tool, server, "update_components", components=[change])
     bar = page.get_by_role("region", name="Proposed changes")
-    page.get_by_role("tab", name="Results").click()
+    page.get_by_role("tab", name="Output").click()
     bar.get_by_role("button", name="Show in the network").click()
     bar.get_by_role("button", name="Details").click()
     expect(bar.get_by_role("listitem").first).to_contain_text("s_nom 1,500 → 9")
@@ -821,6 +905,9 @@ def test_changes_and_deletions_are_marked(server: Any, page: Page) -> None:
 
 def test_the_agent_opens_panels(server: Any, page: Page) -> None:
     def is_open(name: str) -> None:
+        if name in {"Map", "Schematic"}:
+            expect(switch(page, name)).to_have_attribute("aria-pressed", "true")
+            name = "Network"
         tab = page.get_by_role("tab", name=name, exact=True)
         expect(tab).to_have_attribute("aria-selected", "true")
 
@@ -1108,7 +1195,7 @@ def test_scenarios_and_periods(server: Any, page: Page) -> None:
     expect(cell).to_have_value("77")
 
     page.get_by_role("button", name="Optimize").click()
-    page.get_by_role("tab", name="Results").click()
+    page.get_by_role("tab", name="Output").click()
     period = page.get_by_role("group", name="Results of")
     period.get_by_role("button", name="2040").click()
     expect(period.get_by_role("button", name="2040")).to_have_attribute(
