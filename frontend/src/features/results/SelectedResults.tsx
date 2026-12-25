@@ -46,7 +46,7 @@ export function SelectedResults() {
 const Numbers = ({ table, row }: { table: Table; row: Table["rows"][number] }) => (
   <dl>
     {table.columns
-      .filter(({ key, kind }) => kind !== "text" || key === "unit")
+      .filter(({ kind }) => kind !== "text")
       .map((column) => (
         <div key={column.key}>
           <dt>

@@ -27,5 +27,6 @@ test("tonnes have larger units, too", () => {
 
 test("a bus says what it counts", () => {
   assert.deepEqual(["", "MWh_LHV", "MW", "t_co2", "t/h"].map(amountOf), ["MWh", "MWh", "MWh", "t", "t"]);
+  assert.deepEqual(["MWhel", "mwh", "GWth", "MWh/a", "-", "t/a", "kg"].map(amountOf), ["MWh", "MWh", "GWh", "MWh", "MWh", "t", "kg"]);
   assert.deepEqual(["MWh", "t"].map(rateOf), ["MW", "t/h"]);
 });

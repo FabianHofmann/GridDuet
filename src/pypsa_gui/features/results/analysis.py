@@ -479,13 +479,16 @@ class Counted:
 
 
 def counted(known: Rows, info: MetricInfo, rows: pd.DataFrame) -> Counted:
-    """Leave out what has another unit than most, such as tonnes among MWh."""
+    """Leave out what has another unit, such as tonnes among MWh.
+
+    Money can be added up anyway. A share, such as the capacity in use, has no unit.
+    """
     if units.adapt(info.unit, "") == info.unit:
         return Counted(rows, units.ENERGY, [])
     values = getattr(known, info.values).reindex(rows.index)
     amounts = known.rows.unit.reindex(rows.index).fillna(units.ENERGY)
     used = amounts[values.notna() & (values != 0)]
-    amount = units.common(used if len(used) else amounts)
+    amount = units.preferred(used if len(used) else amounts)
     others = sorted(set(used) - {amount})
     return Counted(rows[amounts == amount], amount, others)
 

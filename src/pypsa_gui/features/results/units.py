@@ -14,11 +14,15 @@ ENERGY = "MWh"
 
 def amount(unit: object) -> str:
     """What adds up over time at a bus, such as MWh or t, without what it is of."""
-    text = re.split(r"[_\s]", str(unit).strip())[0] if isinstance(unit, str) else ""
-    text = text.removesuffix("/h")
+    text = re.split(r"[_\s/-]", unit.strip())[0] if isinstance(unit, str) else ""
     if text in {"", "None", "nan"}:
         return ENERGY
-    return f"{text}h" if text.endswith("W") else text
+    # Also `mwh`, `MWhel` or `GWth`.
+    energy = re.fullmatch(r"([kmgt])wh?(el|th|lhv|hhv)?", text, re.IGNORECASE)
+    if energy:
+        prefix = energy[1].lower()
+        return f"{prefix if prefix == 'k' else prefix.upper()}Wh"
+    return text
 
 
 def rate(amount: str) -> str:
@@ -41,6 +45,14 @@ def common(amounts: pd.Series) -> str:
     if counts.empty or counts.get(ENERGY, 0) == counts.max():
         return ENERGY
     return str(counts.index[0])
+
+
+def preferred(amounts: pd.Series) -> str:
+    """MWh if there is any, and else the unit of most.
+
+    So a chart keeps its unit when a filter leaves a part of what it shows.
+    """
+    return ENERGY if (amounts == ENERGY).any() else common(amounts)
 
 
 def of_buses(n: pypsa.Network, buses: pd.Series) -> pd.Series:

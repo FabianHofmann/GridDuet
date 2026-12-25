@@ -51,6 +51,13 @@ def carbon(call: Any, session: Session) -> Any:
         ("t_co2", "t", "t/h"),
         ("t/h", "t", "t/h"),
         ("GWh", "GWh", "GW"),
+        ("GWth", "GWh", "GW"),
+        ("MWhel", "MWh", "MW"),
+        ("mwh", "MWh", "MW"),
+        ("MWh/a", "MWh", "MW"),
+        ("-", "MWh", "MW"),
+        ("t/a", "t", "t/h"),
+        ("kg", "kg", "kg/h"),
     ],
 )
 def test_a_unit_has_an_amount_and_a_rate(given: Any, amount: str, rate: str) -> None:
@@ -99,6 +106,8 @@ def test_the_overview_says_what_it_counts(carbon: Any) -> None:
     plant = rows["Link", "plant"]
     assert (plant["unit"], plant["capacity_unit"]) == ("MWh", "MW")
     assert plant["supplied"] == pytest.approx(20)
+    assert plant["other_units"] == ["t"]
+    assert rows["Load", "process"]["other_units"] == []
     prices = {price["bus_carrier"]: price["unit"] for price in found["prices"]}
     assert prices == {"AC": "MWh", "gas": "MWh", "co2": "t"}
     dispatch = carbon("get_dispatch", bus_carrier="co2")
@@ -109,11 +118,38 @@ def test_the_overview_says_what_it_counts(carbon: Any) -> None:
 
 def test_tables_and_series_say_the_unit(carbon: Any) -> None:
     tables = {table["type"]: table for table in carbon("get_results")["tables"]}
-    buses = {row["name"]: row["unit"] for row in tables["Bus"]["rows"]}
-    assert buses == {"town": "MWh", "gas": "MWh", "air": "t"}
-    assert all(column["key"] != "unit" for column in tables["Link"]["columns"])
+    price = next(c for c in tables["Bus"]["columns"] if c["unit_key"])
+    assert price["unit"] == ""
+    buses = {row["name"]: row[price["unit_key"]] for row in tables["Bus"]["rows"]}
+    assert buses["town"] == buses["gas"] != buses["air"]
+    assert "MWh" not in buses["air"]
+    assert all(column["unit_key"] is None for column in tables["Link"]["columns"])
+    capacity = next(c for c in tables["Generator"]["columns"] if c["key"] == "capacity")
+    sized = {r["name"]: r[capacity["unit_key"]] for r in tables["Generator"]["rows"]}
+    assert (sized["well"], sized["tax"]) == ("MW", "t/h")
     plant = carbon("get_results", type="Link", name="plant")["series"]
     assert (plant["p1"]["unit"], plant["p2"]["unit"]) == ("MW", "t/h")
     air = carbon("get_results", type="Bus", name="air")["series"]
     assert "t" in air["marginal_price"]["unit"]
     assert "MWh" not in air["marginal_price"]["unit"]
+
+
+def test_one_kind_of_bus_may_have_several_units(carbon: Any, session: Session) -> None:
+    n = session.network
+    n.c.buses.static.loc["air", "carrier"] = "AC"
+    session.replace_network(n, None)
+    carbon("optimize")
+    carbon.wait_for_run()
+    found = carbon("get_dispatch", bus_carrier="AC")
+    assert (found["unit"], found["other_units"]) == ("MW", ["t"])
+    assert found["mean_demand"] == pytest.approx(10)
+    # The price of carbon, 50 per t, is not in the price of energy.
+    prices = {p["bus_carrier"]: p for p in carbon("get_statistics")["prices"]}
+    assert prices["AC"]["unit"] == "MWh"
+    assert found["mean_price"] == pytest.approx(prices["AC"]["price"])
+
+
+def test_a_snapshot_says_the_units(carbon: Any) -> None:
+    state = carbon("get_snapshot", index=0)
+    assert {bus["name"]: bus["unit"] for bus in state["buses"]}["air"] == "t"
+    assert {branch["unit"] for branch in state["branches"]} == {"MW"}

@@ -151,6 +151,7 @@ function Charts({ data }: { data: Dispatch }) {
       <div>
         <h3>
           Supply and demand, {unit}
+          {data.other_units.length > 0 && <small> without what is counted in {data.other_units.join(" or ")}</small>}
         </h3>
         <TimeChart
           title={`Supply and demand, ${unit}`}

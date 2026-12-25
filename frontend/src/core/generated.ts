@@ -355,12 +355,14 @@ export type Branch = {
 export type BranchState = {
   type: ComponentType;
   name: string;
+  unit: string;
   power: number | "inf" | "-inf" | null;
   loading: number | "inf" | "-inf" | null;
 };
 
 export type BusState = {
   name: string;
+  unit: string;
   price: number | "inf" | "-inf" | null;
 };
 
@@ -376,6 +378,7 @@ export type CarrierRow = {
   capacity_unit: string | null;
   capacity_added: number | "inf" | "-inf" | null;
   unit: string;
+  other_units: Array<string>;
   supplied: number | "inf" | "-inf" | null;
   withdrawn: number | "inf" | "-inf" | null;
   capacity_factor: number | "inf" | "-inf" | null;
@@ -483,6 +486,7 @@ export type Dispatch = {
   bus_carriers: Array<string>;
   unit: string;
   price_unit: string;
+  other_units: Array<string>;
   start: number;
   positions: Array<number>;
   snapshots: Array<string>;
@@ -1175,6 +1179,7 @@ export type pypsa_gui__features__results__tables__Column = {
   key: string;
   label: string;
   unit: string;
+  unit_key: string | null;
   kind: "text" | "amount" | "price" | "share";
 };
 

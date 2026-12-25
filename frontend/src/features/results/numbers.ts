@@ -14,8 +14,15 @@ export const format = (value: string | number | null | undefined, digits = 0) =>
           maximumFractionDigits: digits,
         });
 
+/** A value with its unit, if that differs between the rows. */
+export function formatter(column: Column, rows: Table["rows"]) {
+  const text = numberFormatter(column, rows);
+  const { unit_key: unit } = column;
+  return (row: Table["rows"][number]) => (unit ? `${text(row)} ${row[unit] ?? ""}` : text(row));
+}
+
 /** Small amounts need decimals, but all rows of a column should have the same. */
-export function formatter({ key, kind }: Column, rows: Table["rows"]) {
+function numberFormatter({ key, kind }: Column, rows: Table["rows"]) {
   if (kind === "price") return (row: Table["rows"][number]) => format(row[key], 2);
   if (kind === "share")
     return ({ [key]: value }: Table["rows"][number]) =>

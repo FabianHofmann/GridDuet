@@ -28,6 +28,8 @@ class Column(TypedDict):
     key: str
     label: str
     unit: str
+    unit_key: str | None
+    """If the unit differs between the rows, which of their values says it."""
     kind: Kind
 
 
@@ -169,12 +171,20 @@ def result_table(n: pypsa.Network, type_: ComponentType, limit: int) -> Table | 
         key, values = "energy", series.mul(hours, axis=0).sum()
 
     label, unit, kind = LABELS[measure]
-    columns: list[Column] = [{"key": key, "label": label, "unit": unit, "kind": kind}]
+    columns: list[Column] = [
+        {"key": key, "label": label, "unit": unit, "unit_key": None, "kind": kind}
+    ]
     table = pd.DataFrame({key: values}, index=c.static.index)
     if info.capacity:
         unit = c.defaults.unit[info.capacity]
         columns.append(
-            {"key": "capacity", "label": "Capacity", "unit": unit, "kind": "amount"}
+            {
+                "key": "capacity",
+                "label": "Capacity",
+                "unit": unit,
+                "unit_key": None,
+                "kind": "amount",
+            }
         )
         table["capacity"] = capacity
     table = table.sort_values(key, ascending=False).head(limit)
@@ -182,16 +192,26 @@ def result_table(n: pypsa.Network, type_: ComponentType, limit: int) -> Table | 
     buses = c.static[place] if place else c.static.index.to_series()
     amounts = units.of_buses(n, buses)[table.index]
     if amounts.nunique() > 1:
-        # Each row says itself what it counts.
-        table["unit"] = amounts
         for column in columns:
-            column["unit"] = ""
-        columns.append({"key": "unit", "label": "Unit", "unit": "", "kind": "text"})
+            if column["unit"]:
+                key = column["unit_key"] = f"{column['key']}_unit"
+                known = {a: units.adapt(column["unit"], a) for a in amounts.unique()}
+                table[key] = amounts.map(known)
+                column["unit"] = ""
     else:
         for column in columns:
             column["unit"] = units.adapt(column["unit"], units.common(amounts))
     if "bus" in info.main_attributes:
-        columns.insert(0, {"key": "bus", "label": "Bus", "unit": "", "kind": "text"})
+        columns.insert(
+            0,
+            {
+                "key": "bus",
+                "label": "Bus",
+                "unit": "",
+                "unit_key": None,
+                "kind": "text",
+            },
+        )
         table.insert(0, "bus", c.static.bus)
     records = table.reset_index(names="name").to_dict("records")
     rows = [{str(k): to_json(v) for k, v in row.items()} for row in records]

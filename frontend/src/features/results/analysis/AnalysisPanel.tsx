@@ -26,6 +26,7 @@ const THEMES = ["Energy", "Capacity", "Money"] as const;
 /** Groups that a colour can tell apart. */
 const COLOURED = ["carrier", "type", "bus_carrier"];
 const NEEDS_PRICES = ["price", "revenue", "market_value"];
+const NOT_OF_STORES: string[] = ["capacity", "capacity_added", "installed_capacity"];
 const NEEDS_EXPANSION = ["expansion_limit", "investment_cost"];
 const ACCENT = "var(--accent)";
 
@@ -360,7 +361,7 @@ function Comparison(props: {
           {NEEDS_EXPANSION.includes(data.metric)
             ? "Nothing here can expand. Set “p_nom_extendable” of a component to let a run choose its capacity."
             : "Nothing to show with these filters."}
-          {["MW", "t/h"].includes(data.unit) && !NEEDS_EXPANSION.includes(data.metric) && " Stores have a storage capacity instead."}
+          {NOT_OF_STORES.includes(data.metric) && !NEEDS_EXPANSION.includes(data.metric) && " Stores have a storage capacity instead."}
         </p>
       ) : (
         <div className="analysis-body">

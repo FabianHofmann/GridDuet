@@ -114,10 +114,13 @@ function Overview() {
 function Totals({ data, chosen }: { data: Statistics; chosen: Chosen }) {
   const { carriers, prices, objective, total_cost } = data;
   const loads = carriers.filter((row) => row.type === "Load");
-  const counts = mainUnit(loads);
-  const demand = loads.filter((row) => row.unit === counts);
-  const used = demand.reduce((sum, row) => sum + (number(row.withdrawn) ?? 0), 0);
-  const energy = readable([used], counts);
+  /** One sum for each unit. Loads that only give, such as emissions, are no demand. */
+  const demands = [...Map.groupBy(loads, ({ unit }) => unit)]
+    .map(([unit, rows]) => ({
+      unit,
+      used: rows.reduce((sum, row) => sum + (number(row.withdrawn) ?? 0), 0),
+    }))
+    .filter(({ used }, _, all) => used !== 0 || all.length === 1);
   const cost = number(total_cost) ?? 0;
   // The objective leaves out the capital cost of capacity that exists already.
   const isMore =
@@ -149,17 +152,21 @@ function Totals({ data, chosen }: { data: Statistics; chosen: Chosen }) {
           />
         ))}
         {isMore && <Fact label="Objective" value={formatShort(number(objective) ?? 0)} />}
-        {demand.length > 0 && (
-          <Fact label="Demand" value={formatShort(used / energy.factor)} unit={energy.unit} />
-        )}
+        {demands.map(({ unit, used }) => {
+          const { factor, unit: name } = readable([used], unit);
+          return <Fact key={unit} label="Demand" value={formatShort(used / factor)} unit={name} />;
+        })}
       </dl>
     </div>
   );
 }
 
-/** What most rows count. Tonnes, for example, cannot be added to MWh. */
-const mainUnit = (rows: Row[]) =>
-  rows.length > 0 && rows.every(({ unit }) => unit === rows[0]!.unit) ? rows[0]!.unit : "MWh";
+/** MWh if a row counts it, and else what most rows count. Tonnes cannot be added to MWh. */
+function mainUnit(rows: Row[]) {
+  const counts = Map.groupBy(rows, ({ unit }) => unit);
+  if (counts.has("MWh") || counts.size === 0) return "MWh";
+  return [...counts].reduce((most, next) => (next[1].length > most[1].length ? next : most))[0];
+}
 
 const Fact = (props: { label: string; value: string; unit?: string }) => (
   <div>
@@ -205,7 +212,7 @@ function CarrierTable({ rows, isChosen }: { rows: Row[]; isChosen: (ref: Ref) =>
       { key: "capacity_factor", title: "In use", text: (v) => `${format(v * 100)} %` },
       { key: "capital_cost", title: "Capital cost", bar: true, text: formatShort },
       { key: "operating_cost", title: "Operating cost", bar: true, text: formatShort },
-      { key: "market_value", title: "Earned per MWh", text: (v) => format(v, 2) },
+      { key: "market_value", title: `Earned per ${counts}`, text: (v, row) => `${format(v, 2)}${row.unit === counts ? "" : ` per ${row.unit}`}` },
     ];
   const shown = columns.filter(({ key }) => isUsed(key));
   const isAmount = (key: NumberKey) => key === "supplied" || key === "withdrawn";
@@ -244,7 +251,10 @@ function CarrierTable({ rows, isChosen }: { rows: Row[]; isChosen: (ref: Ref) =>
                 onClick={() => select(members(row))}
               >
                 <i className="dot" style={{ background: row.color }} /> {row.label}{" "}
-                <small>{row.type}</small>
+                <small>
+                  {row.type}
+                  {row.other_units.length > 0 && `, without ${row.other_units.join(" or ")}`}
+                </small>
               </button>
             </td>
             {shown.map(({ key, bar, text }) => {
