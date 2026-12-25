@@ -6,6 +6,8 @@ PANELS: dict[str, str] = {
     "schematic": "single-line diagram of buses and branches, without results",
     "map": "buses and branches at their coordinates, without results",
     "table": "the inputs of all components of one type. See show_table",
+    "constraints": "custom constraints, and the formulation that PyPSA optimizes. See "
+    "show_constraints",
     "overview": "the network with its flows and prices, above totals, supply and "
     "demand over time and tables of what is selected, as the human left it. See "
     "show_overview",
