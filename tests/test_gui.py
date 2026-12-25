@@ -67,8 +67,12 @@ def listed(page: Page, type_: str, name: str) -> Any:
     """A component in the panel on the left. This opens the list of its type."""
     fold = explorer(page).get_by_role("region", name=type_, exact=True)
     toggle = fold.locator(".toggle")
-    if toggle.get_attribute("aria-expanded") == "false":
+    # A list can open by itself at the same time, and the click then closes it again.
+    for _ in range(3):
+        if toggle.get_attribute("aria-expanded") == "true":
+            break
         toggle.click()
+        page.wait_for_timeout(200)
     return fold.get_by_role("button", name=name, exact=True)
 
 
