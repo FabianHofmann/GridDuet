@@ -36,7 +36,7 @@ import {
   worldSize,
   type Place,
 } from "./declutter";
-import { fading } from "./fading";
+import { fading, layered } from "./fading";
 import "./map.css";
 
 const INK: Rgb = [44, 37, 33];
@@ -308,9 +308,13 @@ export default function MapView({ withResults = false }: PanelProps) {
     );
     /** What the colours depend on. */
     const stands = [selection, draft, kinds, drawn, visible];
-    /** What stands out is drawn last, on top of the others. */
+    const placeAt = (bus: string) => byName.get(bus)!.position.join();
     const lines = isFading
-      ? branches.toSorted((a, b) => Number(isFaded([b.item])) - Number(isFaded([a.item])))
+      ? layered(
+          branches,
+          (b) => isFaded([b.item]),
+          (b) => [placeAt(b.from), placeAt(b.to)],
+        )
       : branches;
     const lineWidth = Math.max(1.25, radius / 2);
     const ends = {

@@ -87,3 +87,17 @@ def test_the_loading_of_a_process_ignores_its_rates(
     call.wait_for_run()
     tables = {table["type"]: table for table in call("get_results")["tables"]}
     assert tables["Process"]["rows"][0]["max_loading"] == pytest.approx(0.9)
+
+
+def test_links_of_older_files_are_in_use(
+    call: Any, session: Session, solved: pypsa.Network
+) -> None:
+    """PyPSA wrote only `p0` for links before it had `p`."""
+    expected = solved.statistics.capacity_factor()["Link"].item()
+    assert expected > 0
+    links = solved.c["Link"].dynamic
+    links["p"] = links["p"].iloc[:, :0]
+    session.replace_network(solved, None)
+    found = call("get_analysis", metric="capacity_factor", group_by="type")
+    used = {group["key"]: group["total"] for group in found["groups"]}
+    assert used["Link"] == pytest.approx(100 * expected)
