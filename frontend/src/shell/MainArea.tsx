@@ -57,7 +57,7 @@ export function MainArea() {
   const isReady = useResultsReady();
   useEffect(() => {
     const { look_at, place_in_schematic, play_results } = useOpened.getState().requests;
-    if (isReady && play_results?.length) return show(find("dispatch")!);
+    if (isReady && play_results?.length) return show(find("overview")!);
     const next = look_at?.[0];
     if (!next && !place_in_schematic?.length) return;
     const wanted = (next ? find(next.drawing) : find("schematic")) ?? drawing;
@@ -115,7 +115,7 @@ export function MainArea() {
               <div className="switch" role="group" aria-label="Draw the network as">
                 {DRAWINGS.map(({ id, title }) => (
                   <button
-                    data-agent="open_panel.panel show_dispatch.drawing"
+                    data-agent="open_panel.panel show_overview.drawing"
                     key={id}
                     aria-pressed={id === drawing.id}
                     onClick={() => useArea.setState({ drawing: id })}

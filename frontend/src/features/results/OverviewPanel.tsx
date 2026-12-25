@@ -1,10 +1,17 @@
-import { useState } from "react";
-import type { ComponentType, Statistics } from "../../core/generated";
+import { useMemo, useState } from "react";
+import type { ComponentType, Ref, ShowOverviewArgs, Statistics } from "../../core/generated";
 import { useKept } from "../../core/kept";
+import { refKey } from "../../core/preview";
 import { useRequest } from "../../core/opened";
-import { select, useStore } from "../../core/store";
+import { setPlaying, showMoment } from "../../core/moment";
+import { select, useResultsReady, useStore } from "../../core/store";
+import { useTold } from "../../core/view";
 import { format, formatShort, readable } from "../../ui/scale";
+import { nameOf, useChosen, type Chosen } from "./chosen";
 import { ComponentTables } from "./ComponentTables";
+import { DispatchChart } from "./DispatchChart";
+import type { Span } from "./spans";
+import { TimeBar } from "./TimeBar";
 import { useResult } from "./useResult";
 import "./results.css";
 
@@ -14,35 +21,121 @@ type NumberKey = {
 }[keyof Row];
 
 const number = (value: unknown) => (typeof value === "number" ? value : null);
-const members = ({ type, carrier }: Row) =>
-  useStore
-    .getState()
-    .items.filter((item) => item.type === type && (item.values.carrier ?? "") === carrier);
+/** What the part below the network shows. */
+const VIEWS = { time: "Over time", technologies: "By technology", components: "By component" } as const;
+type View = keyof typeof VIEWS;
 
 export default function OverviewPanel() {
   const network = useStore((s) => s.session?.network.id);
-  return <Overview key={network} />;
+  return (
+    <>
+      <TimeBar />
+      <Overview key={network} />
+    </>
+  );
 }
 
+/** The results of what is selected, or of the whole network. */
 function Overview() {
-  const { data } = useResult("get_statistics");
-  const [by, setBy] = useKept<"carrier" | "component">("overview by", "carrier");
+  const chosen = useChosen();
+  const [view, setView] = useKept<View>("overview view", "time");
+  const [span, setSpan] = useKept<Span>("overview span", "All");
+  const [busCarrier, setBusCarrier] = useKept<string | undefined>("overview energy carrier", undefined);
   /** The type of component that the agent talks about. */
   const [wanted, setWanted] = useState<{ type: ComponentType } | null>(null);
-  useRequest("open_panel", ({ type }) => {
-    setBy(type ? "component" : "carrier");
-    setWanted(type ? { type } : null);
+  const { data } = useResult("get_statistics", { components: chosen.refs });
+  // From the results, because what is at a bus may have changed since.
+  const { data: behind } = useResult("find_result_components", { components: chosen.refs ?? [] });
+  const isChosen = useMemo(() => {
+    if (!chosen.refs) return () => true;
+    const keys = new Set([...chosen.refs, ...(behind ?? [])].map(refKey));
+    return (ref: Ref) => keys.has(refKey(ref));
+  }, [chosen.refs, behind]);
+  /** The energy carrier in the chart. The selection may have nothing at the wanted one. */
+  const [shownKind, setShownKind] = useState<string | null>(null);
+
+  const take = (request: ShowOverviewArgs) => {
+    setView(request.view ?? "time");
+    setWanted(request.type ? { type: request.type } : null);
+    setBusCarrier(request.bus_carrier ?? undefined);
+    setSpan(request.span ?? "All");
+    setPlaying(false);
+    void showMoment(request.snapshot ?? null);
+  };
+  useRequest("show_overview", take, { ready: useResultsReady() });
+  useTold("overview", {
+    view,
+    bus_carrier: view === "time" ? shownKind : null,
+    span: view === "time" ? span : "All",
   });
+
   if (!data) return null;
+  return (
+    <div className="panel overview">
+      <Totals data={data} chosen={chosen} />
+      {data.missing.length > 0 && (
+        <p className="warning" role="note">
+          {nameOf(data.missing)} {data.missing.length === 1 ? "is" : "are"} not part of these results.
+        </p>
+      )}
+      <span className="segments" role="group" aria-label="Show results">
+        {(Object.keys(VIEWS) as View[]).map((key) => (
+          <button
+            data-agent="show_overview.view"
+            key={key}
+            aria-pressed={key === view}
+            onClick={() => {
+              setView(key);
+              setWanted(null);
+            }}
+          >
+            {VIEWS[key]}
+          </button>
+        ))}
+      </span>
+      {view === "time" ? (
+        <DispatchChart
+          chosen={chosen}
+          span={span}
+          onSpan={setSpan}
+          busCarrier={busCarrier}
+          onBusCarrier={setBusCarrier}
+          onShown={setShownKind}
+        />
+      ) : view === "technologies" ? (
+        <CarrierTable rows={data.carriers} isChosen={isChosen} />
+      ) : (
+        <ComponentTables wanted={wanted} isChosen={isChosen} />
+      )}
+    </div>
+  );
+}
+
+function Totals({ data, chosen }: { data: Statistics; chosen: Chosen }) {
   const { carriers, prices, objective, total_cost } = data;
   const demand = carriers.filter((row) => row.type === "Load");
   const used = demand.reduce((sum, row) => sum + (number(row.withdrawn) ?? 0), 0);
   const energy = readable([used], "MWh");
   const cost = number(total_cost) ?? 0;
   // The objective leaves out the capital cost of capacity that exists already.
-  const isMore = Math.abs(cost - (number(objective) ?? 0)) > 1e-3 * Math.abs(cost);
+  const isMore =
+    !chosen.refs && Math.abs(cost - (number(objective) ?? 0)) > 1e-3 * Math.abs(cost);
   return (
-    <div className="panel overview">
+    <div className="totals">
+      <div className="scope">
+        <strong title={chosen.name}>{chosen.name}</strong>
+        {chosen.refs ? (
+          <button
+            data-agent="select show_overview.components"
+            className="link"
+            onClick={() => select([])}
+          >
+            Show the whole network
+          </button>
+        ) : (
+          <small>Select something to see only that</small>
+        )}
+      </div>
       <dl>
         <Fact label={`Total cost${isMore ? ", with existing capacity" : ""}`} value={formatShort(cost)} />
         {prices.map(({ bus_carrier, price }) => (
@@ -54,19 +147,10 @@ function Overview() {
           />
         ))}
         {isMore && <Fact label="Objective" value={formatShort(number(objective) ?? 0)} />}
-        <Fact label="Demand" value={formatShort(used / energy.factor)} unit={energy.unit} />
+        {demand.length > 0 && (
+          <Fact label="Demand" value={formatShort(used / energy.factor)} unit={energy.unit} />
+        )}
       </dl>
-      <span className="segments" role="group" aria-label="Rows">
-        {(["carrier", "component"] as const).map((key) => (
-          <button data-agent="open_panel.type" key={key} aria-pressed={key === by} onClick={() => {
-              setBy(key);
-              setWanted(null);
-            }}>
-            By {key}
-          </button>
-        ))}
-      </span>
-      {by === "carrier" ? <CarrierTable rows={carriers} /> : <ComponentTables wanted={wanted} />}
     </div>
   );
 }
@@ -80,7 +164,14 @@ const Fact = (props: { label: string; value: string; unit?: string }) => (
   </div>
 );
 
-function CarrierTable({ rows }: { rows: Row[] }) {
+function CarrierTable({ rows, isChosen }: { rows: Row[]; isChosen: (ref: Ref) => boolean }) {
+  /** The components behind a row, which has only what is chosen. */
+  const members = ({ type, carrier }: Row) =>
+    useStore
+      .getState()
+      .items.filter(
+        (item) => item.type === type && (item.values.carrier ?? "") === carrier && isChosen(item),
+      );
   const values = (key: NumberKey) => rows.map((row) => number(row[key]));
   const isUsed = (key: NumberKey) => values(key).some((value) => value);
   const energy = readable(
@@ -115,7 +206,7 @@ function CarrierTable({ rows }: { rows: Row[] }) {
     <table className="carriers">
       <thead>
         <tr>
-          <th>Carrier</th>
+          <th>Technology</th>
           {shown.map(({ key, title }) => (
             <th key={key} className="number">
               {title}
@@ -130,7 +221,7 @@ function CarrierTable({ rows }: { rows: Row[] }) {
               <button
                 data-agent="select"
                 className="link"
-                title={`Select every ${row.type} of this carrier`}
+                title={`Select these components of the type ${row.type}`}
                 onClick={() => select(members(row))}
               >
                 <i className="dot" style={{ background: row.color }} /> {row.label}{" "}

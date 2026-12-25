@@ -17,19 +17,15 @@ def test_open_panel_checks_what_it_shows(call: Any) -> None:
     refuses(
         call,
         "open_panel",
-        {"panel": "map", "type": "Line"},
         {"panel": "map", "size": "tall"},
-        {"panel": "dispatch"},
+        {"panel": "overview"},
         {"panel": "statistics"},
         {"panel": "proposal"},
         {"panel": "kitchen"},
     )
     call("optimize")
     call.wait_for_run()
-    call("open_panel", panel="overview", type="Store")
-    for type_ in ("Load", "Transformer"):  # One has no table, the other no components.
-        with pytest.raises(ActionError, match=type_):
-            call("open_panel", panel="overview", type=type_)
+    call("open_panel", panel="overview")
 
 
 def test_views_of_the_inputs_check_what_they_show(call: Any, session: Any) -> None:

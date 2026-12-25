@@ -5,7 +5,7 @@ import { showMoment } from "../../../core/moment";
 import { useStore } from "../../../core/store";
 import { shortTime } from "../../../ui/scale";
 import { TimeChart } from "../../../ui/TimeChart";
-import { spans } from "../DispatchPanel";
+import { spans } from "../spans";
 import { useResult } from "../useResult";
 import type { ChartFilter } from "./AnalysisPanel";
 import { Heatmap } from "./Heatmap";
@@ -122,7 +122,7 @@ function Chart(props: {
         <span className="muted">
           {isSorted
             ? `${unit}, reached or exceeded in this share of the time`
-            : `${unit}. Click a time to see it in Dispatch, too`}
+            : `${unit}. Click a time to see it in the overview, too`}
         </span>
       </header>
       <div className="analysis-body">

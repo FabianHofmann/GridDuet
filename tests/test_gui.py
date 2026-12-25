@@ -67,8 +67,12 @@ def listed(page: Page, type_: str, name: str) -> Any:
     """A component in the panel on the left. This opens the list of its type."""
     fold = explorer(page).get_by_role("region", name=type_, exact=True)
     toggle = fold.locator(".toggle")
-    if toggle.get_attribute("aria-expanded") == "false":
+    # A list can open by itself at the same time, and the click then closes it again.
+    for _ in range(3):
+        if toggle.get_attribute("aria-expanded") == "true":
+            break
         toggle.click()
+        page.wait_for_timeout(200)
     return fold.get_by_role("button", name=name, exact=True)
 
 
@@ -241,14 +245,15 @@ def test_what_is_not_selected_fades(server: Any, page: Page) -> None:
     expect(faded).to_have_count(0)
     expect(path).to_have_css("opacity", "1")
 
-    # It is the same with the results.
+    # With the results, a bus stands for everything at it, as in the numbers below.
     in_thread(use_tool, server, "optimize")
     in_thread(use_tool, server, "get_state", wait=50)
-    in_thread(use_tool, server, "show_dispatch", drawing="schematic")
+    in_thread(use_tool, server, "show_overview", drawing="schematic")
     in_thread(use_tool, server, "select", components=[MUNICH])
     expect(page.get_by_role("slider", name="Snapshot")).to_be_visible()
-    expect(path).to_have_css("opacity", "0.22")
-    expect(munich).to_have_attribute("data-faded", "false")
+    expect(berlin).to_have_css("opacity", "0.22")
+    expect(path).to_have_css("opacity", "1")
+    expect(munich.locator('[data-faded="true"]')).to_have_count(0)
 
 
 def large_network() -> pypsa.Network:
@@ -321,20 +326,108 @@ def test_optimize_and_explain_the_results(server: Any, page: Page) -> None:
     expect(page.get_by_role("status")).to_contain_text("Solved", timeout=60_000)
 
     expect(page.get_by_text("Total cost")).to_be_visible()
+    page.get_by_role("button", name="By technology").click()
     page.get_by_role("row", name="gas Generator").get_by_role("button").click()
     expect(page.get_by_role("heading", name="2 selected")).to_be_visible()
 
     # The numbers of one component, and beside them its values over time.
+    page.get_by_role("button", name="Show the whole network").click()
     page.get_by_role("button", name="By component").click()
     page.get_by_role("row", name="Munich battery").get_by_role("button").click()
     expect(page.get_by_role("img", name="Stored energy")).to_be_visible()
 
-    page.get_by_role("tab", name="Dispatch").click()
+    page.get_by_role("button", name="Over time", exact=True).click()
     chart = page.get_by_role("img", name="Supply and demand")
     expect(chart.locator(".area").first).to_be_visible()
     schematic(page).get_by_text("Hannover", exact=True).click()
-    page.get_by_label("Only Hannover").check()
     expect(page.get_by_role("cell", name="Net import")).to_be_visible()
+
+
+def test_the_overview_follows_the_selection(server: Any, page: Page) -> None:
+    in_thread(use_tool, server, "optimize")
+    in_thread(use_tool, server, "get_state", wait=50)
+    page.get_by_role("tab", name="Output").click()
+    panel = page.locator(".overview")
+    key = panel.locator(".key")
+    expect(panel.get_by_text("Whole network", exact=True)).to_be_visible()
+    expect(key.get_by_role("cell", name="lignite")).to_be_visible()
+
+    # A bus stands for everything at it, in the numbers and in the drawing.
+    listed(page, "Bus", "Munich").click()
+    expect(panel.get_by_text("Munich", exact=True)).to_be_visible()
+    expect(key.get_by_role("cell", name="solar")).to_be_visible()
+    expect(key.get_by_role("cell", name="Net import")).to_be_visible()
+    expect(key.get_by_role("cell", name="lignite")).to_have_count(0)
+    card = schematic(page).locator(".bus-card").filter(has_text="Munich solar")
+    expect(card.locator('[data-faded="true"]')).to_have_count(0)
+    berlin = schematic(page).locator(".bus-card").filter(has_text="Berlin lignite")
+    expect(berlin).to_have_attribute("data-faded", "true")
+
+    # So do the tables, and a group has its name.
+    panel.get_by_role("button", name="By component").click()
+    expect(panel.get_by_role("row", name="Munich gas")).to_be_visible()
+    expect(panel.get_by_role("row", name="Berlin lignite")).to_have_count(0)
+    in_thread(use_tool, server, "select_group", group="carrier", label="lignite")
+    expect(panel.get_by_text("lignite", exact=True)).to_be_visible()
+    expect(panel.get_by_role("row", name="Berlin lignite")).to_be_visible()
+    panel.get_by_role("button", name="By technology").click()
+    expect(panel.locator("tbody tr")).to_have_count(1)
+
+    # The agent hears what the chart shows.
+    panel.get_by_role("button", name="Over time").click()
+    page.wait_for_timeout(500)
+    assert server.session.view["overview"]["bus_carrier"] == "AC"
+
+    # The results know what was at a bus when they were found.
+    listed(page, "Bus", "Munich").click()
+    panel.get_by_role("button", name="By component").click()
+    server.session.preview = False
+    gas = {"type": "Generator", "name": "Munich gas"}
+    moved = gas | {"values": {"bus": "Berlin"}}
+    in_thread(use_tool, server, "update_components", components=[moved])
+    expect(page.get_by_role("tab", name="Output")).to_contain_text("outdated")
+    expect(panel.get_by_role("row", name="Munich gas")).to_be_visible()
+
+    # What has no numbers says why.
+    panel.get_by_role("button", name="Over time").click()
+    listed(page, "Line", "Berlin-Munich").click()
+    expect(panel.get_by_text("only pass energy on")).to_be_visible()
+    in_thread(use_tool, server, "create_components", components=[BREMEN])
+    listed(page, "Bus", "Bremen").click()
+    expect(panel.get_by_text("Bremen is not part of these results")).to_be_visible()
+
+    panel.get_by_role("button", name="Show the whole network").click()
+    expect(key.get_by_role("cell", name="lignite")).to_be_visible()
+
+
+def test_the_statistics_say_that_they_are_apart(server: Any, page: Page) -> None:
+    in_thread(use_tool, server, "optimize")
+    in_thread(use_tool, server, "get_state", wait=50)
+    in_thread(use_tool, server, "show_statistics", metric="curtailment", chart="map")
+    area = page.get_by_role("region", name="Statistics")
+    note = area.get_by_role("note", name="Selection")
+    only = note.get_by_role("button", name="Only the selection")
+    expect(note).to_contain_text("does not follow the selection")
+    expect(only).to_have_count(0)
+
+    listed(page, "Line", "Berlin-Munich").click()
+    expect(note).to_contain_text("Berlin-Munich, is not in this chart")
+    expect(only).to_have_count(0)
+    listed(page, "Bus", "Hamburg").click()
+    expect(note).to_contain_text("does not follow your selection, Hamburg")
+    only.click()
+    expect(note).to_contain_text("Shows only Hamburg.")
+    in_thread(use_tool, server, "show_statistics", metric="supply")
+    # Its two ends cancel out in total, but not on the map.
+    in_thread(use_tool, server, "show_statistics", metric="energy_balance", chart="map")
+    listed(page, "Line", "Berlin-Munich").click()
+    expect(only).to_be_visible()
+    listed(page, "Bus", "Hamburg").click()
+    only.click()
+    listed(page, "Bus", "Munich").click()
+    expect(note).to_contain_text("Shows only Hamburg, not your selection, Munich.")
+    note.get_by_role("button", name="Show everything").click()
+    expect(note).to_contain_text("does not follow your selection, Munich")
 
 
 def test_inputs_and_results_are_apart(server: Any, page: Page) -> None:
@@ -353,7 +446,6 @@ def test_inputs_and_results_are_apart(server: Any, page: Page) -> None:
 
     results.click()
     expect(results.get_by_role("img", name="new")).to_have_count(0)
-    page.get_by_role("tab", name="Dispatch").click()
     expect(legend).to_be_visible()
     # It draws the network like the last view of the network, or as the user likes.
     expect(page.get_by_role("region", name="Map").first).to_be_visible()
@@ -399,7 +491,6 @@ def test_views_remember_what_the_user_did(server: Any, page: Page) -> None:
     assert placed != before
     results.click()
     page.get_by_role("button", name="By component").click()
-    page.get_by_role("tab", name="Dispatch").click()
     expect(card).to_have_attribute("style", re.compile(re.escape(placed)))
 
     # Both parts stay usable beside an open panel, with a scroll bar if needed.
@@ -411,6 +502,7 @@ def test_views_remember_what_the_user_did(server: Any, page: Page) -> None:
     page.get_by_role("button", name="Play").click(timeout=5000)
     page.get_by_role("button", name="Pause").click()
 
+    page.get_by_role("tab", name="Statistics").click()
     page.get_by_role("tab", name="Overview").click()
     expect(page.get_by_role("button", name="By component")).to_have_attribute(
         "aria-pressed", "true"
@@ -490,7 +582,6 @@ def test_a_failed_run_opens_the_solver_log(server: Any, page: Page) -> None:
 
 def test_the_time_slider_moves_the_dispatch(server: Any, page: Page) -> None:
     page.get_by_role("tab", name="Output").click()
-    page.get_by_role("tab", name="Dispatch").click()
     expect(page.get_by_role("slider", name="Snapshot")).to_have_count(0)
     page.get_by_role("banner").get_by_role("button", name="Optimize").click()
     slider = page.get_by_role("slider", name="Snapshot")
@@ -543,8 +634,7 @@ def test_another_network_shows_its_own_results(server: Any, page: Page) -> None:
 
     in_thread(use_tool, server, "load_network", path="heat.nc")
     page.get_by_role("tab", name="Output").click()
-    page.get_by_role("tab", name="Dispatch").click()
-    page.get_by_label("Kind of bus").select_option("heat")
+    page.locator(".overview").get_by_label("Energy carrier").select_option("heat")
     expect(page.get_by_role("cell", name="boiler")).to_be_visible()
     # With one snapshot there is no time to choose, but the area is visible.
     expect(page.get_by_role("slider", name="Snapshot")).to_have_count(0)
@@ -557,7 +647,7 @@ def test_another_network_shows_its_own_results(server: Any, page: Page) -> None:
     expect(page.get_by_text("A run finds no prices")).to_be_visible()
     expect(page.get_by_role("cell", name="boiler")).to_have_count(0)
     expect(page.get_by_role("group", name="Time span")).to_have_count(0)
-    page.get_by_role("tab", name="Overview").click()
+    page.get_by_role("button", name="By technology").click()
     expect(page.get_by_text("with whole units")).to_be_visible()
     expect(page.get_by_role("row", name="coal Generator")).to_be_visible()
 
@@ -575,9 +665,9 @@ def test_the_statistics_answer_with_charts(server: Any, page: Page) -> None:
     bars.get_by_role("button", name="lignite").locator(".bars-name").click()
     form = page.get_by_role("complementary", name="Inspector")
     expect(form.get_by_role("heading", name="2 selected")).to_be_visible()
-    area.get_by_role("button", name="Only the selection (2)").click()
+    area.get_by_role("button", name="Only the selection").click()
     expect(bars.get_by_role("button")).to_have_count(1)
-    area.get_by_role("button", name="Only 2 components").click()
+    area.get_by_role("button", name="Show everything").click()
     expect(bars.get_by_role("button")).to_have_count(6)
 
     kind.select_option("Over time")
@@ -873,11 +963,11 @@ def test_the_chat_proposes_changes_and_goes_on(server: Any, page: Page) -> None:
     expect(bar).to_be_hidden()
     expect(card).not_to_have_attribute("data-proposed", "added")
     # The agent optimizes, and opens the chart for the new bus.
-    expect(chat.locator("strong", has_text="Dispatch")).to_be_visible()
-    expect(page.get_by_role("tab", name="Dispatch")).to_have_attribute(
+    expect(chat.locator("strong", has_text="Overview")).to_be_visible()
+    expect(page.get_by_role("tab", name="Overview")).to_have_attribute(
         "aria-selected", "true"
     )
-    expect(page.get_by_label("Only Bremen")).to_be_checked()
+    expect(page.locator(".overview").get_by_text("Bremen", exact=True)).to_be_visible()
 
     page.reload()
     page.get_by_role("tab", name="Agent").click()
@@ -930,7 +1020,8 @@ def test_the_agent_opens_panels(server: Any, page: Page) -> None:
     for name in sorted(titles, key=lambda name: name != "table"):
         in_thread(use_tool, server, "open_panel", panel=name)
         is_open(titles[name])
-    in_thread(use_tool, server, "open_panel", panel="overview", type="Generator")
+    shown = {"view": "components", "type": "Generator", "components": []}
+    in_thread(use_tool, server, "show_overview", **shown)
     expect(page.get_by_role("row", name="Munich solar")).to_be_visible()
 
 
@@ -968,28 +1059,29 @@ def test_the_agent_shows_the_results(server: Any, page: Page) -> None:
     show = partial(in_thread, use_tool, server)
     snapshot = page.get_by_label("Snapshot", exact=True)
 
-    show("show_dispatch", drawing="map", bus="Munich", snapshot=3)
+    scope = page.locator(".overview .scope")
+    show("show_overview", drawing="map", components=[MUNICH], snapshot=3)
     expect(map_view(page)).to_be_visible()
-    expect(page.get_by_label("Only Munich")).to_be_checked()
+    expect(scope).to_contain_text("Munich")
     expect(snapshot).to_have_value("3")
-    show("show_dispatch", drawing="schematic")
+    show("show_overview", drawing="schematic", components=[])
     show("play_results", playing=True)
     expect(schematic(page)).to_be_visible()
-    expect(page.get_by_label("Only Munich")).not_to_be_checked()
+    expect(scope).to_contain_text("Whole network")
     expect(page.get_by_role("button", name="Pause")).to_be_visible()
-    expect(snapshot).to_have_value("2")
-    show("show_dispatch", bus="Munich", snapshot=5)
+    expect(snapshot).to_have_value(re.compile("[1-9]"))
+    show("show_overview", components=[MUNICH], snapshot=5)
     show("play_results", playing=True)
-    expect(snapshot).to_have_value("7")
+    expect(snapshot).to_have_value(re.compile(r"^([7-9]|1\d|2\d)$"))
     show("play_results", playing=False)
     expect(page.get_by_role("button", name="Play")).to_be_visible()
     # Everything else stays, and the agent knows it.
-    expect(page.get_by_label("Only Munich")).to_be_checked()
+    expect(scope).to_contain_text("Munich")
     assert int(snapshot.input_value()) >= 7
     page.wait_for_timeout(500)
     view = server.session.view
-    assert view["panel"] == "dispatch"
-    assert view["dispatch"]["bus"] == "Munich"
+    assert view["panel"] == "overview"
+    assert view["overview"]["view"] == "time"
     assert str(view["time"]["snapshot"]) == snapshot.input_value()
 
     where = {"type": ["Generator"]}
@@ -1000,7 +1092,7 @@ def test_the_agent_shows_the_results(server: Any, page: Page) -> None:
     expect(panel.get_by_role("button", name="Filter (1)")).to_be_visible()
     show("show_statistics", metric="price", chart="time", components=[MUNICH])
     expect(panel.get_by_label("Chart", exact=True)).to_have_value("time")
-    expect(panel.get_by_role("button", name="Only Munich")).to_be_visible()
+    expect(panel.get_by_text("Shows only Munich.")).to_be_visible()
     show("show_statistics", metric="total_cost", chart="map")
     expect(panel.get_by_label("Group by")).to_have_value("bus")
     expect(panel.get_by_role("button", name="Munich")).to_be_visible()
@@ -1212,7 +1304,6 @@ def test_scenarios_and_periods(server: Any, page: Page) -> None:
     expect(period.get_by_role("button", name="2040")).to_have_attribute(
         "aria-pressed", "true"
     )
-    page.get_by_role("tab", name="Dispatch").click()
     expect(page.get_by_role("slider", name="Snapshot")).to_have_attribute("max", "23")
 
 

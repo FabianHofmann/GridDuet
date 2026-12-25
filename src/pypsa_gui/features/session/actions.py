@@ -32,7 +32,7 @@ def get_state(
     Returns the open network, whether the human previews your changes, your
     proposal, component counts, the selection, the status of the optimization, requests
     that wait for confirmation, and the recent log. `view` is what the human sees. To
-    change a part of it, repeat the rest in show_statistics, show_dispatch and so on.
+    change a part of it, repeat the rest in show_statistics, show_overview and so on.
     """
     return s.summary(log_entries)
 

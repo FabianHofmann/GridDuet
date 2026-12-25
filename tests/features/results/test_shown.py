@@ -5,22 +5,36 @@ import pytest
 from pypsa_gui.core.grid import ActionError
 
 
-def test_show_dispatch(call: Any, session: Any) -> None:
+def test_show_overview(call: Any, session: Any) -> None:
+    berlin = [{"type": "Bus", "name": "Berlin"}]
     with pytest.raises(ActionError, match="Call optimize"):
-        call("show_dispatch")
+        call("show_overview")
     call("optimize")
     call.wait_for_run()
-    call("show_dispatch", bus="Berlin", snapshot=23, drawing="map")
-    assert session.selection == [{"type": "Bus", "name": "Berlin"}]
+    call("show_overview", components=berlin, snapshot=23, drawing="map")
+    assert session.selection == berlin
+    call("show_overview", view="components", type="Generator")
+    assert session.selection == berlin
+    with pytest.raises(ActionError, match="of the type Store"):
+        call("show_overview", view="components", type="Store")
+    call("show_overview", components=[])
+    assert session.selection == []
+    line = {"type": "Line", "name": "Berlin-Munich"}
     for wrong, reason in (
         ({"snapshot": 24}, "only 24 snapshots"),
-        ({"bus": "Atlantis"}, "Atlantis"),
+        ({"components": [{"type": "Bus", "name": "Atlantis"}]}, "Atlantis"),
         ({"bus_carrier": "tea"}, "tea"),
+        ({"components": [line], "bus_carrier": "AC"}, "Nothing selected"),
         ({"span": "Day"}, "not longer"),
-        ({"bus": "Berlin", "bus_carrier": "AC"}, "either"),
+        ({"type": "Store"}, "only for the view components"),
+        ({"view": "technologies", "bus_carrier": "AC"}, "only for the view time"),
+        # One has no table, the other no components.
+        ({"view": "components", "type": "Load"}, "Load"),
+        ({"view": "components", "type": "Transformer"}, "Transformer"),
     ):
         with pytest.raises(ActionError, match=reason):
-            call("show_dispatch", **wrong)
+            call("show_overview", **wrong)
+    assert session.selection == []
 
 
 def test_show_statistics(call: Any, session: Any) -> None:

@@ -11,16 +11,8 @@ export default defineFeature({
       slot: "main",
       group: "output",
       order: 10,
-      component: lazy(() => import("./OverviewPanel")),
-    },
-    {
-      id: "dispatch",
-      title: "Dispatch",
-      slot: "main",
-      group: "output",
-      order: 20,
       hasDrawing: true,
-      component: lazy(() => import("./DispatchPanel")),
+      component: lazy(() => import("./OverviewPanel")),
     },
     {
       id: "statistics",

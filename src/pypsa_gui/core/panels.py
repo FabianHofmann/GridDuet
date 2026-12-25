@@ -10,10 +10,9 @@ PANELS: dict[str, str] = {
     "composites with their parameters. See get_groups, edit_composite",
     "constraints": "custom constraints, and the formulation that PyPSA optimizes. See "
     "show_constraints",
-    "overview": "totals and the results of each carrier, or of each component if you "
-    "give a `type` that has some, such as Bus, Line or Generator",
-    "dispatch": "the network with its flows and prices, above a chart of supply, "
-    "demand and price over time, as the human left it. See show_dispatch",
+    "overview": "the network with its flows and prices, above totals, supply and "
+    "demand over time and tables of what is selected, as the human left it. See "
+    "show_overview",
     "statistics": "charts and maps, as the human left them. See show_statistics",
     "inspector": "Properties: inputs and results of the selected component. It covers "
     "the chat",
@@ -24,7 +23,7 @@ PANELS: dict[str, str] = {
     "proposal": "details of your proposed changes, value by value",
 }
 #: They are empty until there are results.
-RESULTS = {"overview", "dispatch", "statistics"}
+RESULTS = {"overview", "statistics"}
 #: Panels at the bottom, which have a size.
 BOTTOM = {"log", "solver", "terminal"}
 
