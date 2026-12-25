@@ -2,8 +2,13 @@
 
 A group is a table of labels, such as countries. A column with its name says to which
 label a component belongs. Without one, a component belongs to the label of its bus.
-Buses and carriers are groups too. A composite is a set of components that model one
-technology.
+Buses and carriers are groups too. PyPSA uses carriers for two things, so they are two
+groups here: the energy carrier of a bus, such as AC or hydrogen, and the technology of
+all else, such as wind. A composite is a set of components that model one technology.
+
+Groups form a tree. An energy carrier has buses, and a bus has what is attached to it.
+An added group can be inside another one: a table of countries with a column
+`bidding_zone` puts each country into a zone.
 """
 
 from collections.abc import Iterator
@@ -19,8 +24,10 @@ from pypsa_gui.core import grid
 from pypsa_gui.core.catalogue import CATALOGUE
 from pypsa_gui.core.grid import ActionError
 
-BUILT_IN = {"bus": "Bus", "carrier": "Carrier"}
-"""The groups that are component types as well, by the name of their column."""
+BUILT_IN = {"bus_carrier": "Carrier", "bus": "Bus", "carrier": "Carrier"}
+"""The groups whose labels are components as well, by their name in the statistics."""
+FOLLOWS_BUS = {"Load", "Line", "Transformer"}
+"""Types that often have the carrier of their bus, which is no technology then."""
 NO_MEMBERS = {"Carrier", "GlobalConstraint"}
 COMPOSITE = "composite"
 """The column with the composite that a component is part of."""
@@ -31,7 +38,11 @@ Member = tuple[str, str]
 
 def custom(n: pypsa.Network) -> list[str]:
     """The names of the groups that the user has added."""
-    return [group.name for group in n.groups if isinstance(group, Group)]
+    return [
+        group.name
+        for group in n.groups
+        if isinstance(group, Group) and group.name not in BUILT_IN
+    ]
 
 
 def keys(n: pypsa.Network, group: str) -> list[str]:
@@ -60,9 +71,34 @@ def first_scenario(n: pypsa.Network, data: Any) -> Any:
 
 
 def labels_of(n: pypsa.Network, group: str) -> pd.Index:
+    if group == "bus":
+        return grid.names(n, "Bus")
     if group in BUILT_IN:
-        return grid.names(n, BUILT_IN[group])
+        known = grid.names(n, "Carrier")
+        energy = energy_carriers(n)
+        if group == "bus_carrier":
+            # Buses can have a carrier that is not in the table.
+            missing = [name for name in energy.unique() if name not in known]
+            return known[known.isin(energy)].append(pd.Index(missing, dtype=object))
+        # One that nothing uses yet is here, so that each carrier is somewhere.
+        technologies = members(n, "carrier")
+        return known[~known.isin(energy) | known.isin(list(technologies))]
     return table(n, group).index
+
+
+def energy_carriers(n: pypsa.Network) -> pd.Series:
+    """The carrier of each bus that has one."""
+    found = first_scenario(n, grid.components(n, "Bus").static).carrier
+    return found[found.fillna("") != ""].astype(object)
+
+
+def is_technology(n: pypsa.Network, type_: str, carriers: pd.Series) -> pd.Series:
+    """Whether the carrier of each component says more than that of its bus."""
+    if type_ not in FOLLOWS_BUS:
+        return pd.Series(type_ != "Bus", index=carriers.index)
+    c = grid.components(n, type_)
+    bus = first_scenario(n, c.static)[grid.bus_columns(c)[0]].reindex(carriers.index)
+    return carriers != bus.map(energy_carriers(n))
 
 
 def belongs(n: pypsa.Network, type_: str, group: str) -> pd.Series:
@@ -164,14 +200,28 @@ def set_labels(c: Any, group: str, labels: pd.Series) -> None:
 
 
 def members(n: pypsa.Network, group: str) -> dict[str, list[Member]]:
-    """The components of each label that has some."""
+    """The components of each label that has some.
+
+    What connects several buses belongs to each of them, and so to each of their energy
+    carriers. A link from gas to electricity is in both.
+    """
+    if group == "bus_carrier":
+        energy = energy_carriers(n)
+        by_carrier: dict[str, dict[Member, None]] = {}
+        for bus, refs in members(n, "bus").items():
+            if bus in energy.index:
+                by_carrier.setdefault(str(energy[bus]), {}).update(dict.fromkeys(refs))
+        return {label: list(refs) for label, refs in by_carrier.items()}
     # The inner one is a set that keeps the order.
     found: dict[str, dict[Member, None]] = {}
     for type_ in CATALOGUE:
         if type_ in NO_MEMBERS:
             continue
         if group != "bus":
-            for name, label in belongs(n, type_, group).items():
+            labels = belongs(n, type_, group)
+            if group == "carrier" and len(labels):
+                labels = labels[is_technology(n, type_, labels)]
+            for name, label in labels.items():
                 found.setdefault(str(label), {})[type_, str(name)] = None
             continue
         c = grid.components(n, type_)
@@ -191,6 +241,36 @@ def selected(n: pypsa.Network, group: str, label: str) -> list[Member]:
     if group not in BUILT_IN and group not in custom(n):
         return []
     return members(n, group).get(label, [])
+
+
+def inside(
+    n: pypsa.Network, group: str, label: str
+) -> tuple[list[tuple[str, str]], list[Member]]:
+    """The next level of the tree: labels of other groups, and what is in none."""
+    refs = members(n, group).get(label, [])
+    if group == "bus":
+        return [], [ref for ref in refs if ref != ("Bus", label)]
+    if group == "carrier":
+        return [], refs
+    if group == "bus_carrier":
+        energy = energy_carriers(n)
+        return [("bus", str(bus)) for bus in energy.index[energy == label]], []
+    labels: list[tuple[str, str]] = []
+    covered: set[Member] = set()
+    for name in custom(n):
+        rows = table(n, name)
+        if name == group or group not in rows or keys(n, name):
+            continue
+        found = members(n, name)
+        for child in rows.index[rows[group] == label]:
+            labels.append((name, str(child)))
+            covered.update(found.get(str(child), []))
+    at_bus = members(n, "bus")
+    for type_, bus in refs:
+        if type_ == "Bus" and (type_, bus) not in covered:
+            labels.append(("bus", bus))
+            covered.update(at_bus[bus])
+    return labels, [ref for ref in refs if ref not in covered]
 
 
 def instances(n: pypsa.Network) -> dict[str, tuple[str, list[Member]]]:

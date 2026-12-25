@@ -33,6 +33,79 @@ def test_carriers_and_buses_are_groups(call: Any, session: Session) -> None:
         call("select_group", group="carrier", label="coal")
 
 
+@pytest.fixture
+def two_carriers(session: Session) -> None:
+    n = session.network
+    n.add("Carrier", ["H2", "unused", "electrolysis", "DC"])
+    n.add("Bus", "Kiel H2", carrier="H2", unit="kg")
+    n.add("Link", "plant", bus0="Hamburg", bus1="Kiel H2", carrier="electrolysis")
+    n.add("Link", "cable", bus0="Hamburg", bus1="Munich", carrier="AC")
+    n.add("Load", "trucks", bus="Kiel H2", carrier="AC")
+
+
+def names(refs: list[Any]) -> set[str]:
+    return {ref["name"] for ref in refs}
+
+
+@pytest.mark.usefixtures("two_carriers")
+def test_energy_carriers_and_technologies_differ(call: Any, session: Session) -> None:
+    energy = group(call, "bus_carrier")
+    assert list(energy) == ["AC", "H2"]
+    assert energy["H2"]["unit"] == "kg"
+    assert "unit" not in energy["AC"]
+    technologies = group(call, "carrier")
+    assert technologies["electrolysis"]["members"] == 1
+    assert technologies["unused"]["members"] == 0
+    assert "H2" not in technologies
+    # Neither the buses nor the lines, which only repeat the carrier of their bus.
+    assert technologies["AC"]["members"] == 2
+
+    # What connects two energy carriers belongs to both.
+    call("select_group", group="bus_carrier", label="H2")
+    assert names(session.selection) == {"Kiel H2", "plant", "trucks"}
+    call("select_group", group="bus_carrier", label="AC")
+    assert {"plant", "Hamburg", "Hamburg wind"} <= names(session.selection)
+    assert "trucks" not in names(session.selection)
+    with pytest.raises(ActionError, match="attribute `carrier`"):
+        call("assign_group", group="bus_carrier", label="H2", components=NORTH)
+
+
+@pytest.mark.usefixtures("two_carriers")
+def test_groups_form_a_tree(call: Any) -> None:
+    def inside(group: str, label: str) -> tuple[set[str], set[str]]:
+        found = call("get_groups", group=group, label=label)["inside"]
+        return names(found["labels"]), names(found["components"])
+
+    assert inside("bus_carrier", "H2") == ({"Kiel H2"}, set())
+    assert inside("bus", "Kiel H2") == (set(), {"plant", "trucks"})
+    assert inside("carrier", "wind") == (set(), {"Hamburg wind"})
+
+    call("edit_group", name="zone", labels={"north": {}, "south": {}})
+    countries = {"DE": {"zone": "north", "color": "#112233"}, "FR": {"zone": "south"}}
+    call("edit_group", name="country", labels=countries)
+    call("assign_group", group="country", label="DE", components=NORTH)
+    assert inside("zone", "north") == ({"DE"}, set())
+    load = [{"type": "Load", "name": "Berlin load"}]
+    call("assign_group", group="country", label="DE", components=load)
+    assert inside("country", "DE") == ({"Hamburg", "Hannover"}, {"Berlin load"})
+    found = call("get_groups", group="zone", label="south")["inside"]
+    assert found["labels"] == [
+        {"group": "country", "name": "FR", "members": 0, "color": ""}
+    ]
+    with pytest.raises(ActionError, match="no label"):
+        inside("zone", "west")
+    with pytest.raises(ActionError, match="Give the group"):
+        call("get_groups", label="north")
+
+
+def test_a_bus_carrier_without_a_carrier(call: Any, session: Session) -> None:
+    session.network.add("Bus", "b", carrier="steam")
+    call("set_scenarios", weights={"low": 0.5, "high": 0.5})
+    assert list(group(call, "bus_carrier")) == ["AC", "steam"]
+    call("select_group", group="bus_carrier", label="steam")
+    assert names(session.selection) == {"b"}
+
+
 def test_components_follow_their_bus(call: Any, session: Session) -> None:
     call("edit_group", name="region", labels={"north": {"tso": "A"}, "south": {}})
     call("assign_group", group="region", label="north", components=NORTH)
@@ -68,7 +141,7 @@ def test_labels_change(call: Any, session: Session) -> None:
     call("undo")
     assert group(call, "region")["coast"]["members"] >= 5
     call("remove_group", name="region")
-    assert len(call("get_groups")["groups"]) == 2
+    assert len(call("get_groups")["groups"]) == 3
 
 
 def test_a_column_becomes_a_group(call: Any, session: Session) -> None:

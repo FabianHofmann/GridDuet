@@ -9,7 +9,7 @@ nav .search input { padding: 4px 8px 4px 29px; background: var(--soft); border-c
 nav button.icon { padding: 4px; color: var(--muted); }
 nav button.icon svg { width: 14px; height: 14px; }
 nav .row { display: flex; align-items: center; border-radius: 6px; }
-nav .row > :first-child { flex: 1; min-width: 0; }
+nav .row > .toggle, nav .row > .item { flex: 1; min-width: 0; }
 /* Buttons of a line appear when it is in use, so that names have the room. */
 nav .row { position: relative; }
 nav .row > .icon { position: absolute; opacity: 0; pointer-events: none; }
@@ -26,6 +26,12 @@ nav .toggle, nav .item, .menu-list button {
 }
 nav .toggle { gap: 6px; padding: 3px 6px 3px 2px; font-weight: 600; }
 nav .item { gap: 7px; padding: 2px 6px 2px 24px; line-height: 20px; }
+nav .row.branch { padding-left: calc(8px + 14px * var(--depth)); }
+nav .branch .item { padding-left: 2px; }
+nav .item.leaf { padding-left: calc(26px + 14px * var(--depth)); }
+nav .open { display: flex; padding: 4px 2px; border: 0; }
+nav .open:disabled { visibility: hidden; }
+nav .unit { flex: none; color: var(--muted); font-size: 11px; }
 nav .toggle small, nav .item small { margin-left: auto; padding-left: 6px; font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
 nav .toggle small b { color: var(--accent); }
 nav .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
