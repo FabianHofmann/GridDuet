@@ -96,3 +96,37 @@ def test_solver_settings_are_checked(call: Any, session: Any) -> None:
     assert session.view_requests[-1]["arguments"]["options"] == {"time_limit": 60}
     with pytest.raises(ActionError, match="not installed"):
         call("set_solver_settings", solver="abacus")
+
+
+def test_a_selection_can_leave_the_charts_as_they_are(call: Any, session: Any) -> None:
+    munich = [{"type": "Bus", "name": "Munich"}]
+    solar = [{"type": "Generator", "name": "Munich solar"}]
+
+    def shown() -> Any:
+        return session.shown_in_charts()["selection"]
+
+    call("select", components=munich)
+    assert (shown(), session.charted) == (munich, None)
+    call("select", components=solar, keep_charts=True)
+    assert (shown(), session.selection) == (munich, solar)
+    call("select", components=[], keep_charts=True)
+    assert shown() == munich
+
+    # It follows a new name, but not one that is only proposed.
+    session.preview = True
+    renamed = [munich[0] | {"new_name": "Minga"}]
+    call("update_components", actor="agent", components=renamed)
+    assert shown() == munich
+    call("discard_proposal")
+    call("update_components", components=renamed)
+    minga = [{"type": "Bus", "name": "Minga"}]
+    assert shown() == minga
+    call("show_statistics", metric="demand")
+    assert session.view_requests[-1]["arguments"]["components"] == minga
+    call.confirm(call("delete_components", components=minga))
+    assert shown() == []
+
+    call("select", components=solar[:0], keep_charts=True)
+    call("select_group", group="carrier", label="lignite")
+    assert session.charted is None
+    assert len(shown()) == 2

@@ -429,8 +429,7 @@ def show_overview(
                 f"Nothing selected is at a bus with the carrier {bus_carrier}."
             )
     if components is not None:
-        s.selection = [{"type": c.type, "name": c.name} for c in components]
-        s.selected_group = None
+        s.choose([{"type": c.type, "name": c.name} for c in components])
     return s.show(
         "show_overview",
         view=view,
@@ -559,7 +558,11 @@ def show_statistics(
         if any(g["key"] == key and not g["values"] for g in groupings):
             raise ActionError(f"Use `components` instead of {key} in `where`.")
     # Says what else is wrong with the arguments before the human sees it.
-    chosen = [ref for ref in components or [] if ref.type != "GlobalConstraint"] or None
+    shown = components
+    if shown is None:
+        kept = s.shown_in_charts()["selection"]
+        shown = [Ref.model_validate(ref) for ref in kept]
+    chosen = [ref for ref in shown if ref.type != "GlobalConstraint"] or None
     analysis.analyze(rows, s.inputs, metric, group, split_by, where, chosen, 1)
     if chart == "days":
         only = (
@@ -576,8 +579,7 @@ def show_statistics(
         if len(pattern["days"]) < 2:
             raise ActionError("A pattern needs at least two days. Use time.")
     if components is not None:
-        s.selection = [{"type": c.type, "name": c.name} for c in components]
-        s.selected_group = None
+        s.choose([{"type": c.type, "name": c.name} for c in components])
     return s.show(
         "show_statistics",
         metric=metric,
@@ -586,9 +588,7 @@ def show_statistics(
         split_by=split_by,
         bus_carrier=bus_carrier,
         where=where or {},
-        components=None
-        if components is None
-        else [{"type": c.type, "name": c.name} for c in components],
+        components=[{"type": c.type, "name": c.name} for c in shown],
         part=part,
         snapshot=snapshot,
         span=span,

@@ -152,7 +152,8 @@ def update_components(
     for c in components:
         if c.new_name is not None and c.new_name != c.name:
             grid.rename(s.network, c.type, c.name, c.new_name)
-            for ref in s.selection:
+            charted = s.charted["selection"] if s.charted else []
+            for ref in (*s.selection, *charted):
                 if (ref["type"], ref["name"]) == (c.type, c.name):
                     ref["name"] = c.new_name
     return {"updated": [c.new_name or c.name for c in components]}

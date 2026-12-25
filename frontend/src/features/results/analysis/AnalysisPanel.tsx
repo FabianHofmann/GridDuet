@@ -14,7 +14,7 @@ import { DayPatternView, TimeView } from "./TimeViews";
 import { Filter } from "./Filter";
 import { number, scaleOf, show } from "./numbers";
 import { Key, NOTHING, OtherUnits, Tooltip, useEmpty, type OnPick, type OnTip, type ShownTip, type Tip } from "./parts";
-import { pickInChart, scope, showSelection, useScope } from "./scope";
+import { pickInChart, useScope } from "./scope";
 import { SelectionNote } from "./SelectionNote";
 import { follow, partOf, questionOf, resolve, restart, useChange, useSetup, VIEWS, type Resolved, type View } from "./state";
 import { useTold } from "../../../core/view";
@@ -53,11 +53,8 @@ function Panel() {
     if (setup.network !== network) restart(source, network);
   }, [network, setup.network]);
   const take = async (request: ShowStatisticsArgs) => {
-    if (request.components) showSelection();
-    // What is selected when a file is ready may belong to the next request.
-    const only = request.components
-      ? chosenOf({ selection: request.components, selected_group: null }).refs
-      : scope().refs;
+    // Not the selection, which may belong to the next request once a file is ready.
+    const only = chosenOf({ selection: request.components ?? [], selected_group: null }).refs;
     const setup = follow(source, network, request, only);
     if (!isInput) {
       setPlaying(false);

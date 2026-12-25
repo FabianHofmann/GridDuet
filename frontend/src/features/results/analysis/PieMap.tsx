@@ -219,7 +219,7 @@ export default function PieMap({ data, withLines, focus, onPick, onTip }: Props)
             })}
         </g>
       </svg>
-      {isUnplaced && (
+      {isUnplaced && data.groups.length > 0 && (
         <p className="unplaced-note">
           The buses have no coordinates in degrees, so there is no map of them.
         </p>

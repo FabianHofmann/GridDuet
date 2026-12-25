@@ -538,9 +538,22 @@ def test_the_statistics_follow_the_selection(server: Any, page: Page) -> None:
     only.click()
     expect(note).to_contain_text("Only 2 components")
     expect(bars).to_have_count(1)
+    # The same selection counts if it is made on the left.
+    everything.click()
+    bars.filter(has_text="lignite").locator(".bars-name").click()
+    expect(only).to_be_visible()
+    show("select_group", group="carrier", label="lignite")
+    expect(note).to_contain_text("Only lignite")
     listed(page, "Bus", "Munich").click()
     expect(bars.filter(has_text="solar")).to_have_count(1)
-    bars.filter(has_text="solar").locator(".bars-name").click()
+    solar = bars.filter(has_text="solar").locator(".bars-name")
+    # What the chart shows is no part of what is picked in it, also taken back.
+    solar.click(modifiers=["ControlOrMeta"])
+    expect(only).to_have_attribute("title", re.compile("Munich solar"))
+    solar.click(modifiers=["ControlOrMeta"])
+    expect(only).to_have_count(0)
+    expect(note).to_contain_text("Only Munich")
+    solar.click()
     expect(note).to_contain_text("Only Munich")
     expect(only).to_have_attribute("title", re.compile("Munich solar"))
     # Selected again on the left, after something else, it counts.
@@ -556,6 +569,9 @@ def test_the_statistics_follow_the_selection(server: Any, page: Page) -> None:
     expect(note).to_contain_text("No curtailment for Berlin-Munich")
     expect(everything).to_be_visible()
     # Its two ends cancel out in total, but not on the map.
+    show("show_statistics", metric="curtailment", chart="map")
+    expect(note).to_contain_text("No curtailment for Berlin-Munich")
+    expect(area.get_by_text("no coordinates")).to_have_count(0)
     show("show_statistics", metric="energy_balance", chart="map")
     expect(note).to_contain_text("Only Berlin-Munich")
 
