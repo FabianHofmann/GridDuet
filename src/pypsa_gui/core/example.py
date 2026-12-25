@@ -4,6 +4,8 @@ import numpy as np
 import pandas as pd
 import pypsa
 
+from pypsa_gui.core import groups
+
 BUSES = {
     "Hamburg": (9.99, 53.55),
     "Berlin": (13.40, 52.52),
@@ -37,7 +39,38 @@ CARRIERS = {
     "lignite": "#8a5a3c",
     "gas": "#eb6834",
     "battery": "#1baf7a",
+    "hydrogen": "#c2569b",
 }
+HYDROGEN_STORAGE = """
+name: hydrogen_storage
+description: Makes hydrogen from cheap power, stores it and turns it back into power
+parameters:
+  bus: null
+  min_hours: 20
+  cost_electrolyser: 20
+  cost_fuel_cell: 20
+  cost_tank: 0.3
+components:
+  Bus:
+    h2: {carrier: hydrogen}
+  Link:
+    electrolyser: {bus0: $bus, bus1: "@h2", carrier: hydrogen, efficiency: 0.7,
+                   p_nom_extendable: true, capital_cost: $cost_electrolyser}
+    fuel_cell: {bus0: "@h2", bus1: $bus, carrier: hydrogen, efficiency: 0.55,
+                p_nom_extendable: true, capital_cost: $cost_fuel_cell}
+  Store:
+    tank: {bus: "@h2", carrier: hydrogen, e_nom_extendable: true, e_cyclic: true,
+           capital_cost: $cost_tank}
+math:
+  constraints:
+    hydrogen_storage_duration:
+      description: The full tank feeds the fuel cell for at least min_hours
+      dims: [scenario, hydrogen_storage]
+      expression: >-
+        at(stores_e_nom_effective, by=hydrogen_storage[tank])
+        >= hydrogen_storage_min_hours
+        * at(links_p_nom_effective, by=hydrogen_storage[fuel_cell])
+"""
 
 
 def build_example() -> pypsa.Network:
@@ -113,4 +146,7 @@ def build_example() -> pypsa.Network:
         efficiency_store=0.95,
         efficiency_dispatch=0.95,
     )
+    n.composites.register(HYDROGEN_STORAGE)
+    with groups.following_buses(n):
+        n.add("hydrogen_storage", "Hamburg storage", bus="Hamburg")
     return n

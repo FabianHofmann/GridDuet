@@ -1,8 +1,9 @@
-import { Boxes, Pencil, Plus, Search, Tag } from "lucide-react";
+import { Boxes, Pencil, Plus, Search, Table2, Tag } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 import { ASSET_TYPES, CATALOGUE, GROUP_TYPES } from "../../core/catalogue";
 import { startDraft } from "../../core/draft";
 import type { ComponentType, CompositeTypeInfo, Item } from "../../core/generated";
+import { openPanel } from "../../core/opened";
 import { select, useStore } from "../../core/store";
 import { useTold } from "../../core/view";
 import { TypeDot } from "../../ui/TypeDot";
@@ -11,7 +12,7 @@ import { AddButton } from "./AddButton";
 import { Fold } from "./Fold";
 import { GroupList } from "./GroupList";
 import { Menu } from "./Menu";
-import { edit, selectGroup, useEditing, useGroups } from "./groups";
+import { edit, selectGroup, useEditing, useGroups } from "../../core/groups";
 import { usePage, useReveal } from "./lists";
 import "./explorer.css";
 
@@ -103,7 +104,20 @@ export function Explorer() {
       >
         {ASSET_TYPES.filter(exists).map(list)}
         {!ASSET_TYPES.some(exists) && <p className="muted none">Nothing here yet.</p>}
-        {composites.length > 0 && <h4>Composites</h4>}
+        {composites.length > 0 && (
+          <div className="row heading">
+            <h4>Composites</h4>
+            <button
+              data-agent="open_panel.panel"
+              className="quiet icon"
+              title="Compare the composites"
+              aria-label="Compare the composites"
+              onClick={() => openPanel("composites")}
+            >
+              <Table2 />
+            </button>
+          </div>
+        )}
         {composites.map((type) => (
           <CompositeList
             key={type.name}
@@ -240,13 +254,13 @@ function CompositeList(props: {
             data-agent="select_group"
             ref={name === active ? current : undefined}
             className="item"
-            title={`${name}: select its ${members} parts`}
+            title={`${name}: select its ${members.length} parts`}
             aria-label={name}
             aria-pressed={name === active}
             onClick={(e) => selectGroup("composite", name, e.ctrlKey || e.metaKey)}
           >
             <span className="name">{name}</span>
-            <small>{members}</small>
+            <small>{members.length}</small>
           </button>
           <button
             data-agent="edit_composite"

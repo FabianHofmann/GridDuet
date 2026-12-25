@@ -266,7 +266,7 @@ export const CATALOGUE = {
 
 export type ComponentType = keyof typeof CATALOGUE;
 
-export type PanelName = "schematic" | "map" | "table" | "constraints" | "overview" | "statistics" | "inspector" | "agent" | "log" | "solver" | "terminal" | "proposal";
+export type PanelName = "schematic" | "map" | "table" | "composites" | "constraints" | "overview" | "statistics" | "inspector" | "agent" | "log" | "solver" | "terminal" | "proposal";
 
 export type Analysis = {
   outdated: boolean;
@@ -418,7 +418,27 @@ export type Component = {
 export type CompositeInfo = {
   name: string;
   values: Record<string, string | number | boolean | null>;
-  members: number;
+  series: Array<string>;
+  members: Array<CompositeMember>;
+};
+
+export type CompositeMember = {
+  part: string;
+  type: ComponentType;
+  name: string;
+};
+
+export type CompositePart = {
+  name: string;
+  type: ComponentType;
+  buses: Record<string, string>;
+};
+
+export type CompositeRule = {
+  name: string;
+  kind: "constraint" | "variable" | "expression";
+  description: string;
+  expression: string;
 };
 
 export type CompositeTypeInfo = {
@@ -426,6 +446,9 @@ export type CompositeTypeInfo = {
   description: string;
   definition: string;
   parameters: Array<Parameter>;
+  parts: Array<CompositePart>;
+  math: Array<CompositeRule>;
+  total: number;
   composites: Array<CompositeInfo>;
   problem: string | null;
 };
@@ -489,6 +512,7 @@ export type EditCompositeArgs = {
   type: string;
   name: string;
   values?: Record<string, unknown>;
+  scenario?: string | null;
 };
 
 export type EditGroupArgs = {
@@ -674,6 +698,7 @@ export type Groups = {
   inside?: Inside;
   possible: Array<pypsa_gui__features__groups__actions__Column>;
   composite_types: Array<CompositeTypeInfo>;
+  composite_example: string;
 };
 
 export type ImportTimeSeriesArgs = {

@@ -668,7 +668,7 @@ def test_the_statistics_answer_with_charts(server: Any, page: Page) -> None:
     area = page.get_by_role("region", name="Statistics")
     kind = area.get_by_label("Chart", exact=True)
     bars = area.get_by_role("figure", name="Energy balance")
-    expect(bars.get_by_role("button")).to_have_count(5, timeout=60_000)
+    expect(bars.get_by_role("button")).to_have_count(6, timeout=60_000)
 
     # A click on a bar selects what is behind it, and the chart can stay with that.
     bars.get_by_role("button", name="lignite").locator(".bars-name").click()
@@ -677,7 +677,7 @@ def test_the_statistics_answer_with_charts(server: Any, page: Page) -> None:
     area.get_by_role("button", name="Only the selection").click()
     expect(bars.get_by_role("button")).to_have_count(1)
     area.get_by_role("button", name="Show everything").click()
-    expect(bars.get_by_role("button")).to_have_count(5)
+    expect(bars.get_by_role("button")).to_have_count(6)
 
     kind.select_option("Over time")
     chart = area.get_by_role("img", name="Energy balance over time")
@@ -704,11 +704,11 @@ def test_the_statistics_answer_with_charts(server: Any, page: Page) -> None:
         area.get_by_role("button", name="Save as CSV").click()
     text = download.value.path().read_text()
     assert text.splitlines()[0].endswith('"Capacity, MW"')
-    assert len(text.splitlines()) == 5
+    assert len(text.splitlines()) == 6
     kind.select_option("Map")
-    # Five cities have power plants.
+    # Five cities have power plants, and hydrogen has a bus of its own.
     spots = area.get_by_role("group", name="Capacity on the map").get_by_role("button")
-    expect(spots).to_have_count(5)
+    expect(spots).to_have_count(6)
 
 
 def test_groups_are_selected_together(server: Any, page: Page) -> None:
@@ -731,7 +731,7 @@ def test_groups_are_selected_together(server: Any, page: Page) -> None:
         page.mouse.move(right - 5, bottom - 5, steps=2)
         page.mouse.up()
         page.keyboard.up("Shift")
-        expect(form.get_by_role("heading", name="6 selected")).to_be_visible()
+        expect(form.get_by_role("heading", name="7 selected")).to_be_visible()
         listed(page, "Bus", "Berlin").click()
         expect(form.get_by_role("heading", name="Bus Berlin")).to_be_visible()
 
@@ -1144,7 +1144,8 @@ def test_the_agent_looks_at_buses(server: Any, page: Page) -> None:
 
     def at(name: str) -> Any:
         page.wait_for_timeout(700)
-        return schematic(page).locator(".busbar", has_text=name).bounding_box()
+        bars = schematic(page).locator(".busbar")
+        return bars.filter(has_text=re.compile(f"^{name}$")).bounding_box()
 
     before = at("Munich")
     # Another view is open, which cannot follow.
@@ -1405,13 +1406,15 @@ def test_energy_carriers_open_to_buses_and_components(server: Any, page: Page) -
     tree.get_by_role("button", name="What is in Hamburg").click()
     # In the groups, it stands for all that is attached to it.
     tree.get_by_role("button", name="Hamburg", exact=True).click()
-    expect(form.get_by_role("heading", name="5 selected")).to_be_visible()
+    expect(form.get_by_role("heading", name="7 selected")).to_be_visible()
     leaf = tree.get_by_role("button", name="Hamburg wind", exact=True)
     expect(leaf).to_have_attribute("aria-pressed", "true")
     leaf.click()
     expect(form.get_by_role("heading", name="Generator Hamburg wind")).to_be_visible()
     tree.get_by_role("button", name="AC", exact=True).click()
-    count = sum(server.session.network.c[t].static.shape[0] for t in ATTACHED)
+    types = (*ATTACHED, "links")
+    # All but the bus and the tank of the hydrogen storage. Its links are in both.
+    count = sum(server.session.network.c[t].static.shape[0] for t in types) - 2
     expect(form.get_by_role("heading", name=f"{count} selected")).to_be_visible()
     berlin = tree.get_by_role("button", name="Berlin", exact=True)
     expect(berlin).to_have_attribute("aria-pressed", "true")
@@ -1426,9 +1429,9 @@ def test_energy_carriers_open_to_buses_and_components(server: Any, page: Page) -
 def test_the_table_has_the_headings_of_the_panel(page: Page) -> None:
     page.get_by_role("tab", name="Table").click()
     types = page.get_by_label("Component type")
-    expect(types.locator("optgroup[label=Assets] option").first).to_have_text("Bus (6)")
+    expect(types.locator("optgroup[label=Assets] option").first).to_have_text("Bus (7)")
     groups = types.locator("optgroup[label=Groups] option")
-    expect(groups).to_have_text(["Carrier (6)"])
+    expect(groups).to_have_text(["Carrier (7)"])
 
 
 def test_a_composite_from_the_example(server: Any, page: Page) -> None:
@@ -1449,7 +1452,67 @@ def test_a_composite_from_the_example(server: Any, page: Page) -> None:
     dialog.get_by_label("efficiency").fill("0.8")
     dialog.get_by_role("button", name="Apply").click()
     expect(dialog).to_be_hidden()
-    assert list(server.session.network.links.efficiency) == [0.8, 0.8]
+    links = server.session.network.links
+    assert list(links.efficiency[["big charger", "big discharger"]]) == [0.8, 0.8]
+
+
+def test_the_composites_are_compared(server: Any, page: Page) -> None:
+    page.get_by_role("tab", name="Composites").click()
+    view = page.get_by_role("region", name="Composites")
+    storage = view.get_by_role("article", name="hydrogen_storage")
+    parts = storage.get_by_role("img", name="Parts of hydrogen_storage")
+    for part in ("bus", "electrolyser", "fuel_cell", "h2", "tank"):
+        expect(parts.get_by_text(part, exact=True)).to_be_visible()
+    expect(storage.get_by_text("feeds the fuel cell")).to_be_visible()
+
+    storage.get_by_role("button", name="Add").click()
+    dialog = page.get_by_role("dialog", name="New hydrogen_storage")
+    dialog.get_by_label("name", exact=True).fill("Munich storage")
+    dialog.get_by_label("bus", exact=True).select_option("Munich")
+    dialog.get_by_role("button", name="Create").click()
+    row = storage.get_by_role("row", name="Munich storage")
+    expect(row).to_have_attribute("aria-selected", "true")
+
+    # The parameters are above the properties.
+    chosen = page.get_by_role("region", name="Composite", exact=True)
+    expect(chosen.get_by_role("heading", name="Munich storage")).to_be_visible()
+    chosen.get_by_label("min_hours").fill("30")
+    chosen.get_by_role("button", name="Apply").click()
+    expect(row.get_by_role("cell", name="30", exact=True)).to_be_visible()
+    expect(chosen.get_by_role("button", name="Apply")).to_be_disabled()
+
+    # A part says what it belongs to.
+    form = page.get_by_role("complementary", name="Inspector")
+    form.get_by_role("button", name="Munich storage tank").click()
+    expect(page.get_by_text("The tank of")).to_be_visible()
+    page.locator(".part-of").get_by_role("button", name="Munich storage").click()
+    expect(form.get_by_role("heading", name="4 selected")).to_be_visible()
+
+
+def test_a_composite_is_edited_in_one_scenario(server: Any, page: Page) -> None:
+    weights = {"calm": 0.5, "windy": 0.5}
+    registry.call(server.session, "set_scenarios", {"weights": weights}, "human")
+    scenario = page.get_by_role("group", name="Scenario")
+    scenario.get_by_role("button", name="windy", exact=True).click()
+    page.get_by_role("button", name="only windy").click()
+    listed(page, "hydrogen_storage", "Hamburg storage").click()
+    chosen = page.get_by_role("region", name="Composite", exact=True)
+    chosen.get_by_label("cost_electrolyser").fill("55")
+    chosen.get_by_role("button", name="Apply").click()
+    expect(chosen.get_by_role("button", name="Apply")).to_be_disabled()
+    cost = server.session.network.links.capital_cost
+    assert cost["windy", "Hamburg storage electrolyser"] == 55
+    assert cost["calm", "Hamburg storage electrolyser"] == 20
+
+
+def test_the_agent_adds_a_composite_and_shows_it(server: Any, page: Page) -> None:
+    arguments = {"type": "hydrogen_storage", "name": "b", "values": {"bus": "Berlin"}}
+    in_thread(use_tool, server, "edit_composite", **arguments)
+    in_thread(use_tool, server, "open_panel", panel="composites")
+    in_thread(use_tool, server, "select_group", group="composite", label="b")
+    view = page.get_by_role("region", name="Composites")
+    row = view.get_by_role("row", name="Berlin")
+    expect(row).to_have_attribute("aria-selected", "true")
 
 
 def test_the_agent_selects_a_group(server: Any, page: Page) -> None:
