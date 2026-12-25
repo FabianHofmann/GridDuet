@@ -266,7 +266,7 @@ export const CATALOGUE = {
 
 export type ComponentType = keyof typeof CATALOGUE;
 
-export type PanelName = "schematic" | "map" | "table" | "overview" | "dispatch" | "statistics" | "inspector" | "agent" | "log" | "solver" | "terminal" | "proposal";
+export type PanelName = "schematic" | "map" | "table" | "constraints" | "overview" | "dispatch" | "statistics" | "inspector" | "agent" | "log" | "solver" | "terminal" | "proposal";
 
 export type Analysis = {
   outdated: boolean;
@@ -491,6 +491,12 @@ export type EditGroupArgs = {
   keys?: Array<string> | null;
 };
 
+export type Effect = {
+  kind: "constraints" | "objective" | "variables" | "expressions" | "parameters" | "conditions" | "mappings" | "dimensions" | "piecewise" | "assumptions" | "macros";
+  key: string;
+  effect: "adds" | "changes" | "removes";
+};
+
 export type Entry = {
   id: number;
   kind: "human" | "agent" | "step" | "note" | "error";
@@ -499,12 +505,32 @@ export type Entry = {
   needs_sign_in: boolean;
 };
 
+export type Example = {
+  name: string;
+  title: string;
+  definition: string;
+};
+
 export type FindResultComponentsArgs = {
   where?: Record<string, Array<string>> | null;
   metric?: "energy_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "total_cost" | "capital_cost" | "fixed_cost" | "operating_cost" | "revenue" | "market_value" | "price" | null;
   components?: Array<Ref> | null;
   groups?: Record<string, Array<string>> | null;
   step?: string | null;
+};
+
+export type Formulation = {
+  total: number;
+  entries: Array<FormulationEntry>;
+};
+
+export type FormulationEntry = {
+  kind: "constraints" | "objective" | "variables" | "expressions" | "parameters" | "conditions" | "mappings" | "dimensions" | "piecewise" | "assumptions" | "macros";
+  key: string;
+  description: string;
+  definition: string;
+  origin: "pypsa" | "composite" | "override";
+  source: string | null;
 };
 
 export type GetAnalysisArgs = {
@@ -561,9 +587,18 @@ export type GetDispatchArgs = {
   step?: string | null;
 };
 
+export type GetFormulationArgs = {
+  search?: string;
+  kind?: "constraints" | "objective" | "variables" | "expressions" | "parameters" | "conditions" | "mappings" | "dimensions" | "piecewise" | "assumptions" | "macros" | null;
+  limit?: number;
+};
+
 export type GetGroupsArgs = {
   group?: string | null;
   limit?: number;
+};
+
+export type GetOverridesArgs = {
 };
 
 export type GetProposalArgs = {
@@ -727,6 +762,28 @@ export type OptimizeArgs = {
   linearized_unit_commitment?: boolean;
 };
 
+export type OverrideInfo = {
+  name: string;
+  definition: string;
+  effects: Array<Effect>;
+  parameters: Array<OwnParameter>;
+};
+
+export type Overrides = {
+  overrides: Array<OverrideInfo>;
+  problem: string | null;
+  examples: Array<Example>;
+};
+
+export type OwnParameter = {
+  name: string;
+  type: ComponentType;
+  description: string;
+  kind: "number" | "integer" | "boolean" | "text";
+  needs_all: boolean;
+  values: Record<string, string | number | boolean | null>;
+};
+
 export type Parameter = {
   name: string;
   kind: "number" | "integer" | "boolean" | "text" | "bus";
@@ -771,6 +828,7 @@ export type Preview = {
   total: number;
   changes: Array<Change>;
   items: Array<Item>;
+  overrides: Array<ProposedOverride>;
 };
 
 export type Price = {
@@ -795,6 +853,12 @@ export type ProposeChangesArgs = {
   then?: string | null;
 };
 
+export type ProposedOverride = {
+  name: string;
+  kind: "added" | "changed" | "removed";
+  definition: string;
+};
+
 export type RedoArgs = {
 };
 
@@ -804,6 +868,10 @@ export type Ref = {
 };
 
 export type RemoveGroupArgs = {
+  name: string;
+};
+
+export type RemoveOverrideArgs = {
   name: string;
 };
 
@@ -901,6 +969,17 @@ export type SetInvestmentPeriodsArgs = {
   discount_rate?: number;
 };
 
+export type SetOverrideArgs = {
+  name: string;
+  definition: string;
+  replace?: boolean;
+};
+
+export type SetOverrideValuesArgs = {
+  parameter: string;
+  values: Record<string, string | number | boolean | null>;
+};
+
 export type SetPreviewArgs = {
   on: boolean;
 };
@@ -913,6 +992,12 @@ export type SetSolverSettingsArgs = {
   solver?: string;
   options?: Record<string, string | number | boolean> | null;
   linearized_unit_commitment?: boolean;
+};
+
+export type ShowConstraintsArgs = {
+  override?: string | null;
+  search?: string;
+  kind?: "constraints" | "objective" | "variables" | "expressions" | "parameters" | "conditions" | "mappings" | "dimensions" | "piecewise" | "assumptions" | "macros" | null;
 };
 
 export type ShowDispatchArgs = {
@@ -1073,7 +1158,9 @@ export interface Actions {
   get_components: { arguments: GetComponentsArgs; result: Items };
   get_day_pattern: { arguments: GetDayPatternArgs; result: DayPattern };
   get_dispatch: { arguments: GetDispatchArgs; result: Dispatch };
+  get_formulation: { arguments: GetFormulationArgs; result: Formulation };
   get_groups: { arguments: GetGroupsArgs; result: Groups };
+  get_overrides: { arguments: GetOverridesArgs; result: Overrides };
   get_proposal: { arguments: GetProposalArgs; result: Preview | null };
   get_results: { arguments: GetResultsArgs; result: ResultTables | ResultSeries };
   get_snapshot: { arguments: GetSnapshotArgs; result: SnapshotState };
@@ -1093,13 +1180,17 @@ export interface Actions {
   propose_changes: { arguments: ProposeChangesArgs; result: ProposalInfo };
   redo: { arguments: RedoArgs; result: Record<string, unknown> | Waiting };
   remove_group: { arguments: RemoveGroupArgs; result: Record<string, unknown> };
+  remove_override: { arguments: RemoveOverrideArgs; result: Record<string, unknown> };
   save_network: { arguments: SaveNetworkArgs; result: Record<string, unknown> | Waiting };
   select: { arguments: SelectArgs; result: Record<string, unknown> };
   select_group: { arguments: SelectGroupArgs; result: GroupSelection };
   set_investment_periods: { arguments: SetInvestmentPeriodsArgs; result: Parts };
+  set_override: { arguments: SetOverrideArgs; result: OverrideInfo };
+  set_override_values: { arguments: SetOverrideValuesArgs; result: Record<string, unknown> };
   set_preview: { arguments: SetPreviewArgs; result: Record<string, unknown> | Waiting };
   set_scenarios: { arguments: SetScenariosArgs; result: Parts };
   set_solver_settings: { arguments: SetSolverSettingsArgs; result: ViewRequest };
+  show_constraints: { arguments: ShowConstraintsArgs; result: ViewRequest };
   show_dispatch: { arguments: ShowDispatchArgs; result: ViewRequest };
   show_part: { arguments: ShowPartArgs; result: Parts };
   show_statistics: { arguments: ShowStatisticsArgs; result: ViewRequest };

@@ -91,7 +91,7 @@ function Bar({ proposal }: { proposal: ProposalInfo }) {
 }
 
 function Changes({ preview }: { preview: Preview }) {
-  const { changes, items } = preview;
+  const { changes, items, overrides } = preview;
   const byKey = new Map(items.map((item) => [refKey(item), item]));
   return (
     <ul className="changes">
@@ -116,6 +116,17 @@ function Changes({ preview }: { preview: Preview }) {
       {changes.length > MOST_ROWS && (
         <li className="muted">and {changes.length - MOST_ROWS} more</li>
       )}
+      {overrides.map(({ name, kind, definition }) => (
+        <li key={`override ${name}`} className="override-change">
+          <span className="sign" data-kind={kind} title={kind}>
+            {SIGNS[kind]}
+          </span>
+          <span>
+            Custom constraint <b>{name}</b>
+            <pre>{definition}</pre>
+          </span>
+        </li>
+      ))}
     </ul>
   );
 }

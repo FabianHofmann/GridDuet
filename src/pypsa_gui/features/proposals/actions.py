@@ -4,9 +4,10 @@ from typing import Annotated, TypedDict
 
 from pydantic import Field
 
-from pypsa_gui.core import grid
+from pypsa_gui.core import grid, overrides
 from pypsa_gui.core.catalogue import CATALOGUE
 from pypsa_gui.core.grid import ActionError, Item, Json
+from pypsa_gui.core.overrides import ProposedOverride
 from pypsa_gui.core.proposal import Change, Proposal, ProposalInfo
 from pypsa_gui.core.registry import action
 from pypsa_gui.core.session import Session, UndoStep
@@ -21,6 +22,7 @@ class Preview(TypedDict):
     changes: list[Change]
     items: list[Item]
     """The added and changed components, as they would be."""
+    overrides: list[ProposedOverride]
 
 
 def require(s: Session) -> Proposal:
@@ -87,6 +89,7 @@ def get_proposal(
         "total": len(changes),
         "changes": changes[:limit],
         "items": items,
+        "overrides": overrides.compare(s.network, s.proposal.network),
     }
 
 

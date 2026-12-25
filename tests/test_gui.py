@@ -1350,3 +1350,83 @@ def test_a_group_dialog_notices_the_agent(server: Any, page: Page) -> None:
     page.get_by_role("button", name="Edit the group region").click()
     in_thread(use_tool, server, "remove_group", name="region")
     expect(page.get_by_role("dialog")).to_have_count(0)
+
+
+def test_a_custom_constraint_from_an_example(server: Any, page: Page) -> None:
+    page.get_by_role("tab", name="Constraints").click()
+    panel = page.get_by_role("region", name="Constraints")
+    panel.get_by_role("button", name="Give each generator its own limit").click()
+    text = panel.get_by_label("Definition")
+    good = text.input_value()
+    text.fill(good.replace("sum(generators_p ", "sum(generator_p "))
+    panel.get_by_role("button", name="Add", exact=True).click()
+    expect(panel.get_by_role("alert")).to_contain_text("Did you mean")
+    # What is typed stays while another tab is open.
+    page.get_by_role("tab", name="Table").click()
+    page.get_by_role("tab", name="Constraints").click()
+    text.fill(good)
+    panel.get_by_role("button", name="Add", exact=True).click()
+    expect(
+        panel.get_by_role("heading", name="energy_budget", exact=True)
+    ).to_be_visible()
+    value = panel.get_by_label("Cologne lignite")
+    value.fill("9000")
+    value.press("Enter")
+    expect(page.get_by_role("button", name="Undo")).to_be_enabled()
+    page.get_by_role("button", name="Optimize", exact=True).click()
+    expect(page.get_by_role("img", name="new")).to_be_visible()
+    made = server.session.solved.generators_t.p["Cologne lignite"].sum()
+    assert made == pytest.approx(9000, abs=1)
+    panel.get_by_role("button", name="Remove").click()
+    expect(panel.get_by_text("None yet.")).to_be_visible()
+    assert list(server.session.network.optimize.overrides) == []
+
+
+def test_a_rule_of_pypsa_is_changed_and_switched_off(server: Any, page: Page) -> None:
+    page.get_by_role("tab", name="Constraints").click()
+    panel = page.get_by_role("region", name="Constraints")
+    panel.get_by_role("button", name="Formulation").click()
+    panel.get_by_label("Search the formulation").fill("generators_ramp_limit_up")
+    rule = panel.get_by_role("listitem", name="generators_ramp_limit_up", exact=True)
+    rule.get_by_role("button", name="Switch off").click()
+    expect(
+        panel.get_by_role("heading", name="no_generators_ramp_limit_up")
+    ).to_be_visible()
+    expect(panel.get_by_text("removes the constraint")).to_be_visible()
+    panel.get_by_role("button", name="Formulation").click()
+    panel.get_by_label("Kind").select_option("objective")
+    panel.get_by_label("Search the formulation").fill("")
+    panel.get_by_role("button", name="Change").click()
+    text = panel.get_by_label("Definition")
+    text.fill(text.input_value().replace("total_cost", "2 * total_cost"))
+    panel.get_by_role("button", name="Add", exact=True).click()
+    expect(panel.get_by_text("changes the objective")).to_be_visible()
+    stored = server.session.network.optimize.overrides
+    assert stored["own_objective"]["objective"]["expression"] == "2 * total_cost"
+
+
+def test_the_agent_proposes_and_shows_a_constraint(server: Any, page: Page) -> None:
+    server.session.preview = True
+    definition = "constraints: {generators_ramp_limit_up: null}"
+    in_thread(use_tool, server, "set_override", name="no_ramps", definition=definition)
+    bar = page.get_by_role("region", name="Proposed changes")
+    expect(bar).to_contain_text("New custom constraint no_ramps")
+    bar.get_by_role("button", name="Details").click()
+    expect(bar.locator("pre")).to_contain_text("generators_ramp_limit_up: null")
+    in_thread(use_tool, server, "show_constraints", override="no_ramps")
+    panel = page.get_by_role("region", name="Constraints")
+    expect(panel.get_by_text("The agent proposes this.")).to_be_visible()
+    bar.get_by_role("button", name="Apply").click()
+    expect(panel.get_by_label("Definition")).to_have_value(re.compile("null"))
+    # What the human types is not lost when the agent changes the same.
+    panel.get_by_label("Definition").fill("constraints: {}")
+    other = "constraints: {generators_ramp_limit_down: null}"
+    server.session.preview = False
+    change = partial(use_tool, server, "set_override", name="no_ramps")
+    in_thread(change, definition=other, replace=True)
+    expect(panel.get_by_text("This has changed meanwhile.")).to_be_visible()
+    expect(panel.get_by_label("Definition")).to_have_value("constraints: {}")
+    panel.get_by_role("button", name="Discard changes").click()
+    expect(panel.get_by_label("Definition")).to_have_value(re.compile("down"))
+    in_thread(use_tool, server, "show_constraints", search="ramp", kind="constraints")
+    expect(panel.get_by_label("Search the formulation")).to_have_value("ramp")

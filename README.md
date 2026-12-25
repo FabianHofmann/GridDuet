@@ -75,6 +75,17 @@ The panel on the left has two blocks. A line opens to show what is in it, and **
 
 Groups and composites are those of PyPSA, [`n.groups`](https://github.com/PyPSA/PyPSA/blob/v2/docs/api/components/groups.md) and [`n.composites`](https://github.com/PyPSA/PyPSA/blob/v2/docs/user-guide/optimization/composites.md), and are saved with the network.
 
+## Custom constraints
+
+The tab **Constraints** in *Input* adds constraints to the optimization, and changes what PyPSA optimizes by itself.
+
+- **Start with an example**, such as a limit for the energy of a carrier or a minimum share, and change its names and numbers. Or ask the agent: *Lignite may produce at most 20 GWh*.
+- PyPSA checks the names and dimensions when you save. If something is misspelled, it says what you may have meant.
+- **A number for each component**: a constraint can read its own parameter, such as an energy budget. A list below the definition then has a field for each component. With `missing: absent`, the constraint leaves out those without a value.
+- **Formulation** lists all that PyPSA optimizes, to look up names. *Switch off* removes a constraint of PyPSA, and *Change* starts with what it says now. The objective can be changed, too.
+
+These are the overrides of PyPSA, [`n.optimize.overrides`](https://github.com/PyPSA/PyPSA/blob/v2/docs/user-guide/optimization/custom-constraints.md#overriding-the-formulation), and are saved with the network. They are YAML and no Python, so nothing in them can run a program or read a file. That is why the agent may write them as well, with the same preview as any other change.
+
 ## Plan for several futures or years
 
 The layers button beside **Save as** opens *Scenarios and periods*:
@@ -86,7 +97,7 @@ A bar above the views then chooses the scenario, and in *Output* the period, tha
 
 ## Explore the results
 
-The main area has two groups. **Input** is what goes into the optimization: the network, as a schematic or a map, and the table. **Output** is what comes out. A dot appears there when a run is done, and it says *outdated* once you change the network.
+The main area has two groups. **Input** is what goes into the optimization: the network, as a schematic or a map, the table and your own constraints. **Output** is what comes out. A dot appears there when a run is done, and it says *outdated* once you change the network.
 
 - **Overview** sums up each carrier: energy, capacities, costs and what it earned. Click a carrier to select its components. *By component* has the numbers of each one.
 - **Dispatch** shows the flows in the network, as a map or a schematic, above supply, demand and price over time. Colours show the loading, arrows the direction of flow. Move the slider or click the chart to go to a moment. Point at a bus on the map to see its price, or select it to see only its supply and demand.
@@ -276,6 +287,8 @@ Use the browser for daily work. To check the desktop window without building an 
 - A link or process gets a third bus only through the agent, with `bus2`. After that, the inspector shows it too.
 - Scenarios and investment periods cannot be added or removed one by one. Only undo takes them all away again.
 - Results show one investment period at a time, and one scenario.
+- Custom constraints lose comments in their YAML. Python code for linopy (`extra_functionality`) is not supported.
+- The results do not show the shadow price of a custom constraint yet.
 - Undo goes back 50 steps. A new change ends redo.
 - Solver options that could write files are refused. Options are supported for HiGHS and Gurobi.
 - The conversation with the agent ends when the server stops.
