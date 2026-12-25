@@ -27,6 +27,7 @@ export function Inspector() {
   const selection = useStore((s) => s.session!.selection);
   const scenario = useStore((s) => s.session!.parts.scenario);
   const only = selection.length === 1 ? selection[0] : undefined;
+  // data-agent: step delete_components
   useShortcut(({ key }) => {
     if (key === "Escape" && draft) endDraft();
     if (key === "Delete" && !draft && selection.length > 0)
@@ -51,7 +52,7 @@ export function Inspector() {
           <ul className="selected">
             {selection.map((ref) => (
               <li key={ref.type + ref.name}>
-                <button title={`Select only ${ref.type} ${ref.name}`} onClick={() => select([ref])}>
+                <button data-agent="select" title={`Select only ${ref.type} ${ref.name}`} onClick={() => select([ref])}>
                   <TypeDot type={ref.type} symbol /> {ref.name}
                 </button>
               </li>
@@ -73,7 +74,7 @@ function Extend() {
   return (
     <div className="extend" role="group" aria-label="Select more">
       {found.map(({ label, items }) => (
-        <button key={label} type="button" onClick={() => select(items)}>
+        <button data-agent="select" key={label} type="button" onClick={() => select(items)}>
           {label} <small>{items.length.toLocaleString()}</small>
         </button>
       ))}
@@ -83,7 +84,7 @@ function Extend() {
 
 function DeleteButton({ components }: { components: Ref[] }) {
   return (
-    <button type="button" onClick={() => act("delete_components", { components })}>
+    <button data-agent="delete_components" type="button" onClick={() => act("delete_components", { components })}>
       Delete …
     </button>
   );
@@ -150,6 +151,7 @@ function Editor({ type, name, draft }: { type: ComponentType; name?: string; dra
           </label>
           {attribute.time_series && name !== undefined && !isSeries && (
             <button
+              data-agent="show_time_series"
               type="button"
               className="link series"
               aria-label={`Edit ${attribute.name} over time`}
@@ -162,6 +164,7 @@ function Editor({ type, name, draft }: { type: ComponentType; name?: string; dra
         </div>
         {isSeries && name !== undefined ? (
           <button
+            data-agent="show_time_series"
             id={id}
             type="button"
             aria-label={`${attribute.name} over time`}
@@ -171,6 +174,7 @@ function Editor({ type, name, draft }: { type: ComponentType; name?: string; dra
           </button>
         ) : attribute.kind === "boolean" ? (
           <input
+            data-agent="step"
             id={id}
             type="checkbox"
             checked={value === true}
@@ -178,6 +182,7 @@ function Editor({ type, name, draft }: { type: ComponentType; name?: string; dra
           />
         ) : isBus ? (
           <select
+            data-agent="step"
             id={id}
             required={attribute.required}
             value={String(value)}
@@ -190,6 +195,7 @@ function Editor({ type, name, draft }: { type: ComponentType; name?: string; dra
           </select>
         ) : (
           <input
+            data-agent="step"
             id={id}
             required={attribute.required}
             value={String(value)}
@@ -229,7 +235,7 @@ function Editor({ type, name, draft }: { type: ComponentType; name?: string; dra
       <h2>{name === undefined ? `New ${type}` : `${type} ${name}`}</h2>
       {!draft && <Extend />}
       {draft && hintFor(type) && <p className="hint">{hintFor(type)}</p>}
-      <form onSubmit={save}>
+      <form data-agent="create_components update_components" onSubmit={save}>
         {main.flatMap((key) => schema.filter((a) => a.name === key).map(field))}
         <details>
           <summary>{others.length} more attributes</summary>
@@ -240,6 +246,7 @@ function Editor({ type, name, draft }: { type: ComponentType; name?: string; dra
             {name === undefined ? "Create" : "Apply"}
           </button>
           <button
+            data-agent="step"
             type="button"
             disabled={!changed && name !== undefined}
             onClick={() => {

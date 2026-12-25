@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { create } from "zustand";
 import { callAction } from "./api";
 import type { ResultTables, SnapshotState } from "./generated";
 import { EVERYTHING, showError, useStore } from "./store";
@@ -6,8 +7,18 @@ import { EVERYTHING, showError, useStore } from "./store";
 /** Raised with each request, so that a late answer cannot replace a newer one. */
 let latest = 0;
 
+/** The last request, to wait for. */
+let pending: Promise<unknown> = Promise.resolve();
+export const momentShown = () => pending;
+
+export function showMoment(index: number | null): Promise<boolean> {
+  const request = load(index);
+  pending = request;
+  return request;
+}
+
 /** Show one snapshot in all views, or the whole period with null. False if that failed. */
-export async function showMoment(index: number | null): Promise<boolean> {
+async function load(index: number | null): Promise<boolean> {
   const request = ++latest;
   if (index === null) {
     useStore.setState({ moment: null });
@@ -24,6 +35,10 @@ export async function showMoment(index: number | null): Promise<boolean> {
     return false;
   }
 }
+
+/** Whether the snapshots play like a film. */
+export const usePlaying = create<{ playing: boolean }>(() => ({ playing: false }));
+export const setPlaying = (playing: boolean) => usePlaying.setState({ playing });
 
 export interface Flow {
   /** Share of the capacity, or null if the capacity is zero. */

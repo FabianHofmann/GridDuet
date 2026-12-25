@@ -48,6 +48,7 @@ export default function TerminalPanel({ visible }: { visible: boolean }) {
       <div ref={container} aria-label="Terminal" />
       {ended && (
         <button
+          data-agent="shell"
           onClick={() => {
             setEnded(false);
             setRound(round + 1);

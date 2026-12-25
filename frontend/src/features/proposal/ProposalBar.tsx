@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useArea } from "../../core/area";
 import { CATALOGUE } from "../../core/catalogue";
 import type { Change, Item, Preview, ProposalInfo, ValueChange } from "../../core/generated";
-import { openPanel } from "../../core/opened";
+import { openPanel, useOpenRequest } from "../../core/opened";
 import { SIGNS, isOnlyProposed, refKey } from "../../core/preview";
 import { act, select, useStore } from "../../core/store";
 import { TypeDot } from "../../ui/TypeDot";
@@ -23,6 +23,10 @@ function Bar({ proposal }: { proposal: ProposalInfo }) {
   const { group, drawing } = useArea();
   const [isOpen, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  useOpenRequest(
+    (id) => id === "proposal",
+    () => setOpen(true),
+  );
   const { version, title, then, counts, dropped, parts, is_complete } = proposal;
   // Only what the views show can be applied.
   const isShown = preview?.version === version;
@@ -57,17 +61,18 @@ function Bar({ proposal }: { proposal: ProposalInfo }) {
           </span>
         </div>
         {group === "results" && drawing && (
-          <button className="quiet" onClick={() => openPanel(drawing)}>
+          <button data-agent="open_panel.panel" className="quiet" onClick={() => openPanel(drawing)}>
             Show in the network
           </button>
         )}
-        <button className="quiet" aria-expanded={isOpen} onClick={() => setOpen(!isOpen)}>
+        <button data-agent="open_panel.panel" className="quiet" aria-expanded={isOpen} onClick={() => setOpen(!isOpen)}>
           Details {isOpen ? <ChevronUp /> : <ChevronDown />}
         </button>
-        <button disabled={busy} onClick={() => answer(() => act("discard_proposal"))}>
+        <button data-agent="discard_proposal" disabled={busy} onClick={() => answer(() => act("discard_proposal"))}>
           Discard
         </button>
         <button
+          data-agent="apply_proposal"
           className="primary"
           disabled={busy || !isShown || isEmpty}
           onClick={() => answer(() => act("apply_proposal", { version }))}
@@ -97,6 +102,7 @@ function Changes({ preview }: { preview: Preview }) {
           </span>
           <TypeDot type={change.type} symbol />
           <button
+            data-agent="select"
             className="link"
             disabled={isOnlyProposed(change)}
             title={`${change.type} ${change.name}`}

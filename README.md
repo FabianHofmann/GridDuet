@@ -105,7 +105,8 @@ Open the **Agent** tab beside the network and write what you want. For example:
 - You can edit meanwhile. The proposal follows your changes, and says so if a part no longer fits.
 - Opening another network, taking back a change of yours and overwriting a file need your confirmation.
 - Without **Preview changes first**, its changes happen at once. You can undo them.
-- It sees what you have selected, and can select components and open panels and charts to show you something.
+- It sees what you have selected, and can do everything in the GUI that you can do. For example: *Show the results on the map*, *Select Munich and zoom in*, *Show the costs by country as a table and save it*, or *Sort the lines by length*.
+- What is yours to decide stays yours: it can ask to apply its changes or to turn the preview off, but you confirm it.
 - The log shows who did what and when.
 
 The chat runs the [Claude Code](https://code.claude.com/docs) on your computer with your own sign-in. The app never sees your password or key. It was tested with version 2.1.358, and older ones may miss an option that keeps the chat away from your files. If you are not signed in yet, the **Terminal** tab starts Claude Code, which asks you to.
@@ -114,7 +115,7 @@ The **Terminal** is for those who know Claude Code. There it can also use files 
 
 ## Security
 
-The server listens on `127.0.0.1` only. It checks the host name, the `Origin` header and a token for every request, and for all WebSockets. You and the agent have different tokens. The agent's token cannot apply proposals or grant confirmations.
+The server listens on `127.0.0.1` only. It checks the host name, the `Origin` header and a token for every request, and for all WebSockets. You and the agent have different tokens. The agent's token cannot grant confirmations, and applying a proposal needs one.
 
 **In the chat**, the agent has only the PyPSA tools: no shell, no web, and no files except networks and CSV files in the workspace. It ignores your other MCP servers and any Claude Code settings in the workspace folder. Hooks in your own Claude Code settings still run.
 
@@ -153,6 +154,23 @@ Each message in the chat starts Claude Code once, without a window. It continues
 
 Each function exists once, as an action. The HTTP route, the MCP tool and the TypeScript types all come from it.
 
+### The golden rule
+
+**The agent can do whatever a user can do in the GUI.** Two things keep it true:
+
+- Every action is a tool of the agent. There is no way to hide one. If the human has to decide, give the action a `confirm`.
+- Every control says in `data-agent` how the agent does the same, with the name of an action or of one of its arguments. `npm --prefix frontend run check` fails if a control says nothing, or names something that does not exist. CI and the build run it, too.
+
+```tsx
+<select data-agent="show_table.type" onChange={…}>
+```
+
+The agent must also know what a user sees. A view tells it with `useTold(…)`, in the words of the action that changes it, and `get_state` returns that as `view`.
+
+What only changes a view, such as a filter or the zoom, lives in the browser. An action for it calls `s.show(…)`, and the view follows with `useRequest(…)`, see `features/views/actions.py` and `core/opened.ts`. Prefer another argument to another action, because a long list of tools makes the agent slower.
+
+The check knows a few words for controls without an equivalent, listed in `frontend/check-controls.mjs`: steps within a form or dialog, the conversation itself, the answer to a confirmation, the terminal, and folding a list. It cannot tell if an action really does the same, so test that. It also does not see input that a package handles without a handler in JSX, unless its name is in the script.
+
 The code has three layers in the backend and four in the frontend. Each may use only the ones below it, and a feature may not use another feature. CI checks both.
 
 | `src/pypsa_gui` | Content |
@@ -187,7 +205,7 @@ def scale_loads(s: Session, factor: float) -> Json:
     return {"factor": factor}
 ```
 
-The agent can use it at once, with preview, undo and a log entry. With `human_only=True` it does not get it. Update the TypeScript types with `uv run python -m pypsa_gui.typescript`.
+The agent can use it at once, with preview, undo and a log entry. Update the TypeScript types with `uv run python -m pypsa_gui.typescript`.
 
 For the GUI, add `frontend/src/features/<name>/index.ts`. The panel appears without any other change:
 
@@ -197,7 +215,7 @@ export default defineFeature({
 });
 ```
 
-In the component, `act("scale_loads", { factor: 1.1 })` calls the action. The slots are listed in `core/panels.ts`. To let the agent open the panel, add its id to `src/pypsa_gui/core/panels.py`. Tests go to `tests/features/<name>/`.
+In the component, `act("scale_loads", { factor: 1.1 })` calls the action. Its button gets `data-agent="scale_loads"`, see [the golden rule](#the-golden-rule). The slots are listed in `core/panels.ts`. Add the id of the panel to `src/pypsa_gui/core/panels.py`, so that the agent can open it. Tests go to `tests/features/<name>/`.
 
 The look is in `shell/theme.css`: colours, corners and shadows. Colours on the map are in `core/colors.ts`, and those of the component types in the catalogue.
 

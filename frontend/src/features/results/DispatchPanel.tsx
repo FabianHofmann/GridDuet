@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useResultSnapshots } from "../../core/parts";
-import type { Dispatch } from "../../core/generated";
+import type { Dispatch, ShowDispatchArgs } from "../../core/generated";
 import { useKept } from "../../core/kept";
-import { showMoment, useFlows } from "../../core/moment";
+import { setPlaying, showMoment, useFlows } from "../../core/moment";
 import { useRequest } from "../../core/opened";
-import { select, useStore } from "../../core/store";
+import { useResultsReady, useStore } from "../../core/store";
+import { useTold } from "../../core/view";
 import { formatShort, readable, shortTime } from "../../ui/scale";
 import { TimeChart } from "../../ui/TimeChart";
 import { TimeBar } from "./TimeBar";
@@ -54,11 +55,16 @@ function DispatchView() {
   const only = selected?.type === "Bus" && prices.has(selected.name) ? selected.name : null;
   const bus = onlyBus ? only : null;
 
-  useRequest("dispatch", (request) => {
-    // For one bus, or for the whole network.
-    setOnlyBus(request.bus !== null);
-    if (request.bus !== null) select([{ type: "Bus", name: request.bus }]);
-  });
+  const take = (request: ShowDispatchArgs) => {
+    // For one bus, which is selected already, or for the whole network.
+    setOnlyBus(Boolean(request.bus));
+    setBusCarrier(request.bus_carrier ?? undefined);
+    setSpan(request.span ?? "All");
+    setPlaying(false);
+    void showMoment(request.snapshot ?? null);
+  };
+  useRequest("show_dispatch", take, { ready: useResultsReady() });
+  useTold("dispatch", { bus, bus_carrier: busCarrier ?? null, span });
 
   const choices = useMemo(() => spans(snapshots), [snapshots.count, snapshots.first, snapshots.last]);
   const length = choices.find(([name]) => name === span)?.[1];
@@ -82,6 +88,7 @@ function DispatchView() {
       <div className="choices">
         {data.bus_carriers.length > 1 && !bus && (
           <select
+            data-agent="show_dispatch.bus_carrier"
             aria-label="Kind of bus"
             value={data.bus_carrier}
             onChange={(e) => setBusCarrier(e.target.value)}
@@ -96,6 +103,7 @@ function DispatchView() {
         {only && (
           <label>
             <input
+              data-agent="show_dispatch.bus"
               type="checkbox"
               checked={onlyBus}
               onChange={(e) => setOnlyBus(e.target.checked)}
@@ -106,7 +114,7 @@ function DispatchView() {
         {choices.length > 0 && (
           <span className="segments" role="group" aria-label="Time span">
             {(["All", ...choices.map(([name]) => name)] as Span[]).map((name) => (
-              <button key={name} aria-pressed={name === span} onClick={() => setSpan(name)}>
+              <button data-agent="show_dispatch.span" key={name} aria-pressed={name === span} onClick={() => setSpan(name)}>
                 {name}
               </button>
             ))}

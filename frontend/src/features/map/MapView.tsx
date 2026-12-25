@@ -15,13 +15,15 @@ import {
   type Group,
 } from "../../core/catalogue";
 import type { Item } from "../../core/generated";
+import { busesOf } from "../../core/look";
+import { useRequest } from "../../core/opened";
 import { keep, recall } from "../../core/kept";
 import { useFlows, type Flow } from "../../core/moment";
 import type { PanelProps } from "../../core/panels";
 import { draftBuses, editDraft, pick } from "../../core/draft";
 import { SIGNS, refKey as key, useShown, type Kind } from "../../core/preview";
 import { useStore } from "../../core/store";
-import { createMap } from "../../ui/basemap";
+import { createMap, lookAt } from "../../ui/basemap";
 import {
   badgeOffset,
   declutter,
@@ -200,6 +202,7 @@ export default function MapView({ withResults = false }: PanelProps) {
   drawnNow.current = drawn;
 
   useEffect(() => {
+    // data-agent: look_at select
     const { map: view, remove } = createMap(container.current!, (from, to, event) => {
       // Shift and a box select all buses inside.
       const [a, b] = [view.unproject(from), view.unproject(to)];
@@ -213,6 +216,7 @@ export default function MapView({ withResults = false }: PanelProps) {
         event.ctrlKey || event.metaKey,
       );
     });
+    // data-agent: select create_components
     const layers = new MapboxOverlay({
       layers: [],
       onClick: (info: PickingInfo<Bus | Badge | Branch>, event) => {
@@ -455,6 +459,17 @@ export default function MapView({ withResults = false }: PanelProps) {
     if (before) map.current?.jumpTo(before);
     else fit.current();
   }, [drawn, itemsOf]);
+
+  useRequest(
+    "look_at",
+    ({ components, zoom }) => {
+      const buses = busesOf(items, components ?? []).flatMap((name) => drawn.byName.get(name) ?? []);
+      moved.current = Boolean(components?.length || zoom);
+      if (!moved.current) return fit.current();
+      lookAt(map.current!, buses.map(({ position }) => position), zoom);
+    },
+    { accepts: ({ drawing }) => !drawing || drawing === "map" },
+  );
 
   const only = selection.length === 1 ? selection[0]! : null;
   useEffect(() => {

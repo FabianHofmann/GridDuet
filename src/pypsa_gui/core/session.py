@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from itertools import count
 from pathlib import Path
-from typing import Literal, TypedDict
+from typing import Any, Literal, TypedDict
 
 import pypsa
 
@@ -16,12 +16,12 @@ from pypsa_gui.core import grid, parts
 from pypsa_gui.core.catalogue import CATALOGUE, ComponentType
 from pypsa_gui.core.example import build_example
 from pypsa_gui.core.grid import ActionError, Amount, Json
-from pypsa_gui.core.panels import PanelName
 from pypsa_gui.core.parts import Parts
 from pypsa_gui.core.proposal import Decision, Proposal, ProposalInfo
 from pypsa_gui.core.runs import Actor, Event, Run, RunProcess, Step, StepPlan
 
 UNDO_STEPS = 50
+REQUESTS = 10
 LOG_ENTRIES = 1000
 
 Outcome = Literal["done", "proposed", "waiting", "denied", "failed"]
@@ -87,15 +87,14 @@ class ResultsInfo(TypedDict):
     period: int | None
 
 
-class Opened(TypedDict):
-    """What the agent has opened for the human."""
+class ViewRequest(TypedDict):
+    """What the agent wants the views of the human to show."""
 
     id: int
-    """Changes each time."""
-    panel: PanelName
-    type: ComponentType | None
-    bus: str | None
-    snapshot: int | None
+    """Rises with each request."""
+    action: str
+    """The action that asked for it. The views get all of its arguments."""
+    arguments: dict[str, Any]
 
 
 class SessionState(TypedDict):
@@ -110,7 +109,11 @@ class SessionState(TypedDict):
     preview: bool
     """The changes of the agent wait as a proposal until the human applies them."""
     proposal: ProposalInfo | None
-    opened: Opened | None
+    view_requests: list[ViewRequest]
+    """The last ones. A page follows those that are newer than itself."""
+    view: dict[str, Any]
+    """What the human sees now, in the words of the actions that show it. Empty if the
+    GUI is closed."""
     next_undo: str | None
     next_redo: str | None
     log: list[LogEntry]
@@ -154,7 +157,10 @@ class Session:
     proposal: Proposal | None = None
     decision: Decision | None = None
     """The last one about a proposal."""
-    opened: Opened | None = None
+    view_requests: deque[ViewRequest] = field(
+        default_factory=lambda: deque(maxlen=REQUESTS)
+    )
+    view: dict[str, Any] = field(default_factory=dict)
     run: Run | None = None
     solved: pypsa.Network | None = None
     """The results of all scenarios and periods."""
@@ -175,6 +181,7 @@ class Session:
         self._state_ids = count(1)
         self._log_ids = count(1)
         self._run_ids = count(1)
+        self._request_ids = count(1)
         self._proposal_ids = count(1)
         self._process: RunProcess | None = None
         self._solver_log = ""
@@ -238,6 +245,16 @@ class Session:
         )
         self.log.append(entry)
 
+    def show(self, action: str, **arguments: Any) -> ViewRequest:
+        """Ask the views of the human to show something."""
+        request: ViewRequest = {
+            "id": next(self._request_ids),
+            "action": action,
+            "arguments": arguments,
+        }
+        self.view_requests.append(request)
+        return request
+
     def publish(self) -> None:
         for listener in list(self.listeners):
             listener()
@@ -263,9 +280,20 @@ class Session:
         proposal = self.proposal
         if proposal is None:
             raise ActionError("The agent proposes no changes.")
-        self.decision = Decision(proposal.id, applied, proposal.then, proposal.dropped)
+        self.decision = Decision(
+            proposal.id, applied, proposal.then, proposal.dropped, self.actor
+        )
         self.proposal = None
+        self.forget_apply()
         return proposal
+
+    def forget_apply(self) -> None:
+        """Drop the question to apply a proposal, because that has changed or ended."""
+        self.pending = {
+            id_: pending
+            for id_, pending in self.pending.items()
+            if pending.action != "apply_proposal"
+        }
 
     @contextmanager
     def on_draft(self, proposal: Proposal) -> Iterator[None]:
@@ -442,7 +470,8 @@ class Session:
             "waiting_for_confirmation": list(self.pending.values()),
             "preview": self.preview,
             "proposal": self.proposal.info() if self.proposal else None,
-            "opened": self.opened,
+            "view_requests": list(self.view_requests),
+            "view": self.view,
             "next_undo": self.undo_steps[-1].summary if self.undo_steps else None,
             "next_redo": self.redo_steps[-1].summary if self.redo_steps else None,
             "log": list(self.log)[-log_limit:] if log_limit else [],

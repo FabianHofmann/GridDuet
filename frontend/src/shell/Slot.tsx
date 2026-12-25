@@ -12,7 +12,7 @@ class Contain extends Component<{ title: string; children: ReactNode }> {
     return (
       <p className="panel" role="alert">
         {this.props.title} cannot be shown.{" "}
-        <button onClick={() => location.reload()}>Reload the page</button>
+        <button data-agent="page" onClick={() => location.reload()}>Reload the page</button>
       </p>
     );
   }

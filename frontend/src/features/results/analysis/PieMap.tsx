@@ -3,8 +3,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { connections, isBranch } from "../../../core/catalogue";
 import { branchColor, css } from "../../../core/colors";
 import type { Analysis } from "../../../core/generated";
+import { busesOf } from "../../../core/look";
+import { useRequest } from "../../../core/opened";
 import { useStore } from "../../../core/store";
-import { createMap } from "../../../ui/basemap";
+import { createMap, lookAt } from "../../../ui/basemap";
 import { extent, number, scaleOf, show, slice, slices } from "./numbers";
 import type { OnPick, OnTip } from "./parts";
 
@@ -62,6 +64,7 @@ export default function PieMap({ data, withLines, focus, onPick, onTip }: Props)
     places.length === 0 || (places.length > 1 && places.every(({ place: [x, y] }) => !x && !y));
 
   useEffect(() => {
+    // data-agent: look_at
     const { map: view, remove } = createMap(container.current!);
     map.current = view;
     // While the map moves, the drawing moves with it as a whole, which is fast.
@@ -104,6 +107,20 @@ export default function PieMap({ data, withLines, focus, onPick, onTip }: Props)
     const padding = { top: 60, bottom: 60, left: 60, right: isShared ? 150 : 60 };
     map.current?.fitBounds([west, south, east, north], { padding, maxZoom: 8, animate: false });
   }, [outline, isShared]);
+
+  useRequest(
+    "look_at",
+    ({ components, zoom }) => {
+      const names = new Set(busesOf(items, components ?? []));
+      const points = items
+        .filter(({ type, name }) => type === "Bus" && names.has(name))
+        .map(({ values }): Position => [Number(values.x ?? 0), Number(values.y ?? 0)])
+        .filter(isDegrees);
+      const all = components?.length || zoom ? points : places.map(({ place }) => place);
+      if (map.current) lookAt(map.current, all, zoom);
+    },
+    { accepts: ({ drawing }) => !drawing || drawing === "map" },
+  );
 
   const isPie = data.is_sum;
   const totals = places.map(({ group }) => extent(group.total));
@@ -167,6 +184,7 @@ export default function PieMap({ data, withLines, focus, onPick, onTip }: Props)
                 : [{ color: shade(total), label: data.label, value: `${show(total, factor)} ${unit}` }];
               return (
                 <g
+                  data-agent="find_result_components select"
                   key={group.key}
                   className="spot"
                   transform={`translate(${at.x + shifted(place, radius)} ${at.y})`}

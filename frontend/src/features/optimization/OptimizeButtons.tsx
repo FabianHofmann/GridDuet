@@ -1,19 +1,28 @@
 import { CircleStop, SlidersHorizontal, Zap } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { callAction } from "../../core/api";
+import { useRequest } from "../../core/opened";
+import { useTold } from "../../core/view";
 import { act, showError, useStore } from "../../core/store";
 import { optimize } from "./run";
-import { DEFAULTS, load, store, type Settings } from "./settings";
+import { DEFAULTS, fromArguments, load, store, toArguments, type Settings } from "./settings";
 import "./optimization.css";
 
 export function OptimizeButtons() {
   const running = useStore((s) => s.session!.optimization?.status === "running");
   const [settings, setSettings] = useState(load);
   const dialog = useRef<HTMLDialogElement>(null);
+  useRequest("set_solver_settings", (request) => {
+    const next = fromArguments(request);
+    setSettings(next);
+    store(next);
+  });
+  useTold("solver_settings", toArguments(settings));
   const isChanged = JSON.stringify(settings) !== JSON.stringify(DEFAULTS);
   return (
     <>
       <button
+        data-agent="step"
         className="quiet icon"
         aria-label="Solver settings"
         title={isChanged ? "Solver settings (changed)" : "Solver settings"}
@@ -23,11 +32,11 @@ export function OptimizeButtons() {
         <SlidersHorizontal />
       </button>
       {running ? (
-        <button onClick={() => act("cancel_optimization")}>
+        <button data-agent="cancel_optimization" onClick={() => act("cancel_optimization")}>
           <CircleStop /> Cancel
         </button>
       ) : (
-        <button className="primary" onClick={optimize}>
+        <button data-agent="optimize" className="primary" onClick={optimize}>
           <Zap /> Optimize
         </button>
       )}
@@ -40,10 +49,11 @@ export function OptimizeButtons() {
           }}
         />
         <div className="actions">
-          <button className="primary" onClick={() => dialog.current?.close()}>
+          <button data-agent="step" className="primary" onClick={() => dialog.current?.close()}>
             Done
           </button>
           <button
+            data-agent="set_solver_settings"
             disabled={!isChanged}
             onClick={() => {
               setSettings(DEFAULTS);
@@ -67,6 +77,7 @@ function SettingsForm(props: { settings: Settings; onChange: (next: Settings) =>
   const set = (change: Partial<Settings>) => onChange({ ...settings, ...change });
   const amount = (key: "timeLimit" | "gap" | "threads", placeholder: string) => (
     <input
+      data-agent="set_solver_settings.options"
       type="number"
       min={0}
       step="any"
@@ -80,7 +91,7 @@ function SettingsForm(props: { settings: Settings; onChange: (next: Settings) =>
     <div className="settings">
       <h2>Solver settings</h2>
       <Setting label="Solver">
-        <select value={settings.solver} onChange={(e) => set({ solver: e.target.value })}>
+        <select data-agent="set_solver_settings.solver" value={settings.solver} onChange={(e) => set({ solver: e.target.value })}>
           {[...new Set([settings.solver, ...solvers])].map((solver) => (
             <option key={solver} value={solver}>
               {solver === "highs" ? "HiGHS" : solver}
@@ -91,7 +102,7 @@ function SettingsForm(props: { settings: Settings; onChange: (next: Settings) =>
       {settings.solver === "highs" && (
         <>
           <Setting label="Method">
-            <select value={settings.method} onChange={(e) => set({ method: e.target.value })}>
+            <select data-agent="set_solver_settings.options" value={settings.method} onChange={(e) => set({ method: e.target.value })}>
               <option value="">Automatic</option>
               <option value="simplex">Simplex</option>
               <option value="ipm">Interior point</option>
@@ -110,6 +121,7 @@ function SettingsForm(props: { settings: Settings; onChange: (next: Settings) =>
         hint="Faster with unit commitment, and the results have prices."
       >
         <input
+          data-agent="set_solver_settings.linearized_unit_commitment"
           type="checkbox"
           checked={settings.linearized}
           onChange={(e) => set({ linearized: e.target.checked })}
@@ -117,6 +129,7 @@ function SettingsForm(props: { settings: Settings; onChange: (next: Settings) =>
       </Setting>
       <Setting label="More options" hint="One per line, with the solver’s own names.">
         <textarea
+          data-agent="set_solver_settings.options"
           rows={3}
           placeholder="presolve = off"
           value={settings.others}

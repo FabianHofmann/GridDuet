@@ -17,6 +17,7 @@ from pypsa_gui.transport.server import FRONTEND
 pytestmark = pytest.mark.e2e
 expect.set_options(timeout=20_000)
 
+MUNICH = {"type": "Bus", "name": "Munich"}
 BREMEN = {"type": "Bus", "name": "Bremen", "values": {"x": 8.8, "y": 53.08}}
 
 
@@ -41,14 +42,18 @@ def schematic(page: Page) -> Any:
     return page.get_by_role("region", name="Schematic")
 
 
+def map_view(page: Page) -> Any:
+    return page.locator("section[aria-label=Map]")
+
+
 def explorer(page: Page) -> Any:
     return page.get_by_role("navigation", name="Components")
 
 
-def use_tool(server: Any, name: str, **arguments: Any) -> None:
+def use_tool(server: Any, tool: str, /, **arguments: Any) -> None:
     async def run() -> None:
         async with server.agent() as agent:
-            await agent.call_tool(name, arguments)
+            await agent.call_tool(tool, arguments)
 
     asyncio.run(run())
 
@@ -803,17 +808,219 @@ def test_the_agent_opens_panels(server: Any, page: Page) -> None:
 
     in_thread(use_tool, server, "optimize")
     in_thread(use_tool, server, "get_state", wait=50)
-    titles = {name: name.capitalize() for name in PANELS}
+    in_thread(use_tool, server, "select", components=[MUNICH])
+    titles = {name: name.capitalize() for name in PANELS} | {"inspector": "Properties"}
+    del titles["proposal"]  # It has no tab, and there is none now.
     # Not the schematic first, because it is open already.
-    for name in sorted(PANELS, key=lambda name: name != "table"):
+    for name in sorted(titles, key=lambda name: name != "table"):
         in_thread(use_tool, server, "open_panel", panel=name)
         is_open(titles[name])
-    in_thread(use_tool, server, "open_panel", panel="table", type="Load")
-    expect(page.get_by_label("Component type")).to_have_value("Load")
-    in_thread(use_tool, server, "open_panel", panel="dispatch", snapshot=3)
-    expect(page.get_by_label("Snapshot", exact=True)).to_have_value("3")
     in_thread(use_tool, server, "open_panel", panel="overview", type="Generator")
     expect(page.get_by_role("row", name="Munich solar")).to_be_visible()
+
+
+def test_the_agent_shows_the_properties(server: Any, page: Page) -> None:
+    page.get_by_role("tab", name="Agent").click()
+    in_thread(use_tool, server, "select", components=[MUNICH])
+    in_thread(use_tool, server, "open_panel", panel="inspector")
+    expect(page.get_by_role("heading", name="Bus Munich")).to_be_visible()
+
+
+def test_the_agent_shows_the_table(server: Any, page: Page) -> None:
+    shown = {"filter": "munich", "sort_by": "p_nom", "columns": ["p_nom_max"]}
+    in_thread(
+        use_tool, server, "show_table", type="Generator", descending=True, **shown
+    )
+    expect(page.get_by_label("Component type")).to_have_value("Generator")
+    expect(page.get_by_label("Filter")).to_have_value("munich")
+    header = page.get_by_role("columnheader", name="p_nom MW", exact=True)
+    expect(header).to_have_attribute("aria-sort", "descending")
+    cells = page.get_by_label(re.compile("^p_nom of "))
+    values = [float(cell.input_value()) for cell in cells.all()]
+    assert len(values) > 1
+    assert values == sorted(values, reverse=True)
+    expect(page.get_by_label(re.compile("^p_nom_max of ")).first).to_be_visible()
+
+    load = {"type": "Load", "name": "Berlin load", "attribute": "p_set"}
+    in_thread(use_tool, server, "show_time_series", **load)
+    dialog = page.get_by_role("dialog", name="Time series")
+    expect(dialog).to_contain_text("p_set of Berlin load")
+
+
+def test_the_agent_shows_the_results(server: Any, page: Page) -> None:
+    in_thread(use_tool, server, "optimize")
+    in_thread(use_tool, server, "get_state", wait=50)
+    show = partial(in_thread, use_tool, server)
+    snapshot = page.get_by_label("Snapshot", exact=True)
+
+    show("show_dispatch", drawing="map", bus="Munich", snapshot=3)
+    expect(map_view(page)).to_be_visible()
+    expect(page.get_by_label("Only Munich")).to_be_checked()
+    expect(snapshot).to_have_value("3")
+    show("show_dispatch", drawing="schematic")
+    show("play_results", playing=True)
+    expect(schematic(page)).to_be_visible()
+    expect(page.get_by_label("Only Munich")).not_to_be_checked()
+    expect(page.get_by_role("button", name="Pause")).to_be_visible()
+    expect(snapshot).to_have_value("2")
+    show("show_dispatch", bus="Munich", snapshot=5)
+    show("play_results", playing=True)
+    expect(snapshot).to_have_value("7")
+    show("play_results", playing=False)
+    expect(page.get_by_role("button", name="Play")).to_be_visible()
+    # Everything else stays, and the agent knows it.
+    expect(page.get_by_label("Only Munich")).to_be_checked()
+    assert int(snapshot.input_value()) >= 7
+    page.wait_for_timeout(500)
+    view = server.session.view
+    assert view["panel"] == "dispatch"
+    assert view["dispatch"]["bus"] == "Munich"
+    assert str(view["time"]["snapshot"]) == snapshot.input_value()
+
+    where = {"type": ["Generator"]}
+    show("show_statistics", metric="supply", split_by="bus", where=where)
+    panel = page.get_by_role("region", name="Statistics")
+    expect(panel.get_by_role("heading", name="Supply")).to_be_visible()
+    expect(panel.get_by_label("Split by")).to_have_value("bus")
+    expect(panel.get_by_role("button", name="Filter (1)")).to_be_visible()
+    show("show_statistics", metric="price", chart="time", components=[MUNICH])
+    expect(panel.get_by_label("Chart", exact=True)).to_have_value("time")
+    expect(panel.get_by_role("button", name="Only Munich")).to_be_visible()
+    show("show_statistics", metric="total_cost", chart="map")
+    expect(panel.get_by_label("Group by")).to_have_value("bus")
+    expect(panel.get_by_role("button", name="Munich")).to_be_visible()
+    before = spread(panel.locator(".spot"))
+    show("look_at", zoom=2)
+    page.wait_for_timeout(800)
+    assert spread(panel.locator(".spot")) == pytest.approx(2 * before, rel=0.05)
+    with page.expect_download() as download:
+        in_thread(
+            use_tool,
+            server,
+            "show_statistics",
+            metric="capacity",
+            chart="table",
+            save_csv=True,
+        )
+    assert download.value.suggested_filename == "capacity.csv"
+    assert "MW" in download.value.path().read_text()
+    # A second request does not replace the first one.
+    files: list[str] = []
+    page.on("download", lambda file: files.append(file.suggested_filename))
+    for metric in ("capacity", "total_cost"):
+        call = {"metric": metric, "chart": "table", "save_csv": True}
+        registry.call(server.session, "show_statistics", call, "agent")
+    page.wait_for_timeout(1500)
+    assert files == ["capacity.csv", "total_cost.csv"]
+
+
+def spread(marks: Any) -> float:
+    """The width of what is drawn, from the first to the last mark."""
+    boxes = [mark.bounding_box() for mark in marks.all()]
+    middles = [box["x"] + box["width"] / 2 for box in boxes]
+    return max(middles) - min(middles)
+
+
+def test_the_agent_looks_at_buses(server: Any, page: Page) -> None:
+    show = partial(in_thread, use_tool, server)
+
+    def at(name: str) -> Any:
+        page.wait_for_timeout(700)
+        return schematic(page).locator(".busbar", has_text=name).bounding_box()
+
+    before = at("Munich")
+    # Another view is open, which cannot follow.
+    page.get_by_role("tab", name="Table").click()
+    show("look_at", components=[MUNICH], drawing="schematic")
+    assert at("Munich")["width"] > before["width"]
+    view = schematic(page).bounding_box()
+    middle = at("Munich")["x"] + at("Munich")["width"] / 2
+    assert middle == pytest.approx(view["x"] + view["width"] / 2, abs=40)
+    show("look_at")
+    assert at("Munich")["width"] == pytest.approx(before["width"], rel=0.1)
+    show("place_in_schematic", bus="Berlin", side="right of", beside="Munich")
+    show("look_at")
+    munich, berlin = at("Munich"), at("Berlin")
+    assert berlin["x"] > munich["x"] + munich["width"]
+    assert berlin["y"] == pytest.approx(munich["y"], abs=3)
+    for bus, side in (("Berlin", "above"), ("Hamburg", "below")):
+        move = {"bus": bus, "side": side, "beside": "Munich"}
+        registry.call(server.session, "place_in_schematic", move, "agent")
+    page.wait_for_timeout(300)
+    show("look_at")
+    assert at("Berlin")["y"] < at("Munich")["y"] < at("Hamburg")["y"]
+    show("look_at", components=[MUNICH], drawing="map")
+    expect(map_view(page)).to_be_visible()
+
+
+def test_the_agent_leaves_what_is_typed(server: Any, page: Page) -> None:
+    show = partial(in_thread, use_tool, server)
+    show("show_table", type="Generator", sort_by="build_year")
+    header = page.get_by_role("columnheader", name="build_year")
+    expect(header).to_have_attribute("aria-sort", "ascending")
+    cell = page.get_by_label("p_nom of Hamburg wind")
+    before = cell.input_value()
+    cell.select_text()
+    page.keyboard.type("1")
+    show("set_solver_settings", options={"time_limit": 60})
+    page.wait_for_timeout(500)
+    expect(cell).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(cell).to_have_value(before)
+
+    series = {"type": "Load", "name": "Berlin load", "attribute": "p_set"}
+    show("show_time_series", **series)
+    values = page.get_by_label("Values")
+    expect(values).not_to_be_empty()
+    values.fill("5")
+    show("show_time_series", **series | {"name": "Munich load"})
+    page.wait_for_timeout(500)
+    expect(values).to_have_value("5")
+    dialog = page.get_by_role("dialog", name="Time series")
+    dialog.get_by_role("button", name="Cancel").click()
+    expect(dialog).to_contain_text("p_set of Munich load")
+
+
+def test_the_agent_catches_up_after_a_lost_connection(server: Any, page: Page) -> None:
+    sockets: list[Any] = []
+
+    def pass_on(socket: Any) -> None:
+        sockets.append(socket)
+        socket.connect_to_server()
+
+    page.route_web_socket(re.compile("/ws/events"), pass_on)
+    page.reload()
+    expect(schematic(page).get_by_text("Berlin", exact=True)).to_be_visible()
+    sockets[-1].close()
+    registry.call(server.session, "open_panel", {"panel": "map"}, "agent")
+    expect(map_view(page)).to_be_visible()
+
+
+def test_the_agent_changes_the_solver_settings(server: Any, page: Page) -> None:
+    options = {"solver": "ipm", "time_limit": 60, "mip_rel_gap": 0.07, "presolve": "on"}
+    in_thread(use_tool, server, "set_solver_settings", options=options)
+    page.get_by_role("button", name="Solver settings").click()
+    dialog = page.get_by_role("dialog", name="Solver settings")
+    expect(dialog.get_by_label("Method")).to_have_value("ipm")
+    expect(dialog.get_by_label("Time limit, seconds")).to_have_value("60")
+    expect(dialog.get_by_label("Accepted gap, %")).to_have_value("7")
+    expect(dialog.get_by_label("More options")).to_have_value("presolve = on")
+
+
+def test_the_agent_asks_before_it_applies(server: Any, page: Page) -> None:
+    server.session.preview = True
+    in_thread(use_tool, server, "create_components", components=[BREMEN])
+    in_thread(use_tool, server, "open_panel", panel="proposal")
+    bar = page.get_by_role("region", name="Proposed changes")
+    expect(bar.get_by_role("listitem")).to_contain_text("Bremen")
+    version = server.session.proposal.state_id
+    in_thread(use_tool, server, "apply_proposal", version=version)
+    dialog = page.get_by_role("dialog", name="Confirmation")
+    expect(dialog).to_contain_text("1 added: Bus 'Bremen'")
+    assert "Bremen" not in server.session.network.buses.index
+    dialog.get_by_role("button", name="Confirm").click()
+    expect(bar).to_be_hidden()
+    assert "Bremen" in server.session.network.buses.index
 
 
 def test_the_chat_helps_to_sign_in(page: Page) -> None:

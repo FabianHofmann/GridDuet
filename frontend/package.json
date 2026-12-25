@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "check": "tsc --noEmit && node check-boundaries.mjs",
+    "check": "tsc --noEmit && node check-boundaries.mjs && node check-controls.mjs",
     "test": "node --import ./tests/resolve.mjs --test 'tests/*.test.ts'",
     "build": "npm run check && vite build"
   },

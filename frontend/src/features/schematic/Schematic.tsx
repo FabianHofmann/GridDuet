@@ -27,6 +27,8 @@ import {
 } from "../../core/catalogue";
 import { ACCENT, KIND_COLORS, branchColor, css } from "../../core/colors";
 import type { Item, Ref } from "../../core/generated";
+import { busesOf } from "../../core/look";
+import { useRequest } from "../../core/opened";
 import { keep, recall } from "../../core/kept";
 import { useFlows } from "../../core/moment";
 import type { PanelProps } from "../../core/panels";
@@ -50,6 +52,8 @@ interface Network {
 /** Below this zoom, text is too small to read and buses are plain blocks. */
 const FAR = 0.3;
 const MOST_ASSETS = 8;
+/** Between two buses that the agent puts side by side. */
+const GAP = 70;
 /** Where branches meet a bus, from its middle. Parallel branches use one each. */
 const PORTS = [0, -26, 26, -52, 52, -78, 78];
 const shown = (assets: Item[]) => grouped(assets, MOST_ASSETS);
@@ -94,6 +98,7 @@ function BusCard({ data: { bus, assets, kinds } }: NodeProps<BusNode>) {
           </div>
           {shown(assets).map(({ type, items }) => (
             <button
+              data-agent="select"
               key={type + items[0]!.name}
               className="asset nodrag"
               data-selected={selected(items)}
@@ -231,6 +236,11 @@ function Canvas({ of, network, positions, withResults }: CanvasProps) {
   /** Where the user has put buses. */
   const placed = useRef<Positions>(recall("placed buses", of) ?? {});
   const [nodes, setNodes] = useState(() => toNodes(network, positions, placed.current));
+  const place = (name: string, position: { x: number; y: number }) => {
+    placed.current[name] = position;
+    keep("placed buses", of, placed.current);
+    setNodes(toNodes(network, positions, placed.current));
+  };
   const viewport = withResults ? "schematic with results" : "schematic";
 
   useEffect(
@@ -286,6 +296,7 @@ function Canvas({ of, network, positions, withResults }: CanvasProps) {
   const boxed = useRef<Item[]>([]);
   return (
     <ReactFlow
+      data-agent="select look_at place_in_schematic create_components"
       nodes={nodes}
       edges={edges}
       nodeTypes={nodeTypes}
@@ -335,9 +346,10 @@ function Canvas({ of, network, positions, withResults }: CanvasProps) {
       minZoom={0.01}
     >
       <Background />
-      <Controls showInteractive={false} />
+      <Controls data-agent="look_at.zoom" showInteractive={false} />
       <KeepFitted moved={moved} />
       <FollowSelection network={network} />
+      {nodes.length > 0 && <FollowAgent network={network} moved={moved} placed={placed} onPlace={place} />}
     </ReactFlow>
   );
 }
@@ -355,6 +367,44 @@ function KeepFitted({ moved }: { moved: RefObject<boolean> }) {
   useEffect(() => {
     if (!moved.current) void fitView();
   }, [area]);
+  return null;
+}
+
+/** Do what the agent asks for: show components, or move a bus. */
+function FollowAgent(props: {
+  network: Network;
+  moved: RefObject<boolean>;
+  placed: RefObject<Positions>;
+  onPlace: (name: string, position: { x: number; y: number }) => void;
+}) {
+  const { network, moved, placed, onPlace } = props;
+  const { fitView, getNode, getZoom, zoomTo } = useReactFlow<BusNode>();
+  useRequest(
+    "look_at",
+    async ({ components, zoom }) => {
+      const items = [...network.buses, ...network.branches.map(({ item }) => item)];
+      const names = busesOf([...items, ...[...network.assets.values()].flat()], components ?? []);
+      moved.current = Boolean(components?.length || zoom);
+      if (names.length > 0) await fitView({ nodes: names.map((id) => ({ id })), maxZoom: 1.5 });
+      else if (!moved.current) await fitView();
+      if (zoom) await zoomTo(getZoom() * zoom);
+    },
+    { accepts: ({ drawing }) => !drawing || drawing === "schematic" },
+  );
+  useRequest("place_in_schematic", ({ bus, side, beside }) => {
+    const [node, other] = [getNode(bus), getNode(beside)];
+    if (!node || !other) return;
+    // One that was moved a moment ago is not drawn there yet.
+    const { x, y } = placed.current[beside] ?? other.position;
+    const [mine, its] = [node, other].map(({ height }) => height ?? 0) as [number, number];
+    const places = {
+      "left of": { x: x - WIDTH - GAP, y },
+      "right of": { x: x + WIDTH + GAP, y },
+      above: { x, y: y - mine - GAP },
+      below: { x, y: y + its + GAP },
+    };
+    onPlace(bus, places[side]);
+  });
   return null;
 }
 

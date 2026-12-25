@@ -34,19 +34,20 @@ export function FileButtons() {
 
   return (
     <>
-      <button className="quiet" onClick={() => show("new")}>
+      <button data-agent="step" className="quiet" onClick={() => show("new")}>
         <FilePlus2 /> New
       </button>
-      <button className="quiet" onClick={() => show("open")}>
+      <button data-agent="step" className="quiet" onClick={() => show("open")}>
         <FolderOpen /> Open
       </button>
       <button
+        data-agent="save_network"
         className="quiet"
         onClick={() => (network.path ? run("save_network") : show("save"))}
       >
         <Save /> Save
       </button>
-      <button className="quiet" onClick={() => show("save")}>
+      <button data-agent="step" className="quiet" onClick={() => show("save")}>
         <SaveAll /> Save as
       </button>
 
@@ -59,13 +60,13 @@ export function FileButtons() {
             <ul className="files">
               {files.map((path) => (
                 <li key={path}>
-                  <button onClick={() => run("load_network", { path })}>{path}</button>
+                  <button data-agent="load_network" onClick={() => run("load_network", { path })}>{path}</button>
                 </li>
               ))}
             </ul>
           </>
         ) : (
-          <form onSubmit={submit} key={mode}>
+          <form data-agent="save_network.path new_network.hours" onSubmit={submit} key={mode}>
             {mode === "save" ? (
               <>
                 <h2>Save as</h2>
@@ -81,7 +82,7 @@ export function FileButtons() {
                   Hours
                   <input name="hours" type="number" min={1} max={8784} defaultValue={24} />
                 </label>
-                <button type="button" onClick={() => run("new_network", { template: "example" })}>
+                <button data-agent="new_network.template" type="button" onClick={() => run("new_network", { template: "example" })}>
                   Open the example instead
                 </button>
               </>
@@ -89,7 +90,7 @@ export function FileButtons() {
             <button className="primary">{mode === "save" ? "Save" : "Create"}</button>
           </form>
         )}
-        <button onClick={() => dialog.current?.close()}>Cancel</button>
+        <button data-agent="step" onClick={() => dialog.current?.close()}>Cancel</button>
       </dialog>
     </>
   );

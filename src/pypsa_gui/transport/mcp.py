@@ -20,7 +20,9 @@ of your changes in a GUI. Call get_state first: it shows the network, what is
 selected, and what the human did. With `preview` there, your changes are made on a copy
 until the human applies them: when they are complete, call propose_changes and end your
 turn. Without it, deleting waits until the human confirms it in the GUI, and overwriting
-a file always does. Units: MW, MWh, kV, Ohm; currency per MWh.
+a file always does. You can do everything that the human can do in the GUI: select,
+look_at, open_panel, show_dispatch, show_statistics and show_table control what they
+see. Units: MW, MWh, kV, Ohm; currency per MWh.
 """
 
 
@@ -66,6 +68,5 @@ class ActionTool(Tool):
 def build_mcp(session: Session) -> FastMCP:
     mcp: FastMCP = FastMCP("PyPSA GUI", instructions=INSTRUCTIONS)
     for action in registry.ACTIONS.values():
-        if not action.human_only:
-            mcp.add_tool(ActionTool.build(session, action))
+        mcp.add_tool(ActionTool.build(session, action))
     return mcp

@@ -8,8 +8,13 @@ export interface SeriesRef {
 }
 
 /** The time series that is open in the editor. */
-export const useSeries = create<{ open: SeriesRef | null }>(() => ({ open: null }));
-export const openSeries = (open: SeriesRef | null) => useSeries.setState({ open });
+export const useSeries = create<{ open: SeriesRef | null; isEdited: boolean }>(() => ({
+  open: null,
+  /** It has text that is not saved. */
+  isEdited: false,
+}));
+export const openSeries = (open: SeriesRef | null) => 
+  useSeries.setState({ open, isEdited: false });
 
 /**
  * Numbers between spaces, line breaks, commas or semicolons, such as a pasted column. In
@@ -35,10 +40,12 @@ export function chooseCsv(): Promise<string | null> {
     const input = document.createElement("input");
     input.type = "file";
     input.accept = ".csv,.txt,.tsv,text/csv";
+    // data-agent: caller
     input.addEventListener("change", () => {
       const file = input.files?.[0];
       resolve(file ? file.text() : null);
     });
+    // data-agent: caller
     input.addEventListener("cancel", () => resolve(null));
     input.click();
   });

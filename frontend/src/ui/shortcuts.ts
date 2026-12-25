@@ -20,6 +20,7 @@ export function useShortcut(handle: (event: KeyboardEvent) => void) {
         !((ctrlKey || metaKey) && isUnchangedCell(target));
       if (!isTyping && !document.querySelector("dialog[open]")) handle(event);
     };
+    // data-agent: caller
     window.addEventListener("keydown", listen);
     return () => window.removeEventListener("keydown", listen);
   });

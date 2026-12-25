@@ -24,6 +24,7 @@ export function Filter({ choices, setup }: { choices: AnalysisChoices; setup: Re
   return (
     <>
       <button
+        data-agent="step"
         popoverTarget="analysis-filter"
         className={setup.filters > 0 ? "active" : ""}
         onClick={(e) => {
@@ -43,6 +44,7 @@ export function Filter({ choices, setup }: { choices: AnalysisChoices; setup: Re
               {values.map((value) => (
                 <label key={value.key}>
                   <input
+                    data-agent="show_statistics.where"
                     type="checkbox"
                     checked={where[key]?.includes(value.key) ?? false}
                     onChange={() => toggle(key, value.key)}
@@ -57,6 +59,7 @@ export function Filter({ choices, setup }: { choices: AnalysisChoices; setup: Re
           ))}
         </div>
         <button
+          data-agent="show_statistics.where"
           disabled={setup.filters === 0}
           onClick={() => change({ where: {}, part: null })}
         >

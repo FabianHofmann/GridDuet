@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { useArea } from "../core/area";
 import { INSPECTOR } from "../core/draft";
-import { openPanel, useOpenRequest } from "../core/opened";
+import { leaveField, openPanel, useOpened, useOpenRequest } from "../core/opened";
 import type { Group, Panel } from "../core/panels";
-import { useStore } from "../core/store";
+import { useResultsReady, useStore } from "../core/store";
+import { useTold } from "../core/view";
 import { panelsIn } from "./features";
 import { Show, Slot } from "./Slot";
 
@@ -18,6 +19,8 @@ useArea.setState({ drawing: DRAWINGS[0]?.id ?? null });
 
 function show(panel: Panel) {
   const group = panel.group!;
+  const { group: before, open } = useArea.getState();
+  if (before !== group || open[group] !== panel.id) leaveField();
   useArea.setState(({ open, drawing }) => ({
     group,
     open: { ...open, [group]: panel.id },
@@ -42,12 +45,30 @@ export function MainArea() {
     () => drawing && show(drawing),
   );
 
+  const isDrawn = open?.hasDrawing && !isMissing;
+  useTold("panel", open?.id);
+  useTold("drawing", isDrawn ? drawing?.id : null);
+  // If no view here takes a request, open one that does. It gets the request then.
+  const requests = useOpened((s) => s.requests);
+  const isReady = useResultsReady();
+  useEffect(() => {
+    const { look_at, place_in_schematic, play_results } = useOpened.getState().requests;
+    if (isReady && play_results?.length) return show(find("dispatch")!);
+    const next = look_at?.[0];
+    if (!next && !place_in_schematic?.length) return;
+    const wanted = (next ? find(next.drawing) : find("schematic")) ?? drawing;
+    if (!wanted) return;
+    if (isDrawn) useArea.setState({ drawing: wanted.id });
+    else show(wanted);
+  }, [requests, isReady]);
+
   return (
     <main>
       <div className="tabs">
         <div className="groups" role="tablist" aria-label="Network or results">
           {(Object.keys(GROUPS) as Group[]).map((key) => (
             <button
+              data-agent="open_panel.panel"
               key={key}
               role="tab"
               aria-selected={key === group}
@@ -61,6 +82,7 @@ export function MainArea() {
         <div className="group" role="tablist" aria-label={GROUPS[group]}>
           {panelsOf(group).map((panel) => (
             <button
+              data-agent="open_panel.panel"
               key={panel.id}
               role="tab"
               aria-selected={panel === open}
@@ -85,6 +107,7 @@ export function MainArea() {
               <div className="switch" role="group" aria-label="Draw the network as">
                 {DRAWINGS.map(({ id, title }) => (
                   <button
+                    data-agent="show_dispatch.drawing"
                     key={id}
                     aria-pressed={id === drawing.id}
                     onClick={() => useArea.setState({ drawing: id })}

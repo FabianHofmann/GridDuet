@@ -10,7 +10,8 @@ HUB = {"type": "Bus", "name": "Hub", "values": {"x": 9.0, "y": 51.0}}
 
 
 def test_the_tool_set_stays_small() -> None:
-    assert len([a for a in ACTIONS.values() if not a.human_only]) <= 30
+    # A new control needs an equivalent for the agent, but often an argument is enough.
+    assert len(ACTIONS) <= 50
     assert all(a.description for a in ACTIONS.values())
 
 

@@ -127,8 +127,6 @@ def test_nothing_else_happens_while_changes_wait(
     }.items():
         with pytest.raises(ActionError, match="propose_changes"):
             agent(action, **arguments)
-    with pytest.raises(ActionError, match="Unknown action"):
-        agent("apply_proposal", version=1)
     call("save_network", path="x.nc")
     assert (
         "Bremen"
@@ -136,6 +134,51 @@ def test_nothing_else_happens_while_changes_wait(
     )
     call("new_network")
     assert session.proposal is None
+
+
+def test_the_human_confirms_what_the_agent_applies(
+    agent: Any, call: Any, session: Session
+) -> None:
+    agent("create_components", components=[BREMEN])
+    with pytest.raises(ActionError, match="has changed"):
+        agent("apply_proposal", version=0)
+    version = agent("get_state")["proposal"]["version"]
+    waiting = agent("apply_proposal", version=version)
+    assert "Bremen" not in call.names("Bus")
+    call.confirm(waiting, approve=False)
+    assert session.proposal is not None
+    waiting = agent("apply_proposal", version=version)
+    agent("delete_components", components=[{"type": "Load", "name": "Berlin load"}])
+    assert not session.pending
+    with pytest.raises(ActionError, match="does not exist"):
+        call.confirm(waiting)
+    assert "Bremen" not in call.names("Bus")
+    version = agent("get_state")["proposal"]["version"]
+    agent("propose_changes", title="Only a bus")
+    waiting = agent("apply_proposal", version=version)
+    assert "1 removed: Load 'Berlin load'" in waiting["reason"]
+    call.confirm(waiting)
+    assert "Bremen" in call.names("Bus")
+
+
+def test_only_the_human_ends_the_preview(
+    agent: Any, call: Any, session: Session
+) -> None:
+    waiting = agent("set_preview", on=False)
+    assert session.preview
+    call.confirm(waiting)
+    assert not session.preview
+    agent("set_preview", on=True)
+    assert session.preview
+
+
+def test_the_agent_discards_its_changes(agent: Any, session: Session) -> None:
+    agent("create_components", components=[BREMEN])
+    assert agent("get_proposal")["total"] == 1
+    agent("discard_proposal")
+    assert session.proposal is None
+    with pytest.raises(ActionError, match="You have discarded"):
+        agent("propose_changes", title="Late")
 
 
 def test_a_failed_change_leaves_no_proposal(agent: Any, session: Session) -> None:

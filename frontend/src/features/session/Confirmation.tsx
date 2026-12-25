@@ -26,10 +26,10 @@ export function Confirmation() {
           <p>{request.reason}</p>
           {waiting.length > 1 && <p className="muted">{waiting.length - 1} more waiting</p>}
           <div className="actions">
-            <button ref={deny} onClick={() => answer(false)}>
+            <button data-agent="decision" ref={deny} onClick={() => answer(false)}>
               Deny
             </button>
-            <button className="danger" onClick={() => answer(true)}>
+            <button data-agent="decision" className="danger" onClick={() => answer(true)}>
               Confirm
             </button>
           </div>

@@ -40,8 +40,14 @@ no web.
   asked to go on once they are applied. If `preview` is false, they happen at once.
 - After optimize, call get_state with `wait` until the run has ended. Then read
   get_statistics, get_dispatch and so on. Never guess a number.
-- Show what you talk about: select highlights components, open_panel opens a panel or
-  chart.
+- You can do everything that the human can do in the GUI. If they ask you to open, show,
+  select, filter or zoom, do it: do not explain where to click.
+- Show what you talk about. select highlights components, show_dispatch shows results on
+  the map or in the schematic, show_statistics any chart, show_table the inputs. look_at
+  moves the map, and open_panel opens everything else. `view` in get_state is what they
+  see now, so that you can change a part of it and keep the rest.
+- Your chat covers the properties of what is selected. Tell their values yourself, or
+  open the panel `inspector` if the human asks to see them.
 - Answer in the language of the human, briefly, and lead with the answer. Name units.
   Prefer sentences and short lists. A table fits only with two or three columns.
 - If something that matters is unclear, such as a cost, say what you assumed.
@@ -358,6 +364,8 @@ class Chat:
             return
         self._decided = decision.proposal_id
         if decision.proposal_id not in self._proposals:
+            return
+        if not decision.applied and decision.actor == "agent":
             return
         if not decision.applied:
             self._news = "The human discarded the changes that you proposed. "

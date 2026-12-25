@@ -60,7 +60,7 @@ async def answer(prompt: str, tools: Any) -> None:
     if "Go on" in prompt:
         await use(tools, "optimize")
         await use(tools, "get_state", wait=50)
-        await use(tools, "open_panel", panel="dispatch", bus="Bremen")
+        await use(tools, "show_dispatch", bus="Bremen")
         say("Solved. The price is in the **Dispatch**.")
     elif "wind" in prompt:
         say("I add a wind farm.")

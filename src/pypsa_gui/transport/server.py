@@ -1,6 +1,8 @@
 """Serve the GUI, the actions and the MCP endpoint from one local process."""
 
 import asyncio
+import contextlib
+import json
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -95,6 +97,14 @@ def build_app(
     return app
 
 
+def read_view(session: Session, text: str) -> None:
+    """The page says what it shows, for the agent."""
+    with contextlib.suppress(ValueError):
+        message = json.loads(text)
+        if isinstance(message, dict) and isinstance(message.get("view"), dict):
+            session.view = message["view"]
+
+
 async def send_events(websocket: WebSocket, session: Session) -> None:
     loop = asyncio.get_running_loop()
     changed = asyncio.Event()
@@ -114,7 +124,7 @@ async def send_events(websocket: WebSocket, session: Session) -> None:
 
     async def until_closed() -> None:
         while True:
-            await websocket.receive_text()
+            read_view(session, await websocket.receive_text())
 
     session.listeners.append(notify)
     try:
@@ -125,3 +135,4 @@ async def send_events(websocket: WebSocket, session: Session) -> None:
         pass
     finally:
         session.listeners.remove(notify)
+        session.view = {}

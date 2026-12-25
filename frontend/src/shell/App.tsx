@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { hasToken } from "../core/api";
-import { useOpenedByAgent } from "../core/opened";
+import { useFollowAgent } from "../core/opened";
 import { connect, useStore } from "../core/store";
 import { BottomPanel } from "./BottomPanel";
 import { RightArea } from "./RightArea";
@@ -12,7 +12,7 @@ export function App() {
   const { connected, session, error } = useStore();
   useEffect(() => (hasToken ? connect() : undefined), []);
 
-  useOpenedByAgent();
+  useFollowAgent();
 
   const unsaved = session?.network.unsaved_changes;
   const title = session?.network.name || "Unnamed network";
@@ -36,7 +36,7 @@ export function App() {
       {error && (
         <div className="banner" role="alert">
           {error}
-          <button onClick={() => useStore.setState({ error: null })}>Close</button>
+          <button data-agent="page" onClick={() => useStore.setState({ error: null })}>Close</button>
         </div>
       )}
       <Slot name="left" />

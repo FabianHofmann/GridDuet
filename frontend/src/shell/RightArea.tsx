@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useOpenRequest } from "../core/opened";
+import { useTold } from "../core/view";
 import { panelsIn } from "./features";
 import { Show, Slot } from "./Slot";
 
@@ -15,11 +16,13 @@ export function RightArea() {
   };
   useOpenRequest((id) => PANELS.some((panel) => panel.id === id), show);
 
+  useTold("beside", open);
+
   return (
     <section className="right">
       <div className="tabs" role="tablist" aria-label="Beside the network">
         {PANELS.map(({ id, title }) => (
-          <button key={id} role="tab" aria-selected={id === open} onClick={() => show(id)}>
+          <button data-agent="open_panel.panel" key={id} role="tab" aria-selected={id === open} onClick={() => show(id)}>
             {title}
           </button>
         ))}

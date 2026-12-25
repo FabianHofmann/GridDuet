@@ -47,6 +47,7 @@ export function BarChart({ data, isSplit, plain, focus, onPick, onTip }: Props) 
       </div>
       {rows.map(({ group, pieces }) => (
         <button
+          data-agent="find_result_components select"
           key={group.key}
           className="bars-row"
           title={`Select what is behind ${group.label}`}
@@ -63,6 +64,7 @@ export function BarChart({ data, isSplit, plain, focus, onPick, onTip }: Props) 
             ))}
             {pieces.map(({ part, value, from, size, color }) => (
               <i
+                data-agent="find_result_components select"
                 key={part.key}
                 className="piece"
                 data-dimmed={isSplit && focus !== null && focus !== part.key}

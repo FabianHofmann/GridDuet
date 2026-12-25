@@ -27,6 +27,7 @@ export function Explorer() {
       <div className="search">
         <Search />
         <input
+          data-agent="get_components select"
           type="search"
           placeholder="Find a component"
           aria-label="Find a component"
@@ -82,6 +83,7 @@ function TypeList(props: {
 
   return (
     <details
+      data-agent="page"
       open={searching ? items.length > 0 : isOpen}
       onToggle={(e) => {
         if (!searching) setOpen(e.currentTarget.open);
@@ -91,6 +93,7 @@ function TypeList(props: {
         <TypeDot type={type} /> {type} <small>{count}</small>
         {!CATALOGUE[type].outdated && (
           <button
+            data-agent="create_components"
             className="quiet icon"
             title={`Add ${type}`}
             aria-label={`Add ${type}`}
@@ -106,6 +109,7 @@ function TypeList(props: {
       </summary>
       {shown.map((item) => (
         <button
+          data-agent="select"
           key={item.name}
           ref={item.name === only ? current : undefined}
           className="item"
@@ -116,7 +120,7 @@ function TypeList(props: {
         </button>
       ))}
       {shown.length < items.length && (
-        <button className="item more" onClick={() => setLimit(limit + 4 * PAGE)}>
+        <button data-agent="page" className="item more" onClick={() => setLimit(limit + 4 * PAGE)}>
           Show more of {items.length}
         </button>
       )}

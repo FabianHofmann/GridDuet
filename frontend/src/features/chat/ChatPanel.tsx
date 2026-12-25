@@ -79,7 +79,7 @@ export default function ChatPanel({ visible }: { visible: boolean }) {
           <div className="welcome">
             <p>Ask about the network, or say what to change.</p>
             {ideas(session.results !== null, selected).map((idea) => (
-              <button key={idea} onClick={() => send(idea)}>
+              <button data-agent="conversation" key={idea} onClick={() => send(idea)}>
                 {idea}
               </button>
             ))}
@@ -99,6 +99,7 @@ export default function ChatPanel({ visible }: { visible: boolean }) {
         )}
       </div>
       <form
+        data-agent="conversation"
         className="write"
         onSubmit={(event) => {
           event.preventDefault();
@@ -106,6 +107,7 @@ export default function ChatPanel({ visible }: { visible: boolean }) {
         }}
       >
         <textarea
+          data-agent="conversation"
           ref={field}
           rows={1}
           aria-label="Message to the agent"
@@ -115,7 +117,7 @@ export default function ChatPanel({ visible }: { visible: boolean }) {
           onKeyDown={onKeyDown}
         />
         {working ? (
-          <button type="button" className="icon" aria-label="Stop" title="Stop" onClick={() => tell({ stop: true })}>
+          <button data-agent="conversation" type="button" className="icon" aria-label="Stop" title="Stop" onClick={() => tell({ stop: true })}>
             <Square />
           </button>
         ) : (
@@ -132,6 +134,7 @@ export default function ChatPanel({ visible }: { visible: boolean }) {
       <div className="chat-options">
         <label title="Changes of the agent wait until you apply them. Without this, they happen at once, and you can undo them.">
           <input
+            data-agent="set_preview.on"
             type="checkbox"
             checked={session.preview}
             onChange={(event) => act("set_preview", { on: event.target.checked })}
@@ -139,6 +142,7 @@ export default function ChatPanel({ visible }: { visible: boolean }) {
           Preview changes first
         </label>
         <button
+          data-agent="conversation"
           className="quiet icon"
           aria-label="New conversation"
           title="New conversation"
@@ -161,7 +165,7 @@ const Message = memo(function Message({ entry }: { entry: Entry }) {
           disallowedElements={["img"]}
           components={{
             a: ({ href, children }) => (
-              <a href={href} target="_blank" rel="noreferrer">
+              <a data-agent="conversation" href={href} target="_blank" rel="noreferrer">
                 {children}
               </a>
             ),
@@ -177,7 +181,7 @@ const Message = memo(function Message({ entry }: { entry: Entry }) {
       {entry.needs_sign_in && (
         <>
           <p>Open the terminal. Claude Code starts there and asks you to sign in.</p>
-          <button onClick={() => openPanel("terminal")}>Open the terminal</button>
+          <button data-agent="open_panel.panel" onClick={() => openPanel("terminal")}>Open the terminal</button>
         </>
       )}
     </div>

@@ -61,14 +61,15 @@ export function BulkBar(props: Props) {
   };
 
   return (
-    <form className="table-bar" onSubmit={apply} onChange={() => onNote("")}>
+    <form data-agent="change_many" className="table-bar" onSubmit={apply} onChange={() => onNote("")}>
       <span className="muted">For {scope}:</span>
-      <select aria-label="Attribute" value={name} onChange={(e) => setName(e.target.value)}>
+      <select data-agent="change_many.attribute" aria-label="Attribute" value={name} onChange={(e) => setName(e.target.value)}>
         {columns.map((a) => (
           <option key={a.name}>{a.name}</option>
         ))}
       </select>
       <select
+        data-agent="change_many.change"
         aria-label="Change"
         value={kind}
         disabled={attribute.kind !== "number"}
@@ -79,6 +80,7 @@ export function BulkBar(props: Props) {
         <option value="add">add</option>
       </select>
       <input
+        data-agent="change_many.value"
         aria-label="Value"
         required={attribute.kind !== "text"}
         value={text}
@@ -90,6 +92,7 @@ export function BulkBar(props: Props) {
       </span>
       {attribute.time_series && (
         <button
+          data-agent="import_time_series"
           type="button"
           title={`Set ${name} over time: one column for each ${type}, with its name in the first row`}
           onClick={importCsv}

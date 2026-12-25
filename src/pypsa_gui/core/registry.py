@@ -1,4 +1,8 @@
-"""Define an action once; run it the same way for every caller."""
+"""Define an action once; run it the same way for every caller.
+
+There is no way to keep an action from the agent, because it must be able to do whatever
+the human can do in the GUI. What the human has to decide gets a `confirm`.
+"""
 
 import inspect
 import uuid
@@ -36,7 +40,6 @@ class Action:
     edits_network: bool
     confirm: Confirm | None
     works_on_draft: bool
-    human_only: bool
     wait: Callable[..., None] | None
     on_draft: Callable[..., Any] | None
 
@@ -53,7 +56,6 @@ def action(
     edits_network: bool = False,
     confirm: Confirm | None = None,
     works_on_draft: bool = True,
-    human_only: bool = False,
     wait: Callable[..., None] | None = None,
     on_draft: Callable[..., Any] | None = None,
 ) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
@@ -63,7 +65,7 @@ def action(
     types of the frontend.
     Without a `summary` for the log, the action only reads.
     Without `works_on_draft`, the agent cannot use it while its changes are a proposal.
-    With `human_only`, the agent does not get it at all.
+    With `confirm`, it waits for the human whenever that returns a reason.
     `on_draft` runs instead while changes of the agent wait, and only on those.
     `wait` runs first, and does not keep others from using the session meanwhile.
     """
@@ -89,7 +91,6 @@ def action(
             edits_network=edits_network,
             confirm=confirm,
             works_on_draft=works_on_draft,
-            human_only=human_only,
             wait=wait,
             on_draft=on_draft,
         )
@@ -112,7 +113,7 @@ def validate(act: Action, arguments: Json) -> Json:
 
 def call(session: Session, name: str, arguments: Json, actor: Actor) -> Any:
     act = ACTIONS.get(name)
-    if act is None or (act.human_only and actor == "agent"):
+    if act is None:
         raise ActionError(f"Unknown action '{name}'.")
     kwargs = validate(act, arguments)
     if act.wait:
@@ -224,6 +225,7 @@ def propose(session: Session, act: Action, kwargs: Json) -> Any:
         session.selection = selection
     proposal.steps.append(ProposedStep(act.name, kwargs, summary, before))
     proposal.follow(session.network)
+    session.forget_apply()
     session.record(act.name, "proposed", summary)
     return result
 
@@ -257,6 +259,7 @@ def follow_network(session: Session) -> None:
     session.selection = selection
     new.follow(session.network)
     session.proposal = new
+    session.forget_apply()
 
 
 def resolve(session: Session, confirmation_id: str, approve: bool) -> Any:

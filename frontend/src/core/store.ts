@@ -11,6 +11,7 @@ import type {
   SessionState,
   SnapshotState,
 } from "./generated";
+import { tellThrough } from "./view";
 
 export const EVERYTHING = 1_000_000;
 
@@ -99,6 +100,10 @@ async function loadPreview(version: number | null) {
   if ((get().session?.proposal?.version ?? null) === version) set({ preview });
 }
 
+/** False while the page still reads the results of a new run. */
+export const useResultsReady = () =>
+  useStore((s) => s.results !== null && s.resultsId === s.session?.results?.id);
+
 const resultsKey = (s: SessionState | null) =>
   s?.results ? `${s.state_id}/${JSON.stringify(s.results)}` : "";
 
@@ -149,7 +154,10 @@ export function connect(): () => void {
   let socket: WebSocket;
   const open = () => {
     socket = openSocket("/ws/events");
-    socket.onopen = () => set({ connected: true, session: null, preview: null });
+    socket.onopen = () => {
+      set({ connected: true, session: null, preview: null });
+      tellThrough(socket);
+    };
     socket.onmessage = (event) => void receive(JSON.parse(event.data));
     socket.onclose = () => {
       if (stopped) return;

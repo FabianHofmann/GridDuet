@@ -1,8 +1,10 @@
 import { Pause, Play } from "lucide-react";
 import { useEffect, useState } from "react";
-import { showMoment } from "../../core/moment";
+import { momentShown, setPlaying, showMoment, usePlaying } from "../../core/moment";
 import { useResultSnapshots } from "../../core/parts";
-import { useStore } from "../../core/store";
+import { useRequest } from "../../core/opened";
+import { useResultsReady, useStore } from "../../core/store";
+import { useTold } from "../../core/view";
 import { shortTime } from "../../ui/scale";
 import "./results.css";
 
@@ -14,13 +16,23 @@ export function TimeBar() {
   const results = useStore((s) => s.results);
   const count = useResultSnapshots().count;
   const moment = useStore((s) => s.moment);
-  const [playing, setPlaying] = useState(false);
+  const { playing } = usePlaying();
   /** Where the slider is, while the server still reads that snapshot. */
   const [wanted, setWanted] = useState<number | null>(null);
   const index = wanted ?? moment?.index ?? 0;
 
   useEffect(() => setWanted(null), [moment, results]);
   useEffect(() => setPlaying(false), [results]);
+  useEffect(() => () => setPlaying(false), []);
+  useRequest(
+    "play_results",
+    async ({ playing }) => {
+      await momentShown();
+      setPlaying(playing);
+    },
+    { ready: useResultsReady() },
+  );
+  useTold("time", { snapshot: moment?.index ?? null, playing });
   useEffect(() => {
     if (!playing) return;
     let current = true;
@@ -42,6 +54,7 @@ export function TimeBar() {
   return (
     <div className="time-bar">
       <button
+        data-agent="play_results.playing"
         className="quiet icon"
         aria-label={playing ? "Pause" : "Play"}
         title={playing ? "Pause" : "Play"}
@@ -50,6 +63,7 @@ export function TimeBar() {
         {playing ? <Pause /> : <Play />}
       </button>
       <input
+        data-agent="show_dispatch.snapshot"
         type="range"
         aria-label="Snapshot"
         aria-valuetext={moment ? shortTime(moment.snapshot) : "Whole period"}
@@ -66,6 +80,7 @@ export function TimeBar() {
       <span className="time">{moment ? shortTime(moment.snapshot) : "Whole period"}</span>
       {moment && (
         <button
+          data-agent="show_dispatch.snapshot"
           onClick={() => {
             setPlaying(false);
             void showMoment(null);
