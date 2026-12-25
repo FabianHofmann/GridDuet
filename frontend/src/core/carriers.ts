@@ -1,5 +1,5 @@
 import { connections, isAttached, isBranch, refKey } from "./catalogue";
-import type { Item } from "./generated";
+import type { Item, Ref } from "./generated";
 import { busesOf } from "./look";
 import type { Kinds } from "./preview";
 
@@ -37,4 +37,22 @@ export function withCarriers(items: Item[], carriers: string[] | null, kinds: Ki
     if (!isBranch(item.type)) return true;
     return connections(item).some(({ from, to }) => buses.has(from) && buses.has(to));
   });
+}
+
+/** These carriers, and those that a component needs to be drawn if it is not yet. */
+export function withThose(items: Item[], refs: Ref[], carriers: string[]): string[] {
+  const missing = new Set(refs.map(refKey));
+  for (const item of withCarriers(items, carriers, new Map())) missing.delete(refKey(item));
+  if (missing.size === 0) return carriers;
+  const buses = new Set<string>();
+  for (const item of items) {
+    if (!missing.has(refKey(item))) continue;
+    if (item.type === "Bus") buses.add(item.name);
+    else if (isAttached(item.type)) buses.add(String(item.values.bus));
+    // Two of its buses are enough. Another one may bring a whole sector with it.
+    else if (isBranch(item.type))
+      for (const { from, to } of connections(item).slice(0, 1)) buses.add(from).add(to);
+  }
+  const theirs = items.filter((i) => i.type === "Bus" && buses.has(i.name)).map(carrierOf);
+  return [...new Set([...carriers, ...theirs])];
 }

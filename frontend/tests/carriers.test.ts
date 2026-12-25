@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { countCarriers, resolve, withCarriers } from "../src/core/carriers.ts";
+import { countCarriers, resolve, withCarriers, withThose } from "../src/core/carriers.ts";
 import type { Item } from "../src/core/generated.ts";
 import type { Kind } from "../src/core/preview.ts";
 
@@ -45,4 +45,14 @@ test("carriers that are gone do not leave an empty drawing", () => {
   assert.equal(resolve(["steam"], ["AC", "H2"]), null);
   assert.equal(resolve(["H2", "AC"], ["AC", "H2"]), null);
   assert.deepEqual(resolve(["H2", "steam"], ["AC", "H2"]), ["H2"]);
+});
+
+test("a hidden component brings only the carriers that it needs", () => {
+  const add = (carriers: string[], type: Item["type"], name: string) =>
+    withThose(items, [{ type, name }], carriers);
+  assert.deepEqual(add(["co2"], "Load", "trucks"), ["co2", "H2"]);
+  assert.deepEqual(add(["co2"], "Link", "electrolyser"), ["co2", "AC", "H2"]);
+  // It is drawn between two of its three buses, so the third one can stay hidden.
+  assert.deepEqual(add(["AC", "H2"], "Link", "gas plant"), ["AC", "H2"]);
+  assert.deepEqual(add(["AC"], "Link", "gas plant"), ["AC", "H2"]);
 });

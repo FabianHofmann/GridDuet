@@ -1304,6 +1304,37 @@ def test_energy_carriers_to_draw(server: Any, page: Page) -> None:
     expect(bars).to_have_count(everything)
 
 
+def test_what_is_new_is_drawn(server: Any, page: Page) -> None:
+    show = partial(in_thread, use_tool, server)
+    bars = schematic(page).locator(".busbar")
+    opener = page.get_by_role("button", name="Energy carriers to draw")
+
+    def bus(name: str, carrier: str) -> dict[str, Any]:
+        values = {"carrier": carrier, "x": 9, "y": 50}
+        return {"type": "Bus", "name": name, "values": values}
+
+    show("look_at", carriers=["hydrogen"])
+    expect(bars).to_have_count(1)
+    server.session.preview = True
+    # A proposal is drawn, and stays when it is applied.
+    show("create_components", components=[bus("Kiel", "AC")])
+    expect(bars).to_have_count(2)
+    page.get_by_role("button", name="Apply").click()
+    expect(opener).to_contain_text("All energy carriers")
+    expect(bars).to_have_count(8)
+    # All means also what comes later.
+    human = partial(registry.call, server.session, actor="human")
+    human("create_components", {"components": [bus("Boiler", "heat")]})
+    expect(bars).to_have_count(9)
+    # Something new can be shown at once.
+    human("look_at", {"carriers": ["heat"]})
+    expect(bars).to_have_count(1)
+    human("create_components", {"components": [bus("Ulm", "AC")]})
+    human("look_at", {"components": [{"type": "Bus", "name": "Ulm"}]})
+    expect(bars.filter(has_text="Ulm")).to_be_in_viewport()
+    expect(opener).to_contain_text("2 of 3 carriers")
+
+
 def test_the_agent_leaves_what_is_typed(server: Any, page: Page) -> None:
     show = partial(in_thread, use_tool, server)
     show("show_table", type="Generator", sort_by="build_year")

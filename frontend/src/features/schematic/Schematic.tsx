@@ -207,7 +207,7 @@ export default function Schematic({ withResults = false }: PanelProps) {
   /** Each choice of energy carriers has its own layout. */
   const choice = carriers ? JSON.stringify(carriers) : "";
   const itemsOf = useStore((s) => s.itemsOf);
-  const [layout, setLayout] = useState<{ of: number | null; choice: string; positions: Positions }>();
+  const [layout, setLayout] = useState<Layout>();
 
   const network = useMemo<Network>(() => {
     const buses = items.filter((i) => i.type === "Bus");
@@ -236,13 +236,16 @@ export default function Schematic({ withResults = false }: PanelProps) {
   useEffect(() => {
     let current = true;
     void arrange(buses, branches, (bus) => height(assets.get(bus.name))).then(
-      (positions) => current && setLayout({ of: itemsOf, choice, positions }),
+      (positions) => current && setLayout({ of: itemsOf, choice, network, positions }),
     );
     return () => {
       current = false;
     };
   }, [topology]);
 
+  // Until the buses have their new places, the old drawing stays. To draw a large network
+  // takes seconds, so do it once.
+  const isArranged = layout?.choice === choice;
   const isEmpty = !layout || Object.keys(layout.positions).length === 0;
   return (
     <section className="view" aria-label="Schematic">
@@ -251,14 +254,22 @@ export default function Schematic({ withResults = false }: PanelProps) {
         <Canvas
           of={layout?.of ?? null}
           choice={layout?.choice ?? ""}
-          isArranged={layout?.choice === choice}
-          network={network}
+          isArranged={isArranged}
+          network={layout && !isArranged ? layout.network : network}
           positions={layout?.positions ?? {}}
           withResults={withResults}
         />
       </ReactFlowProvider>
     </section>
   );
+}
+
+/** Where the buses are, for one network and one choice of energy carriers. */
+interface Layout {
+  of: number | null;
+  choice: string;
+  network: Network;
+  positions: Positions;
 }
 
 interface CanvasProps {

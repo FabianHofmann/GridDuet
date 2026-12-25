@@ -1,8 +1,8 @@
 import { useMemo } from "react";
 import { create } from "zustand";
-import { carrierOf, countCarriers, resolve, withCarriers } from "./carriers";
+import { countCarriers, resolve, withCarriers, withThose } from "./carriers";
+import { refKey } from "./catalogue";
 import type { Item, Ref } from "./generated";
-import { busesOf } from "./look";
 import { useShown } from "./preview";
 import { useStore } from "./store";
 
@@ -28,18 +28,27 @@ export function useDrawn(withProposed = true) {
 }
 
 /** Draw only these energy carriers, or all of them. */
-export const drawCarriers = (carriers: string[] | null) =>
-  useWanted.setState({
-    network: useStore.getState().session!.network.id,
-    carriers: carriers?.length ? carriers : null,
-  });
+export function drawCarriers(carriers: string[] | null) {
+  const { session, items, preview } = useStore.getState();
+  const known = countCarriers([...items, ...(preview?.items ?? [])]).keys();
+  // Whoever wants all of them also wants those that come later.
+  const isAll = !carriers?.length || [...known].every((carrier) => carriers.includes(carrier));
+  useWanted.setState({ network: session!.network.id, carriers: isAll ? null : carriers });
+}
 
-/** Draw the energy carriers of these components, too. */
+/** Draw the energy carriers of these components, too, if they are not drawn yet. */
 export function reveal(refs: Ref[]) {
   const { session, items } = useStore.getState();
   const { network, carriers } = useWanted.getState();
-  if (!carriers || network !== session!.network.id) return;
-  const buses = new Set(busesOf(items, refs));
-  const theirs = items.filter((i) => i.type === "Bus" && buses.has(i.name)).map(carrierOf);
-  drawCarriers([...new Set([...carriers, ...theirs])]);
+  if (!carriers || refs.length === 0 || network !== session?.network.id) return;
+  const needed = withThose(items, refs, carriers);
+  if (needed !== carriers) drawCarriers(needed);
 }
+
+// Whoever adds something wants to see it, also when a proposal is applied.
+useStore.subscribe(({ items, itemsOf }, before) => {
+  if (items === before.items || itemsOf !== before.itemsOf) return;
+  if (!useWanted.getState().carriers) return;
+  const old = new Set(before.items.map(refKey));
+  reveal(items.filter((item) => !old.has(refKey(item))));
+});

@@ -3,7 +3,7 @@ import { create } from "zustand";
 import { useArea } from "./area";
 import { drawCarriers, reveal } from "./drawn";
 import { INPUT_METRICS, type Actions, type LookAtArgs, type OpenPanelArgs, type PanelName, type PlaceInSchematicArgs, type ViewRequest } from "./generated";
-import { showError, useStore } from "./store";
+import { inputsVersion, showError, useStore } from "./store";
 
 /** The actions of the agent that change only what the views show. */
 type ViewAction = {
@@ -56,16 +56,20 @@ export function useOpenRequest(
 export function useFollowAgent() {
   const requests = useStore((s) => s.session?.view_requests);
   const last = requests?.at(-1)?.id ?? 0;
+  /** What it asks for may be about a component that the page is still loading. */
+  const isLoaded = useStore((s) => s.session !== null && s.itemsVersion === inputsVersion(s.session));
   const known = useRef<number | null>(null);
   useEffect(() => {
     // It stays while the connection is lost, to catch up afterwards.
     if (!requests) return;
     const before = known.current;
-    known.current = last;
     // A smaller number comes from a server that has started again.
-    if (before === null || last < before) return;
+    const isStart = before === null || last < before;
+    if (!isStart && !isLoaded) return;
+    known.current = last;
+    if (isStart) return;
     requests.filter(({ id }) => id > before).forEach(follow);
-  }, [requests !== undefined, last]);
+  }, [requests !== undefined, last, isLoaded]);
 }
 
 /** Leave a field in the main area before it disappears. That saves what is typed in it. */
