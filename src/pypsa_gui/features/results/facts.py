@@ -405,6 +405,10 @@ def add_zeros(n: pypsa.Network) -> None:
     """Give PyPSA the series back that are zero throughout, see `output`."""
     for type_, info in CATALOGUE.items():
         c = components(n, type_)
+        if type_ == "Link" and c.dynamic["p"].empty:
+            # Older files have only `p0`. PyPSA reads it if `p` is empty, but not if it
+            # is full of zeros.
+            c.dynamic["p"] = c.dynamic["p0"]
         ports = [attr for attr in c.dynamic if re.fullmatch(r"p\d*", attr)]
         for attr in {*info.result_series, *ports}:
             c.dynamic[attr] = output(n, type_, attr)
