@@ -4,7 +4,7 @@ from typing import Annotated, Any, Literal, NotRequired, TypedDict
 
 from pydantic import Field
 
-from pypsa_gui.core import grid, parts
+from pypsa_gui.core import grid, groups, parts
 from pypsa_gui.core.catalogue import CATALOGUE, ComponentType
 from pypsa_gui.core.grid import ActionError, Attribute, Item, Json
 from pypsa_gui.core.refs import Ref, label
@@ -251,11 +251,23 @@ def import_time_series(
 
 
 def deletions(s: Session, components: list[Ref]) -> list[tuple[str, str]]:
+    """With what is attached to buses, and with the rest of a composite.
+
+    PyPSA cannot optimize with a part of a composite.
+    """
     for c in components:
         grid.require(s.network, c.type, c.name)
-    direct = [(c.type, c.name) for c in components]
-    buses = [c.name for c in components if c.type == "Bus"]
-    return list(dict.fromkeys([*direct, *grid.attached(s.network, buses)]))
+    found = dict.fromkeys((c.type, c.name) for c in components)
+    composites = [members for _, members in groups.instances(s.network).values()]
+    size = 0
+    while size < len(found):
+        size = len(found)
+        buses = [name for type_, name in found if type_ == "Bus"]
+        found.update(dict.fromkeys(grid.attached(s.network, buses)))
+        for members in composites:
+            if not found.keys().isdisjoint(members):
+                found.update(dict.fromkeys(members))
+    return list(found)
 
 
 def confirm_delete(s: Session, components: list[Ref]) -> str:
@@ -264,7 +276,7 @@ def confirm_delete(s: Session, components: list[Ref]) -> str:
     text = f"Delete {names}."
     if extra:
         attached = ", ".join(f"{t} '{name}'" for t, name in extra)
-        text += f" This also deletes what is attached: {attached}."
+        text += f" This also deletes what belongs to it: {attached}."
     carriers = [c.name for c in components if c.type == "Carrier"]
     users = grid.count_users(s.inputs, carriers) if carriers else 0
     if users:
@@ -280,7 +292,8 @@ def confirm_delete(s: Session, components: list[Ref]) -> str:
 def delete_components(
     s: Session, components: Annotated[list[Ref], Field(min_length=1)]
 ) -> Json:
-    """Delete components. Deleting a bus also deletes what is attached to it.
+    """Delete components. Deleting a bus also deletes what is attached to it, and
+    deleting a part of a composite deletes all of it.
 
     The human must confirm this in the GUI.
     """

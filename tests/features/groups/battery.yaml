@@ -1,0 +1,21 @@
+name: battery
+description: a battery whose charger and discharger share one inverter
+parameters: {bus: null, efficiency: 0.95, max_hours: 8, capital_cost_power: 0, capital_cost_energy: 0}
+components:
+  Bus:
+    dc: {carrier: battery}
+  Link:
+    charger: {bus0: $bus, bus1: "@dc", efficiency: $efficiency, p_nom_extendable: true, capital_cost: $capital_cost_power}
+    discharger: {bus0: "@dc", bus1: $bus, efficiency: $efficiency, p_nom_extendable: true}
+  Store:
+    store: {bus: "@dc", e_nom_extendable: true, e_cyclic: true, capital_cost: $capital_cost_energy}
+math:
+  constraints:
+    battery_inverter:
+      description: the charger and the discharger share one rating
+      dims: [scenario, battery]
+      expression: at(links_p_nom_effective, by=battery[charger]) == at(links_p_nom_effective, by=battery[discharger])
+    battery_duration:
+      description: the store holds at most max_hours of discharge
+      dims: [scenario, battery]
+      expression: at(stores_e_nom_effective, by=battery[store]) <= battery_max_hours * at(links_p_nom_effective, by=battery[discharger])

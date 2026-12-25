@@ -1,0 +1,265 @@
+"""Composites: technologies made of several components, defined once as a type."""
+
+from typing import Annotated, Any, Literal, TypedDict
+
+import pandas as pd
+import yaml
+from pydantic import Field
+
+from pypsa_gui.core import grid, groups
+from pypsa_gui.core.catalogue import CATALOGUE, ComponentType
+from pypsa_gui.core.grid import ActionError, Json, Value
+from pypsa_gui.core.registry import action
+from pypsa_gui.core.session import Session
+
+
+class Parameter(TypedDict):
+    name: str
+    kind: Literal["number", "integer", "boolean", "text", "bus"]
+    default: Value
+    required: bool
+
+
+class CompositeInfo(TypedDict):
+    name: str
+    values: dict[str, Value]
+    members: int
+
+
+class CompositeTypeInfo(TypedDict):
+    name: str
+    description: str
+    definition: str
+    """As YAML."""
+    parameters: list[Parameter]
+    composites: list[CompositeInfo]
+    problem: str | None
+    """Set if a composite is not complete, so that PyPSA cannot optimize it."""
+
+
+def composite_types(n: Any) -> list[CompositeTypeInfo]:
+    found = groups.instances(n)
+    result: list[CompositeTypeInfo] = []
+    for name in n.composites:
+        composite = n.composites[name]
+        definition = composite.definition
+        values, problem = pd.DataFrame(), None
+        try:
+            values = composite.static
+        except (KeyError, ValueError) as error:
+            problem = str(error)
+        result.append(
+            {
+                "name": name,
+                "description": definition["description"],
+                "definition": to_yaml(definition),
+                "parameters": parameters(definition),
+                "composites": [
+                    {
+                        "name": instance,
+                        "values": {
+                            str(k): grid.to_json(v)
+                            for k, v in values.loc[instance].items()
+                        }
+                        if instance in values.index
+                        else {},
+                        "members": len(members),
+                    }
+                    for instance, (kind, members) in found.items()
+                    if kind == name
+                ],
+                "problem": problem,
+            }
+        )
+    return result
+
+
+def to_yaml(definition: Json) -> str:
+    order = ("name", "description", "parameters", "components", "math")
+    given = {key: definition[key] for key in order if definition.get(key)}
+    return yaml.safe_dump(given, sort_keys=False, allow_unicode=True, width=100)
+
+
+def places(definition: Json, parameter: str) -> list[tuple[ComponentType, str, str]]:
+    """Where a parameter goes: the type, the part of the composite and its attribute."""
+    found = [
+        (type_, member, attribute)
+        for type_, members in definition["components"].items()
+        for member, template in members.items()
+        for attribute, value in template.items()
+        if value == f"${parameter}"
+    ]
+    if found:
+        return found
+    # Only the math reads it. PyPSA keeps it with the first part.
+    type_, members = next(iter(definition["components"].items()))
+    return [(type_, next(iter(members)), f"{definition['name']}_{parameter}")]
+
+
+def parameters(definition: Json) -> list[Parameter]:
+    result: list[Parameter] = []
+    for name, default in definition["parameters"].items():
+        type_, _, attribute = places(definition, name)[0]
+        defaults = grid.pypsa.components.types.get(type_).defaults
+        kind: Any = "text"
+        if grid.is_bus(attribute):
+            kind = "bus"
+        elif attribute in defaults.index:
+            kind = grid.value_kind(defaults.at[attribute, "dtype"])
+        elif isinstance(default, bool):
+            kind = "boolean"
+        elif isinstance(default, int | float):
+            kind = "number"
+        result.append(
+            {
+                "name": name,
+                "kind": kind,
+                "default": grid.to_json(default),
+                "required": default is None,
+            }
+        )
+    return result
+
+
+@action(
+    summary=lambda s, definition: f"Define the composite type '{read(definition)[1]}'",
+    edits_network=True,
+)
+def define_composite(
+    s: Session,
+    definition: Annotated[
+        str,
+        Field(
+            description="YAML with `name`, `description`, `parameters` (each with its "
+            "default, or null if it is required), `components` (per type such as Link, "
+            "each part with its attributes, where `$bus` is a parameter and `@dc` "
+            "another part) and optionally `math` with `variables`, `expressions` and "
+            "`constraints`, all named `<name>_…`. get_groups shows existing ones"
+        ),
+    ],
+) -> Json:
+    """Define a type of composite, or replace one: a technology of several components.
+
+    For example a battery of a bus, a charger, a discharger and a store, with a
+    constraint that ties them. Then add composites with edit_composite.
+    """
+    content, name = read(definition)
+    unknown = [t for t in content.get("components") or {} if t not in CATALOGUE]
+    if unknown:
+        raise ActionError(f"There is no component type '{unknown[0]}'.")
+    try:
+        s.network.composites.register(content, overwrite=name in s.network.composites)
+    except (ValueError, TypeError, KeyError, AttributeError) as error:
+        raise ActionError(f"The definition does not work: {error}") from error
+    return {"defined": name}
+
+
+def read(definition: str) -> tuple[Json, str]:
+    # PyPSA would also take the path of a file, which could be outside the workspace.
+    try:
+        content = yaml.safe_load(definition)
+    except yaml.YAMLError as error:
+        raise ActionError(f"This is no valid YAML: {error}") from error
+    if not isinstance(content, dict) or not isinstance(content.get("name"), str):
+        raise ActionError("The definition needs a `name`.")
+    return content, content["name"]
+
+
+@action(
+    summary=lambda s, type, name, **_: (
+        f"{'Edit' if name in groups.instances(s.network) else 'Add'} {type} '{name}'"
+    ),
+    edits_network=True,
+)
+def edit_composite(
+    s: Session,
+    type: Annotated[str, Field(description="A composite type, see get_groups")],
+    name: str,
+    values: Annotated[
+        dict[str, Any],
+        Field(
+            default_factory=dict,
+            description="The parameters. A list with one value per snapshot sets a "
+            "time series",
+        ),
+    ],
+) -> Json:
+    """Add a composite, such as a battery, or change the parameters of one.
+
+    To remove it, use delete_components with one of its parts.
+    """
+    n: Any = s.network
+    if type not in n.composites:
+        raise ActionError(f"There is no composite type '{type}'.")
+    if not name.strip():
+        raise ActionError("A composite needs a name.")
+    definition = n.composites[type].definition
+    known = {p["name"]: p for p in parameters(definition)}
+    if unknown := [key for key in values if key not in known]:
+        raise ActionError(f"A {type} has no '{unknown[0]}', but {list(known)}.")
+    given = {key: checked(n, known[key], value) for key, value in values.items()}
+    existing = groups.instances(n)
+    if name in existing:
+        if existing[name][0] != type:
+            raise ActionError(f"'{name}' is a {existing[name][0]}.")
+        change(n, definition, name, given)
+    else:
+        missing = [k for k, p in known.items() if p["required"] and k not in given]
+        if missing:
+            raise ActionError(f"A {type} needs {', '.join(missing)}.")
+        series: Json = {
+            key: pd.Series(value, index=n.snapshots)
+            if isinstance(value, list)
+            else value
+            for key, value in given.items()
+        }
+        try:
+            n.add(type, name, **series)
+        except (ValueError, TypeError, KeyError) as error:
+            raise ActionError(str(error)) from error
+    members = groups.instances(n)[name][1]
+    for type_, member in members:
+        if type_ != "Bus" and not n.has_scenarios:
+            grid.check_buses(n, type_, [member])
+    return {"composite": name, "parts": [{"type": t, "name": m} for t, m in members]}
+
+
+def checked(n: Any, parameter: Parameter, value: Any) -> Any:
+    name, kind = parameter["name"], parameter["kind"]
+    if kind == "bus":
+        if value not in grid.names(n, "Bus"):
+            raise ActionError(f"'{name}': bus {value!r} does not exist.")
+        return value
+    if isinstance(value, list):
+        if len(value) != len(n.snapshots):
+            raise ActionError(f"'{name}' needs {len(n.snapshots)} values.")
+        return [grid.coerce(name, kind, v) for v in value]
+    return grid.coerce(name, kind, value)
+
+
+def change(n: Any, definition: Json, name: str, values: Json) -> None:
+    static = {
+        (type_, tag): member
+        for type_ in definition["components"]
+        for member, instance, tag in parts_of(n, type_)
+        if instance == name
+    }
+    for parameter, value in values.items():
+        for type_, part, attribute in places(definition, parameter):
+            member = static.get((type_, part))
+            if member is None:
+                raise ActionError(f"The composite '{name}' has no {part}.")
+            if attribute in grid.inputs(n, type_).index:
+                grid.set_values(n, type_, {member: {attribute: value}})
+                continue
+            if isinstance(value, list):
+                raise ActionError(f"'{parameter}' cannot be a time series.")
+            table = grid.components(n, type_).static
+            table.loc[table.index.get_level_values("name") == member, attribute] = value
+
+
+def parts_of(n: Any, type_: ComponentType) -> list[tuple[str, str, str]]:
+    table = groups.first_scenario(n, grid.components(n, type_).static)
+    if "composite_member" not in table:
+        return []
+    return list(zip(table.index, table.composite, table.composite_member, strict=True))

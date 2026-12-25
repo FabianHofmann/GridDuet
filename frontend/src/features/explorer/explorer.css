@@ -1,0 +1,69 @@
+.app > nav { padding: 10px 8px; }
+nav .search { position: relative; margin-bottom: 8px; }
+nav .search svg { position: absolute; left: 9px; top: 8px; width: 14px; height: 14px; color: var(--muted); }
+nav .search input { padding: 4px 8px 4px 29px; background: var(--soft); border-color: transparent; }
+.block { margin-bottom: 10px; padding: 4px; border: 1px solid var(--line); border-radius: 10px; }
+.block > header { display: flex; align-items: center; justify-content: space-between; padding: 0 0 2px 6px; }
+.block h3, .block h4 { margin: 0; font-size: 11px; font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.block h4 { padding: 8px 6px 3px; font-weight: 550; }
+nav button.icon { padding: 4px; color: var(--muted); }
+nav button.icon svg { width: 14px; height: 14px; }
+nav .row { display: flex; align-items: center; border-radius: 6px; }
+nav .row > :first-child { flex: 1; min-width: 0; }
+/* Buttons of a line appear when it is in use, so that names have the room. */
+nav .row > .icon { display: none; }
+nav .row:hover > .icon, nav .row:focus-within > .icon, nav .icon[aria-pressed="true"] { display: inline-flex; }
+@media (hover: none) { nav .row > .icon { display: inline-flex; } }
+nav .toggle, nav .item, .menu-list button {
+  display: flex;
+  justify-content: flex-start;
+  width: 100%;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  text-align: left;
+}
+nav .toggle { gap: 6px; padding: 3px 6px 3px 2px; font-weight: 600; }
+nav .item { gap: 7px; padding: 2px 6px 2px 24px; line-height: 20px; }
+nav .toggle small, nav .item small { margin-left: auto; padding-left: 6px; font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
+nav .toggle small b { color: var(--accent); }
+nav .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+nav .chevron { width: 13px; height: 13px; color: var(--muted); transition: transform 0.12s; }
+nav [aria-expanded="true"] > .chevron { transform: rotate(90deg); }
+nav .mark { width: 12px; height: 12px; margin: 0 -1.5px; color: var(--accent); }
+nav .swatch { flex: none; width: 9px; height: 9px; border-radius: 3px; background: var(--line); }
+nav .item[aria-pressed="true"], nav .item[aria-pressed="true"]:hover { background: var(--accent-soft); color: var(--accent-hover); font-weight: 600; }
+nav .item.more { color: var(--accent); }
+nav .item.quiet-line { color: var(--muted); }
+nav .item.more svg { width: 13px; height: 13px; }
+nav .entries { padding-bottom: 4px; }
+nav p.none { margin: 4px 6px 6px; font-size: 12px; }
+.menu { position: relative; }
+.menu-list {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 10;
+  width: 190px;
+  padding: 5px;
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: 0 8px 30px #3a240f33;
+}
+.menu-list button { gap: 9px; padding: 4px 8px; }
+.menu-list button svg { width: 13px; height: 13px; margin: 0 -2px; color: var(--accent); }
+
+.explorer-dialog h2 { margin: 0; }
+.explorer-dialog p { margin: 0; }
+.explorer-dialog label { display: grid; gap: 3px; }
+.explorer-dialog label:has([type="checkbox"]) { grid-template-columns: auto 1fr; align-items: center; gap: 8px; }
+.explorer-dialog .actions { margin: 0; }
+.explorer-dialog textarea { height: 46vh; resize: vertical; font: 12.5px/1.5 ui-monospace, monospace; white-space: pre; }
+.labels { max-height: 46vh; overflow: auto; }
+.labels table { width: 100%; }
+.labels th { top: 0; }
+.labels td { padding: 3px 6px 3px 0; border: 0 !important; vertical-align: middle; }
+.labels td input { min-width: 84px; }
+.add-line { display: flex; gap: 8px; }
+.add-line input { width: 170px !important; }
+.choices { display: flex; flex-wrap: wrap; gap: 6px; }

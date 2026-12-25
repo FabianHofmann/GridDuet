@@ -56,6 +56,11 @@ class Selected(TypedDict):
     name: str
 
 
+class SelectedGroup(TypedDict):
+    group: str
+    label: str
+
+
 class Snapshots(TypedDict):
     count: int
     first: str
@@ -103,6 +108,8 @@ class SessionState(TypedDict):
     workspace: str
     parts: Parts
     selection: list[Selected]
+    selected_group: SelectedGroup | None
+    """Set if the selection is all of a group, such as a carrier or a country."""
     optimization: Run | None
     results: ResultsInfo | None
     waiting_for_confirmation: list[Pending]
@@ -147,6 +154,8 @@ class Session:
     actor: Actor = "human"
     path: str | None = None
     selection: list[Selected] = field(default_factory=list)
+    chosen_group: tuple[SelectedGroup, list[Selected]] | None = None
+    """The group that was selected last, with what it had then."""
     undo_steps: deque[UndoStep] = field(
         default_factory=lambda: deque(maxlen=UNDO_STEPS)
     )
@@ -230,6 +239,12 @@ class Session:
         if n.has_periods:
             period = self.period if self.period in n.periods else int(n.periods[0])
         return scenario, period
+
+    @property
+    def selected_group(self) -> SelectedGroup | None:
+        if self.chosen_group is None or self.chosen_group[1] != self.selection:
+            return None
+        return self.chosen_group[0]
 
     @property
     def dirty(self) -> bool:
@@ -454,6 +469,7 @@ class Session:
                 "period": period,
             },
             "selection": self.selection,
+            "selected_group": self.selected_group,
             "optimization": self.run,
             "results": None
             if self.solved is None or results is None

@@ -81,7 +81,7 @@ export function select(refs: Ref[], add = false) {
   set({ draft: null });
   if (components.length === 0 && current.length === 0) return;
   // At once, because the next click may build on it before the server answers.
-  set(({ session }) => ({ session: session && { ...session, selection: components } }));
+  set(({ session }) => ({ session: session && { ...session, selection: components, selected_group: null } }));
   void act("select", { components });
 }
 

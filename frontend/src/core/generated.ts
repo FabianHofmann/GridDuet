@@ -323,6 +323,12 @@ export type Area = {
   mean: number | "inf" | "-inf" | null;
 };
 
+export type AssignGroupArgs = {
+  group: string;
+  components: Array<Ref>;
+  label?: string | null;
+};
+
 export type Attribute = {
   name: string;
   kind: "number" | "integer" | "boolean" | "text";
@@ -395,17 +401,25 @@ export type Choice = {
   components: number;
 };
 
-export type Column = {
-  key: string;
-  label: string;
-  unit: string;
-  kind: "text" | "amount" | "price" | "share";
-};
-
 export type Component = {
   type: ComponentType;
   name: string;
   values?: Record<string, unknown>;
+};
+
+export type CompositeInfo = {
+  name: string;
+  values: Record<string, string | number | boolean | null>;
+  members: number;
+};
+
+export type CompositeTypeInfo = {
+  name: string;
+  description: string;
+  definition: string;
+  parameters: Array<Parameter>;
+  composites: Array<CompositeInfo>;
+  problem: string | null;
 };
 
 export type Counts = {
@@ -429,6 +443,10 @@ export type DayPattern = {
   days: Array<string>;
   hours: Array<string>;
   values: Array<Array<number | "inf" | "-inf" | null>>;
+};
+
+export type DefineCompositeArgs = {
+  definition: string;
 };
 
 export type DeleteComponentsArgs = {
@@ -456,6 +474,20 @@ export type Dispatch = {
   mean_demand: number | "inf" | "-inf" | null;
   price: Array<number | "inf" | "-inf" | null>;
   mean_price: number | "inf" | "-inf" | null;
+};
+
+export type EditCompositeArgs = {
+  type: string;
+  name: string;
+  values?: Record<string, unknown>;
+};
+
+export type EditGroupArgs = {
+  name: string;
+  labels?: Record<string, Record<string, unknown>> | null;
+  rename?: Record<string, string> | null;
+  remove?: Array<string> | null;
+  keys?: Array<string> | null;
 };
 
 export type Entry = {
@@ -528,6 +560,11 @@ export type GetDispatchArgs = {
   step?: string | null;
 };
 
+export type GetGroupsArgs = {
+  group?: string | null;
+  limit?: number;
+};
+
 export type GetProposalArgs = {
   limit?: number;
 };
@@ -558,10 +595,25 @@ export type GetStatisticsArgs = {
   step?: string | null;
 };
 
+export type GroupInfo = {
+  name: string;
+  type: ComponentType | null;
+  keys: Array<string>;
+  columns: Array<string>;
+  total: number;
+  labels: Array<Label>;
+  problem: string | null;
+};
+
 export type GroupKey = {
   key: string;
   label: string;
   color: string;
+};
+
+export type GroupSelection = {
+  selection: Array<Selected>;
+  note?: string;
 };
 
 export type Grouping = {
@@ -569,6 +621,12 @@ export type Grouping = {
   label: string;
   is_place: boolean;
   values: Array<Choice>;
+};
+
+export type Groups = {
+  groups: Array<GroupInfo>;
+  possible: Array<pypsa_gui__features__groups__actions__Column>;
+  composite_types: Array<CompositeTypeInfo>;
 };
 
 export type ImportTimeSeriesArgs = {
@@ -598,6 +656,12 @@ export type Items = {
   total: number;
   items: Array<Item>;
   snapshots?: Array<string>;
+};
+
+export type Label = {
+  name: string;
+  values: Record<string, string | number | boolean | null>;
+  members: number;
 };
 
 export type ListFilesArgs = {
@@ -660,6 +724,13 @@ export type OptimizeArgs = {
   solver?: string;
   options?: Record<string, string | number | boolean> | null;
   linearized_unit_commitment?: boolean;
+};
+
+export type Parameter = {
+  name: string;
+  kind: "number" | "integer" | "boolean" | "text" | "bus";
+  default: string | number | boolean | null;
+  required: boolean;
 };
 
 export type Parts = {
@@ -731,6 +802,10 @@ export type Ref = {
   name: string;
 };
 
+export type RemoveGroupArgs = {
+  name: string;
+};
+
 export type ResultSeries = {
   outdated: boolean;
   objective: number | "inf" | "-inf" | null;
@@ -779,9 +854,20 @@ export type SelectArgs = {
   components: Array<Ref>;
 };
 
+export type SelectGroupArgs = {
+  group: string;
+  label: string;
+  add?: boolean;
+};
+
 export type Selected = {
   type: ComponentType;
   name: string;
+};
+
+export type SelectedGroup = {
+  group: string;
+  label: string;
 };
 
 export type Series = {
@@ -795,6 +881,7 @@ export type SessionState = {
   workspace: string;
   parts: Parts;
   selection: Array<Selected>;
+  selected_group: SelectedGroup | null;
   optimization: Run | null;
   results: ResultsInfo | null;
   waiting_for_confirmation: Array<Pending>;
@@ -904,7 +991,7 @@ export type Step = {
 
 export type Table = {
   type: ComponentType;
-  columns: Array<Column>;
+  columns: Array<pypsa_gui__features__results__tables__Column>;
   rows: Array<Record<string, string | number | "inf" | "-inf" | null>>;
 };
 
@@ -953,14 +1040,31 @@ export type Waiting = {
   hint: string;
 };
 
+export type pypsa_gui__features__groups__actions__Column = {
+  name: string;
+  types: Array<ComponentType>;
+  labels: number;
+};
+
+export type pypsa_gui__features__results__tables__Column = {
+  key: string;
+  label: string;
+  unit: string;
+  kind: "text" | "amount" | "price" | "share";
+};
+
 export interface Actions {
   apply_proposal: { arguments: ApplyProposalArgs; result: Record<string, unknown> | Waiting };
+  assign_group: { arguments: AssignGroupArgs; result: Record<string, unknown> };
   cancel_optimization: { arguments: CancelOptimizationArgs; result: Record<string, unknown> };
   change_many: { arguments: ChangeManyArgs; result: Record<string, unknown> };
   create_components: { arguments: CreateComponentsArgs; result: Record<string, unknown> };
+  define_composite: { arguments: DefineCompositeArgs; result: Record<string, unknown> };
   delete_components: { arguments: DeleteComponentsArgs; result: Record<string, unknown> | Waiting };
   describe_type: { arguments: DescribeTypeArgs; result: Array<Attribute> };
   discard_proposal: { arguments: DiscardProposalArgs; result: Record<string, unknown> };
+  edit_composite: { arguments: EditCompositeArgs; result: Record<string, unknown> };
+  edit_group: { arguments: EditGroupArgs; result: Record<string, unknown> };
   find_result_components: { arguments: FindResultComponentsArgs; result: Array<Selected> };
   get_analysis: { arguments: GetAnalysisArgs; result: Analysis };
   get_analysis_choices: { arguments: GetAnalysisChoicesArgs; result: AnalysisChoices };
@@ -968,6 +1072,7 @@ export interface Actions {
   get_components: { arguments: GetComponentsArgs; result: Items };
   get_day_pattern: { arguments: GetDayPatternArgs; result: DayPattern };
   get_dispatch: { arguments: GetDispatchArgs; result: Dispatch };
+  get_groups: { arguments: GetGroupsArgs; result: Groups };
   get_proposal: { arguments: GetProposalArgs; result: Preview | null };
   get_results: { arguments: GetResultsArgs; result: ResultTables | ResultSeries };
   get_snapshot: { arguments: GetSnapshotArgs; result: SnapshotState };
@@ -986,8 +1091,10 @@ export interface Actions {
   play_results: { arguments: PlayResultsArgs; result: ViewRequest };
   propose_changes: { arguments: ProposeChangesArgs; result: ProposalInfo };
   redo: { arguments: RedoArgs; result: Record<string, unknown> | Waiting };
+  remove_group: { arguments: RemoveGroupArgs; result: Record<string, unknown> };
   save_network: { arguments: SaveNetworkArgs; result: Record<string, unknown> | Waiting };
   select: { arguments: SelectArgs; result: Record<string, unknown> };
+  select_group: { arguments: SelectGroupArgs; result: GroupSelection };
   set_investment_periods: { arguments: SetInvestmentPeriodsArgs; result: Parts };
   set_preview: { arguments: SetPreviewArgs; result: Record<string, unknown> | Waiting };
   set_scenarios: { arguments: SetScenariosArgs; result: Parts };
