@@ -317,6 +317,7 @@ def show_dispatch(
     statistics.dispatch(results, s.inputs, bus, bus_carrier, 0, None, 1)
     if bus is not None:
         s.selection = [{"type": "Bus", "name": bus}]
+        s.selected_group = None
     return s.show(
         "show_dispatch",
         drawing=drawing,

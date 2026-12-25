@@ -54,13 +54,26 @@ To sign the macOS app, add these secrets to the repository: `APPLE_CERTIFICATE` 
 
 ## Edit a network
 
-- **Draw a line**: press **+** beside *Line* and click two buses, on the map or in the schematic. Or drag from the dot below a bus to another bus. Links and other branches work the same way. A new bus goes where you click on the map.
+- **Draw a line**: press **+** in *Assets*, choose *Line* and click two buses, on the map or in the schematic. Or drag from the dot below a bus to another bus. Links and other branches work the same way. A new bus goes where you click on the map.
 - **Table** edits all components of a type like a spreadsheet. You can paste a block of cells. The bar above it changes many components at once, for example to multiply all loads by 1.1.
 - **∿** opens a time series, with a chart. Paste values, or import a CSV file. In the table, one CSV file can set the series of many components: one column for each, with its name in the first row.
 - **Select many**: hold Shift and draw a box on the map or in the schematic to select its buses. In the inspector, a selection can grow to the same carrier, the same bus or the whole type.
 - **Undo** and **Redo** work for your changes and for those of the agent. Press Ctrl+Z and Ctrl+Shift+Z.
 
 The sliders beside **Optimize** choose the solver, its method, a time limit and more. **Solver** shows its log while it runs, and **Cancel** stops it.
+
+## Groups and composites
+
+The panel on the left has two blocks. A line opens to show what is in it, and **+** adds something.
+
+**Groups** divide the network. Click a label to select all that belongs to it, or hold Ctrl or ⌘ to add it to the selection. The pencil edits it.
+
+- **Buses and carriers** are the groups that every network has. A click on a bus selects the bus only.
+- **Your own groups**, such as countries or operators, have any labels and columns you like. If your buses have a column such as `country` already, one click makes it a group. To put components into a label, select them and press the folder beside it. What is at a bus belongs to the label of its bus, and a line belongs to a label if both of its ends do.
+
+**Assets** are the components, and the composites made of them. A **composite** is a technology of several components with the constraints that tie them, such as a battery whose charger and discharger share one inverter. Define a type once, in YAML and starting from an example, and then add as many as you need. A click on one selects all of its parts. PyPSA needs it complete, so deleting a part deletes all of it.
+
+Groups and composites are those of PyPSA, [`n.groups`](https://github.com/PyPSA/PyPSA/blob/v2/docs/api/components/groups.md) and [`n.composites`](https://github.com/PyPSA/PyPSA/blob/v2/docs/user-guide/optimization/composites.md), and are saved with the network.
 
 ## Plan for several futures or years
 

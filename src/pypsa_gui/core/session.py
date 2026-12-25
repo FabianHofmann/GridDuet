@@ -12,7 +12,7 @@ from typing import Any, Literal, TypedDict
 
 import pypsa
 
-from pypsa_gui.core import grid, parts
+from pypsa_gui.core import grid, groups, parts
 from pypsa_gui.core.catalogue import CATALOGUE, ComponentType
 from pypsa_gui.core.example import build_example
 from pypsa_gui.core.grid import ActionError, Amount, Json
@@ -54,6 +54,11 @@ class Pending:
 class Selected(TypedDict):
     type: ComponentType
     name: str
+
+
+class SelectedGroup(TypedDict):
+    group: str
+    label: str
 
 
 class Snapshots(TypedDict):
@@ -103,6 +108,8 @@ class SessionState(TypedDict):
     workspace: str
     parts: Parts
     selection: list[Selected]
+    selected_group: SelectedGroup | None
+    """Set if the selection is all of a group, such as a carrier or a country."""
     optimization: Run | None
     results: ResultsInfo | None
     waiting_for_confirmation: list[Pending]
@@ -147,6 +154,7 @@ class Session:
     actor: Actor = "human"
     path: str | None = None
     selection: list[Selected] = field(default_factory=list)
+    selected_group: SelectedGroup | None = None
     undo_steps: deque[UndoStep] = field(
         default_factory=lambda: deque(maxlen=UNDO_STEPS)
     )
@@ -268,6 +276,10 @@ class Session:
             for ref in self.selection
             if ref["name"] in grid.names(self.network, ref["type"])
         ]
+        if self.selected_group is not None:
+            found = groups.selected(self.network, **self.selected_group)
+            if set(found) != {(ref["type"], ref["name"]) for ref in self.selection}:
+                self.selected_group = None
 
     def start_proposal(self) -> Proposal:
         self.proposal = Proposal(
@@ -319,6 +331,7 @@ class Session:
         self.results_state_id = self.state_id if self.solved is not None else None
         self.path = path
         self.selection = []
+        self.selected_group = None
         if self.proposal is not None:
             self.decide(False)
         self.undo_steps.clear()
@@ -454,6 +467,7 @@ class Session:
                 "period": period,
             },
             "selection": self.selection,
+            "selected_group": self.selected_group,
             "optimization": self.run,
             "results": None
             if self.solved is None or results is None

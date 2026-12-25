@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 import pypsa
 
-from pypsa_gui.core import grid, parts
+from pypsa_gui.core import grid, groups, parts
 from pypsa_gui.core.catalogue import CATALOGUE, ComponentType
 from pypsa_gui.core.grid import Json, Value
 from pypsa_gui.core.runs import Actor
@@ -52,7 +52,7 @@ class ProposalInfo(TypedDict):
     """Steps that do not fit now, because the human has changed the network."""
     counts: Counts
     parts: list[str]
-    """New scenarios or investment periods, in words."""
+    """New scenarios or periods, and changed groups or composites, in words."""
 
 
 @dataclass
@@ -195,7 +195,7 @@ def new_parts(old: pypsa.Network, new: pypsa.Network) -> list[str]:
             for p in periods
         )
         found.append(f"Investment periods: {', '.join(texts)}")
-    return found
+    return found + groups.changes(old, new)
 
 
 def compare_simple(old: pypsa.Network, new: pypsa.Network) -> list[Change]:
