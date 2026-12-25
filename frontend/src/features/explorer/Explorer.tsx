@@ -1,6 +1,6 @@
 import { Boxes, Pencil, Plus, Search, Table2, Tag } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
-import { ASSET_TYPES, CATALOGUE, GROUP_TYPES } from "../../core/catalogue";
+import { CATALOGUE, COMPONENT_TYPES, GROUP_TYPES } from "../../core/catalogue";
 import { startDraft } from "../../core/draft";
 import type { ComponentType, CompositeTypeInfo, Item } from "../../core/generated";
 import { openPanel } from "../../core/opened";
@@ -47,7 +47,7 @@ export function Explorer() {
   const exists = (type: ComponentType) => network.counts[type] > 0;
 
   return (
-    <nav aria-label="Components" key={network.id}>
+    <nav aria-label="Groups and components" key={network.id}>
       <div className="search">
         <Search />
         <input
@@ -81,10 +81,10 @@ export function Explorer() {
       </Block>
 
       <Block
-        title="Assets"
+        title="Components"
         menu={
-          <Menu label="Add to the assets">
-            {ASSET_TYPES.filter((type) => !CATALOGUE[type].outdated).map((type) => (
+          <Menu label="Add to the components">
+            {COMPONENT_TYPES.filter((type) => !CATALOGUE[type].outdated).map((type) => (
               <AddType key={type} type={type} />
             ))}
             {composites.map(({ name }) => (
@@ -102,8 +102,8 @@ export function Explorer() {
           </Menu>
         }
       >
-        {ASSET_TYPES.filter(exists).map(list)}
-        {!ASSET_TYPES.some(exists) && <p className="muted none">Nothing here yet.</p>}
+        {COMPONENT_TYPES.filter(exists).map(list)}
+        {!COMPONENT_TYPES.some(exists) && <p className="muted none">Nothing here yet.</p>}
         {composites.length > 0 && (
           <div className="row heading">
             <h4>Composites</h4>
