@@ -343,6 +343,7 @@ export type Branch = {
   group: string;
   name: string;
   members: number;
+  has_inside: boolean;
   color: string;
 };
 
@@ -657,6 +658,8 @@ export type Imported = {
 export type Inside = {
   labels: Array<Branch>;
   components: Array<Selected>;
+  total_labels: number;
+  total_components: number;
 };
 
 export type Item = {
@@ -677,6 +680,7 @@ export type Label = {
   name: string;
   values: Record<string, string | number | boolean | null>;
   members: number;
+  has_inside: boolean;
   unit?: string;
 };
 

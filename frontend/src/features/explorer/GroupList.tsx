@@ -71,7 +71,8 @@ export function GroupList(props: {
       reveal={active}
       actions={
         builtIn ? (
-          <AddButton type="Carrier" />
+          // A new carrier is listed there until a bus uses it.
+          name === "carrier" && <AddButton type="Carrier" />
         ) : (
           <button
             data-agent="edit_group"
@@ -133,6 +134,7 @@ export function GroupList(props: {
 interface Label {
   name: string;
   members: number;
+  has_inside: boolean;
   color: string;
   title?: string;
   unit?: string;
@@ -151,19 +153,18 @@ function Branch(props: {
   children?: ReactNode;
 }) {
   const { group, label, depth, isActive, current, children } = props;
-  const { name, members, unit } = label;
+  const { name, members, unit, has_inside: opens } = label;
   const path = `${props.path}/${name}`;
   const [isOpen, setOpen] = useKept(`explorer ${path}`, false);
-  const isEmpty = members === 0;
   return (
     <>
       <div className="row branch" style={indent(depth)}>
         <button
           data-agent="get_groups.label"
           className="quiet open"
-          aria-expanded={isOpen && !isEmpty}
+          aria-expanded={isOpen && opens}
           aria-label={`What is in ${name}`}
-          disabled={isEmpty}
+          disabled={!opens}
           onClick={() => setOpen(!isOpen)}
         >
           <ChevronRight className="chevron" />
@@ -177,7 +178,7 @@ function Branch(props: {
           aria-pressed={isActive}
           onClick={(e) => {
             const add = e.ctrlKey || e.metaKey;
-            if (isEmpty && group === "carrier") select([{ type: "Carrier", name }], add);
+            if (members === 0 && group === "carrier") select([{ type: "Carrier", name }], add);
             else selectGroup(group, name, add);
           }}
         >
@@ -192,7 +193,7 @@ function Branch(props: {
         </button>
         {children}
       </div>
-      {isOpen && !isEmpty && <InsideOf group={group} label={name} path={path} depth={depth + 1} isChosen={isActive} />}
+      {isOpen && opens && <InsideOf group={group} label={name} path={path} depth={depth + 1} isChosen={isActive} />}
     </>
   );
 }

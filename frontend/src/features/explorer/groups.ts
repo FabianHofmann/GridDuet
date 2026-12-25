@@ -32,7 +32,7 @@ export function useInside(group: string, label: string): Inside | null {
   const [inside, setInside] = useState<Inside | null>(null);
   useEffect(() => {
     let current = true;
-    callAction("get_groups", { group, label })
+    callAction("get_groups", { group, label, limit: EVERYTHING })
       .then((found) => current && setInside(found.inside ?? null))
       // The label may just have gone, and the list above follows in a moment.
       .catch(() => current && setInside(null));

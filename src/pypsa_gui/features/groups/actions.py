@@ -33,6 +33,8 @@ class Label(TypedDict):
     """Only for an added group. Carriers and buses are components, which have more."""
     members: int
     """How many components belong to it."""
+    has_inside: bool
+    """Whether it opens to a next level."""
     unit: NotRequired[str]
     """Of the buses, if it is not MW and they all have the same."""
 
@@ -64,6 +66,7 @@ class Branch(TypedDict):
     group: str
     name: str
     members: int
+    has_inside: bool
     color: str
 
 
@@ -74,6 +77,8 @@ class Inside(TypedDict):
     """Such as the buses of an energy carrier, or the countries of a bidding zone."""
     components: list[Selected]
     """What belongs to it, but to none of these labels."""
+    total_labels: int
+    total_components: int
 
 
 class Groups(TypedDict):
@@ -93,7 +98,9 @@ class GroupSelection(TypedDict):
 def get_groups(
     s: Session,
     group: Annotated[GroupName | None, Field(description="By default all")] = None,
-    limit: Annotated[int, Field(ge=1, description="Labels per group")] = 100,
+    limit: Annotated[
+        int, Field(ge=1, description="Labels per group, or entries inside a label")
+    ] = 100,
     label: Annotated[
         str | None, Field(description="Get what is inside this label of the group")
     ] = None,
@@ -118,21 +125,34 @@ def get_groups(
         require_label(n, group, label)
         return {
             "groups": [],
-            "inside": inside(n, group, label),
+            "inside": inside(s, group, label, limit),
             "possible": [],
             "composite_types": [],
         }
     return {
-        "groups": [read(n, name, limit) for name in names if group in {None, name}],
+        "groups": [read(s, name, limit) for name in names if group in {None, name}],
         "possible": possible(n),
         "composite_types": composite_types(n),
     }
 
 
-def inside(n: Any, group: str, label: str) -> Inside:
+def opens(s: Session, group: str) -> set[str]:
+    """The labels of a group that have a next level."""
+    if group == "bus":
+        # The bus itself is not a level below it.
+        return {name for name, found in s.members(group).items() if len(found) > 1}
+    return {
+        *s.members(group),
+        *(parent for parent, *_ in groups.below(s.inputs, group)),
+    }
+
+
+def inside(s: Session, group: str, label: str, limit: int) -> Inside:
+    n = s.inputs
     try:
-        labels, components = groups.inside(n, group, label)
-        members = {name: groups.members(n, name) for name in dict(labels)}
+        labels, components = groups.inside(n, group, label, s.members)
+        members = {name: s.members(name) for name in dict(labels)}
+        opening = {name: opens(s, name) for name in members}
     except ValueError as error:
         raise ActionError(str(error)) from error
     colors = {
@@ -152,11 +172,14 @@ def inside(n: Any, group: str, label: str) -> Inside:
                 "group": name,
                 "name": child,
                 "members": len(members[name].get(child, [])),
+                "has_inside": child in opening[name],
                 "color": color(name, child),
             }
-            for name, child in labels
+            for name, child in labels[:limit]
         ],
-        "components": [{"type": t, "name": name} for t, name in components],
+        "components": [{"type": t, "name": name} for t, name in components[:limit]],
+        "total_labels": len(labels),
+        "total_components": len(components),
     }
 
 
@@ -176,13 +199,16 @@ def units(n: Any, group: str) -> dict[str, str]:
     }
 
 
-def read(n: Any, group: str, limit: int) -> GroupInfo:
+def read(s: Session, group: str, limit: int) -> GroupInfo:
+    n = s.inputs
     is_custom = group not in groups.BUILT_IN
     labels = groups.labels_of(n, group)
     data = groups.table(n, group) if is_custom else pd.DataFrame(index=labels)
     members, problem, unit = {}, None, units(n, group)
+    opening = {parent for parent, *_ in groups.below(n, group)}
     try:
-        members = groups.members(n, group)
+        members = s.members(group)
+        opening = opens(s, group)
     except ValueError as error:
         problem = str(error)
 
@@ -191,6 +217,7 @@ def read(n: Any, group: str, limit: int) -> GroupInfo:
             "name": name,
             "values": {},
             "members": len(members.get(name, [])),
+            "has_inside": name in opening,
         }
         if name in unit:
             label["unit"] = unit[name]
@@ -207,6 +234,7 @@ def read(n: Any, group: str, limit: int) -> GroupInfo:
                 "name": str(name),
                 "values": {str(k): grid.to_json(v) for k, v in row.items()},
                 "members": len(members.get(str(name), [])),
+                "has_inside": str(name) in opening,
             }
             for name, row in zip(
                 labels[:limit], data.head(limit).to_dict("records"), strict=True
@@ -377,7 +405,8 @@ def edit_group(
             n.groups[name].rename_component_names(**rename)
         except ValueError as error:
             raise ActionError(str(error)) from error
-    write(n, name, labels or {})
+    with groups.following_buses(n):
+        write(n, name, labels or {})
     return {"group": name, "labels": [str(x) for x in groups.table(n, name).index]}
 
 
@@ -425,6 +454,10 @@ def write(n: Any, group: str, labels: dict[str, dict[str, Any]]) -> None:
                         as_text(value) if is_text else as_value(value)
                     )
             target.static[column] = as_column(values)
+            is_pointer = column in groups.custom(n) and column not in keys
+            if is_pointer and not values.astype(bool).any():
+                # Even an empty one would put this group into the other.
+                target.static = target.static.drop(columns=column)
         target._check_key_cells()
     except (ValueError, TypeError) as error:
         raise ActionError(str(error)) from error
