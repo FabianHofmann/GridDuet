@@ -36,6 +36,7 @@ import {
   worldSize,
   type Place,
 } from "./declutter";
+import { fading } from "./fading";
 import "./map.css";
 
 const INK: Rgb = [44, 37, 33];
@@ -273,8 +274,10 @@ export default function MapView({ withResults = false }: PanelProps) {
   const radius = dotRadius(drawn.distance, zoom);
   const visible = useMemo(() => {
     const chosen = new Set(selection.map(key));
-    const isChosen = (bus: Bus) =>
-      bus.items.some((item) => chosen.has(key(item)) || kinds.has(key(item)));
+    const anyChosen = (items: Item[]) =>
+      items.some((item) => chosen.has(key(item)) || kinds.has(key(item)));
+    const withAsset = new Set(drawn.badges.filter((b) => anyChosen(b.items)).map((b) => b.bus));
+    const isChosen = (bus: Bus) => anyChosen(bus.items) || withAsset.has(bus);
     const first = drawn.buses.filter(isChosen);
     const order = first.length
       ? [...first, ...drawn.buses.filter((bus) => !isChosen(bus))]
@@ -285,7 +288,7 @@ export default function MapView({ withResults = false }: PanelProps) {
   useEffect(() => {
     const { buses, byName, badges, branches } = drawn;
     const drafted = draftBuses(draft);
-    // While something new is drawn, its own buses stand out, and all others can be clicked.
+    // While something new is drawn, only its own buses stand out.
     const chosen = new Set(
       drafted.length ? drafted.map((name) => `Bus/${name}`) : selection.map(key),
     );
@@ -294,17 +297,17 @@ export default function MapView({ withResults = false }: PanelProps) {
     /** What the agent proposes for these. */
     const kindOf = (items: Item[]): Kind | undefined =>
       kinds.size ? items.map((item) => kinds.get(key(item))).find(Boolean) : undefined;
-    // Nothing fades if no part of the selection is on the map, such as a carrier.
-    const isFading = !draft && [...buses, ...badges, ...branches].some(anySelected);
     /** With results, a bus stands for everything at it, as in the numbers below. */
     const stays = withResults ? covers(items, selection) : selected;
-    /** The selection keeps its colours, and so does what the agent proposes. */
-    const isFaded = (items: Item[]) => isFading && !items.some(stays) && !kindOf(items);
-    // The bus of what is selected keeps its name.
-    const named = new Set(badges.filter(({ items }) => !isFaded(items)).map(({ bus }) => bus));
-    const isUnnamed = (bus: Bus) => isFaded(bus.items) && !named.has(bus);
+    const { isFading, isFaded, isNameFaded, isDotFaded } = fading(
+      drawn,
+      // While something new is drawn, all buses can be clicked.
+      (item) => !draft && stays(item),
+      (item) => kinds.has(key(item)),
+      (bus) => visible.badges.has(bus.name),
+    );
     /** What the colours depend on. */
-    const stands = [selection, draft, kinds, drawn];
+    const stands = [selection, draft, kinds, drawn, visible];
     /** What stands out is drawn last, on top of the others. */
     const lines = isFading
       ? branches.toSorted((a, b) => Number(isFaded([b.item])) - Number(isFaded([a.item])))
@@ -396,8 +399,8 @@ export default function MapView({ withResults = false }: PanelProps) {
           getPosition: (b) => b.position,
           getRadius: (b) => ringRadius(radius, b.rank) + (anySelected(b) ? 3 : 0),
           getFillColor: (b) =>
-            faded(draft && anySelected(b) ? ACCENT : TYPE_COLORS.Bus, isFaded(b.items)),
-          getLineColor: (b) => faded(WHITE, isFaded(b.items)),
+            faded(draft && anySelected(b) ? ACCENT : TYPE_COLORS.Bus, isDotFaded(b)),
+          getLineColor: (b) => faded(WHITE, isDotFaded(b)),
           getLineWidth: Math.min(2, radius / 3),
           updateTriggers: {
             getFillColor: stands,
@@ -415,12 +418,12 @@ export default function MapView({ withResults = false }: PanelProps) {
             return kind ? `${SIGNS[kind]} ${b.label}` : b.label;
           },
           getSize: 13,
-          getColor: (b) => faded(INK, isUnnamed(b)),
+          getColor: (b) => faded(INK, isNameFaded(b)),
           getPixelOffset: (b) => [0, visible.labels.get(b.name) ?? 0],
           characterSet: "auto",
           fontFamily: FONT,
           background: true,
-          getBackgroundColor: (b) => faded(WHITE, isUnnamed(b), 215),
+          getBackgroundColor: (b) => faded(WHITE, isNameFaded(b), 215),
           backgroundPadding: [3, 1],
           updateTriggers: {
             getPixelOffset: visible,

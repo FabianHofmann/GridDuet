@@ -89,7 +89,7 @@ export function MainArea() {
               data-agent="open_panel.panel"
               key={panel.id}
               role="tab"
-              aria-selected={panel.isDrawing ? open?.isDrawing : panel === open}
+              aria-selected={panel === open || Boolean(panel.isDrawing && open?.isDrawing)}
               onClick={() => show(panel.isDrawing && drawing ? drawing : panel)}
             >
               {panel.isDrawing ? "Network" : panel.title}

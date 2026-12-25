@@ -240,6 +240,15 @@ def test_what_is_not_selected_fades(server: Any, page: Page) -> None:
     expect(faded).to_have_count(0)
     expect(path).to_have_css("opacity", "1")
 
+    # It is the same with the results.
+    in_thread(use_tool, server, "optimize")
+    in_thread(use_tool, server, "get_state", wait=50)
+    in_thread(use_tool, server, "show_dispatch", drawing="schematic")
+    in_thread(use_tool, server, "select", components=[MUNICH])
+    expect(page.get_by_role("slider", name="Snapshot")).to_be_visible()
+    expect(path).to_have_css("opacity", "0.22")
+    expect(munich).to_have_attribute("data-faded", "false")
+
 
 def large_network() -> pypsa.Network:
     n = pypsa.Network(name="Grid of 400")
