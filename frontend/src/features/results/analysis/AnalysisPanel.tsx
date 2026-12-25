@@ -1,10 +1,10 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { useResultSnapshots } from "../../../core/parts";
 import { callAction } from "../../../core/api";
-import type { AnalysisChoices, Ref, ShowStatisticsArgs } from "../../../core/generated";
+import { INPUT_METRICS, type AnalysisChoices, type Ref, type ShowStatisticsArgs } from "../../../core/generated";
 import { setPlaying, showMoment } from "../../../core/moment";
 import { useRequest } from "../../../core/opened";
 import { select, showError, useResultsReady, useStore } from "../../../core/store";
+import { SourceContext, useSource, type Source } from "../source";
 import { spans, type Span } from "../spans";
 import { TimeBar } from "../TimeBar";
 import { useResult } from "../useResult";
@@ -14,8 +14,9 @@ import { Filter } from "./Filter";
 import { number, scaleOf, show } from "./numbers";
 import { Key, Tooltip, type OnPick, type OnTip, type ShownTip, type Tip } from "./parts";
 import { SelectionNote } from "./SelectionNote";
-import { change, follow, questionOf, resolve, restart, useSetup, VIEWS, type Resolved, type View } from "./state";
+import { follow, questionOf, resolve, restart, useChange, useSetup, VIEWS, type Resolved, type View } from "./state";
 import { useTold } from "../../../core/view";
+import { InputTimeBar } from "./InputTimeBar";
 import { AnalysisTable, saveCsv } from "./AnalysisTable";
 import "./analysis.css";
 
@@ -25,37 +26,60 @@ const THEMES = ["Energy", "Capacity", "Money"] as const;
 /** Groups that a colour can tell apart. */
 const COLOURED = ["carrier", "type", "bus_carrier"];
 const NEEDS_PRICES = ["price", "revenue", "market_value"];
+const NEEDS_EXPANSION = ["expansion_limit", "investment_cost"];
 const ACCENT = "var(--accent)";
 
 export default function AnalysisPanel() {
+  return <Statistics source="results" />;
+}
+
+export function Statistics({ source }: { source: Source }) {
+  return (
+    <SourceContext value={source}>
+      <Panel />
+    </SourceContext>
+  );
+}
+
+function Panel() {
+  const source = useSource();
+  const isInput = source === "inputs";
   const network = useStore((s) => s.session!.network.id);
   const setup = useSetup();
   useEffect(() => {
-    if (setup.network !== network) restart(network);
+    if (setup.network !== network) restart(source, network);
   }, [network, setup.network]);
   const take = async (request: ShowStatisticsArgs) => {
-    const setup = follow(network, request);
-    setPlaying(false);
-    void showMoment(request.snapshot ?? null);
+    const setup = follow(source, network, request);
+    if (!isInput) {
+      setPlaying(false);
+      void showMoment(request.snapshot ?? null);
+    }
     if (!request.save_csv) return;
-    const resolved = resolve(setup, await callAction("get_analysis_choices"));
+    const resolved = resolve(setup, await callAction("get_analysis_choices", { source }));
     const question = questionOf(resolved, setup.only);
     saveCsv(await callAction("get_analysis", question), question.split_by !== null);
   };
-  useRequest("show_statistics", take, { ready: useResultsReady() });
+  const isReady = useResultsReady();
+  useRequest("show_statistics", take, {
+    // The other tab takes the others, once it opens.
+    accepts: ({ metric }) => INPUT_METRICS.includes(metric) === isInput,
+    ready: isInput || isReady,
+  });
   return (
-    <section className="analysis" aria-label="Statistics">
+    <section className="analysis" aria-label={isInput ? "Statistics of the inputs" : "Statistics"}>
       {setup.network === network && <Loaded key={network} />}
     </section>
   );
 }
 
 function Loaded() {
-  const { data } = useResult("get_analysis_choices");
+  const { data } = useResult("get_analysis_choices", { source: useSource() });
   return data && <Analysis choices={data} />;
 }
 
 function Analysis({ choices }: { choices: AnalysisChoices }) {
+  const isInput = useSource() === "inputs";
   const chosen = useSetup();
   const setup = resolve(chosen, choices);
   const [tip, setTip] = useState<ShownTip | null>(null);
@@ -67,6 +91,9 @@ function Analysis({ choices }: { choices: AnalysisChoices }) {
   // A mark that is gone cannot say that the pointer has left it.
   useEffect(() => setTip(null), [chosen]);
 
+  const isTime = ["time", "duration", "days"].includes(setup.view);
+  // The sorted values of a part of the time begin at the chosen moment.
+  const usesTime = setup.view === "time" || (setup.view === "duration" && chosen.span !== "All");
   const { only } = chosen;
   const { bus_carrier: _, ...where } = setup.where;
   useTold("statistics", {
@@ -79,10 +106,9 @@ function Analysis({ choices }: { choices: AnalysisChoices }) {
     components: only,
     span: chosen.span,
     part: chosen.part,
+    // Results share a moment, which the bar below them tells.
+    ...(isInput && usesTime && chosen.span !== "All" ? { snapshot: chosen.at } : {}),
   });
-  const isTime = ["time", "duration", "days"].includes(setup.view);
-  // The sorted values of a part of the time begin at the chosen moment.
-  const usesTime = setup.view === "time" || (setup.view === "duration" && chosen.span !== "All");
   const filter = { where: setup.where, components: only };
   const isUnknown = NEEDS_PRICES.includes(setup.metric.key) && !choices.has_prices;
 
@@ -114,12 +140,13 @@ function Analysis({ choices }: { choices: AnalysisChoices }) {
             Unknown. A run finds no prices if units are on or off, or built as a whole.
           </p>
         ) : setup.view === "days" ? (
-          <DayPatternView setup={setup} filter={filter} onTip={onTip} />
+          <DayPatternView setup={setup} filter={filter} snapshots={choices.snapshots} onTip={onTip} />
         ) : isTime ? (
           <TimeView
             key={setup.view}
             setup={setup}
             filter={filter}
+            snapshots={choices.snapshots}
             isSorted={setup.view === "duration"}
             onPick={pickBy(setup.groupBy, null)}
             onTip={onTip}
@@ -127,7 +154,7 @@ function Analysis({ choices }: { choices: AnalysisChoices }) {
         ) : (
           <Comparison setup={setup} filter={filter} pickBy={pickBy} onTip={onTip} />
         )}
-        {usesTime && <TimeBar />}
+        {usesTime && (isInput ? <InputTimeBar snapshots={choices.snapshots} /> : <TimeBar />)}
       </div>
       <Tooltip tip={tip} />
     </>
@@ -138,6 +165,7 @@ function Analysis({ choices }: { choices: AnalysisChoices }) {
 const OTHER = "\0other";
 
 function Metrics({ choices, current }: { choices: AnalysisChoices; current: string }) {
+  const change = useChange();
   return (
     <div className="metrics" role="group" aria-label="Statistic">
       {THEMES.map((theme) => (
@@ -162,8 +190,9 @@ function Metrics({ choices, current }: { choices: AnalysisChoices; current: stri
 }
 
 function Controls({ choices, setup }: { choices: AnalysisChoices; setup: Resolved }) {
+  const change = useChange();
   const { span } = useSetup();
-  const snapshots = useResultSnapshots();
+  const { snapshots } = choices;
   const { view, metric } = setup;
   const kinds = choices.groupings.find(({ key }) => key === "bus_carrier")!.values;
   const isMap = view === "map";
@@ -320,14 +349,17 @@ function Comparison(props: {
             {data.is_sum ? "Total" : "Mean"} {show(number(data.total), factor)} {unit}
           </span>
         )}
+        {setup.metric.note && <span className="muted">({setup.metric.note})</span>}
         {data.left_out > 0 && !isMap && (
           <span className="muted">“Other” sums up the {data.left_out} smallest groups</span>
         )}
       </header>
       {isEmpty && !isMap ? (
         <p className="muted">
-          Nothing to show with these filters.
-          {data.unit === "MW" && " Stores have a storage capacity instead."}
+          {NEEDS_EXPANSION.includes(data.metric)
+            ? "Nothing here can expand. Set “p_nom_extendable” of a component to let a run choose its capacity."
+            : "Nothing to show with these filters."}
+          {data.unit === "MW" && !NEEDS_EXPANSION.includes(data.metric) && " Stores have a storage capacity instead."}
         </p>
       ) : (
         <div className="analysis-body">

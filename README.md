@@ -87,6 +87,18 @@ The tab **Constraints** in *Input* adds constraints to the optimization, and cha
 
 These are the overrides of PyPSA, [`n.optimize.overrides`](https://github.com/PyPSA/PyPSA/blob/v2/docs/user-guide/optimization/custom-constraints.md#overriding-the-formulation), and are saved with the network. They are YAML and no Python, so nothing in them can run a program or read a file. That is why the agent may write them as well, with the same preview as any other change.
 
+## Look at the inputs
+
+The tab **Statistics** in *Input* draws the inputs with the same charts as the results, see [Explore the results](#explore-the-results). It needs no optimization, and follows each edit.
+
+| | |
+| --- | --- |
+| **Energy** | Demand, and the energy that the generators could give at most |
+| **Capacity** | Installed capacity and storage, the limit of the expansion, and the availability, for example of wind and sun |
+| **Money** | Marginal cost, investment cost for 1 MW, and the cost of what is installed |
+
+*Over time*, *Duration* and *Day pattern* work for the demand, the available energy, the availability and the marginal cost. With investment periods, it shows what exists in the period that you choose above the chart.
+
 ## Plan for several futures or years
 
 The layers button beside **Save as** opens *Scenarios and periods*:
@@ -216,7 +228,7 @@ The code has three layers in the backend and four in the frontend. Each may use 
 
 `n.statistics` goes through all time series on every call, which takes seconds for a year of a large network. So `features/results/facts.py` calls it once per statistic, for each component and each of its buses, and keeps the result as long as the run. Groups and filters are then sums over a small table. Values over time are products of two matrices, which tests compare with PyPSA.
 
-To add a statistic, add a property to `Facts` and an entry to `METRICS` in `features/results/analysis.py`. It then appears in *Statistics*, and the agent can ask for it.
+To add a statistic, add a property to `Facts` and an entry to `METRICS` in `features/results/analysis.py`. It then appears in *Statistics*, and the agent can ask for it. A statistic of the inputs belongs to `InputFacts` in `features/results/inputs.py` instead, and its entry has `source="inputs"`.
 
 ### Add a feature
 

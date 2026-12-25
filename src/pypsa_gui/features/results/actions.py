@@ -1,4 +1,4 @@
-"""Read the results of the last run."""
+"""Read the results of the last run, and sum up the inputs."""
 
 from typing import Annotated, Literal, cast
 
@@ -15,13 +15,16 @@ from pypsa_gui.core.registry import action
 from pypsa_gui.core.session import Selected, Session, ViewRequest
 from pypsa_gui.features.results import analysis, statistics
 from pypsa_gui.features.results.analysis import (
+    METRICS,
     Analysis,
     AnalysisChoices,
     AnalysisOverTime,
     DayPattern,
     Metric,
+    Source,
 )
-from pypsa_gui.features.results.facts import covered, facts
+from pypsa_gui.features.results.facts import Rows, covered, facts
+from pypsa_gui.features.results.inputs import input_facts
 from pypsa_gui.features.results.statistics import Dispatch, SnapshotState, Statistics
 from pypsa_gui.features.results.tables import (
     Head,
@@ -47,6 +50,17 @@ def solved(s: Session, step: str | None) -> tuple[pypsa.Network, Head]:
         "objective": grid.to_json(results.objective),
     }
     return s.shown_results(results), head
+
+
+def known(s: Session, source: Source, step: str | None) -> tuple[Rows, Head]:
+    """What the charts sum up. The inputs are there before any run."""
+    if source == "results":
+        results, head = solved(s, step)
+        return facts(results), head
+    if step is not None:
+        raise ActionError("Inputs have no `step`.")
+    head = {"outdated": False, "objective": None}
+    return input_facts(s.period_inputs, s.state_id), head
 
 
 @action()
@@ -165,10 +179,16 @@ GroupBy = Annotated[
 
 
 @action()
-def get_analysis_choices(s: Session, step: Step = None) -> AnalysisChoices:
+def get_analysis_choices(
+    s: Session,
+    source: Annotated[
+        Source, Field(description="`inputs` needs no optimization")
+    ] = "results",
+    step: Step = None,
+) -> AnalysisChoices:
     """List what get_analysis can show: metrics, groupings and values to filter by."""
-    results, _ = solved(s, step)
-    return analysis.choices(results, s.inputs)
+    rows, _ = known(s, source, step)
+    return analysis.choices(rows, s.inputs, source)
 
 
 @action()
@@ -191,10 +211,18 @@ def get_analysis(
     Energy of different kinds of bus, such as AC and heat, is added up unless `where`
     names one `bus_carrier`. Lines and transformers count in supply, withdrawal and
     capacities only if `where` names their `type`.
+
+    These describe the inputs, so they need no optimization and are never outdated:
+    demand, available_energy (capacity times availability), installed_capacity,
+    installed_storage, expansion_limit, availability, marginal_cost, investment_cost
+    and installed_cost. Unlimited capacities, such as load shedding, are left out,
+    except in expansion_limit. availability and the first two costs are plain means of
+    the components. availability leaves out what is always available, and
+    expansion_limit and investment_cost what cannot expand.
     """
-    results, head = solved(s, step)
+    rows, head = known(s, METRICS[metric].source, step)
     found = analysis.analyze(
-        results, s.inputs, metric, group_by, split_by, where, components, limit
+        rows, s.inputs, metric, group_by, split_by, where, components, limit
     )
     return cast(Analysis, head | found)
 
@@ -216,10 +244,14 @@ def get_analysis_over_time(
     ] = False,
     step: Step = None,
 ) -> AnalysisOverTime:
-    """Follow energy_balance, supply, withdrawal, stored_energy or price over time."""
-    results, head = solved(s, step)
+    """Follow energy_balance, supply, withdrawal, stored_energy or price over time.
+
+    Or of the inputs, without a run: demand, available_energy, availability or
+    marginal_cost.
+    """
+    rows, head = known(s, METRICS[metric].source, step)
     found = analysis.over_time(
-        results,
+        rows,
         s.inputs,
         metric,
         split_by,
@@ -249,9 +281,9 @@ def get_day_pattern(
     step: Step = None,
 ) -> DayPattern:
     """Show how one part changes over the day and the year: rows are times of day."""
-    results, head = solved(s, step)
+    rows, head = known(s, METRICS[metric].source, step)
     found = analysis.day_pattern(
-        results, s.inputs, metric, split_by, part, where, components, columns
+        rows, s.inputs, metric, split_by, part, where, components, columns
     )
     return cast(DayPattern, head | found)
 
@@ -274,8 +306,8 @@ def find_result_components(
 
     `groups` is for example {"carrier": ["wind"]}, with the keys of get_analysis.
     """
-    results, _ = solved(s, step)
-    return analysis.members(results, metric, where, components, groups)
+    rows, _ = known(s, METRICS[metric].source if metric else "results", step)
+    return analysis.members(rows, metric, where, components, groups)
 
 
 Span = Annotated[
@@ -424,7 +456,7 @@ Chart = Annotated[
 
 @action(
     summary=lambda s, metric, chart="bars", **_: (
-        f"Show {analysis.METRICS[metric].label.lower()} ({chart})"
+        f"Show {METRICS[metric].label.lower()} ({chart})"
     )
 )
 def show_statistics(
@@ -434,8 +466,8 @@ def show_statistics(
     group_by: Annotated[
         str | None,
         Field(
-            description="As in get_analysis, by default carrier. The map needs a "
-            "place, by default bus"
+            description="As in get_analysis, by default carrier, or bus for "
+            "demand. The map needs a place, by default bus"
         ),
     ] = None,
     split_by: Annotated[
@@ -463,11 +495,13 @@ def show_statistics(
     """Show a chart of any statistic to the human. This replaces their choices there.
 
     Unlike the overview, it does not follow the selection. Give `components` for that.
+    Metrics of the inputs, see get_analysis, need no results. They open in Input.
     To read the numbers yourself, use get_analysis or get_analysis_over_time.
     """
-    results, _ = solved(s, None)
+    info = METRICS[metric]
+    rows, _ = known(s, info.source, None)
     is_over_time = chart in {"time", "duration", "days"}
-    if is_over_time and analysis.METRICS[metric].over_time is None:
+    if is_over_time and info.over_time is None:
         raise ActionError(f"'{metric}' has no values over time.")
     if split_by is not None and chart not in {"bars", "table"}:
         raise ActionError("`split_by` is only for bars and table.")
@@ -478,33 +512,33 @@ def show_statistics(
     if snapshot is not None or span != "All":
         if chart not in {"time", "duration"}:
             raise ActionError("`snapshot` and `span` are only for time and duration.")
-        require_moment(results, snapshot)
-        require_span(results, span)
+        require_moment(rows.n, snapshot)
+        require_span(rows.n, span)
         if chart == "duration" and span == "All":
             raise ActionError("With duration, `snapshot` needs a `span`.")
-    group = group_by or ("bus" if chart == "map" else "carrier")
-    if split_by is not None and not analysis.is_sum(analysis.METRICS[metric]):
+    group = group_by or ("bus" if chart == "map" else info.group_by)
+    if split_by is not None and not analysis.is_sum(info):
         raise ActionError(f"'{metric}' is no sum, so it cannot be split.")
     if split_by == group:
         raise ActionError("`split_by` must differ from `group_by`.")
     if where and "bus_carrier" in where:
         raise ActionError("Give `bus_carrier` on its own, not in `where`.")
-    known = analysis.choices(results, s.inputs)["groupings"]
-    if chart == "map" and group not in {g["key"] for g in known if g["is_place"]}:
+    groupings = analysis.choices(rows, s.inputs, info.source)["groupings"]
+    if chart == "map" and group not in {g["key"] for g in groupings if g["is_place"]}:
         raise ActionError(f"'{group}' is no place on the map. Try `bus`.")
-    kinds = next(g["values"] for g in known if g["key"] == "bus_carrier")
+    kinds = next(g["values"] for g in groupings if g["key"] == "bus_carrier")
     if bus_carrier not in {None, "*", *(kind["key"] for kind in kinds)}:
         raise ActionError(f"There is no kind of bus '{bus_carrier}'.")
     for key, values in (where or {}).items():
-        found = {v["key"] for g in known if g["key"] == key for v in g["values"]}
+        found = {v["key"] for g in groupings if g["key"] == key for v in g["values"]}
         missing = [value for value in values if value not in found]
         # An unknown key is reported below, with those that there are.
-        if missing and any(g["key"] == key and g["values"] for g in known):
+        if missing and any(g["key"] == key and g["values"] for g in groupings):
             raise ActionError(f"There is no {key} '{missing[0]}'.")
-        if any(g["key"] == key and not g["values"] for g in known):
+        if any(g["key"] == key and not g["values"] for g in groupings):
             raise ActionError(f"Use `components` instead of {key} in `where`.")
     # Says what else is wrong with the arguments before the human sees it.
-    analysis.analyze(results, s.inputs, metric, group, split_by, where, components, 1)
+    analysis.analyze(rows, s.inputs, metric, group, split_by, where, components, 1)
     if chart == "days":
         only = (
             where
@@ -515,7 +549,7 @@ def show_statistics(
             }
         )
         pattern = analysis.day_pattern(
-            results, s.inputs, metric, group, part, only, components, 2
+            rows, s.inputs, metric, group, part, only, components, 2
         )
         if len(pattern["days"]) < 2:
             raise ActionError("A pattern needs at least two days. Use time.")

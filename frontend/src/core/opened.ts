@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { create } from "zustand";
 import { useArea } from "./area";
-import type { Actions, OpenPanelArgs, PanelName, ViewRequest } from "./generated";
+import { INPUT_METRICS, type Actions, type OpenPanelArgs, type PanelName, type ViewRequest } from "./generated";
 import { showError, useStore } from "./store";
 
 /** The actions of the agent that change only what the views show. */
@@ -81,7 +81,8 @@ function follow({ action, arguments: given }: ViewRequest) {
   }
   if (name === "show_overview" && given.drawing) useArea.setState({ drawing: String(given.drawing) });
   ask(name, given);
-  const panel = PANEL_OF[name];
+  const isOfInputs = name === "show_statistics" && INPUT_METRICS.includes(String(given.metric));
+  const panel = isOfInputs ? "input_statistics" : PANEL_OF[name];
   if (panel) openPanel(panel);
 }
 

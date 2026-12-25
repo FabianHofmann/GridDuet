@@ -1,13 +1,14 @@
 import { ListFilter } from "lucide-react";
 import { useRef } from "react";
 import type { AnalysisChoices } from "../../../core/generated";
-import { change, type Resolved, type Where } from "./state";
+import { useChange, type Resolved, type Where } from "./state";
 
 /** The kind of bus has its own list beside this one. */
 const ELSEWHERE = "bus_carrier";
 
 /** Keep only some groups. Nothing ticked in a column means all of it. */
 export function Filter({ choices, setup }: { choices: AnalysisChoices; setup: Resolved }) {
+  const change = useChange();
   const menu = useRef<HTMLDivElement>(null);
   const columns = choices.groupings.filter(
     ({ key, values }) => key !== ELSEWHERE && values.length > 1,

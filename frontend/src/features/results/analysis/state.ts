@@ -1,5 +1,6 @@
-import { create } from "zustand";
+import { create, useStore } from "zustand";
 import type { Actions, AnalysisChoices, Ref, ShowStatisticsArgs } from "../../../core/generated";
+import { useSource, type Source } from "../source";
 import type { Span } from "../spans";
 
 export type Metric = AnalysisChoices["metrics"][number]["key"];
@@ -20,7 +21,8 @@ export interface Setup {
   network: number | null;
   metric: Metric;
   view: View;
-  groupBy: string;
+  /** Undefined for what suits the metric. */
+  groupBy: string | undefined;
   splitBy: string | null;
   /** Where the map puts its symbols. */
   place: string;
@@ -31,13 +33,15 @@ export interface Setup {
   span: Span;
   /** The part that the day pattern shows. */
   part: string | null;
+  /** The snapshot around which charts of the inputs show a span. Results share a moment. */
+  at: number;
 }
 
 const START: Setup = {
   network: null,
   metric: "energy_balance",
   view: "bars",
-  groupBy: "carrier",
+  groupBy: undefined,
   splitBy: null,
   place: "bus",
   busCarrier: undefined,
@@ -45,14 +49,31 @@ const START: Setup = {
   only: null,
   span: "All",
   part: null,
+  at: 0,
 };
 
-export const useSetup = create<Setup>(() => START);
-export const change = (changes: Partial<Setup>) => useSetup.setState(changes);
-export const restart = (network: number) => useSetup.setState({ ...START, network });
+/** Inputs and results have a tab each, and each keeps its own choices. */
+const FIRST: Record<Source, Setup> = {
+  results: START,
+  inputs: { ...START, metric: "installed_capacity" },
+};
+const SETUPS = {
+  results: create<Setup>(() => FIRST.results),
+  inputs: create<Setup>(() => FIRST.inputs),
+};
+
+export function useSetup(): Setup;
+export function useSetup<T>(read: (setup: Setup) => T): T;
+export function useSetup<T>(read?: (setup: Setup) => T) {
+  return useStore(SETUPS[useSource()], read ?? ((setup) => setup as T));
+}
+/** Changes the choices of the tab that asks for it. */
+export const useChange = () => SETUPS[useSource()].setState as (changes: Partial<Setup>) => void;
+export const restart = (source: Source, network: number) =>
+  SETUPS[source].setState({ ...FIRST[source], network });
 
 /** What the agent wants to show, instead of all that was chosen before. */
-export function follow(network: number, request: ShowStatisticsArgs): Setup {
+export function follow(source: Source, network: number, request: ShowStatisticsArgs): Setup {
   const setup: Setup = {
     ...START,
     network,
@@ -60,25 +81,33 @@ export function follow(network: number, request: ShowStatisticsArgs): Setup {
     view: request.chart ?? "bars",
     ...(request.chart === "map"
       ? { place: request.group_by ?? "bus" }
-      : { groupBy: request.group_by ?? "carrier" }),
+      : { groupBy: request.group_by ?? undefined }),
     splitBy: request.split_by ?? null,
     busCarrier: request.bus_carrier === "*" ? null : (request.bus_carrier ?? undefined),
     where: request.where ?? {},
     only: request.components ?? null,
     span: request.span ?? "All",
     part: request.part ?? null,
+    at: request.snapshot ?? 0,
   };
-  useSetup.setState(setup);
+  SETUPS[source].setState(setup);
   return setup;
 }
 
 /** Energy of different kinds, such as power and heat, does not add up to anything. */
-const OF_ONE_KIND: Metric[] = ["energy_balance", "supply", "withdrawal", "curtailment"];
+const OF_ONE_KIND: Metric[] = [
+  "energy_balance",
+  "supply",
+  "withdrawal",
+  "curtailment",
+  "demand",
+  "available_energy",
+];
 
 /** The choices that fit the network, which may have changed since they were made. */
 export function resolve(setup: Setup, choices: AnalysisChoices) {
   const metric = choices.metrics.find(({ key }) => key === setup.metric)!;
-  const grouping = (key: string | null) => choices.groupings.find((g) => g.key === key);
+  const grouping = (key: string | null | undefined) => choices.groupings.find((g) => g.key === key);
   const kinds = grouping("bus_carrier")?.values.map(({ key }) => key) ?? [];
   const suitable =
     kinds.length > 1 && OF_ONE_KIND.includes(setup.metric) ? choices.main_bus_carrier : null;
@@ -98,7 +127,7 @@ export function resolve(setup: Setup, choices: AnalysisChoices) {
   return {
     metric,
     view: needsTime && !metric.over_time ? ("bars" as const) : setup.view,
-    groupBy: grouping(setup.groupBy) ? setup.groupBy : "carrier",
+    groupBy: grouping(setup.groupBy)?.key ?? metric.group_by,
     splitBy: metric.is_sum && grouping(setup.splitBy) ? setup.splitBy : null,
     place: grouping(setup.place)?.is_place ? setup.place : "bus",
     busCarrier,

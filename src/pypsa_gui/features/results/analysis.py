@@ -1,4 +1,7 @@
-"""Group, split and filter the statistics of a run, for the charts and the agent."""
+"""Group, split and filter statistics, for the charts and the agent.
+
+Most are those of a run. Some describe the inputs, see `inputs.py`.
+"""
 
 from dataclasses import dataclass, replace
 from typing import Any, Literal, TypedDict, cast
@@ -10,18 +13,18 @@ import pypsa
 from pypsa_gui.core.catalogue import CATALOGUE, ComponentType
 from pypsa_gui.core.grid import ActionError, Amount, Json, snapshot_label, to_json
 from pypsa_gui.core.refs import Ref
-from pypsa_gui.core.session import Selected
+from pypsa_gui.core.session import Selected, Snapshots, snapshots
 from pypsa_gui.features.results import carriers
 from pypsa_gui.features.results.facts import (
     GRID,
     Direction,
-    Facts,
     Quantity,
+    Rows,
     component_of,
     covered,
-    facts,
     first_port,
 )
+from pypsa_gui.features.results.inputs import InputFacts
 from pypsa_gui.features.results.statistics import main_kind
 from pypsa_gui.features.results.tables import Head
 
@@ -53,7 +56,17 @@ Metric = Literal[
     "revenue",
     "market_value",
     "price",
+    "demand",
+    "available_energy",
+    "installed_capacity",
+    "installed_storage",
+    "expansion_limit",
+    "availability",
+    "marginal_cost",
+    "investment_cost",
+    "installed_cost",
 ]
+Source = Literal["results", "inputs"]
 Theme = Literal["Energy", "Capacity", "Money"]
 
 
@@ -76,6 +89,11 @@ class MetricInfo:
     """Types that would need another unit."""
     is_mean: bool = False
     over_time: tuple[Quantity, Direction] | None = None
+    source: Source = "results"
+    group_by: str = "carrier"
+    """What to group by if nothing is chosen."""
+    note: str = ""
+    """What a chart must say about it."""
 
 
 METRICS: dict[str, MetricInfo] = {
@@ -159,7 +177,98 @@ METRICS: dict[str, MetricInfo] = {
         is_mean=True,
         over_time=("price", "both"),
     ),
+    "demand": MetricInfo(
+        "Demand",
+        "Energy",
+        "MWh",
+        "demand",
+        types=("Load",),
+        over_time=("demand", "both"),
+        source="inputs",
+        # Most networks have a single technology of loads.
+        group_by="bus",
+    ),
+    "available_energy": MetricInfo(
+        "Available energy",
+        "Energy",
+        "MWh",
+        "available",
+        types=("Generator",),
+        over_time=("available", "both"),
+        source="inputs",
+        note="without unlimited capacities",
+    ),
+    "installed_capacity": MetricInfo(
+        "Installed capacity",
+        "Capacity",
+        "MW",
+        "installed",
+        without=GRID,
+        never=("Store",),
+        source="inputs",
+        note="without unlimited capacities",
+    ),
+    "installed_storage": MetricInfo(
+        "Storage capacity",
+        "Capacity",
+        "MWh",
+        "installed_storage",
+        types=STORES,
+        source="inputs",
+        note="without unlimited capacities",
+    ),
+    "expansion_limit": MetricInfo(
+        "Expansion limit",
+        "Capacity",
+        "MW",
+        "expansion_limit",
+        without=GRID,
+        never=("Store",),
+        source="inputs",
+        note="only what can expand",
+    ),
+    "availability": MetricInfo(
+        "Availability",
+        "Capacity",
+        "%",
+        "availability",
+        types=("Generator",),
+        is_mean=True,
+        over_time=("availability", "both"),
+        source="inputs",
+        note="mean of the components, without those that are always available",
+    ),
+    "marginal_cost": MetricInfo(
+        "Marginal cost",
+        "Money",
+        "per MWh",
+        "marginal_cost",
+        is_mean=True,
+        over_time=("marginal_cost", "both"),
+        source="inputs",
+        note="mean of the components",
+    ),
+    "investment_cost": MetricInfo(
+        "Investment cost",
+        "Money",
+        "per MW",
+        "investment_cost",
+        without=GRID,
+        never=("Store",),
+        is_mean=True,
+        source="inputs",
+        note="mean of what can expand",
+    ),
+    "installed_cost": MetricInfo(
+        "Cost of installed capacity",
+        "Money",
+        "",
+        "installed_cost",
+        source="inputs",
+        note="without unlimited capacities",
+    ),
 }
+INPUT_METRICS = [key for key, info in METRICS.items() if info.source == "inputs"]
 
 
 class GroupKey(TypedDict):
@@ -189,6 +298,9 @@ class MetricChoice(TypedDict):
     is_sum: bool
     """Its values can be stacked. Others are means or ratios."""
     over_time: bool
+    group_by: str
+    """What suits it best."""
+    note: str
 
 
 class AnalysisChoices(TypedDict):
@@ -196,6 +308,7 @@ class AnalysisChoices(TypedDict):
     groupings: list[Grouping]
     main_bus_carrier: str
     has_prices: bool
+    snapshots: Snapshots
 
 
 class AnalysisGroup(GroupKey):
@@ -255,7 +368,7 @@ class DayPattern(Head):
 Where = dict[str, list[str]]
 
 
-def groupings(known: Facts) -> dict[str, str]:
+def groupings(known: Rows) -> dict[str, str]:
     """What rows can be grouped by, with a label."""
     return {
         "carrier": "Technology",
@@ -267,7 +380,7 @@ def groupings(known: Facts) -> dict[str, str]:
     }
 
 
-def table(known: Facts) -> pd.DataFrame:
+def table(known: Rows) -> pd.DataFrame:
     """The rows with the carriers that the user sees.
 
     Loads and lines often have the carrier of their bus, or none. A chart that calls
@@ -284,7 +397,7 @@ def table(known: Facts) -> pd.DataFrame:
     return rows.assign(carrier=rows.attrs["group"])
 
 
-def check(known: Facts, *keys: str | None) -> None:
+def check(known: Rows, *keys: str | None) -> None:
     names = groupings(known)
     for key in keys:
         if key is not None and key not in names:
@@ -292,7 +405,7 @@ def check(known: Facts, *keys: str | None) -> None:
 
 
 def pick(
-    known: Facts,
+    known: Rows,
     info: MetricInfo,
     where: Where | None,
     chosen: list[Ref] | None,
@@ -327,7 +440,11 @@ def pick(
     index = pd.MultiIndex.from_arrays(
         [rows.type, rows["name"], ports], names=rows.index.names
     )
-    return rows.set_axis(index)
+    rows = rows.set_axis(index)
+    if info.source == "inputs":
+        # Many components have no such input, and are not behind a mark either.
+        rows = rows[getattr(known, info.values).reindex(rows.index).notna()]
+    return rows
 
 
 def resolve(metric: str, where: Where | None) -> MetricInfo:
@@ -339,15 +456,20 @@ def resolve(metric: str, where: Where | None) -> MetricInfo:
     info = METRICS[metric]
     if metric == "capacity" and len((where or {}).get("bus_carrier", [])) == 1:
         return replace(info, values="capacity_at_ports", at_buses=True)
+    if (
+        metric == "installed_capacity"
+        and len((where or {}).get("bus_carrier", [])) == 1
+    ):
+        return replace(info, values="installed_at_ports", at_buses=True)
     return info
 
 
 class Painter:
     """Labels and colours of the groups of one kind."""
 
-    def __init__(self, n: pypsa.Network, colors: pypsa.Network, key: str) -> None:
-        self.n, self.colors, self.key = n, colors, key
-        self.known = facts(n)
+    def __init__(self, known: Rows, colors: pypsa.Network, key: str) -> None:
+        self.n, self.colors, self.key = known.n, colors, key
+        self.known = known
 
     def __call__(self, names: list[str]) -> list[GroupKey]:
         return [
@@ -385,23 +507,24 @@ class Painter:
         ]
 
 
-def choices(n: pypsa.Network, colors: pypsa.Network) -> AnalysisChoices:
-    known = facts(n)
+def choices(
+    known: Rows, colors: pypsa.Network, source: Source = "results"
+) -> AnalysisChoices:
     rows = table(known)
     found: list[Grouping] = []
     for key, label in groupings(known).items():
         is_place = key == "bus" or key in known.regions
-        source = rows if key in {"bus_carrier", "bus", *known.regions} else None
-        if source is None:
-            source = rows[rows.type != "Bus"]
-        counts = source.drop_duplicates(["type", "name", key])[key].value_counts()
+        counted = rows
+        if key not in {"bus_carrier", "bus", *known.regions}:
+            counted = rows[rows.type != "Bus"]
+        counts = counted.drop_duplicates(["type", "name", key])[key].value_counts()
         values: list[Choice] = []
         if key not in {"bus", "name"}:
             names = [str(name) for name in counts.index]
             values = [
                 cast(Choice, {**group, "components": int(count)})
                 for group, count in zip(
-                    Painter(n, colors, key)(names), counts, strict=True
+                    Painter(known, colors, key)(names), counts, strict=True
                 )
             ]
             values.sort(key=lambda value: value["label"].lower())
@@ -417,17 +540,37 @@ def choices(n: pypsa.Network, colors: pypsa.Network) -> AnalysisChoices:
                 "unit": info.unit,
                 "is_sum": is_sum(info),
                 "over_time": info.over_time is not None,
+                "group_by": info.group_by,
+                "note": info.note,
             }
             for key, info in METRICS.items()
+            if info.source == source
         ],
         "groupings": found,
-        "main_bus_carrier": main_kind(n),
+        "main_bus_carrier": main_demand(known)
+        if isinstance(known, InputFacts)
+        else main_kind(known.n),
         "has_prices": known.has_prices,
+        "snapshots": snapshots(known.n),
     }
+
+
+def main_demand(known: InputFacts) -> str:
+    """The kind of bus with the highest demand, as `main_kind` finds it in results."""
+    demand = known.demand.dropna()
+    if len(demand):
+        kinds = known.rows.bus_carrier.reindex(demand.index)
+        return str(demand.groupby(kinds).sum().idxmax())
+    kinds = known.n.buses.carrier
+    return str(kinds.iloc[0]) if len(kinds) else ""
 
 
 def is_sum(info: MetricInfo) -> bool:
     return info.per is None and not info.is_mean
+
+
+def scale_of(info: MetricInfo) -> float:
+    return 100.0 if info.unit == "%" else 1.0
 
 
 def keep_largest(sizes: pd.Series, most: int) -> dict[str, str]:
@@ -439,7 +582,7 @@ def keep_largest(sizes: pd.Series, most: int) -> dict[str, str]:
 
 
 def analyze(
-    n: pypsa.Network,
+    known: Rows,
     colors: pypsa.Network,
     metric: Metric,
     group_by: str,
@@ -448,7 +591,7 @@ def analyze(
     chosen: list[Ref] | None,
     limit: int,
 ) -> Json:
-    known, info = facts(n), resolve(metric, where)
+    info = resolve(metric, where)
     check(known, group_by, split_by)
     rows = pick(known, info, where, chosen)
     data = pd.DataFrame(
@@ -499,11 +642,11 @@ def analyze(
     names = sorted(dict.fromkeys(group_of.values()), key=lambda name: name == REST)
     parts = sorted(dict.fromkeys(part_of.values()), key=lambda name: name == REST)
 
-    scale = 100.0 if info.unit == "%" else 1.0
+    scale = scale_of(info)
     grid = cells.unstack("part").reindex(index=names, columns=parts) * scale
     if is_sum(info):
         grid = grid.fillna(0.0)
-    places = locate(n, known, group_by, names)
+    places = locate(known, group_by, names)
     whole = combined(np.zeros(len(data))) if len(data) else pd.Series(dtype=float)
     return {
         "metric": metric,
@@ -511,7 +654,7 @@ def analyze(
         "unit": info.unit,
         "is_sum": is_sum(info),
         "total": to_json(float(whole.iloc[0]) * scale) if len(whole) else None,
-        "parts": Painter(n, colors, split_by)(parts)
+        "parts": Painter(known, colors, split_by)(parts)
         if split_by and is_sum(info)
         else [{"key": "", "label": info.label, "color": ACCENT} for _ in parts],
         "groups": [
@@ -522,16 +665,15 @@ def analyze(
                 "place": places.get(group["key"]),
             }
             for group, values in zip(
-                Painter(n, colors, group_by)(names), grid.to_numpy(), strict=True
+                Painter(known, colors, group_by)(names), grid.to_numpy(), strict=True
             )
         ],
         "left_out": left_out,
     }
 
 
-def locate(
-    n: pypsa.Network, known: Facts, key: str, names: list[str]
-) -> dict[str, list[float]]:
+def locate(known: Rows, key: str, names: list[str]) -> dict[str, list[float]]:
+    n = known.n
     if key != "bus" and key not in known.regions:
         return {}
     by = n.buses.index if key == "bus" else n.buses[key]
@@ -543,14 +685,14 @@ def locate(
 
 
 def series_of(
-    n: pypsa.Network,
+    known: Rows,
     metric: Metric,
     split_by: str,
     where: Where | None,
     chosen: list[Ref] | None,
 ) -> pd.DataFrame:
     """One column for each part, the largest first."""
-    known, info = facts(n), METRICS[metric]
+    info = METRICS[metric]
     if info.over_time is None:
         available = [key for key, each in METRICS.items() if each.over_time]
         raise ActionError(f"'{metric}' has no values over time. Only {available} do.")
@@ -560,7 +702,7 @@ def series_of(
     if info.is_mean:
         found = known.over_time(info.over_time[0], parts, info.over_time[1])
         found /= parts.value_counts().reindex(found.columns)
-        if not known.has_prices:
+        if metric == "price" and not known.has_prices:
             found[:] = np.nan
         order = found.mean().sort_values(ascending=False).index
         return found[order[:MOST_PARTS]]
@@ -580,7 +722,7 @@ def series_of(
 
 
 def over_time(
-    n: pypsa.Network,
+    known: Rows,
     colors: pypsa.Network,
     metric: Metric,
     split_by: str,
@@ -591,12 +733,13 @@ def over_time(
     points: int,
     is_sorted: bool,
 ) -> Json:
+    n = known.n
     if start >= len(n.snapshots):
         raise ActionError(f"There are only {len(n.snapshots)} snapshots.")
     info = METRICS[metric]
-    found = series_of(n, metric, split_by, where, chosen)
+    found = series_of(known, metric, split_by, where, chosen)
     window = slice(start, None if count is None else start + count)
-    values = found.to_numpy()[window]
+    values = found.to_numpy()[window] * scale_of(info)
     hours = n.snapshot_weightings.objective.to_numpy()[window]
     means = hours @ values / hours.sum()
     first = np.arange(len(hours))
@@ -624,13 +767,15 @@ def over_time(
                 "values": [to_json(v) for v in values[:, i].tolist()],
                 "mean": to_json(float(means[i])),
             }
-            for i, part in enumerate(Painter(n, colors, split_by)(list(found.columns)))
+            for i, part in enumerate(
+                Painter(known, colors, split_by)(list(found.columns))
+            )
         ],
     }
 
 
 def time_unit(info: MetricInfo) -> str:
-    is_power = info.over_time is not None and info.over_time[0] == "power"
+    is_power = info.over_time and info.over_time[0] in {"power", "demand", "available"}
     return "MW" if is_power else info.unit
 
 
@@ -650,7 +795,7 @@ def duration(
 
 
 def day_pattern(
-    n: pypsa.Network,
+    known: Rows,
     colors: pypsa.Network,
     metric: Metric,
     split_by: str,
@@ -659,11 +804,12 @@ def day_pattern(
     chosen: list[Ref] | None,
     columns: int,
 ) -> Json:
+    n = known.n
     if not isinstance(n.snapshots, pd.DatetimeIndex):
         raise ActionError("The snapshots have no dates, so there are no days.")
     info = METRICS[metric]
-    found = series_of(n, metric, split_by, where, chosen)
-    parts = Painter(n, colors, split_by)(list(found.columns))
+    found = series_of(known, metric, split_by, where, chosen)
+    parts = Painter(known, colors, split_by)(list(found.columns))
     if part is None and len(found.columns):
         part = str(found.columns[0])
     if part is not None and part not in found.columns:
@@ -677,6 +823,7 @@ def day_pattern(
     if part is not None:
         clock = n.snapshots.strftime("%H:%M")
         grid = found[part].groupby([np.asarray(clock), column]).mean().unstack()
+        grid *= scale_of(info)
         times = [str(time) for time in grid.index]
         rows = [[to_json(v) for v in row] for row in grid.to_numpy().tolist()]
     return {
@@ -692,7 +839,7 @@ def day_pattern(
 
 
 def members(
-    n: pypsa.Network,
+    known: Rows,
     metric: Metric | None,
     where: Where | None,
     chosen: list[Ref] | None,
@@ -703,7 +850,6 @@ def members(
     `groups` says which mark. It applies after the filters, so that a component is found
     where the chart counted it.
     """
-    known = facts(n)
     info = (
         resolve(metric, where)
         if metric
