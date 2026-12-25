@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { create } from "zustand";
 import { useArea } from "./area";
-import type { Actions, OpenPanelArgs, PanelName, ViewRequest } from "./generated";
+import { INPUT_METRICS, type Actions, type OpenPanelArgs, type PanelName, type ViewRequest } from "./generated";
 import { showError, useStore } from "./store";
 
 /** The actions of the agent that change only what the views show. */
@@ -81,7 +81,8 @@ function follow({ action, arguments: given }: ViewRequest) {
   }
   if (name === "show_overview" && given.drawing) useArea.setState({ drawing: String(given.drawing) });
   ask(name, given);
-  const panel = PANEL_OF[name];
+  const isOfInputs = name === "show_statistics" && INPUT_METRICS.includes(String(given.metric));
+  const panel = isOfInputs ? "input_statistics" : PANEL_OF[name];
   if (panel) openPanel(panel);
 }
 
@@ -94,6 +95,8 @@ const ask = (name: ViewAction, given: ViewRequest["arguments"]) =>
 interface Taking<N extends ViewAction> {
   /** Leaves a request to another view, and all after it. */
   accepts?: (request: Actions[N]["arguments"]) => boolean;
+  /** Takes its requests also from behind those of another view, which may never open. */
+  isApart?: boolean;
   /** Requests wait while this is false. */
   ready?: boolean;
 }
@@ -105,7 +108,7 @@ interface Taking<N extends ViewAction> {
 export function useRequest<N extends ViewAction>(
   name: N,
   handle: (request: Actions[N]["arguments"]) => unknown,
-  { accepts = () => true, ready = true }: Taking<N> = {},
+  { accepts = () => true, isApart = false, ready = true }: Taking<N> = {},
 ) {
   const queue = useOpened((s) => s.requests[name]);
   const running = useRef<Promise<unknown>>(Promise.resolve());
@@ -113,9 +116,9 @@ export function useRequest<N extends ViewAction>(
     const waiting = (useOpened.getState().requests[name] ?? []) as Actions[N]["arguments"][];
     if (!ready || waiting.length === 0) return;
     const end = waiting.findIndex((request) => !accepts(request));
-    const mine = end < 0 ? waiting : waiting.slice(0, end);
+    const mine = isApart ? waiting.filter(accepts) : end < 0 ? waiting : waiting.slice(0, end);
     if (mine.length === 0) return;
-    const left = waiting.slice(mine.length);
+    const left = waiting.filter((request) => !mine.includes(request));
     useOpened.setState(({ requests }) => ({ requests: { ...requests, [name]: left } }));
     for (const request of ADDS_UP.has(name) ? mine : mine.slice(-1))
       running.current = running.current.then(() => handle(request)).catch(showError);

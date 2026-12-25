@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from "react";
-import { useResultSnapshots } from "../../../core/parts";
-import type { AnalysisOverTime } from "../../../core/generated";
+import type { AnalysisChoices, AnalysisOverTime } from "../../../core/generated";
 import { showMoment } from "../../../core/moment";
 import { useStore } from "../../../core/store";
 import { shortTime } from "../../../ui/scale";
 import { TimeChart } from "../../../ui/TimeChart";
+import { useSource } from "../source";
 import { spans } from "../spans";
 import { useResult } from "../useResult";
 import type { ChartFilter } from "./AnalysisPanel";
@@ -12,7 +12,7 @@ import { Heatmap } from "./Heatmap";
 import { LinesChart } from "./LinesChart";
 import { number, scaleOf, show } from "./numbers";
 import { Key, type OnPick, type OnTip } from "./parts";
-import { change, useSetup, type Resolved } from "./state";
+import { useChange, useSetup, type Resolved } from "./state";
 
 /** More points than this cannot be seen, so the server averages them. */
 const POINTS = 600;
@@ -21,6 +21,7 @@ const MOST_DAYS = 366;
 interface Props {
   setup: Resolved;
   filter: ChartFilter;
+  snapshots: AnalysisChoices["snapshots"];
   onTip: OnTip;
 }
 
@@ -42,10 +43,10 @@ function Fill({ children }: { children: (height: number) => ReactNode }) {
 
 /** Values over time, or each part from its highest to its lowest value. */
 export function TimeView(props: Props & { isSorted: boolean; onPick: OnPick }) {
-  const { setup, filter, isSorted, onPick, onTip } = props;
-  const span = useSetup((s) => s.span);
-  const snapshots = useResultSnapshots();
-  const index = useStore((s) => s.moment?.index ?? 0);
+  const { setup, filter, snapshots, isSorted, onPick, onTip } = props;
+  const { span, at } = useSetup();
+  const isInput = useSource() === "inputs";
+  const index = useStore((s) => (isInput ? Math.min(at, snapshots.count - 1) : (s.moment?.index ?? 0)));
   const length = spans(snapshots).find(([name]) => name === span)?.[1];
   const { data } = useResult("get_analysis_over_time", {
     metric: setup.metric.key,
@@ -58,17 +59,19 @@ export function TimeView(props: Props & { isSorted: boolean; onPick: OnPick }) {
     ...filter,
   });
   if (!data) return null;
-  return <Chart data={data} isSorted={data.shares.length > 0} onPick={onPick} onTip={onTip} />;
+  return <Chart data={data} note={setup.metric.note} isSorted={data.shares.length > 0} onPick={onPick} onTip={onTip} />;
 }
 
 function Chart(props: {
   data: AnalysisOverTime;
+  note: string;
   isSorted: boolean;
   onPick: OnPick;
   onTip: OnTip;
 }) {
-  const { data, isSorted, onPick, onTip } = props;
-  const moment = useStore((s) => s.moment);
+  const { data, note, isSorted, onPick, onTip } = props;
+  const isInput = useSource() === "inputs";
+  const moment = useStore((s) => (isInput ? null : s.moment));
   const [hover, setHover] = useState<number | null>(null);
   const [focus, setFocus] = useState<string | null>(null);
   const { parts, unit } = useMemo(() => {
@@ -111,7 +114,7 @@ function Chart(props: {
     });
   };
   const goTo = (index: number) => {
-    if (last > 0 || start > 0) void showMoment(data.positions[index]!);
+    if (!isInput && (last > 0 || start > 0)) void showMoment(data.positions[index]!);
   };
   const title = `${data.label}${isSorted ? ", sorted" : " over time"}`;
 
@@ -122,8 +125,11 @@ function Chart(props: {
         <span className="muted">
           {isSorted
             ? `${unit}, reached or exceeded in this share of the time`
-            : `${unit}. Click a time to see it in the overview, too`}
+            : isInput
+              ? unit
+              : `${unit}. Click a time to see it in the overview, too`}
         </span>
+        {note && <span className="muted">({note})</span>}
       </header>
       <div className="analysis-body">
         <Fill>
@@ -152,7 +158,7 @@ function Chart(props: {
                 hover={hover}
                 onHover={point}
                 cursor={cursor}
-                onPick={isSorted ? undefined : goTo}
+                onPick={isSorted || isInput ? undefined : goTo}
               />
             )
           }
@@ -174,9 +180,9 @@ function Chart(props: {
 }
 
 /** One part by day and time of day, to see patterns of the day and the year at once. */
-export function DayPatternView({ setup, filter, onTip }: Props) {
+export function DayPatternView({ setup, filter, snapshots, onTip }: Props) {
   const wanted = useSetup((s) => s.part);
-  const { first, last } = useResultSnapshots();
+  const { first, last } = snapshots;
   const hasDays = /^\d{4}-\d\d-\d\d/.test(first) && first.slice(0, 10) !== last.slice(0, 10);
   if (!hasDays)
     return (
@@ -187,7 +193,9 @@ export function DayPatternView({ setup, filter, onTip }: Props) {
   return <DayPatternChart wanted={wanted} setup={setup} filter={filter} onTip={onTip} />;
 }
 
-function DayPatternChart({ setup, filter, onTip, wanted }: Props & { wanted: string | null }) {
+function DayPatternChart(props: Omit<Props, "snapshots"> & { wanted: string | null }) {
+  const { setup, filter, onTip, wanted } = props;
+  const change = useChange();
   const { data, failed } = useResult("get_day_pattern", {
     metric: setup.metric.key,
     split_by: setup.groupBy,
