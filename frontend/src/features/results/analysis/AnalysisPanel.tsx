@@ -64,6 +64,7 @@ function Panel() {
   useRequest("show_statistics", take, {
     // The other tab takes the others, once it opens.
     accepts: ({ metric }) => INPUT_METRICS.includes(metric) === isInput,
+    isApart: true,
     ready: isInput || isReady,
   });
   return (
@@ -357,7 +358,7 @@ function Comparison(props: {
       {isEmpty && !isMap ? (
         <p className="muted">
           {NEEDS_EXPANSION.includes(data.metric)
-            ? "Nothing here can expand. Set “p_nom_extendable” of a component to let a run choose its capacity."
+            ? "No generator, link or process here can expand. Filter by component type to see lines and transformers. Stores are not in this chart."
             : "Nothing to show with these filters."}
           {data.unit === "MW" && !NEEDS_EXPANSION.includes(data.metric) && " Stores have a storage capacity instead."}
         </p>

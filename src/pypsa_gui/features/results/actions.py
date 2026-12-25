@@ -218,7 +218,8 @@ def get_analysis(
     and installed_cost. Unlimited capacities, such as load shedding, are left out,
     except in expansion_limit. availability and the first two costs are plain means of
     the components. availability leaves out what is always available, and
-    expansion_limit and investment_cost what cannot expand.
+    expansion_limit and investment_cost what cannot expand, and stores. The cost of a
+    link is for 1 MW that it takes.
     """
     rows, head = known(s, METRICS[metric].source, step)
     found = analysis.analyze(
@@ -514,6 +515,8 @@ def show_statistics(
             raise ActionError("`snapshot` and `span` are only for time and duration.")
         require_moment(rows.n, snapshot)
         require_span(rows.n, span)
+        if info.source == "inputs" and span == "All":
+            raise ActionError("For inputs, `snapshot` needs a `span`.")
         if chart == "duration" and span == "All":
             raise ActionError("With duration, `snapshot` needs a `span`.")
     group = group_by or ("bus" if chart == "map" else info.group_by)

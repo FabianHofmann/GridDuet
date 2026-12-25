@@ -10,6 +10,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import pypsa
+from pypsa.statistics.expressions import port_efficiency
 
 from pypsa_gui.core.catalogue import CATALOGUE
 from pypsa_gui.core.grid import components
@@ -127,6 +128,21 @@ class InputFacts(Rows):
     def expansion_limit(self) -> pd.Series:
         """The largest capacity that a run may choose. Infinite without a limit."""
         return self._of_expandable(lambda c, attr: c.static[f"{attr}_max"])
+
+    @cached_property
+    def limit_at_ports(self) -> pd.Series:
+        """What reaches each bus: negative where a component takes power."""
+        rows = self.rows
+        limit = self.expansion_limit.dropna().groupby(level=[0, 1]).first()
+        found = []
+        for type_, port in dict.fromkeys(zip(rows.type, rows.port, strict=True)):
+            if type_ not in limit.index.unique(0):
+                continue
+            of_type = limit[type_]
+            share = port_efficiency(self.n, type_, port)[of_type.index]
+            index = pd.MultiIndex.from_product([[type_], of_type.index, [port]])
+            found.append(pd.Series((of_type * share).to_numpy(float), index=index))
+        return self._joined(found)
 
     @cached_property
     def investment_cost(self) -> pd.Series:
