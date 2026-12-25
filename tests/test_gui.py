@@ -331,7 +331,7 @@ def test_optimize_and_explain_the_results(server: Any, page: Page) -> None:
     page.get_by_role("row", name="Munich battery").get_by_role("button").click()
     expect(page.get_by_role("img", name="Stored energy")).to_be_visible()
 
-    page.get_by_role("button", name="Over time").click()
+    page.get_by_role("button", name="Over time", exact=True).click()
     chart = page.get_by_role("img", name="Supply and demand")
     expect(chart.locator(".area").first).to_be_visible()
     schematic(page).get_by_text("Hannover", exact=True).click()
