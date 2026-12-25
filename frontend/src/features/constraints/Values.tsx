@@ -73,16 +73,18 @@ function Field(props: { override: string; parameter: OwnParameter; component: st
         onChange={(e) => void save(e.target.checked)}
       />
     );
-  const before = known === undefined ? "" : String(known);
+  // A field for numbers cannot show the infinite ones that a file may have.
+  const infinite = known === "inf" ? "∞" : known === "-inf" ? "-∞" : null;
+  const before = known === undefined || (kind !== "text" && infinite) ? "" : String(known);
   return (
     <input
       // It starts again with each new value, also if the agent sets it.
-      key={before}
+      key={String(known)}
       data-agent="set_override.values"
       aria-label={component}
       type={kind === "text" ? "text" : "number"}
       step={kind === "integer" ? 1 : "any"}
-      placeholder="none"
+      placeholder={infinite ?? "none"}
       defaultValue={before}
       onKeyDown={(e) => {
         if (e.key === "Enter") e.currentTarget.blur();

@@ -33,7 +33,11 @@ export default function ConstraintsPanel() {
   });
 
   const own = found?.overrides ?? [];
-  const name = open !== null && typeof open === "object" ? open.override : null;
+  const name = open !== null && typeof open === "object" && "override" in open ? open.override : null;
+  const draftKey = open !== null && typeof open === "object" && "draft" in open ? open.draft : name;
+  // New ones, and those whose constraint is gone, for example after undo.
+  const unsaved = Object.entries(drafts).filter(([key]) => !own.some((o) => o.name === key));
+  const draft = unsaved.find(([key]) => key === draftKey)?.[0];
   const chosen = own.find((o) => o.name === name);
   const proposal = proposed.find((o) => o.name === name);
   const isNew = open === null || open === "new";
@@ -95,21 +99,22 @@ export default function ConstraintsPanel() {
               <small>proposed by the agent</small>
             </button>
           ))}
-        {drafts[""] && (
+        {unsaved.map(([key, { name }]) => (
           <button
             data-agent="step"
+            key={`draft ${key}`}
             className="entry"
-            aria-pressed={isNew}
-            onClick={() => show("new")}
+            aria-pressed={key === draftKey}
+            onClick={() => show(key.startsWith(":") ? { draft: key } : { override: key })}
           >
             <span>
-              {drafts[""].name || "New constraint"}
+              {name || "New constraint"}
               <i title="Not saved yet"> •</i>
             </span>
             <small>not saved yet</small>
           </button>
-        )}
-        {own.length === 0 && !drafts[""] && <p className="muted">None yet.</p>}
+        ))}
+        {own.length === 0 && unsaved.length === 0 && <p className="muted">None yet.</p>}
         <button
           data-agent="show_constraints"
           className="entry formulation-entry"
@@ -125,7 +130,8 @@ export default function ConstraintsPanel() {
       <div className="constraints-main">
         {found.problem && (
           <p className="warning" role="alert">
-            PyPSA cannot use these constraints: {found.problem}
+            PyPSA cannot use these constraints: {found.problem} Check all of them. Saving one accepts
+            the others as they are, too.
           </p>
         )}
         {proposal && (
@@ -146,13 +152,18 @@ export default function ConstraintsPanel() {
         {open === "formulation" ? (
           <Formulation version={version} />
         ) : chosen && !proposal ? (
-          <Editor key={`${network} ${chosen.name}`} override={chosen} />
-        ) : isNew && drafts[""] ? (
-          <Editor key={`${network} new`} override={null} />
+          <Editor
+            key={`${network} ${chosen.name}`}
+            id={chosen.name}
+            override={chosen}
+            isBroken={found.problem !== null}
+          />
+        ) : draft !== undefined && !proposal ? (
+          <Editor key={`${network} ${draft}`} id={draft} override={null} isBroken={false} />
         ) : (
           isNew && <Start examples={found.examples} />
         )}
-        {name && !chosen && !proposal && (
+        {name && !chosen && !proposal && draft === undefined && (
           <p className="muted gone">There is no constraint “{name}” now.</p>
         )}
       </div>

@@ -7,7 +7,7 @@ from pydantic import Field
 from pypsa_gui.core import grid, overrides
 from pypsa_gui.core.catalogue import CATALOGUE
 from pypsa_gui.core.grid import ActionError, Item, Json
-from pypsa_gui.core.overrides import ProposedOverride
+from pypsa_gui.core.overrides import ProposedOverride, ProposedValue
 from pypsa_gui.core.proposal import Change, Proposal, ProposalInfo
 from pypsa_gui.core.registry import action
 from pypsa_gui.core.session import Session, UndoStep
@@ -23,6 +23,7 @@ class Preview(TypedDict):
     items: list[Item]
     """The added and changed components, as they would be."""
     overrides: list[ProposedOverride]
+    override_values: list[ProposedValue]
 
 
 def require(s: Session) -> Proposal:
@@ -90,6 +91,7 @@ def get_proposal(
         "changes": changes[:limit],
         "items": items,
         "overrides": overrides.compare(s.network, s.proposal.network),
+        "override_values": overrides.compare_values(s.network, s.proposal.network),
     }
 
 

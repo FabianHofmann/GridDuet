@@ -13,8 +13,10 @@ import pypsa
 import yaml
 from pypsa.components.types import all_components
 
-from pypsa_gui.core.grid import Json
+from pypsa_gui.core import groups
+from pypsa_gui.core.grid import Json, Value, to_json
 
+TAGS = ("composite", "composite_type", "composite_member")
 LIST = re.compile(r"\[?'?\w+'?(?:, '?\w+'?){9,}\]?")
 """A list of names in a message of PyPSA, which can have hundreds."""
 
@@ -24,6 +26,15 @@ class ProposedOverride(TypedDict):
     kind: Literal["added", "changed", "removed"]
     definition: str
     """As YAML. For a removed one, what it was."""
+
+
+class ProposedValue(TypedDict):
+    """A number that a custom constraint reads from a component."""
+
+    parameter: str
+    component: str
+    before: Value
+    after: Value
 
 
 def patches(n: pypsa.Network) -> dict[str, Json]:
@@ -73,16 +84,36 @@ def changes(old: pypsa.Network, new: pypsa.Network) -> list[str]:
     found = [
         f"{words[o['kind']]} custom constraint {o['name']}" for o in compare(old, new)
     ]
+    kept = [
+        [k for k in patches(n) if k in patches(o)] for n, o in ((old, new), (new, old))
+    ]
+    if kept[0] != kept[1]:
+        found.append("Other order of the custom constraints")
+    parameters = dict.fromkeys(value["parameter"] for value in compare_values(old, new))
+    return found + [f"Other values of {parameter}" for parameter in parameters]
+
+
+def compare_values(old: pypsa.Network, new: pypsa.Network) -> list[ProposedValue]:
+    """The numbers of components that differ, also those of new components."""
+    found: dict[tuple[str, str, Any, Any], ProposedValue] = {}
     for parameter, (plural, column) in columns(new).items():
-        # What comes or goes with its component is no change of its own.
-        rows = old.c[plural].static.index.intersection(new.c[plural].static.index)
+        rows = new.c[plural].static.index
         before, after = (
-            n.c[plural].static.reindex(index=rows, columns=[column]).astype(object)
+            n.c[plural].static.reindex(index=rows, columns=[column])[column].tolist()
             for n in (old, new)
         )
-        if not before.equals(after):
-            found.append(f"Other values of {parameter}")
-    return found
+        for row, a, b in zip(rows, before, after, strict=True):
+            # A text that is not set is empty, and a new column has none.
+            was, now = (None if v == "" else to_json(v) for v in (a, b))
+            if was != now:
+                name = str(row[-1] if isinstance(row, tuple) else row)
+                found[parameter, name, was, now] = {
+                    "parameter": parameter,
+                    "component": name,
+                    "before": was,
+                    "after": now,
+                }
+    return list(found.values())
 
 
 def columns(n: pypsa.Network) -> dict[str, tuple[str, str]]:
@@ -91,6 +122,8 @@ def columns(n: pypsa.Network) -> dict[str, tuple[str, str]]:
     By their name, with the plural of the type and the name of the column.
     """
     found = {}
+    # These say where a component belongs, and have actions of their own.
+    managed = {*TAGS, *groups.custom(n)}
     for patch in patches(n).values():
         for name, entry in (patch.get("parameters") or {}).items():
             if not isinstance(entry, dict):
@@ -103,7 +136,7 @@ def columns(n: pypsa.Network) -> dict[str, tuple[str, str]]:
             if plural is None:
                 continue
             column = name.removeprefix(f"{plural}_").removesuffix("_given")
-            if column not in n.c[plural].defaults.index:
+            if column not in n.c[plural].defaults.index and column not in managed:
                 found[name] = plural, column
     return found
 

@@ -288,6 +288,7 @@ Use the browser for daily work. To check the desktop window without building an 
 - Scenarios and investment periods cannot be added or removed one by one. Only undo takes them all away again.
 - Results show one investment period at a time, and one scenario.
 - Custom constraints lose comments in their YAML. Python code for linopy (`extra_functionality`) is not supported.
+- A number that a custom constraint reads from a component is the same in all scenarios.
 - The results do not show the shadow price of a custom constraint yet.
 - Undo goes back 50 steps. A new change ends redo.
 - Solver options that could write files are refused. Options are supported for HiGHS and Gurobi.

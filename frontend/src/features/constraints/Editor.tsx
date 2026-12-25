@@ -6,8 +6,8 @@ import { Values } from "./Values";
 import { keep, show, useConstraints } from "./drafts";
 
 /** One constraint as YAML. What is typed stays as a draft until it is saved. */
-export function Editor({ override }: { override: OverrideInfo | null }) {
-  const key = override?.name ?? "";
+export function Editor(props: { id: string; override: OverrideInfo | null; isBroken: boolean }) {
+  const { id: key, override, isBroken } = props;
   const draft = useConstraints((s) => s.drafts[key]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -21,6 +21,7 @@ export function Editor({ override }: { override: OverrideInfo | null }) {
   const save = async (event: FormEvent) => {
     event.preventDefault();
     setBusy(true);
+    const { open } = useConstraints.getState();
     try {
       const saved = name.trim();
       await callAction("set_override", {
@@ -30,7 +31,8 @@ export function Editor({ override }: { override: OverrideInfo | null }) {
       });
       setError(null);
       keep(key, null);
-      show({ override: saved });
+      // Unless something else was opened meanwhile.
+      if (useConstraints.getState().open === open) show({ override: saved });
     } catch (problem) {
       setError(problem instanceof Error ? problem.message : String(problem));
     }
@@ -53,6 +55,7 @@ export function Editor({ override }: { override: OverrideInfo | null }) {
             <input
               data-agent="set_override.name"
               required
+              readOnly={busy}
               pattern="[A-Za-z_][A-Za-z0-9_]*"
               title="Letters, digits and _"
               value={name}
@@ -64,6 +67,7 @@ export function Editor({ override }: { override: OverrideInfo | null }) {
           data-agent="set_override.definition"
           aria-label="Definition"
           spellCheck={false}
+          readOnly={busy}
           rows={Math.min(24, Math.max(10, text.split("\n").length + 1))}
           value={text}
           onChange={(e) => change({ text: e.target.value })}
@@ -80,7 +84,7 @@ export function Editor({ override }: { override: OverrideInfo | null }) {
           </p>
         )}
         <div className="actions">
-          <button className="primary" disabled={busy || (override !== null && !draft)}>
+          <button className="primary" disabled={busy || (override !== null && !draft && !isBroken)}>
             {override ? "Save" : "Add"}
           </button>
           {draft && (

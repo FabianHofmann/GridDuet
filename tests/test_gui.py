@@ -1430,3 +1430,51 @@ def test_the_agent_proposes_and_shows_a_constraint(server: Any, page: Page) -> N
     expect(panel.get_by_label("Definition")).to_have_value(re.compile("down"))
     in_thread(use_tool, server, "show_constraints", search="ramp", kind="constraints")
     expect(panel.get_by_label("Search the formulation")).to_have_value("ramp")
+
+
+def test_drafts_of_constraints_are_not_lost(server: Any, page: Page) -> None:
+    definition = "constraints: {generators_ramp_limit_up: null}"
+    registry.call(
+        server.session,
+        "set_override",
+        {"name": "ramps", "definition": definition},
+        "human",
+    )
+    page.get_by_role("tab", name="Constraints").click()
+    panel = page.get_by_role("region", name="Constraints")
+    text = panel.get_by_label("Definition")
+    panel.get_by_role("button", name="New constraint").click()
+    panel.get_by_role("button", name="Require a share for a carrier").click()
+    text.fill("mine: 1")
+    # Another one from the formulation does not replace it.
+    panel.get_by_role("button", name="Formulation").click()
+    panel.get_by_label("Kind").select_option("objective")
+    panel.get_by_role("button", name="Change", exact=True).click()
+    expect(text).to_have_value(re.compile("total_cost"))
+    panel.get_by_role("button", name="minimum_share").click()
+    expect(text).to_have_value("mine: 1")
+    # Neither does undo.
+    panel.get_by_role("button", name="ramps").click()
+    text.fill("changed: 1")
+    page.get_by_role("button", name="Undo").click()
+    expect(panel.get_by_role("button", name="Add", exact=True)).to_be_visible()
+    expect(text).to_have_value("changed: 1")
+
+
+def test_an_infinite_value_stays(server: Any, page: Page) -> None:
+    definition = """
+parameters: {generators_cap: {description: x, dims: [generator], missing: absent}}
+"""
+    arguments = {"name": "cap", "definition": definition}
+    registry.call(server.session, "set_override", arguments, "human")
+    server.session.network.c.generators.static["cap"] = float("inf")
+    page.get_by_role("tab", name="Constraints").click()
+    panel = page.get_by_role("region", name="Constraints")
+    panel.get_by_role("button", name="cap").click()
+    field = panel.get_by_label("Munich gas")
+    expect(field).to_have_attribute("placeholder", "∞")
+    steps = len(server.session.undo_steps)
+    field.click()
+    field.press("Tab")
+    page.wait_for_timeout(500)
+    assert len(server.session.undo_steps) == steps

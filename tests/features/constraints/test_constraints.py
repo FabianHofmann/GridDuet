@@ -232,3 +232,87 @@ def test_values_count_in_all_scenarios(call: Any, session: Session) -> None:
     made = solve(call, session).generators_t.p.sum()
     for scenario in ("calm", "windy"):
         assert made[scenario, "Cologne lignite"] <= 9000.1
+
+
+def test_the_human_sees_each_proposed_value(call: Any, session: Session) -> None:
+    call("set_override", definition=BUDGET, **VALUES)
+    session.preview = True
+    new = {"type": "Generator", "name": "New", "values": {"bus": "Berlin"}}
+    call("create_components", actor="agent", components=[new])
+    values = {"generators_budget": {"Munich gas": 0, "New": 0, "Cologne lignite": 1}}
+    call("set_override", actor="agent", name="budget", values=values)
+    shown = {
+        v["component"]: (v["before"], v["after"])
+        for v in call("get_proposal")["override_values"]
+    }
+    assert shown == {
+        "Cologne lignite": (9000, 1),
+        "Munich gas": (None, 0),
+        "New": (None, 0),
+    }
+
+
+def test_the_human_sees_another_order(call: Any, session: Session) -> None:
+    for name, limit in (("a", "500"), ("b", "800")):
+        text = LIMIT.replace("gas_limit", name).replace("500", limit)
+        call("set_override", name=name, definition=text)
+    first = call("get_overrides")["overrides"][0]["definition"]
+    session.preview = True
+    call("remove_override", actor="agent", name="a")
+    call("set_override", actor="agent", name="a", definition=first)
+    assert session.proposal
+    parts = session.proposal.info()["parts"]
+    assert parts == ["Other order of the custom constraints"]
+
+
+def test_outdated_constraints_can_be_repaired(call: Any, session: Session) -> None:
+    for way in ("up", "down"):
+        text = f"constraints: {{generators_ramp_limit_{way}: {{where: 'False'}}}}"
+        call("set_override", name=way, definition=text)
+    stored = session.network._registries["overrides"]
+    for name in ("up", "down"):
+        # As after an update of PyPSA.
+        edits = stored[name]["edits"]
+        stored[name]["edits"] = dict.fromkeys(edits, "old")
+    found = call("get_overrides")
+    assert found["problem"]
+    assert call("get_formulation", search="generators_p")["total"] > 0
+    first = found["overrides"][0]
+    arguments = {k: first[k] for k in ("name", "definition")}
+    call("set_override", **arguments, replace=True)
+    repaired = call("get_overrides")
+    assert repaired["problem"] is None
+    assert [o["name"] for o in repaired["overrides"]] == ["up", "down"]
+
+
+def test_values_keep_their_kind_in_a_file(call: Any) -> None:
+    text = """
+parameters:
+  generators_banned: {description: x, dims: [generator], dtype: bool, missing: false}
+  generators_rank: {description: x, dims: [generator], dtype: int, missing: 0}
+constraints:
+  ban:
+    description: x
+    dims: [scenario, generator, snapshot]
+    where: generators_banned AND generators_rank > 1
+    expression: generators_p <= 0
+"""
+    given = {
+        "generators_banned": {"Munich gas": True},
+        "generators_rank": {"Munich gas": 5},
+    }
+    call("set_override", name="ban", definition=text, values=given)
+    call("save_network", path="kinds.nc")
+    call("load_network", path="kinds.nc")
+    (shown,) = call("get_overrides")["overrides"]
+    banned, rank = (p["values"]["Munich gas"] for p in shown["parameters"])
+    assert banned is True
+    assert (rank, type(rank)) == (5, int)
+
+
+def test_columns_with_another_meaning_are_left_alone(call: Any) -> None:
+    text = """
+parameters:
+  generators_composite: {description: x, dims: [generator], dtype: str, missing: absent}
+"""
+    assert call("set_override", name="tags", definition=text)["parameters"] == []

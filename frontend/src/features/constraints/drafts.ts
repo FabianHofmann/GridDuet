@@ -9,15 +9,15 @@ export interface Draft {
   base: string | null;
 }
 
-/** The part of the panel that is open: one constraint, a new one, or the formulation. */
-export type Open = { override: string } | "new" | "formulation" | null;
+/** The part that is open: a constraint, a draft of a new one, the examples, or all of PyPSA. */
+export type Open = { override: string } | { draft: string } | "new" | "formulation" | null;
 export type Kind = NonNullable<ShowConstraintsArgs["kind"]>;
 
 interface Constraints {
   /** Drafts belong to one network. */
   network: number | null;
   open: Open;
-  /** By the name of the constraint. The new one has an empty name. */
+  /** By the name of the constraint. New ones have a number after a colon. */
   drafts: Record<string, Draft>;
   search: string;
   kind: Kind | null;
@@ -41,9 +41,12 @@ export function keep(key: string, draft: Draft | null) {
   useConstraints.setState({ drafts: isSame ? others : { ...others, [key]: draft } });
 }
 
+let started = 0;
+
 export function startNew(name: string, text: string) {
-  keep("", { name, text, base: null });
-  show("new");
+  const key = `:${++started}`;
+  keep(key, { name, text, base: null });
+  show({ draft: key });
 }
 
 const indent = (text: string, by: number) =>

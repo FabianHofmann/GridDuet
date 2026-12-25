@@ -8,6 +8,7 @@ import pandas as pd
 import yaml
 from pydantic import Field
 from pypsa import composites
+from pypsa.optimization.spec import spec as standard
 from pypsa.optimization.spec.layers import flatten_patch
 
 from pypsa_gui.core import grid, overrides
@@ -158,15 +159,25 @@ def parameter(n: Any, name: str, entry: Json, plural: str, column: str) -> OwnPa
     if n.has_scenarios:
         table = table.xs(n.scenarios[0], level="scenario")
     given = table[column] if column in table else pd.Series(dtype=object)
-    values = {str(k): grid.to_json(v) for k, v in given.items()}
+    kind = KINDS.get(entry.get("dtype", "float"), "text")
+    values = {str(k): as_kind(grid.to_json(v), kind) for k, v in given.items()}
     return {
         "name": name,
         "type": type_,
         "description": str(entry.get("description", "")),
-        "kind": KINDS.get(entry.get("dtype", "float"), "text"),
+        "kind": kind,
         "needs_all": "missing" not in entry,
         "values": {k: v for k, v in values.items() if v is not None and v != ""},
     }
+
+
+def as_kind(value: Value, kind: Kind) -> Value:
+    """Files keep yes and no, and whole numbers, as numbers if there are gaps."""
+    if isinstance(value, float) and kind == "boolean":
+        return bool(value)
+    if isinstance(value, float) and kind == "integer" and value.is_integer():
+        return int(value)
+    return value
 
 
 def read(definition: str) -> Json:
@@ -227,7 +238,9 @@ def set_override(
 
     Look at the examples of get_overrides first, and find the names of variables and
     parameters with get_formulation. PyPSA checks the names and dimensions at once.
-    The network keeps it, and each optimization applies it.
+    The network keeps it, and each optimization applies it. If get_overrides has a
+    `problem` because PyPSA has changed, check all of them. Then set one again with
+    `replace`, which accepts the others as they are, too.
 
     To give each component a number of its own, declare a parameter such as
     `generators_energy_budget` with `missing: absent`, and set its `values`.
@@ -242,12 +255,28 @@ def set_override(
         if name in n.optimize.overrides and not replace:
             raise ActionError(f"There is a custom constraint '{name}' already.")
         try:
-            n.optimize.overrides.register(content, name=name, overwrite=replace)
+            store(n, name, content, replace)
         except Exception as error:
             raise ActionError(overrides.readable(error)) from error
     for parameter, given in (values or {}).items():
         set_column(n, info(n, name), parameter, given)
     return info(n, name)
+
+
+def store(n: Any, name: str, content: Json, replace: bool) -> None:
+    stored = n.optimize.overrides
+    if replace and name in stored:
+        try:
+            n.optimize.spec()
+        except Exception:
+            # After an update of PyPSA, several may not fit any more. It refuses to
+            # store one while another is outdated, so store all of them again.
+            patches = overrides.patches(n) | {name: content}
+            stored.clear()
+            for key, patch in patches.items():
+                stored.register(patch, name=key)
+            return
+    stored.register(content, name=name, overwrite=replace)
 
 
 def set_column(
@@ -311,17 +340,17 @@ def get_formulation(
     composites. For example, `generators_p` is the variable with the power.
     """
     n = s.network
+    sources: dict[str, tuple[str, str]] = {}
     try:
         content = n.optimize.spec().to_dict()
-    except Exception as error:
-        raise ActionError(overrides.readable(error)) from error
-    sources = {
-        path: ("composite", name)
-        for name, patch in composites.patches(n).items()
-        for path in flatten_patch(patch)
-    }
-    for name, patch in overrides.patches(n).items():
-        sources |= {path: ("override", name) for path in flatten_patch(patch)}
+    except Exception:
+        # Names are needed most to repair a constraint, so show those of PyPSA.
+        content = standard().to_dict()
+    else:
+        for name, patch in composites.patches(n).items():
+            sources |= {path: ("composite", name) for path in flatten_patch(patch)}
+        for name, patch in overrides.patches(n).items():
+            sources |= {path: ("override", name) for path in flatten_patch(patch)}
     words = search.lower().split()
     found: list[tuple[int, FormulationEntry]] = []
     for path, entry in flatten_patch(content).items():

@@ -91,7 +91,7 @@ function Bar({ proposal }: { proposal: ProposalInfo }) {
 }
 
 function Changes({ preview }: { preview: Preview }) {
-  const { changes, items, overrides } = preview;
+  const { changes, items, overrides, override_values } = preview;
   const byKey = new Map(items.map((item) => [refKey(item), item]));
   return (
     <ul className="changes">
@@ -115,6 +115,19 @@ function Changes({ preview }: { preview: Preview }) {
       ))}
       {changes.length > MOST_ROWS && (
         <li className="muted">and {changes.length - MOST_ROWS} more</li>
+      )}
+      {override_values.slice(0, MOST_ROWS).map(({ parameter, component, before, after }) => (
+        <li key={`value ${parameter} ${component} ${before} ${after}`} className="override-change">
+          <span className="sign" data-kind="changed" title="changed">
+            {SIGNS.changed}
+          </span>
+          <span>
+            {component}: {parameter} <s>{format(before)}</s> → <b>{format(after)}</b>
+          </span>
+        </li>
+      ))}
+      {override_values.length > MOST_ROWS && (
+        <li className="muted">and {override_values.length - MOST_ROWS} more values</li>
       )}
       {overrides.map(({ name, kind, definition }) => (
         <li key={`override ${name}`} className="override-change">

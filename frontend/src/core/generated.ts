@@ -829,6 +829,7 @@ export type Preview = {
   changes: Array<Change>;
   items: Array<Item>;
   overrides: Array<ProposedOverride>;
+  override_values: Array<ProposedValue>;
 };
 
 export type Price = {
@@ -857,6 +858,13 @@ export type ProposedOverride = {
   name: string;
   kind: "added" | "changed" | "removed";
   definition: string;
+};
+
+export type ProposedValue = {
+  parameter: string;
+  component: string;
+  before: string | number | boolean | null;
+  after: string | number | boolean | null;
 };
 
 export type RedoArgs = {
