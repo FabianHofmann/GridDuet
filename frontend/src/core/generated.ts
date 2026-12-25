@@ -971,13 +971,9 @@ export type SetInvestmentPeriodsArgs = {
 
 export type SetOverrideArgs = {
   name: string;
-  definition: string;
+  definition?: string | null;
+  values?: Record<string, Record<string, string | number | boolean | null>> | null;
   replace?: boolean;
-};
-
-export type SetOverrideValuesArgs = {
-  parameter: string;
-  values: Record<string, string | number | boolean | null>;
 };
 
 export type SetPreviewArgs = {
@@ -1186,7 +1182,6 @@ export interface Actions {
   select_group: { arguments: SelectGroupArgs; result: GroupSelection };
   set_investment_periods: { arguments: SetInvestmentPeriodsArgs; result: Parts };
   set_override: { arguments: SetOverrideArgs; result: OverrideInfo };
-  set_override_values: { arguments: SetOverrideValuesArgs; result: Record<string, unknown> };
   set_preview: { arguments: SetPreviewArgs; result: Record<string, unknown> | Waiting };
   set_scenarios: { arguments: SetScenariosArgs; result: Parts };
   set_solver_settings: { arguments: SetSolverSettingsArgs; result: ViewRequest };

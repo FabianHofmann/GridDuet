@@ -117,7 +117,7 @@ export function Editor({ override }: { override: OverrideInfo | null }) {
         </ul>
       )}
       {override?.parameters.map((parameter) => (
-        <Values key={parameter.name} parameter={parameter} />
+        <Values key={parameter.name} override={override.name} parameter={parameter} />
       ))}
     </>
   );

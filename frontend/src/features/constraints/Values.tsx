@@ -7,7 +7,7 @@ import { act, useStore } from "../../core/store";
 const MOST_ROWS = 100;
 
 /** The numbers that a constraint reads from the components, one for each. */
-export function Values({ parameter }: { parameter: OwnParameter }) {
+export function Values({ override, parameter }: { override: string; parameter: OwnParameter }) {
   const { name, type, description, needs_all, values } = parameter;
   const items = useStore((s) => s.items);
   const [query, setQuery] = useState("");
@@ -44,7 +44,7 @@ export function Values({ parameter }: { parameter: OwnParameter }) {
             <tr key={component}>
               <td>{component}</td>
               <td>
-                <Field parameter={parameter} component={component} />
+                <Field override={override} parameter={parameter} component={component} />
               </td>
             </tr>
           ))}
@@ -57,15 +57,16 @@ export function Values({ parameter }: { parameter: OwnParameter }) {
   );
 }
 
-function Field({ parameter, component }: { parameter: OwnParameter; component: string }) {
+function Field(props: { override: string; parameter: OwnParameter; component: string }) {
+  const { override, parameter, component } = props;
   const { name, kind, values } = parameter;
   const known = values[component];
   const save = (value: string | number | boolean | null) =>
-    act("set_override_values", { parameter: name, values: { [component]: value } });
+    act("set_override", { name: override, values: { [name]: { [component]: value } } });
   if (kind === "boolean")
     return (
       <input
-        data-agent="set_override_values.values"
+        data-agent="set_override.values"
         type="checkbox"
         aria-label={component}
         checked={known === true}
@@ -77,7 +78,7 @@ function Field({ parameter, component }: { parameter: OwnParameter; component: s
     <input
       // It starts again with each new value, also if the agent sets it.
       key={before}
-      data-agent="set_override_values.values"
+      data-agent="set_override.values"
       aria-label={component}
       type={kind === "text" ? "text" : "number"}
       step={kind === "integer" ? 1 : "any"}

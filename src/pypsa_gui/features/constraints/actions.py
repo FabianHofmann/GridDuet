@@ -106,23 +106,25 @@ def get_overrides(s: Session) -> Overrides:
             n.optimize.spec()
     except Exception as error:
         problem = overrides.readable(error)
-    own = overrides.columns(n)
     return {
-        "overrides": [
-            {
-                "name": name,
-                "definition": overrides.to_yaml(patch),
-                "effects": effects(n, name),
-                "parameters": [
-                    parameter(n, key, entry, *own[key])
-                    for key, entry in (patch.get("parameters") or {}).items()
-                    if key in own and type_of(own[key][0]) and is_static(entry)
-                ],
-            }
-            for name, patch in overrides.patches(n).items()
-        ],
+        "overrides": [info(n, name) for name in n.optimize.overrides],
         "problem": problem,
         "examples": examples(n),
+    }
+
+
+def info(n: Any, name: str) -> OverrideInfo:
+    patch = n.optimize.overrides[name]
+    own = overrides.columns(n)
+    return {
+        "name": name,
+        "definition": overrides.to_yaml(patch),
+        "effects": effects(n, name),
+        "parameters": [
+            parameter(n, key, entry, *own[key])
+            for key, entry in (patch.get("parameters") or {}).items()
+            if key in own and type_of(own[key][0]) and is_static(entry)
+        ],
     }
 
 
@@ -181,28 +183,44 @@ def read(definition: str) -> Json:
     return content
 
 
-@action(
-    summary=lambda s, name, **_: (
-        f"{'Change' if name in s.network.optimize.overrides else 'Add'} "
-        f"the custom constraint '{name}'"
-    ),
-    edits_network=True,
-)
+def label_set(
+    s: Session,
+    name: str,
+    definition: str | None = None,
+    values: dict[str, dict[str, Value]] | None = None,
+    **_: Any,
+) -> str:
+    if definition is None:
+        return f"Set {', '.join(values or {})} of the custom constraint '{name}'"
+    is_known = name in s.network.optimize.overrides
+    return f"{'Change' if is_known else 'Add'} the custom constraint '{name}'"
+
+
+@action(summary=label_set, edits_network=True)
 def set_override(
     s: Session,
     name: OverrideName,
     definition: Annotated[
-        str,
+        str | None,
         Field(
             description="YAML with sections such as `constraints`, `parameters`, "
             "`variables`, `expressions` and `objective`. Each has entries by their "
             "key. A new key needs all fields, for a constraint `description`, `dims`, "
             "`expression` and optionally `where`. A known key replaces only the "
-            "fields it gives, and `null` removes the entry"
+            "fields it gives, and `null` removes the entry. Leave it out to change "
+            "only `values`"
         ),
-    ],
+    ] = None,
+    values: Annotated[
+        dict[str, dict[str, Value]] | None,
+        Field(
+            description="Numbers of the components for its own parameters, such as "
+            '{"generators_energy_budget": {"Munich gas": 500}}. Null takes one away, '
+            "and the others stay"
+        ),
+    ] = None,
     replace: Annotated[
-        bool, Field(description="Needed to change one that exists")
+        bool, Field(description="Needed to change a definition that exists")
     ] = False,
 ) -> OverrideInfo:
     """Add a custom constraint to the optimization, or change what PyPSA optimizes.
@@ -212,18 +230,51 @@ def set_override(
     The network keeps it, and each optimization applies it.
 
     To give each component a number of its own, declare a parameter such as
-    `generators_energy_budget` with `missing: absent`, and set it with
-    set_override_values.
+    `generators_energy_budget` with `missing: absent`, and set its `values`.
     """
     n: Any = s.network
-    content = read(definition)
-    if name in n.optimize.overrides and not replace:
-        raise ActionError(f"There is a custom constraint '{name}' already.")
-    try:
-        n.optimize.overrides.register(content, name=name, overwrite=replace)
-    except Exception as error:
-        raise ActionError(overrides.readable(error)) from error
-    return next(o for o in get_overrides(s)["overrides"] if o["name"] == name)
+    if definition is None:
+        require(s, name)
+        if not values:
+            raise ActionError("Give a definition or values.")
+    else:
+        content = read(definition)
+        if name in n.optimize.overrides and not replace:
+            raise ActionError(f"There is a custom constraint '{name}' already.")
+        try:
+            n.optimize.overrides.register(content, name=name, overwrite=replace)
+        except Exception as error:
+            raise ActionError(overrides.readable(error)) from error
+    for parameter, given in (values or {}).items():
+        set_column(n, info(n, name), parameter, given)
+    return info(n, name)
+
+
+def set_column(
+    n: Any, override: OverrideInfo, parameter: str, values: dict[str, Value]
+) -> None:
+    """Write what a parameter reads from the components, in all scenarios."""
+    known = {p["name"]: p for p in override["parameters"]}
+    if parameter not in known:
+        raise ActionError(
+            f"'{override['name']}' has no parameter '{parameter}' with a value for "
+            f"each component. It has {list(known)}."
+        )
+    type_, kind = known[parameter]["type"], known[parameter]["kind"]
+    plural, column = overrides.columns(n)[parameter]
+    empty: Any = "" if kind == "text" else np.nan
+    table = n.c[plural].static
+    old = table[column] if column in table else pd.Series(empty, index=table.index)
+    # Only objects can hold a gap beside yes and no.
+    new = old.astype(float if kind in {"number", "integer"} else object)
+    names = new.index.get_level_values("name")
+    for name, value in values.items():
+        grid.require(n, type_, name)
+        given = empty if value is None else grid.coerce(name, kind, value)
+        if value is not None and isinstance(given, float) and not math.isfinite(given):
+            raise ActionError(f"'{name}' needs a finite number.")
+        new[names == name] = given
+    table[column] = new
 
 
 def require(s: Session, name: str) -> None:
@@ -243,53 +294,6 @@ def remove_override(s: Session, name: OverrideName) -> Json:
     except ValueError as error:
         raise ActionError(overrides.readable(error)) from error
     return {"removed": name}
-
-
-@action(
-    summary=lambda s, parameter, values: (
-        f"Set {parameter} of {next(iter(values))}"
-        + (f" and {len(values) - 1} more" if len(values) > 1 else "")
-    ),
-    edits_network=True,
-)
-def set_override_values(
-    s: Session,
-    parameter: Annotated[
-        str, Field(description="From `parameters` of an override in get_overrides")
-    ],
-    values: Annotated[
-        dict[str, Value],
-        Field(min_length=1, description="By component. Null takes a value away"),
-    ],
-) -> Json:
-    """Set the numbers that a custom constraint reads from the components."""
-    n = s.network
-    known = {
-        p["name"]: p for o in get_overrides(s)["overrides"] for p in o["parameters"]
-    }
-    if parameter not in known:
-        raise ActionError(
-            f"No custom constraint has the parameter '{parameter}' with a value for "
-            f"each component. There are {list(known)}."
-        )
-    type_, kind = known[parameter]["type"], known[parameter]["kind"]
-    plural, column = overrides.columns(n)[parameter]
-    given: Json = {}
-    for name, value in values.items():
-        grid.require(n, type_, name)
-        given[name] = None if value is None else grid.coerce(name, kind, value)
-        if isinstance(given[name], float) and not math.isfinite(given[name]):
-            raise ActionError(f"'{name}' needs a finite number.")
-    table = n.c[plural].static
-    empty: Any = "" if kind == "text" else np.nan
-    old = table[column] if column in table else pd.Series(empty, index=table.index)
-    # Only objects can hold a gap beside whole numbers or yes and no.
-    new = old.astype(float if kind in {"number", "integer"} else object)
-    names = new.index.get_level_values("name")
-    for name, value in given.items():
-        new[names == name] = empty if value is None else value
-    table[column] = new
-    return {"parameter": parameter, "values": given}
 
 
 @action()

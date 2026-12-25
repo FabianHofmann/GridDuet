@@ -28,7 +28,7 @@ constraints:
     dims: [scenario, generator]
     expression: sum(generators_p, over=snapshot) <= generators_budget
 """
-VALUES = {"parameter": "generators_budget", "values": {"Cologne lignite": 9000}}
+VALUES = {"name": "budget", "values": {"generators_budget": {"Cologne lignite": 9000}}}
 
 
 def solve(call: Any, session: Session) -> pypsa.Network:
@@ -68,8 +68,8 @@ def test_every_example_can_be_optimized(call: Any, session: Session) -> None:
         shown = call("set_override", **arguments)
         assert shown["effects"]
         for parameter in shown["parameters"]:
-            values = {"Munich gas": 100}
-            call("set_override_values", parameter=parameter["name"], values=values)
+            values = {parameter["name"]: {"Munich gas": 100}}
+            call("set_override", name=example["name"], values=values)
         solve(call, session)
         call("remove_override", name=example["name"])
 
@@ -99,7 +99,7 @@ def test_examples_exist_without_generators(call: Any) -> None:
 def test_components_have_values_of_their_own(call: Any, session: Session) -> None:
     (own,) = call("set_override", name="budget", definition=BUDGET)["parameters"]
     assert (own["type"], own["kind"], own["values"]) == ("Generator", "number", {})
-    call("set_override_values", **VALUES)
+    call("set_override", **VALUES)
     (shown,) = call("get_overrides")["overrides"]
     assert shown["parameters"][0]["values"] == {"Cologne lignite": 9000}
     made = solve(call, session).generators_t.p.sum()
@@ -112,8 +112,8 @@ def test_components_have_values_of_their_own(call: Any, session: Session) -> Non
     call("load_network", path="own.nc")
     (shown,) = call("get_overrides")["overrides"]
     assert shown["parameters"][0]["values"] == {"Cologne lignite": 9000}
-    empty = {"Cologne lignite": None}
-    call("set_override_values", parameter="generators_budget", values=empty)
+    empty = {"generators_budget": {"Cologne lignite": None}}
+    call("set_override", name="budget", values=empty)
     (shown,) = call("get_overrides")["overrides"]
     assert shown["parameters"][0]["values"] == {}
 
@@ -121,14 +121,21 @@ def test_components_have_values_of_their_own(call: Any, session: Session) -> Non
 def test_wrong_values(call: Any) -> None:
     call("set_override", name="budget", definition=BUDGET)
     for wrong in (
-        {"parameter": "generators_p_nom", "values": {"Munich gas": 1}},
-        {"parameter": "generators_budget", "values": {"nobody": 1}},
-        {"parameter": "generators_budget", "values": {"Munich gas": "much"}},
-        {"parameter": "generators_budget", "values": {"Munich gas": "inf"}},
-        {"parameter": "generators_budget", "values": {}},
+        {"generators_p_nom": {"Munich gas": 1}},
+        {"generators_budget": {"nobody": 1}},
+        {"generators_budget": {"Munich gas": "much"}},
+        {"generators_budget": {"Munich gas": "inf"}},
+        {},
     ):
         with pytest.raises(ActionError):
-            call("set_override_values", **wrong)
+            call("set_override", name="budget", values=wrong)
+    with pytest.raises(ActionError, match="no custom constraint"):
+        call("set_override", **VALUES | {"name": "other"})
+
+
+def test_definition_and_values_at_once(call: Any) -> None:
+    (own,) = call("set_override", definition=BUDGET, **VALUES)["parameters"]
+    assert own["values"] == {"Cologne lignite": 9000}
 
 
 @pytest.mark.parametrize(
@@ -163,7 +170,7 @@ def test_no_file_is_read(call: Any, tmp_path: Path) -> None:
 def test_the_human_sees_proposed_constraints(call: Any, session: Session) -> None:
     session.preview = True
     call("set_override", actor="agent", name="budget", definition=BUDGET)
-    call("set_override_values", actor="agent", **VALUES)
+    call("set_override", actor="agent", **VALUES)
     assert list(session.network.optimize.overrides) == []
     assert session.proposal
     assert session.proposal.info()["parts"] == [
@@ -221,7 +228,7 @@ def test_values_count_in_all_scenarios(call: Any, session: Session) -> None:
         weights={"calm": 0.5, "windy": 0.5},
     )
     call("set_override", name="budget", definition=BUDGET)
-    call("set_override_values", **VALUES)
+    call("set_override", **VALUES)
     made = solve(call, session).generators_t.p.sum()
     for scenario in ("calm", "windy"):
         assert made[scenario, "Cologne lignite"] <= 9000.1
