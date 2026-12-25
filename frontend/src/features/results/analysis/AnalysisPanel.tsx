@@ -236,8 +236,8 @@ function Controls({ choices, setup }: { choices: AnalysisChoices; setup: Resolve
             At
             <select
               data-agent="show_statistics.bus_carrier"
-              aria-label="Kind of bus"
-              value={setup.busCarrier ?? "all kinds of bus"}
+              aria-label="Energy carrier"
+              value={setup.busCarrier ?? "all energy carriers"}
               onChange={(e) =>
                 change({
                   busCarrier: kinds.some(({ key }) => key === e.target.value) ? e.target.value : null,
@@ -245,7 +245,7 @@ function Controls({ choices, setup }: { choices: AnalysisChoices; setup: Resolve
                 })
               }
             >
-              <option>all kinds of bus</option>
+              <option>all energy carriers</option>
               {kinds.map(({ key, label }) => (
                 <option key={key} value={key}>
                   {label}
@@ -355,7 +355,7 @@ function Comparison(props: {
           )}
           {isSplit && setup.view !== "table" && (
             <Key
-              title={isMap ? "Carrier" : "Split"}
+              title={isMap ? "Technology" : "Split"}
               unit={scale.unit}
               hint="Select its components"
               entries={data.parts.map((part, i) => ({

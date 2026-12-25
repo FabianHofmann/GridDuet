@@ -22,7 +22,7 @@ type NumberKey = {
 
 const number = (value: unknown) => (typeof value === "number" ? value : null);
 /** What the part below the network shows. */
-const VIEWS = { time: "Over time", carriers: "By carrier", components: "By component" } as const;
+const VIEWS = { time: "Over time", technologies: "By technology", components: "By component" } as const;
 type View = keyof typeof VIEWS;
 
 export default function OverviewPanel() {
@@ -40,7 +40,7 @@ function Overview() {
   const chosen = useChosen();
   const [view, setView] = useKept<View>("overview view", "time");
   const [span, setSpan] = useKept<Span>("overview span", "All");
-  const [busCarrier, setBusCarrier] = useKept<string | undefined>("overview kind of bus", undefined);
+  const [busCarrier, setBusCarrier] = useKept<string | undefined>("overview energy carrier", undefined);
   /** The type of component that the agent talks about. */
   const [wanted, setWanted] = useState<{ type: ComponentType } | null>(null);
   const { data } = useResult("get_statistics", { components: chosen.refs });
@@ -51,7 +51,7 @@ function Overview() {
     const keys = new Set([...chosen.refs, ...(behind ?? [])].map(refKey));
     return (ref: Ref) => keys.has(refKey(ref));
   }, [chosen.refs, behind]);
-  /** The kind of bus in the chart. The selection may have nothing at the wanted one. */
+  /** The energy carrier in the chart. The selection may have nothing at the wanted one. */
   const [shownKind, setShownKind] = useState<string | null>(null);
 
   const take = (request: ShowOverviewArgs) => {
@@ -102,7 +102,7 @@ function Overview() {
           onBusCarrier={setBusCarrier}
           onShown={setShownKind}
         />
-      ) : view === "carriers" ? (
+      ) : view === "technologies" ? (
         <CarrierTable rows={data.carriers} isChosen={isChosen} />
       ) : (
         <ComponentTables wanted={wanted} isChosen={isChosen} />
@@ -206,7 +206,7 @@ function CarrierTable({ rows, isChosen }: { rows: Row[]; isChosen: (ref: Ref) =>
     <table className="carriers">
       <thead>
         <tr>
-          <th>Carrier</th>
+          <th>Technology</th>
           {shown.map(({ key, title }) => (
             <th key={key} className="number">
               {title}

@@ -19,7 +19,11 @@ from pypsa_gui.core.session import Selected, Session
 from pypsa_gui.features.groups.composites import CompositeTypeInfo, composite_types
 
 GroupName = Annotated[
-    str, Field(description="`bus`, `carrier`, or the name of an added group")
+    str,
+    Field(
+        description="`bus_carrier` for energy carriers, `carrier` for technologies, "
+        "`bus`, or the name of an added group"
+    ),
 ]
 
 
@@ -29,6 +33,10 @@ class Label(TypedDict):
     """Only for an added group. Carriers and buses are components, which have more."""
     members: int
     """How many components belong to it."""
+    has_inside: bool
+    """Whether it opens to a next level."""
+    unit: NotRequired[str]
+    """Of the buses, if it is not MW and they all have the same."""
 
 
 class GroupInfo(TypedDict):
@@ -52,8 +60,31 @@ class Column(TypedDict):
     labels: int
 
 
+class Branch(TypedDict):
+    """A label below another one."""
+
+    group: str
+    name: str
+    members: int
+    has_inside: bool
+    color: str
+
+
+class Inside(TypedDict):
+    """The next level below a label."""
+
+    labels: list[Branch]
+    """Such as the buses of an energy carrier, or the countries of a bidding zone."""
+    components: list[Selected]
+    """What belongs to it, but to none of these labels."""
+    total_labels: int
+    total_components: int
+
+
 class Groups(TypedDict):
     groups: list[GroupInfo]
+    inside: NotRequired[Inside]
+    """Only if a label is given."""
     possible: list[Column]
     composite_types: list[CompositeTypeInfo]
 
@@ -67,9 +98,17 @@ class GroupSelection(TypedDict):
 def get_groups(
     s: Session,
     group: Annotated[GroupName | None, Field(description="By default all")] = None,
-    limit: Annotated[int, Field(ge=1, description="Labels per group")] = 100,
+    limit: Annotated[
+        int, Field(ge=1, description="Labels per group, or entries inside a label")
+    ] = 100,
+    label: Annotated[
+        str | None, Field(description="Get what is inside this label of the group")
+    ] = None,
 ) -> Groups:
-    """Get groups of components, such as carriers or countries, with their labels.
+    """Get groups of components, such as energy carriers or countries, and their labels.
+
+    They form a tree: with a `label`, `inside` has the next level. An energy carrier has
+    buses, a bus has what is attached to it, and an added group can be inside another.
 
     Also returns the composite types: technologies made of several components, such as a
     battery with a charger, a discharger and a store.
@@ -80,22 +119,110 @@ def get_groups(
     names = [*groups.BUILT_IN, *groups.custom(n)]
     if group is not None and group not in names:
         raise ActionError(f"There is no group '{group}'. There are {names}.")
+    if label is not None:
+        if group is None:
+            raise ActionError("Give the group of the label.")
+        require_label(n, group, label)
+        return {
+            "groups": [],
+            "inside": inside(s, group, label, limit),
+            "possible": [],
+            "composite_types": [],
+        }
     return {
-        "groups": [read(n, name, limit) for name in names if group in {None, name}],
+        "groups": [read(s, name, limit) for name in names if group in {None, name}],
         "possible": possible(n),
         "composite_types": composite_types(n),
     }
 
 
-def read(n: Any, group: str, limit: int) -> GroupInfo:
+def opens(s: Session, group: str) -> set[str]:
+    """The labels of a group that have a next level."""
+    if group == "bus":
+        # The bus itself is not a level below it.
+        return {name for name, found in s.members(group).items() if len(found) > 1}
+    return {
+        *s.members(group),
+        *(parent for parent, *_ in groups.below(s.inputs, group)),
+    }
+
+
+def inside(s: Session, group: str, label: str, limit: int) -> Inside:
+    n = s.inputs
+    try:
+        labels, components = groups.inside(n, group, label, s.members)
+        members = {name: s.members(name) for name in dict(labels)}
+        opening = {name: opens(s, name) for name in members}
+    except ValueError as error:
+        raise ActionError(str(error)) from error
+    colors = {
+        name: groups.table(n, name).get("color")
+        for name in members
+        if name not in groups.BUILT_IN
+    }
+
+    def color(name: str, child: str) -> str:
+        column = colors.get(name)
+        value = None if column is None else column[child]
+        return value if isinstance(value, str) else ""
+
+    return {
+        "labels": [
+            {
+                "group": name,
+                "name": child,
+                "members": len(members[name].get(child, [])),
+                "has_inside": child in opening[name],
+                "color": color(name, child),
+            }
+            for name, child in labels[:limit]
+        ],
+        "components": [{"type": t, "name": name} for t, name in components[:limit]],
+        "total_labels": len(labels),
+        "total_components": len(components),
+    }
+
+
+def units(n: Any, group: str) -> dict[str, str]:
+    """The unit of each energy carrier or bus, if it is given and the same."""
+    if group not in {"bus", "bus_carrier"}:
+        return {}
+    buses = groups.first_scenario(n, grid.components(n, "Bus").static)
+    if buses.empty:
+        return {}
+    given = buses.unit.astype(object).where(buses.unit.notna(), "").replace("None", "")
+    by = buses.index if group == "bus" else buses.carrier
+    return {
+        str(label): str(found.iloc[0])
+        for label, found in given.groupby(by.to_numpy())
+        if found.iloc[0] and found.nunique() == 1
+    }
+
+
+def read(s: Session, group: str, limit: int) -> GroupInfo:
+    n = s.inputs
     is_custom = group not in groups.BUILT_IN
     labels = groups.labels_of(n, group)
     data = groups.table(n, group) if is_custom else pd.DataFrame(index=labels)
-    members, problem = {}, None
+    members, problem, unit = {}, None, units(n, group)
+    opening = {parent for parent, *_ in groups.below(n, group)}
     try:
-        members = groups.members(n, group)
+        members = s.members(group)
+        opening = opens(s, group)
     except ValueError as error:
         problem = str(error)
+
+    def built_in(name: str) -> Label:
+        label: Label = {
+            "name": name,
+            "values": {},
+            "members": len(members.get(name, [])),
+            "has_inside": name in opening,
+        }
+        if name in unit:
+            label["unit"] = unit[name]
+        return label
+
     return {
         "name": group,
         "type": groups.BUILT_IN.get(group),
@@ -107,27 +234,27 @@ def read(n: Any, group: str, limit: int) -> GroupInfo:
                 "name": str(name),
                 "values": {str(k): grid.to_json(v) for k, v in row.items()},
                 "members": len(members.get(str(name), [])),
+                "has_inside": str(name) in opening,
             }
             for name, row in zip(
                 labels[:limit], data.head(limit).to_dict("records"), strict=True
             )
         ]
         if is_custom
-        else [
-            {
-                "name": str(name),
-                "values": {},
-                "members": len(members.get(str(name), [])),
-            }
-            for name in labels[:limit]
-        ],
+        else [built_in(str(name)) for name in labels[:limit]],
         "problem": problem,
     }
 
 
 def possible(n: Any) -> list[Column]:
     """Columns with text that PyPSA does not know, so somebody added them."""
-    taken = {*groups.custom(n), groups.COMPOSITE, "composite_type", "composite_member"}
+    taken = {
+        *groups.BUILT_IN,
+        *groups.custom(n),
+        groups.COMPOSITE,
+        "composite_type",
+        "composite_member",
+    }
     own = tuple(f"{name}_" for name in n.composites)
     found: dict[str, Column] = {}
     values: dict[str, set[str]] = {}
@@ -162,8 +289,9 @@ def select_group(
     group: Annotated[
         str,
         Field(
-            description="`bus`, `carrier`, an added group, or `composite` for all "
-            "parts of one composite"
+            description="`bus_carrier` for an energy carrier with its buses and all "
+            "at them, `carrier` for a technology, `bus` for all at a bus, an added "
+            "group, or `composite` for all parts of one composite"
         ),
     ],
     label: Annotated[str, Field(description="For example the name of a carrier")],
@@ -177,7 +305,7 @@ def select_group(
         if label not in known:
             raise ActionError(f"There is no composite '{label}'.")
     else:
-        require_label(s, group, label)
+        require_label(s.network, group, label)
     found = groups.selected(s.network, group, label)
     selection: list[Selected] = [{"type": t, "name": name} for t, name in found]
     if add:
@@ -194,10 +322,10 @@ def select_group(
     return result
 
 
-def require_label(s: Session, group: str, name: str) -> None:
+def require_label(n: Any, group: str, name: str) -> None:
     if group not in groups.BUILT_IN:
-        groups.require(s.network, group)
-    if name not in groups.labels_of(s.network, group):
+        groups.require(n, group)
+    if name not in groups.labels_of(n, group):
         raise ActionError(f"The group '{group}' has no label '{name}'.")
 
 
@@ -246,7 +374,7 @@ def edit_group(
     """
     n = s.network
     if name in groups.BUILT_IN:
-        raise ActionError(f"A {name} is a component. Use update_components.")
+        raise ActionError(f"'{name}' consists of components. Use update_components.")
     if name not in groups.custom(n):
         if remove or rename:
             groups.require(n, name)
@@ -259,7 +387,7 @@ def edit_group(
     elif keys is not None and groups.keys(n, name) != keys:
         raise ActionError("The keys of a group cannot change. Remove it first.")
     for old in [*(remove or []), *(rename or {})]:
-        require_label(s, name, old)
+        require_label(n, name, old)
     if remove:
         others = [n.groups[g] for g in groups.custom(n) if name in n.groups[g].static]
         for other in others:
@@ -277,7 +405,8 @@ def edit_group(
             n.groups[name].rename_component_names(**rename)
         except ValueError as error:
             raise ActionError(str(error)) from error
-    write(n, name, labels or {})
+    with groups.following_buses(n):
+        write(n, name, labels or {})
     return {"group": name, "labels": [str(x) for x in groups.table(n, name).index]}
 
 
@@ -325,6 +454,10 @@ def write(n: Any, group: str, labels: dict[str, dict[str, Any]]) -> None:
                         as_text(value) if is_text else as_value(value)
                     )
             target.static[column] = as_column(values)
+            is_pointer = column in groups.custom(n) and column not in keys
+            if is_pointer and not values.astype(bool).any():
+                # Even an empty one would put this group into the other.
+                target.static = target.static.drop(columns=column)
         target._check_key_cells()
     except (ValueError, TypeError) as error:
         raise ActionError(str(error)) from error
@@ -413,11 +546,15 @@ def assign_group(
     What is at a bus follows the bus, unless it has a label of its own.
     """
     n = s.network
-    if group == "bus":
-        raise ActionError("Change the attribute `bus` with update_components.")
-    if label is not None:
-        require_label(s, group, label)
-    elif group != "carrier":
+    if group in {"bus", "bus_carrier"}:
+        attribute = "bus" if group == "bus" else "carrier"
+        raise ActionError(f"Change the attribute `{attribute}` with update_components.")
+    if group == "carrier":
+        if label is not None:
+            grid.require(n, "Carrier", label)
+    elif label is not None:
+        require_label(n, group, label)
+    else:
         groups.require(n, group)
     if group != "carrier" and (keys := groups.keys(n, group)):
         raise ActionError(

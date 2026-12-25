@@ -258,9 +258,9 @@ Where = dict[str, list[str]]
 def groupings(known: Facts) -> dict[str, str]:
     """What rows can be grouped by, with a label."""
     return {
-        "carrier": "Carrier",
+        "carrier": "Technology",
         "type": "Component type",
-        "bus_carrier": "Kind of bus",
+        "bus_carrier": "Energy carrier",
         **{region: region.replace("_", " ").capitalize() for region in known.regions},
         "bus": "Bus",
         "name": "Component",

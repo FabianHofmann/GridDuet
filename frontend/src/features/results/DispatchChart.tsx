@@ -22,7 +22,7 @@ interface Props {
   onSpan: (span: Span) => void;
   busCarrier: string | undefined;
   onBusCarrier: (busCarrier: string | undefined) => void;
-  /** Hears which kind of bus the chart really has. */
+  /** Hears which energy carrier the chart really has. */
   onShown: (busCarrier: string | null) => void;
 }
 
@@ -42,7 +42,7 @@ export function DispatchChart(props: Props) {
     count: length,
     points: POINTS,
   });
-  // The chosen kind of bus may be gone after a new run.
+  // The chosen energy carrier may be gone after a new run.
   useEffect(() => {
     if (failed) onBusCarrier(undefined);
   }, [failed]);
@@ -63,7 +63,7 @@ export function DispatchChart(props: Props) {
         {data.bus_carriers.length > 1 && (
           <select
             data-agent="show_overview.bus_carrier"
-            aria-label="Kind of bus"
+            aria-label="Energy carrier"
             value={data.bus_carrier}
             onChange={(e) => onBusCarrier(e.target.value)}
           >

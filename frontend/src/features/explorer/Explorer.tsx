@@ -1,24 +1,19 @@
-import { Boxes, FolderInput, FolderOutput, Pencil, Plus, Search, Tag } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { CATALOGUE, TYPES } from "../../core/catalogue";
+import { Boxes, Pencil, Plus, Search, Tag } from "lucide-react";
+import { useMemo, useState, type ReactNode } from "react";
+import { ASSET_TYPES, CATALOGUE, GROUP_TYPES } from "../../core/catalogue";
 import { startDraft } from "../../core/draft";
-import type { ComponentType, CompositeTypeInfo, GroupInfo, Item, Ref } from "../../core/generated";
-import { act, select, useStore } from "../../core/store";
+import type { ComponentType, CompositeTypeInfo, Item } from "../../core/generated";
+import { select, useStore } from "../../core/store";
 import { useTold } from "../../core/view";
 import { TypeDot } from "../../ui/TypeDot";
 import { Dialogs } from "./Dialogs";
+import { AddButton } from "./AddButton";
 import { Fold } from "./Fold";
+import { GroupList } from "./GroupList";
 import { Menu } from "./Menu";
 import { edit, selectGroup, useEditing, useGroups } from "./groups";
+import { usePage, useReveal } from "./lists";
 import "./explorer.css";
-
-/** A list shows this many entries at a time. */
-const PAGE = 50;
-/** Shorter lists of groups start open. */
-const SHORT = 12;
-/** Types whose components divide others into groups. */
-const GROUP_TYPES: ComponentType[] = ["Bus", "Carrier", "GlobalConstraint"];
-const ASSET_TYPES = TYPES.filter((type) => !GROUP_TYPES.includes(type));
 
 export function Explorer() {
   const items = useStore((s) => s.items);
@@ -35,8 +30,8 @@ export function Explorer() {
   }, [items, wanted]);
 
   const others = Object.entries(network.other_components);
-  const carriers = groups?.groups.find(({ type }) => type === "Carrier");
-  const added = groups?.groups.filter(({ type }) => type === null) ?? [];
+  // Buses are the second level of the energy carriers, so they need no list of their own.
+  const shown = groups?.groups.filter(({ name, type, total }) => type === null || (name !== "bus" && total > 0));
   const composites = groups?.composite_types ?? [];
   const isSearching = wanted !== "";
   const list = (type: ComponentType) => (
@@ -77,28 +72,11 @@ export function Explorer() {
           </Menu>
         }
       >
-        {list("Bus")}
-        {network.counts.Carrier > 0 && (
-          <GroupList
-            group={carriers}
-            name="carrier"
-            items={byType.get("Carrier") ?? []}
-            count={network.counts.Carrier}
-            matches={matches}
-            isSearching={isSearching}
-          />
-        )}
-        {added.map((group) => (
-          <GroupList
-            key={group.name}
-            group={group}
-            name={group.name}
-            count={group.total}
-            matches={matches}
-            isSearching={isSearching}
-          />
+        {shown?.map((group) => (
+          <GroupList key={group.name} group={group} matches={matches} isSearching={isSearching} />
         ))}
         {exists("GlobalConstraint") && list("GlobalConstraint")}
+        {shown?.length === 0 && !exists("GlobalConstraint") && <p className="muted none">Nothing here yet.</p>}
       </Block>
 
       <Block
@@ -164,49 +142,6 @@ const AddType = ({ type }: { type: ComponentType }) => (
   </button>
 );
 
-function AddButton({ type }: { type: ComponentType }) {
-  const draft = useStore((s) => s.draft?.type);
-  if (CATALOGUE[type].outdated) return null;
-  return (
-    <button
-      data-agent="create_components"
-      className="quiet icon"
-      title={`Add ${type}`}
-      aria-label={`Add ${type}`}
-      aria-pressed={draft === type}
-      onClick={() => startDraft(type)}
-    >
-      <Plus />
-    </button>
-  );
-}
-
-/** The first entries, and those that `isKept` even beyond the end. */
-function usePage<T>(all: T[], isKept: (entry: T) => boolean) {
-  const [limit, setLimit] = useState(PAGE);
-  const shown = all.filter((entry, index) => index < limit || isKept(entry));
-  const more = shown.length < all.length && (
-    <button data-agent="page" className="item more" onClick={() => setLimit(limit + 4 * PAGE)}>
-      Show more of {all.length.toLocaleString()}
-    </button>
-  );
-  return { shown, more };
-}
-
-/** Brings an entry into view when it is the only one that is selected. */
-function useReveal(only: string | null) {
-  const current = useRef<HTMLButtonElement>(null);
-  // Without a list of what it depends on, because the entry may appear later.
-  const done = useRef<string | null>(null);
-  useEffect(() => {
-    if (done.current === only) return;
-    if (only !== null && !current.current) return;
-    done.current = only;
-    current.current?.scrollIntoView({ block: "nearest" });
-  });
-  return current;
-}
-
 function TypeList(props: { type: ComponentType; items: Item[]; count: number; isSearching: boolean }) {
   const { type, items, count, isSearching } = props;
   const selection = useStore((s) => s.session!.selection);
@@ -247,138 +182,6 @@ function TypeList(props: { type: ComponentType; items: Item[]; count: number; is
     </Fold>
   );
 }
-
-interface Entry {
-  name: string;
-  members: number;
-  color?: string | undefined;
-  title: string;
-}
-
-const text = (value: unknown) => (typeof value === "string" ? value : "");
-
-/** A click on a label selects all that belongs to it. */
-function GroupList(props: {
-  name: string;
-  group: GroupInfo | undefined;
-  /** Set for carriers, which are components as well. */
-  items?: Item[];
-  count: number;
-  matches: (name: string) => boolean;
-  isSearching: boolean;
-}) {
-  const { name, group, items, count, matches, isSearching } = props;
-  const selection = useStore((s) => s.session!.selection);
-  const chosen = useStore((s) => s.session!.selected_group);
-  const members = useMemo(
-    () => new Map(group?.labels.map((label) => [label.name, label.members])),
-    [group],
-  );
-  const all: Entry[] = items
-    ? items.map(({ name, values }) => entry(name, values, members.get(name) ?? 0))
-    : (group?.labels ?? []).map(({ name, values, members }) => entry(name, values, members));
-  const found = all.filter((label) => matches(label.name) || matches(label.title));
-  const own = selection.length === 1 && selection[0]!.type === "Carrier" && items ? selection[0]!.name : null;
-  const active = chosen?.group === name ? chosen.label : own;
-  const current = useReveal(active);
-  const { shown, more } = usePage(found, (label) => label.name === active);
-  if (isSearching && found.length === 0) return null;
-
-  // Carriers and constraints do not belong to a group.
-  const movable: Ref[] = selection.filter(({ type }) => type !== "Carrier" && type !== "GlobalConstraint");
-  const canAssign = !items && movable.length > 0 && group?.keys.length === 0;
-  const assign = (label: string | null) =>
-    void act("assign_group", { group: name, label, components: movable });
-
-  return (
-    <Fold
-      id={items ? "Carrier" : name}
-      title={
-        <>
-          {items ? <TypeDot type="Carrier" /> : <Tag className="mark" />}{" "}
-          <span className="name">{items ? "Carrier" : name}</span>
-        </>
-      }
-      count={isSearching ? found.length : count}
-      startsOpen={count <= SHORT}
-      forced={isSearching || undefined}
-      reveal={active}
-      actions={
-        items ? (
-          <AddButton type="Carrier" />
-        ) : (
-          <button
-            data-agent="edit_group"
-            className="quiet icon"
-            title={`Edit the group ${name}`}
-            aria-label={`Edit the group ${name}`}
-            onClick={() => edit({ kind: "group", name })}
-          >
-            <Pencil />
-          </button>
-        )
-      }
-    >
-      {group?.problem && <p className="warning none">{group.problem}</p>}
-      {shown.map((label) => (
-        <div className="row" key={label.name}>
-          <button
-            data-agent="select_group"
-            ref={label.name === active ? current : undefined}
-            className="item"
-            title={`${label.title}: select ${label.members.toLocaleString()}`}
-            aria-label={label.name}
-            aria-pressed={label.name === active}
-            onClick={(e) => {
-              const add = e.ctrlKey || e.metaKey;
-              if (items && members.get(label.name) === 0) select([{ type: "Carrier", name: label.name }], add);
-              else selectGroup(name, label.name, add);
-            }}
-          >
-            <i className="swatch" style={{ background: label.color }} />
-            <span className="name">{label.name}</span>
-            <small>{label.members.toLocaleString()}</small>
-          </button>
-          {items && (
-            <button
-              data-agent="select"
-              className="quiet icon"
-              title={`Properties of ${label.name}`}
-              aria-label={`Properties of ${label.name}`}
-              onClick={() => select([{ type: "Carrier", name: label.name }])}
-            >
-              <Pencil />
-            </button>
-          )}
-          {canAssign && (
-            <button
-              data-agent="assign_group"
-              className="quiet icon"
-              title={`Put the selection into ${label.name}`}
-              aria-label={`Put the selection into ${label.name}`}
-              onClick={() => assign(label.name)}
-            >
-              <FolderInput />
-            </button>
-          )}
-        </div>
-      ))}
-      {more}
-      {canAssign && !isSearching && (
-        <button data-agent="assign_group.label" className="item more quiet-line" onClick={() => assign(null)}>
-          <FolderOutput /> <span className="name">Take the selection out</span>
-        </button>
-      )}
-    </Fold>
-  );
-}
-
-const entry = (name: string, values: Item["values"], members: number): Entry => ({
-  name,
-  members,
-  color: text(values.color) || undefined,
-  title: text(values.nice_name) || name,
-});
 
 function CompositeList(props: {
   type: CompositeTypeInfo;

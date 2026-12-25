@@ -17,6 +17,7 @@ from pypsa_gui.transport.server import FRONTEND
 pytestmark = pytest.mark.e2e
 expect.set_options(timeout=20_000)
 
+ATTACHED = ("Bus", "Line", "Generator", "Load", "Store")
 MUNICH = {"type": "Bus", "name": "Munich"}
 BREMEN = {"type": "Bus", "name": "Bremen", "values": {"x": 8.8, "y": 53.08}}
 
@@ -72,7 +73,7 @@ def listed(page: Page, type_: str, name: str) -> Any:
 
 
 def add(page: Page, type_: str) -> None:
-    is_group = type_ in {"Bus", "Carrier", "GlobalConstraint"}
+    is_group = type_ in {"Carrier", "GlobalConstraint"}
     menu = f"Add to the {'groups' if is_group else 'assets'}"
     explorer(page).get_by_role("button", name=menu).click()
     explorer(page).locator(".menu-list").get_by_role(
@@ -321,7 +322,7 @@ def test_optimize_and_explain_the_results(server: Any, page: Page) -> None:
     expect(page.get_by_role("status")).to_contain_text("Solved", timeout=60_000)
 
     expect(page.get_by_text("Total cost")).to_be_visible()
-    page.get_by_role("button", name="By carrier").click()
+    page.get_by_role("button", name="By technology").click()
     page.get_by_role("row", name="gas Generator").get_by_role("button").click()
     expect(page.get_by_role("heading", name="2 selected")).to_be_visible()
 
@@ -365,7 +366,7 @@ def test_the_overview_follows_the_selection(server: Any, page: Page) -> None:
     in_thread(use_tool, server, "select_group", group="carrier", label="lignite")
     expect(panel.get_by_text("lignite", exact=True)).to_be_visible()
     expect(panel.get_by_role("row", name="Berlin lignite")).to_be_visible()
-    panel.get_by_role("button", name="By carrier").click()
+    panel.get_by_role("button", name="By technology").click()
     expect(panel.locator("tbody tr")).to_have_count(1)
 
     # The agent hears what the chart shows.
@@ -526,7 +527,7 @@ def test_views_remember_what_the_user_did(server: Any, page: Page) -> None:
     registry.call(server.session, "new_network", {}, "human")
     for pending in list(server.session.pending):
         registry.resolve(server.session, pending, True)
-    expect(listed(page, "Bus", "Hamburg")).to_have_count(0)
+    expect(explorer(page).get_by_role("region", name="Bus")).to_have_count(0)
     expect(results.get_by_role("img", name="new")).to_have_count(0)
 
 
@@ -629,7 +630,7 @@ def test_another_network_shows_its_own_results(server: Any, page: Page) -> None:
 
     in_thread(use_tool, server, "load_network", path="heat.nc")
     page.get_by_role("tab", name="Output").click()
-    page.get_by_label("Kind of bus").select_option("heat")
+    page.locator(".overview").get_by_label("Energy carrier").select_option("heat")
     expect(page.get_by_role("cell", name="boiler")).to_be_visible()
     # With one snapshot there is no time to choose, but the area is visible.
     expect(page.get_by_role("slider", name="Snapshot")).to_have_count(0)
@@ -642,7 +643,7 @@ def test_another_network_shows_its_own_results(server: Any, page: Page) -> None:
     expect(page.get_by_text("A run finds no prices")).to_be_visible()
     expect(page.get_by_role("cell", name="boiler")).to_have_count(0)
     expect(page.get_by_role("group", name="Time span")).to_have_count(0)
-    page.get_by_role("button", name="By carrier").click()
+    page.get_by_role("button", name="By technology").click()
     expect(page.get_by_text("with whole units")).to_be_visible()
     expect(page.get_by_role("row", name="coal Generator")).to_be_visible()
 
@@ -1339,10 +1340,12 @@ def test_apply_scenarios_of_the_agent(server: Any, page: Page) -> None:
 
 def test_groups_are_made_and_selected(server: Any, page: Page) -> None:
     form = page.get_by_role("complementary", name="Inspector")
-    listed(page, "Carrier", "lignite").click()
+    listed(page, "Technology", "lignite").click()
     expect(form.get_by_role("heading", name="2 selected")).to_be_visible()
-    expect(listed(page, "Carrier", "lignite")).to_have_attribute("aria-pressed", "true")
-    listed(page, "Carrier", "lignite").hover()
+    expect(listed(page, "Technology", "lignite")).to_have_attribute(
+        "aria-pressed", "true"
+    )
+    listed(page, "Technology", "lignite").hover()
     page.get_by_role("button", name="Properties of lignite").click()
     expect(form.get_by_role("heading", name="Carrier lignite")).to_be_visible()
 
@@ -1374,6 +1377,43 @@ def test_groups_are_made_and_selected(server: Any, page: Page) -> None:
     dialog.get_by_role("button", name="Apply").click()
     expect(listed(page, "region", "coast")).to_contain_text("3")
     assert server.session.network.buses.region["Hamburg"] == "coast"
+
+
+def test_energy_carriers_open_to_buses_and_components(server: Any, page: Page) -> None:
+    form = page.get_by_role("complementary", name="Inspector")
+    # In the assets, a bus is only itself.
+    listed(page, "Bus", "Hamburg").click()
+    expect(form.get_by_role("heading", name="Bus Hamburg")).to_be_visible()
+
+    tree = explorer(page).get_by_role("region", name="Energy carrier")
+    tree.get_by_role("button", name="What is in AC").click()
+    tree.get_by_role("button", name="What is in Hamburg").click()
+    # In the groups, it stands for all that is attached to it.
+    tree.get_by_role("button", name="Hamburg", exact=True).click()
+    expect(form.get_by_role("heading", name="5 selected")).to_be_visible()
+    leaf = tree.get_by_role("button", name="Hamburg wind", exact=True)
+    expect(leaf).to_have_attribute("aria-pressed", "true")
+    leaf.click()
+    expect(form.get_by_role("heading", name="Generator Hamburg wind")).to_be_visible()
+    tree.get_by_role("button", name="AC", exact=True).click()
+    count = sum(server.session.network.c[t].static.shape[0] for t in ATTACHED)
+    expect(form.get_by_role("heading", name=f"{count} selected")).to_be_visible()
+    berlin = tree.get_by_role("button", name="Berlin", exact=True)
+    expect(berlin).to_have_attribute("aria-pressed", "true")
+
+    wind = {"type": "Generator", "name": "Hamburg wind"}
+    registry.call(server.session, "delete_components", {"components": [wind]}, "human")
+    for pending in list(server.session.pending):
+        registry.resolve(server.session, pending, True)
+    expect(leaf).to_have_count(0)
+
+
+def test_the_table_has_the_headings_of_the_panel(page: Page) -> None:
+    page.get_by_role("tab", name="Table").click()
+    types = page.get_by_label("Component type")
+    expect(types.locator("optgroup[label=Assets] option").first).to_have_text("Bus (6)")
+    groups = types.locator("optgroup[label=Groups] option")
+    expect(groups).to_have_text(["Carrier (6)"])
 
 
 def test_a_composite_from_the_example(server: Any, page: Page) -> None:

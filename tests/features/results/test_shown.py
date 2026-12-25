@@ -27,7 +27,7 @@ def test_show_overview(call: Any, session: Any) -> None:
         ({"components": [line], "bus_carrier": "AC"}, "Nothing selected"),
         ({"span": "Day"}, "not longer"),
         ({"type": "Store"}, "only for the view components"),
-        ({"view": "carriers", "bus_carrier": "AC"}, "only for the view time"),
+        ({"view": "technologies", "bus_carrier": "AC"}, "only for the view time"),
         # One has no table, the other no components.
         ({"view": "components", "type": "Load"}, "Load"),
         ({"view": "components", "type": "Link"}, "Link"),

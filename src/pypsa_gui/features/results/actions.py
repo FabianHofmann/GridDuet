@@ -325,10 +325,10 @@ def show_overview(
         ),
     ] = None,
     view: Annotated[
-        Literal["time", "carriers", "components"],
+        Literal["time", "technologies", "components"],
         Field(
             description="Below the network. time: supply, demand and price over time; "
-            "carriers, components: a table of the results of each one"
+            "technologies, components: a table of the results of each one"
         ),
     ] = "time",
     type: Annotated[
@@ -341,7 +341,9 @@ def show_overview(
     ] = None,
     bus_carrier: Annotated[
         str | None,
-        Field(description="Only for time: this kind of bus, by default the main one"),
+        Field(
+            description="Only for time: this energy carrier, by default the main one"
+        ),
     ] = None,
     snapshot: Moment = None,
     span: Span = "All",
@@ -383,7 +385,7 @@ def show_overview(
         )
         if bus_carrier not in found["bus_carriers"]:
             raise ActionError(
-                f"Nothing selected is at a bus of the kind {bus_carrier}."
+                f"Nothing selected is at a bus with the carrier {bus_carrier}."
             )
     if components is not None:
         s.selection = [{"type": c.type, "name": c.name} for c in components]

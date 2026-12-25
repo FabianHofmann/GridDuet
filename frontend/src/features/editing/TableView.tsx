@@ -9,7 +9,7 @@ import {
   type KeyboardEvent,
 } from "react";
 import { flushSync } from "react-dom";
-import { CATALOGUE, isBusAttribute, TYPES } from "../../core/catalogue";
+import { ASSET_TYPES, CATALOGUE, GROUP_TYPES, isBusAttribute, TYPES } from "../../core/catalogue";
 import type { Attribute, ComponentType, Item, ShowTableArgs } from "../../core/generated";
 import { leaveField, useRequest } from "../../core/opened";
 import { act, inputsVersion, loadSchema, useStore } from "../../core/store";
@@ -61,11 +61,20 @@ export default function TableView() {
           value={type}
           onChange={(e) => setType(e.target.value as ComponentType)}
         >
-          {TYPES.filter((t) => counts[t] > 0 || t === type).map((t) => (
-            <option key={t} value={t}>
-              {t} ({counts[t]})
-            </option>
-          ))}
+          {Object.entries({ Assets: ASSET_TYPES, Groups: GROUP_TYPES }).map(([title, types]) => {
+            const shown = types.filter((t) => counts[t] > 0 || t === type);
+            return (
+              shown.length > 0 && (
+                <optgroup key={title} label={title}>
+                  {shown.map((t) => (
+                    <option key={t} value={t}>
+                      {t} ({counts[t]})
+                    </option>
+                  ))}
+                </optgroup>
+              )
+            );
+          })}
         </select>
         <input
           data-agent="show_table.filter"
