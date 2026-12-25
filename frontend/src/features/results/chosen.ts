@@ -1,29 +1,48 @@
-import { useMemo } from "react";
-import type { Ref, SessionState } from "../../core/generated";
-import { useStore } from "../../core/store";
+import { refKey } from "../../core/catalogue";
+import { partsByComposite } from "../../core/composites";
+import type { Item, SelectedGroup, Shown } from "../../core/generated";
 
 export interface Chosen {
   /** What is selected and has results, or null for the whole network. */
-  refs: Ref[] | null;
+  refs: Shown[] | null;
   /** How to call it in a sentence. */
   name: string;
 }
 
-export const nameOf = (refs: Ref[]) =>
-  refs.length === 1 ? refs[0]!.name : `${refs.length.toLocaleString()} components`;
-
-export function chosenOf({ selection, selected_group: group }: Pick<SessionState, "selection" | "selected_group">): Chosen {
-  // A constraint has no results of its own.
-  const refs = selection
-    .filter(({ type }) => type !== "GlobalConstraint")
-    .map(({ type, name }) => ({ type, name }));
-  if (refs.length === 0) return { refs: null, name: "Whole network" };
-  return { refs, name: group && refs.length > 1 ? group.label || nameOf(refs) : nameOf(refs) };
+export function nameOf(refs: Shown[]) {
+  if (refs.length === 1) return refs[0]!.name;
+  const composites = refs.filter(({ type }) => type === "Composite").length;
+  const kind = composites === 0 ? "components" : composites === refs.length ? "composites" : "elements";
+  return `${refs.length.toLocaleString()} ${kind}`;
 }
 
-/** The selection, which the overview follows. */
-export function useChosen(): Chosen {
-  const selection = useStore((s) => s.session!.selection);
-  const group = useStore((s) => s.session!.selected_group);
-  return useMemo(() => chosenOf({ selection, selected_group: group }), [selection, group]);
+/**
+ * A selection in the way that the views show its results. With all of its parts, a
+ * composite is one element, and only what it exchanges with the network counts. But all
+ * members of another group, such as hydrogen, show what these do. The server does the
+ * same for the agent in `with_composites`.
+ */
+export function chosenOf(
+  { selection, selected_group: group }: { selection: Shown[]; selected_group: SelectedGroup | null },
+  items: Item[],
+): Chosen {
+  const selected = new Set(selection.map(refKey));
+  const wholes = new Map<string, string>();
+  if (!group || group.group === "composite") {
+    for (const [name, parts] of partsByComposite(items)) {
+      if (parts.every((part) => selected.has(refKey(part))))
+        for (const part of parts) wholes.set(refKey(part), name);
+    }
+  }
+  const refs = new Map<string, Shown>();
+  for (const { type, name } of selection) {
+    // A constraint has no results of its own.
+    if (type === "GlobalConstraint") continue;
+    const whole = wholes.get(refKey({ type, name }));
+    const ref: Shown = whole === undefined ? { type, name } : { type: "Composite", name: whole };
+    refs.set(refKey(ref), ref);
+  }
+  const all = [...refs.values()];
+  if (all.length === 0) return { refs: null, name: "Whole network" };
+  return { refs: all, name: group && all.length > 1 ? group.label || nameOf(all) : nameOf(all) };
 }

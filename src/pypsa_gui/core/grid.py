@@ -37,6 +37,8 @@ class Item(TypedDict):
     type: ComponentType
     name: str
     values: dict[str, Value]
+    composite: NotRequired[str]
+    """The composite that it is a part of."""
     series: NotRequired[dict[str, list[Value]]]
     series_attributes: NotRequired[list[str]]
 
@@ -116,6 +118,11 @@ def read(
             value = to_json(raw)
             if value != default:
                 item["values"][attr] = value
+    if "composite" in table and "composite_type" in table:
+        kinds = table.composite_type.fillna("").tolist()
+        for item, composite, kind in zip(items, table.composite, kinds, strict=True):
+            if kind:
+                item["composite"] = str(composite)
     for attr in attrs.index[attrs.varying]:
         series = c.dynamic[attr]
         if series.columns.empty:

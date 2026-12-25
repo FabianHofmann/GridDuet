@@ -12,7 +12,7 @@ import pypsa
 
 from pypsa_gui.core.catalogue import CATALOGUE, ComponentType
 from pypsa_gui.core.grid import ActionError, Amount, Json, snapshot_label, to_json
-from pypsa_gui.core.refs import Ref
+from pypsa_gui.core.refs import Shown
 from pypsa_gui.core.session import Selected, Snapshots, snapshots
 from pypsa_gui.features.results import carriers, units
 from pypsa_gui.features.results.facts import (
@@ -300,6 +300,8 @@ class MetricChoice(TypedDict):
     over_time: bool
     group_by: str
     """What suits it best."""
+    by_composite: bool
+    """Whether a composite has one value of it."""
     note: str
 
 
@@ -370,6 +372,13 @@ class DayPattern(Head):
 
 
 Where = dict[str, list[str]]
+CROSSING = {"balance", "supply", "withdrawal", "revenue", "price"}
+"""Of a composite, these are only what it exchanges with the rest of the network."""
+BY_COMPOSITE = {
+    *("energy_balance", "supply", "withdrawal", "revenue"),
+    *("total_cost", "capital_cost", "fixed_cost", "operating_cost", "installed_cost"),
+}
+"""The metrics of a composite as a whole. The capacities of its parts do not add up."""
 
 
 def groupings(known: Rows) -> dict[str, str]:
@@ -381,6 +390,7 @@ def groupings(known: Rows) -> dict[str, str]:
         **{region: region.replace("_", " ").capitalize() for region in known.regions},
         "bus": "Bus",
         "name": "Component",
+        **({"composite": "Composite"} if (known.rows.composite != "").any() else {}),
     }
 
 
@@ -408,11 +418,25 @@ def check(known: Rows, *keys: str | None) -> None:
             raise ActionError(f"Cannot group by '{key}'. Choose from {list(names)}.")
 
 
+def by_composite(
+    metric: str, info: MetricInfo, rows: pd.DataFrame, *keys: str | None
+) -> pd.DataFrame:
+    """Only composites, each as one element, if the rows are grouped by them."""
+    if "composite" not in keys:
+        return rows
+    if metric not in BY_COMPOSITE:
+        raise ActionError(
+            f"The parts of a composite have no common '{metric}'. Group by name."
+        )
+    rows = rows[rows.composite != ""]
+    return rows[rows.crosses] if info.values in CROSSING else rows
+
+
 def pick(
     known: Rows,
     info: MetricInfo,
     where: Where | None,
-    chosen: list[Ref] | None,
+    chosen: list[Shown] | None,
 ) -> pd.DataFrame:
     """The rows of a metric that pass the filters.
 
@@ -434,7 +458,7 @@ def pick(
     for key, values in where.items():
         mask &= rows[key].isin(values)
     if chosen is not None:
-        mask &= covered(rows, chosen)
+        mask &= covered(rows, chosen, whole=info.values not in CROSSING)
     rows = rows[mask]
     if info.at_buses:
         return with_input(known, info, rows)
@@ -543,7 +567,7 @@ def choices(
     known: Rows,
     colors: pypsa.Network,
     source: Source = "results",
-    chosen: list[Ref] | None = None,
+    chosen: list[Shown] | None = None,
 ) -> AnalysisChoices:
     rows = table(known)
     found: list[Grouping] = []
@@ -554,7 +578,7 @@ def choices(
             counted = rows[rows.type != "Bus"]
         counts = counted.drop_duplicates(["type", "name", key])[key].value_counts()
         values: list[Choice] = []
-        if key not in {"bus", "name"}:
+        if key not in {"bus", "name", "composite"}:
             names = [str(name) for name in counts.index]
             values = [
                 cast(Choice, {**group, "components": int(count)})
@@ -576,6 +600,7 @@ def choices(
                 "is_sum": is_sum(info),
                 "over_time": info.over_time is not None,
                 "group_by": info.group_by,
+                "by_composite": key in BY_COMPOSITE,
                 "note": info.note,
             }
             for key, info in METRICS.items()
@@ -588,7 +613,7 @@ def choices(
     }
 
 
-def main_bus_carrier(known: Rows, chosen: list[Ref] | None) -> str:
+def main_bus_carrier(known: Rows, chosen: list[Shown] | None) -> str:
     """The kind of bus with the highest demand, of all components or of some."""
     among = None if chosen is None else known.rows[covered(known.rows, chosen)]
     if isinstance(known, InputFacts):
@@ -633,12 +658,14 @@ def analyze(
     group_by: str,
     split_by: str | None,
     where: Where | None,
-    chosen: list[Ref] | None,
+    chosen: list[Shown] | None,
     limit: int,
 ) -> Json:
     info = resolve(metric, where)
     check(known, group_by, split_by)
-    found = counted(known, info, pick(known, info, where, chosen))
+    picked = pick(known, info, where, chosen)
+    picked = by_composite(metric, info, picked, group_by, split_by)
+    found = counted(known, info, picked)
     rows = found.rows
     data = pd.DataFrame(
         {
@@ -736,7 +763,7 @@ def series_of(
     metric: Metric,
     split_by: str,
     where: Where | None,
-    chosen: list[Ref] | None,
+    chosen: list[Shown] | None,
 ) -> tuple[pd.DataFrame, Counted]:
     """One column for each part, the largest first, and what was counted."""
     info = METRICS[metric]
@@ -744,7 +771,8 @@ def series_of(
         available = [key for key, each in METRICS.items() if each.over_time]
         raise ActionError(f"'{metric}' has no values over time. Only {available} do.")
     check(known, split_by)
-    measured = counted(known, info, pick(known, info, where, chosen))
+    picked = by_composite(metric, info, pick(known, info, where, chosen), split_by)
+    measured = counted(known, info, picked)
     rows = measured.rows
     parts = rows[split_by].fillna("").astype(str)
     if info.is_mean:
@@ -775,7 +803,7 @@ def over_time(
     metric: Metric,
     split_by: str,
     where: Where | None,
-    chosen: list[Ref] | None,
+    chosen: list[Shown] | None,
     start: int,
     count: int | None,
     points: int,
@@ -854,7 +882,7 @@ def day_pattern(
     split_by: str,
     part: str | None,
     where: Where | None,
-    chosen: list[Ref] | None,
+    chosen: list[Shown] | None,
     columns: int,
 ) -> Json:
     n = known.n
@@ -896,7 +924,7 @@ def members(
     known: Rows,
     metric: Metric | None,
     where: Where | None,
-    chosen: list[Ref] | None,
+    chosen: list[Shown] | None,
     groups: Where | None,
 ) -> list[Selected]:
     """The components behind a mark of a chart.
@@ -913,6 +941,9 @@ def members(
     check(known, *(groups or {}))
     for key, values in (groups or {}).items():
         rows = rows[rows[key].isin(values)]
+    if "composite" in (groups or {}):
+        # All of its parts, because it is one element.
+        rows = known.rows[known.rows.composite.isin(rows.composite)]
     rows = rows.drop_duplicates(["type", "name"])
     return [
         {"type": cast(ComponentType, type_), "name": name}

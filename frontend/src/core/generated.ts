@@ -523,7 +523,7 @@ export type Dispatch = {
   mean_demand: number | "inf" | "-inf" | null;
   price: Array<number | "inf" | "-inf" | null>;
   mean_price: number | "inf" | "-inf" | null;
-  missing: Array<Selected>;
+  missing: Array<Missing>;
 };
 
 export type EditCompositeArgs = {
@@ -564,7 +564,7 @@ export type Example = {
 export type FindResultComponentsArgs = {
   where?: Record<string, Array<string>> | null;
   metric?: "energy_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "total_cost" | "capital_cost" | "fixed_cost" | "operating_cost" | "revenue" | "market_value" | "price" | "demand" | "available_energy" | "installed_capacity" | "installed_storage" | "expansion_limit" | "availability" | "marginal_cost" | "investment_cost" | "installed_cost" | null;
-  components?: Array<Ref> | null;
+  components?: Array<Shown> | null;
   groups?: Record<string, Array<string>> | null;
   step?: string | null;
 };
@@ -588,14 +588,14 @@ export type GetAnalysisArgs = {
   group_by?: string;
   split_by?: string | null;
   where?: Record<string, Array<string>> | null;
-  components?: Array<Ref> | null;
+  components?: Array<Shown> | null;
   limit?: number;
   step?: string | null;
 };
 
 export type GetAnalysisChoicesArgs = {
   source?: "results" | "inputs";
-  components?: Array<Ref> | null;
+  components?: Array<Shown> | null;
   step?: string | null;
 };
 
@@ -603,7 +603,7 @@ export type GetAnalysisOverTimeArgs = {
   metric: "energy_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "total_cost" | "capital_cost" | "fixed_cost" | "operating_cost" | "revenue" | "market_value" | "price" | "demand" | "available_energy" | "installed_capacity" | "installed_storage" | "expansion_limit" | "availability" | "marginal_cost" | "investment_cost" | "installed_cost";
   split_by?: string;
   where?: Record<string, Array<string>> | null;
-  components?: Array<Ref> | null;
+  components?: Array<Shown> | null;
   start?: number;
   count?: number | null;
   points?: number;
@@ -625,13 +625,13 @@ export type GetDayPatternArgs = {
   split_by?: string;
   part?: string | null;
   where?: Record<string, Array<string>> | null;
-  components?: Array<Ref> | null;
+  components?: Array<Shown> | null;
   columns?: number;
   step?: string | null;
 };
 
 export type GetDispatchArgs = {
-  components?: Array<Ref> | null;
+  components?: Array<Shown> | null;
   bus_carrier?: string | null;
   start?: number;
   count?: number | null;
@@ -681,7 +681,7 @@ export type GetStateArgs = {
 };
 
 export type GetStatisticsArgs = {
-  components?: Array<Ref> | null;
+  components?: Array<Shown> | null;
   step?: string | null;
 };
 
@@ -747,6 +747,7 @@ export type Item = {
   type: ComponentType;
   name: string;
   values: Record<string, string | number | boolean | null>;
+  composite?: string;
   series?: Record<string, Array<string | number | boolean | null>>;
   series_attributes?: Array<string>;
 };
@@ -799,7 +800,13 @@ export type MetricChoice = {
   is_sum: boolean;
   over_time: boolean;
   group_by: string;
+  by_composite: boolean;
   note: string;
+};
+
+export type Missing = {
+  type: ComponentType | "Composite";
+  name: string;
 };
 
 export type NetworkInfo = {
@@ -1075,7 +1082,7 @@ export type ShowConstraintsArgs = {
 };
 
 export type ShowOverviewArgs = {
-  components?: Array<Ref> | null;
+  components?: Array<Shown> | null;
   view?: "time" | "technologies" | "components";
   type?: ComponentType | null;
   drawing?: "map" | "schematic" | null;
@@ -1096,7 +1103,7 @@ export type ShowStatisticsArgs = {
   split_by?: string | null;
   bus_carrier?: string | null;
   where?: Record<string, Array<string>> | null;
-  components?: Array<Ref> | null;
+  components?: Array<Shown> | null;
   part?: string | null;
   snapshot?: number | null;
   span?: "All" | "Year" | "Month" | "Week" | "Day";
@@ -1115,6 +1122,11 @@ export type ShowTimeSeriesArgs = {
   type: ComponentType;
   name: string;
   attribute: string;
+};
+
+export type Shown = {
+  type: ComponentType | "Composite";
+  name: string;
 };
 
 export type SnapshotState = {
@@ -1143,7 +1155,7 @@ export type Statistics = {
   total_cost: number | "inf" | "-inf" | null;
   prices: Array<Price>;
   carriers: Array<CarrierRow>;
-  missing: Array<Selected>;
+  missing: Array<Missing>;
 };
 
 export type Step = {

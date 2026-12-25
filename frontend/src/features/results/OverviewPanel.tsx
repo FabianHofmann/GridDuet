@@ -7,11 +7,12 @@ import { setPlaying, showMoment } from "../../core/moment";
 import { select, useResultsReady, useStore } from "../../core/store";
 import { useTold } from "../../core/view";
 import { format, formatShort, readable } from "../../ui/scale";
-import { nameOf, useChosen, type Chosen } from "./chosen";
+import { nameOf, type Chosen } from "./chosen";
 import { ComponentTables } from "./ComponentTables";
 import { DispatchChart } from "./DispatchChart";
 import type { Span } from "./spans";
 import { TimeBar } from "./TimeBar";
+import { useChosen } from "./useChosen";
 import { useResult } from "./useResult";
 import "./results.css";
 

@@ -1,7 +1,7 @@
 """Sum up a solved network by carrier, with PyPSA's own statistics."""
 
 from collections.abc import Sequence
-from typing import TypedDict, cast
+from typing import Literal, TypedDict, cast
 
 import numpy as np
 import pandas as pd
@@ -17,8 +17,8 @@ from pypsa_gui.core.grid import (
     snapshot_label,
     to_json,
 )
-from pypsa_gui.core.refs import Ref
-from pypsa_gui.core.session import Selected
+from pypsa_gui.core.groups import instances
+from pypsa_gui.core.refs import Shown
 from pypsa_gui.features.results import carriers, units
 from pypsa_gui.features.results.facts import GRID, component_of, covered, facts
 from pypsa_gui.features.results.tables import Head, output
@@ -57,13 +57,18 @@ class Price(TypedDict):
     price: Amount
 
 
+class Missing(TypedDict):
+    type: ComponentType | Literal["Composite"]
+    name: str
+
+
 class Statistics(Head):
     total_cost: Amount
     """Unlike the objective, it includes the capital cost of existing capacity."""
     prices: list[Price]
     """Means over time and all buses of a kind. None if a run has whole units."""
     carriers: list[CarrierRow]
-    missing: list[Selected]
+    missing: list[Missing]
     """The chosen components that these results do not know."""
 
 
@@ -97,7 +102,7 @@ class Dispatch(Head):
     price: list[Amount]
     """None if the run has whole units, because it has no prices then."""
     mean_price: Amount
-    missing: list[Selected]
+    missing: list[Missing]
     """The chosen components that these results do not know."""
 
 
@@ -125,22 +130,25 @@ class SnapshotState(Head):
     buses: list[BusState]
 
 
-def missing(n: pypsa.Network, chosen: Sequence[Ref] | None) -> list[Selected]:
+def missing(n: pypsa.Network, chosen: Sequence[Shown] | None) -> list[Missing]:
+    refs = chosen or []
+    known = instances(n) if any(ref.type == "Composite" for ref in refs) else {}
     return [
         {"type": ref.type, "name": ref.name}
-        for ref in chosen or []
-        if ref.name not in names(n, ref.type)
+        for ref in refs
+        if ref.name not in (known if ref.type == "Composite" else names(n, ref.type))
     ]
 
 
 def statistics(
-    n: pypsa.Network, colors: pypsa.Network, chosen: Sequence[Ref] | None
+    n: pypsa.Network, colors: pypsa.Network, chosen: Sequence[Shown] | None
 ) -> Json:
     known = facts(n)
     rows = known.rows
     at = rows if chosen is None else rows[covered(rows, chosen)]
     # What a component has only once, such as its cost, counts wherever it is chosen.
-    whole = rows[component_of(rows).isin(component_of(at))]
+    parts = at if chosen is None else rows[covered(rows, chosen, whole=True)]
+    whole = rows[component_of(rows).isin(component_of(parts))]
 
     def total(values: pd.Series, among: pd.DataFrame = whole) -> pd.Series:
         keys = [among.type.to_numpy(), among.carrier.fillna("").to_numpy()]
@@ -228,7 +236,7 @@ def statistics(
 def dispatch(
     n: pypsa.Network,
     colors: pypsa.Network,
-    chosen: Sequence[Ref] | None,
+    chosen: Sequence[Shown] | None,
     bus_carrier: str | None,
     start: int,
     count: int | None,
