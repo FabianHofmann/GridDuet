@@ -590,6 +590,7 @@ export type GetAnalysisArgs = {
 
 export type GetAnalysisChoicesArgs = {
   source?: "results" | "inputs";
+  components?: Array<Ref> | null;
   step?: string | null;
 };
 

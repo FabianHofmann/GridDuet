@@ -1,9 +1,10 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { callAction } from "../../../core/api";
 import { INPUT_METRICS, type AnalysisChoices, type Ref, type ShowStatisticsArgs } from "../../../core/generated";
 import { setPlaying, showMoment } from "../../../core/moment";
 import { useRequest } from "../../../core/opened";
-import { select, showError, useResultsReady, useStore } from "../../../core/store";
+import { showError, useResultsReady, useStore } from "../../../core/store";
+import { chosenOf } from "../chosen";
 import { SourceContext, useSource, type Source } from "../source";
 import { spans, type Span } from "../spans";
 import { TimeBar } from "../TimeBar";
@@ -12,9 +13,10 @@ import { BarChart } from "./BarChart";
 import { DayPatternView, TimeView } from "./TimeViews";
 import { Filter } from "./Filter";
 import { number, scaleOf, show } from "./numbers";
-import { Key, OtherUnits, Tooltip, type OnPick, type OnTip, type ShownTip, type Tip } from "./parts";
+import { Key, NOTHING, OtherUnits, Tooltip, useEmpty, type OnPick, type OnTip, type ShownTip, type Tip } from "./parts";
+import { pickInChart, scope, showSelection, useScope } from "./scope";
 import { SelectionNote } from "./SelectionNote";
-import { follow, questionOf, resolve, restart, useChange, useSetup, VIEWS, type Resolved, type View } from "./state";
+import { follow, partOf, questionOf, resolve, restart, useChange, useSetup, VIEWS, type Resolved, type View } from "./state";
 import { useTold } from "../../../core/view";
 import { InputTimeBar } from "./InputTimeBar";
 import { AnalysisTable, saveCsv } from "./AnalysisTable";
@@ -51,14 +53,19 @@ function Panel() {
     if (setup.network !== network) restart(source, network);
   }, [network, setup.network]);
   const take = async (request: ShowStatisticsArgs) => {
-    const setup = follow(source, network, request);
+    if (request.components) showSelection();
+    // What is selected when a file is ready may belong to the next request.
+    const only = request.components
+      ? chosenOf({ selection: request.components, selected_group: null }).refs
+      : scope().refs;
+    const setup = follow(source, network, request, only);
     if (!isInput) {
       setPlaying(false);
       void showMoment(request.snapshot ?? null);
     }
     if (!request.save_csv) return;
-    const resolved = resolve(setup, await callAction("get_analysis_choices", { source }));
-    const question = questionOf(resolved, setup.only);
+    const resolved = resolve(setup, await callAction("get_analysis_choices", { source, components: only }));
+    const question = questionOf(resolved, only);
     saveCsv(await callAction("get_analysis", question), question.split_by !== null);
   };
   const isReady = useResultsReady();
@@ -76,11 +83,18 @@ function Panel() {
 }
 
 function Loaded() {
-  const { data } = useResult("get_analysis_choices", { source: useSource() });
-  return data && <Analysis choices={data} />;
+  const { refs } = useScope().shown;
+  const { data, isCurrent } = useResult("get_analysis_choices", { source: useSource(), components: refs });
+  return data && <Analysis choices={data} only={refs} isSettled={isCurrent} />;
 }
 
-function Analysis({ choices }: { choices: AnalysisChoices }) {
+function Analysis(props: {
+  choices: AnalysisChoices;
+  only: Ref[] | null;
+  /** False while the choices are still those of another selection. */
+  isSettled: boolean;
+}) {
+  const { choices, only, isSettled } = props;
   const isInput = useSource() === "inputs";
   const chosen = useSetup();
   const setup = resolve(chosen, choices);
@@ -91,12 +105,12 @@ function Analysis({ choices }: { choices: AnalysisChoices }) {
     [],
   );
   // A mark that is gone cannot say that the pointer has left it.
-  useEffect(() => setTip(null), [chosen]);
+  useEffect(() => setTip(null), [chosen, only]);
+  const [isEmpty, setEmpty] = useState(false);
 
   const isTime = ["time", "duration", "days"].includes(setup.view);
   // The sorted values of a part of the time begin at the chosen moment.
   const usesTime = setup.view === "time" || (setup.view === "duration" && chosen.span !== "All");
-  const { only } = chosen;
   const { bus_carrier: _, ...where } = setup.where;
   useTold("statistics", {
     metric: setup.metric.key,
@@ -107,7 +121,7 @@ function Analysis({ choices }: { choices: AnalysisChoices }) {
     where,
     components: only,
     span: chosen.span,
-    part: chosen.part,
+    part: partOf(chosen, only),
     // Results share a moment, which the bar below them tells.
     ...(isInput && usesTime && chosen.span !== "All" ? { snapshot: chosen.at } : {}),
   });
@@ -126,7 +140,7 @@ function Analysis({ choices }: { choices: AnalysisChoices }) {
         ...filter,
         groups,
       })
-        .then((found) => select(found as Ref[], add))
+        .then((found) => pickInChart(found as Ref[], add))
         .catch(showError);
     };
   };
@@ -136,13 +150,25 @@ function Analysis({ choices }: { choices: AnalysisChoices }) {
       <Metrics choices={choices} current={setup.metric.key} />
       <div className="analysis-main">
         <Controls choices={choices} setup={setup} />
-        {!isUnknown && <SelectionNote setup={setup} only={only} />}
+        {!isUnknown && (
+          <SelectionNote
+            setup={setup}
+            isEmpty={isEmpty && isSettled}
+            otherCarrier={setup.busCarrier === choices.main_bus_carrier ? null : setup.busCarrier}
+          />
+        )}
         {isUnknown ? (
           <p className="muted">
             Unknown. A run finds no prices if units are on or off, or built as a whole.
           </p>
         ) : setup.view === "days" ? (
-          <DayPatternView setup={setup} filter={filter} snapshots={choices.snapshots} onTip={onTip} />
+          <DayPatternView
+            setup={setup}
+            filter={filter}
+            snapshots={choices.snapshots}
+            onTip={onTip}
+            onEmpty={setEmpty}
+          />
         ) : isTime ? (
           <TimeView
             key={setup.view}
@@ -152,9 +178,10 @@ function Analysis({ choices }: { choices: AnalysisChoices }) {
             isSorted={setup.view === "duration"}
             onPick={pickBy(setup.groupBy, null)}
             onTip={onTip}
+            onEmpty={setEmpty}
           />
         ) : (
-          <Comparison setup={setup} filter={filter} pickBy={pickBy} onTip={onTip} />
+          <Comparison setup={setup} filter={filter} pickBy={pickBy} onTip={onTip} onEmpty={setEmpty} />
         )}
         {usesTime && (isInput ? <InputTimeBar snapshots={choices.snapshots} /> : <TimeBar />)}
       </div>
@@ -318,19 +345,18 @@ function Comparison(props: {
   filter: ChartFilter;
   pickBy: (groupBy: string, splitBy: string | null) => OnPick;
   onTip: OnTip;
+  onEmpty: (isEmpty: boolean) => void;
 }) {
-  const { setup, filter, pickBy, onTip } = props;
+  const { setup, filter, pickBy, onTip, onEmpty } = props;
   const [focus, setFocus] = useState<string | null>(null);
   const isMap = setup.view === "map";
   const question = questionOf(setup, filter.components);
   const { group_by: groupBy, split_by: splitBy } = question;
-  const { data } = useResult("get_analysis", question);
-  // While the next answer is on its way, the old one must not look like it.
-  const asked = JSON.stringify(question);
-  const answered = useRef<{ data: typeof data; asked: string }>({ data: null, asked });
-  if (answered.current.data !== data) answered.current = { data, asked };
+  const { data, isCurrent } = useResult("get_analysis", question);
+  useEmpty(data && isCurrent ? data.groups.length === 0 : false, onEmpty);
   if (!data) return null;
-  const isWaiting = answered.current.asked !== asked;
+  // While the next answer is on its way, the old one must not look like it.
+  const isWaiting = !isCurrent;
   const isSplit = splitBy !== null && data.metric === setup.metric.key;
   const onPick = pickBy(groupBy, splitBy);
   const isEmpty = data.groups.length === 0;
@@ -361,7 +387,7 @@ function Comparison(props: {
         <p className="muted">
           {NEEDS_EXPANSION.includes(data.metric)
             ? "No generator, link or process here can expand. Filter by component type to see lines and transformers. Stores are not in this chart."
-            : "Nothing to show with these filters."}
+            : !filter.components && NOTHING}
           {NOT_OF_STORES.includes(data.metric) && !NEEDS_EXPANSION.includes(data.metric) && " Stores have a storage capacity instead."}
         </p>
       ) : (

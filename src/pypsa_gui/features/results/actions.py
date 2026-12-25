@@ -186,11 +186,15 @@ def get_analysis_choices(
     source: Annotated[
         Source, Field(description="`inputs` needs no optimization")
     ] = "results",
+    components: Annotated[
+        list[Ref] | None,
+        Field(description="`main_bus_carrier` is the main one of these"),
+    ] = None,
     step: Step = None,
 ) -> AnalysisChoices:
     """List what get_analysis can show: metrics, groupings and values to filter by."""
     rows, _ = known(s, source, step)
-    return analysis.choices(rows, s.inputs, source)
+    return analysis.choices(rows, s.inputs, source, components)
 
 
 @action()
@@ -486,7 +490,13 @@ def show_statistics(
         ),
     ] = None,
     where: Where = None,
-    components: Chosen = None,
+    components: Annotated[
+        list[Ref] | None,
+        Field(
+            description="Select these first, to show only them, or nothing with an "
+            "empty list, to show the whole network. By default both stay"
+        ),
+    ] = None,
     part: Annotated[
         str | None,
         Field(description="Only for days: the group to show, by default the largest"),
@@ -499,12 +509,16 @@ def show_statistics(
 ) -> ViewRequest:
     """Show a chart of any statistic to the human. This replaces their choices there.
 
-    Unlike the overview, it does not follow the selection. Give `components` for that.
+    Like the overview, it shows only what is selected, where a bus stands for everything
+    at it. But a click of the human on a mark of the chart selects what is behind it
+    without changing the chart. `components` of `view` in get_state has what it shows.
     Metrics of the inputs, see get_analysis, need no results. They open in Input.
     To read the numbers yourself, use get_analysis or get_analysis_over_time.
     """
     info = METRICS[metric]
     rows, _ = known(s, info.source, None)
+    for c in components or []:
+        grid.require(s.network, c.type, c.name)
     is_over_time = chart in {"time", "duration", "days"}
     if is_over_time and info.over_time is None:
         raise ActionError(f"'{metric}' has no values over time.")
@@ -545,7 +559,8 @@ def show_statistics(
         if any(g["key"] == key and not g["values"] for g in groupings):
             raise ActionError(f"Use `components` instead of {key} in `where`.")
     # Says what else is wrong with the arguments before the human sees it.
-    analysis.analyze(rows, s.inputs, metric, group, split_by, where, components, 1)
+    chosen = [ref for ref in components or [] if ref.type != "GlobalConstraint"] or None
+    analysis.analyze(rows, s.inputs, metric, group, split_by, where, chosen, 1)
     if chart == "days":
         only = (
             where
@@ -556,10 +571,13 @@ def show_statistics(
             }
         )
         pattern = analysis.day_pattern(
-            rows, s.inputs, metric, group, part, only, components, 2
+            rows, s.inputs, metric, group, part, only, chosen, 2
         )
         if len(pattern["days"]) < 2:
             raise ActionError("A pattern needs at least two days. Use time.")
+    if components is not None:
+        s.selection = [{"type": c.type, "name": c.name} for c in components]
+        s.selected_group = None
     return s.show(
         "show_statistics",
         metric=metric,

@@ -57,6 +57,7 @@ def test_show_statistics(call: Any, session: Any) -> None:
         ({"bus_carrier": "tea"}, "tea"),
         ({"save_csv": True}, "only for table"),
         ({"snapshot": 1}, "only for time"),
+        ({"components": [{"type": "Bus", "name": "Atlantis"}]}, "Atlantis"),
         ({"part": "wind"}, "only for days"),
         ({"metric": "price", "split_by": "type"}, "no sum"),
         ({"split_by": "carrier"}, "must differ"),
@@ -66,6 +67,28 @@ def test_show_statistics(call: Any, session: Any) -> None:
     ):
         with pytest.raises(ActionError, match=reason):
             call("show_statistics", **({"metric": "total_cost"} | wrong))
+
+    # Like the overview, it shows what is selected.
+    berlin = [{"type": "Bus", "name": "Berlin"}]
+    call("show_statistics", metric="supply", components=berlin)
+    assert session.selection == berlin
+    call("show_statistics", metric="price")
+    assert session.selection == berlin
+    call("show_statistics", metric="price", components=[])
+    assert session.selection == []
+
+
+def test_the_main_energy_carrier_of_a_selection(call: Any, session: Any) -> None:
+    call("new_network", template="example")
+    call("optimize")
+    call.wait_for_run()
+    buses = session.network.buses
+    for source in ("results", "inputs"):
+        assert call("get_analysis_choices", source=source)["main_bus_carrier"] == "AC"
+        for bus in ("Berlin", buses.index[buses.carrier != "AC"][0]):
+            chosen = [{"type": "Bus", "name": bus}]
+            found = call("get_analysis_choices", source=source, components=chosen)
+            assert found["main_bus_carrier"] == buses.carrier[bus]
 
 
 def test_solver_settings_are_checked(call: Any, session: Any) -> None:
