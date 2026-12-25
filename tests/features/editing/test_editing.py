@@ -140,13 +140,14 @@ def test_a_link_can_get_and_lose_a_third_bus(call: Any) -> None:
     call("create_components", components=[ref | {"values": TWO_BUSES}])
     third = {"bus2": "Berlin", "efficiency2": 0.4}
     call("update_components", components=[ref | {"values": third}])
-    item = call("get_components", type="Link")["items"][0]
+    (item,) = call("get_components", type="Link", names=["chp"])["items"]
     assert item["values"].items() >= third.items()
     attributes = {a["name"]: a for a in call("describe_type", type="Link")}
     assert not attributes["bus2"]["required"]
 
     call("update_components", components=[ref | {"values": {"bus2": ""}}])
-    assert "bus2" not in call("get_components", type="Link")["items"][0]["values"]
+    (item,) = call("get_components", type="Link", names=["chp"])["items"]
+    assert "bus2" not in item["values"]
     call("undo")
     call("undo")
     assert "bus2" not in {a["name"] for a in call("describe_type", type="Link")}

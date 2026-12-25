@@ -7,6 +7,7 @@ from pypsa_gui.core.grid import ActionError
 from pypsa_gui.core.session import Session
 
 BATTERY = (Path(__file__).with_name("battery.yaml")).read_text()
+BIG = ["big charger", "big discharger"]
 
 
 @pytest.fixture
@@ -16,9 +17,11 @@ def battery(call: Any) -> None:
     call("edit_composite", type="battery", name="big", values=values)
 
 
-def info(call: Any) -> Any:
-    (found,) = call("get_groups")["composite_types"]
-    return found
+def info(call: Any, name: str = "battery") -> Any:
+    types = {t["name"]: t for t in call("get_groups")["composite_types"]}
+    # The example network has this one.
+    assert "hydrogen_storage" in types
+    return types.get(name)
 
 
 @pytest.mark.usefixtures("battery")
@@ -34,7 +37,7 @@ def test_a_composite_is_added_changed_and_selected(call: Any, session: Session) 
     (big,) = info(call)["composites"]
     assert (big["values"]["efficiency"], big["values"]["max_hours"]) == (0.8, 2)
     # The parameter goes to both links.
-    assert list(session.network.links.efficiency) == [0.8, 0.8]
+    assert list(session.network.links.efficiency[BIG]) == [0.8, 0.8]
     call("select_group", group="composite", label="big")
     assert len(session.selection) == 4
 
@@ -46,7 +49,7 @@ def test_the_math_of_a_composite_counts(call: Any, session: Session) -> None:
     call.wait_for_run()
     n = session.solved
     assert n is not None
-    charger, discharger = n.links.p_nom_opt
+    charger, discharger = n.links.p_nom_opt[BIG]
     assert charger > 1
     assert charger == pytest.approx(discharger)
     assert n.stores.e_nom_opt["big store"] <= 2 * charger + 1e-3
@@ -63,7 +66,7 @@ def test_a_composite_is_deleted_as_a_whole(call: Any) -> None:
     assert "big dc" not in call.names("Bus")
     assert info(call)["composites"] == []
     call("remove_group", name="battery")
-    assert call("get_groups")["composite_types"] == []
+    assert info(call) is None
 
 
 @pytest.mark.usefixtures("battery")
@@ -119,4 +122,77 @@ components:
     call("define_composite", definition=text)
     values = {"gas": "Berlin", "power": "Munich", "heat": "Cologne", "eta_heat": 0.5}
     call("edit_composite", type="chp", name="one", values=values)
-    assert info(call)["composites"][0]["values"]["eta_heat"] == 0.5
+    assert info(call, "chp")["composites"][0]["values"]["eta_heat"] == 0.5
+
+
+def test_the_example_shows_how_a_composite_works(call: Any, session: Session) -> None:
+    found = info(call, "hydrogen_storage")
+    parts = {part["name"]: part for part in found["parts"]}
+    assert parts["electrolyser"] == {
+        "name": "electrolyser",
+        "type": "Link",
+        "buses": {"bus0": "$bus", "bus1": "@h2"},
+    }
+    assert [rule["kind"] for rule in found["math"]] == ["constraint"]
+    (storage,) = found["composites"]
+    assert {m["part"]: m["type"] for m in storage["members"]} == {
+        "h2": "Bus",
+        "electrolyser": "Link",
+        "fuel_cell": "Link",
+        "tank": "Store",
+    }
+    call("optimize")
+    call.wait_for_run()
+    n = session.solved
+    assert n is not None
+    # It is worth its cost, and its constraint makes a difference.
+    fuel_cell = n.links.p_nom_opt["Hamburg storage fuel_cell"]
+    assert fuel_cell > 1
+    tank = n.stores.e_nom_opt["Hamburg storage tank"]
+    assert tank == pytest.approx(20 * fuel_cell)
+
+
+def test_the_agent_can_define_what_the_example_shows(call: Any) -> None:
+    example = call("get_groups")["composite_example"]
+    call("define_composite", actor="agent", definition=example)
+    values = {"bus": "Berlin"}
+    call("edit_composite", actor="agent", type="battery", name="b", values=values)
+    call("optimize", actor="agent")
+    call.wait_for_run()
+    assert call.session.run.status == "solved"
+
+
+def test_the_buses_of_a_composite_are_where_it_is(call: Any, session: Session) -> None:
+    def place(bus: str) -> list[float]:
+        return list(session.network.buses.loc[bus, ["x", "y"]])
+
+    call("define_composite", definition=BATTERY)
+    arguments = {"type": "battery", "name": "big"}
+    call("edit_composite", **arguments, values={"bus": "Berlin"})
+    assert place("big dc") == place("Berlin")
+    call("edit_composite", **arguments, values={"bus": "Munich"})
+    assert place("big dc") == place("Munich")
+    # A place of its own stays.
+    moved = {"type": "Bus", "name": "big dc", "values": {"x": 1.0, "y": 2.0}}
+    call("update_components", components=[moved])
+    call("edit_composite", **arguments, values={"bus": "Cologne"})
+    assert place("big dc") == [1, 2]
+
+
+def test_a_composite_keeps_its_place_with_scenarios(
+    call: Any, session: Session
+) -> None:
+    call("set_scenarios", weights={"calm": 0.5, "windy": 0.5})
+    values = {"bus": "Munich"}
+    call(
+        "edit_composite", type="hydrogen_storage", name="Hamburg storage", values=values
+    )
+    buses = session.network.buses.xs("Hamburg storage h2", level="name")
+    assert set(buses.x) == {11.58}
+    assert len(info(call, "hydrogen_storage")["composites"]) == 1
+
+
+def test_a_long_list_of_composites_is_cut(call: Any) -> None:
+    call("edit_composite", type="hydrogen_storage", name="b", values={"bus": "Berlin"})
+    (found,) = call("get_groups", limit=1)["composite_types"]
+    assert (found["total"], len(found["composites"])) == (2, 1)

@@ -13,6 +13,42 @@ from pypsa_gui.core.grid import ActionError, Json, Value
 from pypsa_gui.core.registry import action
 from pypsa_gui.core.session import Session
 
+EXAMPLE = """\
+name: battery
+description: a battery whose charger and discharger share one inverter
+parameters:
+  bus: null
+  efficiency: 0.95
+  max_hours: 8
+  capital_cost_power: 0
+  capital_cost_energy: 0
+components:
+  Bus:
+    dc: {carrier: battery}
+  Link:
+    charger: {bus0: $bus, bus1: "@dc", carrier: battery, efficiency: $efficiency,
+              p_nom_extendable: true, capital_cost: $capital_cost_power}
+    discharger: {bus0: "@dc", bus1: $bus, carrier: battery, efficiency: $efficiency,
+                 p_nom_extendable: true}
+  Store:
+    store: {bus: "@dc", carrier: battery, e_nom_extendable: true, e_cyclic: true,
+            capital_cost: $capital_cost_energy}
+math:
+  constraints:
+    battery_inverter:
+      description: the charger and the discharger share one rating
+      dims: [scenario, battery]
+      expression: >-
+        at(links_p_nom_effective, by=battery[charger])
+        == at(links_p_nom_effective, by=battery[discharger])
+    battery_duration:
+      description: the store holds at most max_hours of discharge
+      dims: [scenario, battery]
+      expression: >-
+        at(stores_e_nom_effective, by=battery[store])
+        <= battery_max_hours * at(links_p_nom_effective, by=battery[discharger])
+"""
+
 
 class Parameter(TypedDict):
     name: str
@@ -21,10 +57,36 @@ class Parameter(TypedDict):
     required: bool
 
 
+class CompositeMember(TypedDict):
+    """A component of a composite."""
+
+    part: str
+    type: ComponentType
+    name: str
+
+
 class CompositeInfo(TypedDict):
     name: str
     values: dict[str, Value]
-    members: int
+    members: list[CompositeMember]
+
+
+class CompositePart(TypedDict):
+    """What each composite of a type has."""
+
+    name: str
+    type: ComponentType
+    buses: dict[str, str]
+    """What each end is connected to: `@part`, `$parameter` or the name of a bus."""
+
+
+class CompositeRule(TypedDict):
+    """A constraint, variable or expression that a composite type adds."""
+
+    name: str
+    kind: Literal["constraint", "variable", "expression"]
+    description: str
+    expression: str
 
 
 class CompositeTypeInfo(TypedDict):
@@ -33,13 +95,22 @@ class CompositeTypeInfo(TypedDict):
     definition: str
     """As YAML."""
     parameters: list[Parameter]
+    parts: list[CompositePart]
+    math: list[CompositeRule]
+    total: int
+    """How many composites there are. The list may be shorter."""
     composites: list[CompositeInfo]
     problem: str | None
     """Set if a composite is not complete, so that PyPSA cannot optimize it."""
 
 
-def composite_types(n: Any) -> list[CompositeTypeInfo]:
-    found = groups.instances(n)
+def composite_types(n: Any, limit: int) -> list[CompositeTypeInfo]:
+    found: dict[str, dict[str, list[CompositeMember]]] = {}
+    for type_ in CATALOGUE:
+        for member, instance, part, kind in parts_of(n, type_):
+            found.setdefault(kind, {}).setdefault(instance, []).append(
+                {"part": part, "type": type_, "name": member}
+            )
     result: list[CompositeTypeInfo] = []
     for name in n.composites:
         composite = n.composites[name]
@@ -55,6 +126,9 @@ def composite_types(n: Any) -> list[CompositeTypeInfo]:
                 "description": definition["description"],
                 "definition": to_yaml(definition),
                 "parameters": parameters(definition),
+                "parts": parts(definition),
+                "math": rules(definition),
+                "total": len(found.get(name, {})),
                 "composites": [
                     {
                         "name": instance,
@@ -64,15 +138,48 @@ def composite_types(n: Any) -> list[CompositeTypeInfo]:
                         }
                         if instance in values.index
                         else {},
-                        "members": len(members),
+                        "members": members,
                     }
-                    for instance, (kind, members) in found.items()
-                    if kind == name
+                    for instance, members in list(found.get(name, {}).items())[:limit]
                 ],
                 "problem": problem,
             }
         )
     return result
+
+
+def parts(definition: Json) -> list[CompositePart]:
+    return [
+        {
+            "name": name,
+            "type": type_,
+            "buses": {
+                key: str(value)
+                for key, value in template.items()
+                if grid.is_bus(key) and value
+            },
+        }
+        for type_, members in definition["components"].items()
+        for name, template in members.items()
+    ]
+
+
+def rules(definition: Json) -> list[CompositeRule]:
+    kinds: dict[str, Literal["constraint", "variable", "expression"]] = {
+        "constraints": "constraint",
+        "variables": "variable",
+        "expressions": "expression",
+    }
+    return [
+        {
+            "name": name,
+            "kind": kind,
+            "description": str(entry.get("description") or ""),
+            "expression": " ".join(str(entry.get("expression") or "").split()),
+        }
+        for section, kind in kinds.items()
+        for name, entry in ((definition.get("math") or {}).get(section) or {}).items()
+    ]
 
 
 def to_yaml(definition: Json) -> str:
@@ -144,7 +251,7 @@ def define_composite(
             "default, or null if it is required), `components` (per type such as Link, "
             "each part with its attributes, where `$bus` is a parameter and `@dc` "
             "another part) and optionally `math` with `variables`, `expressions` and "
-            "`constraints`, all named `<name>_…`. get_groups shows existing ones"
+            "`constraints`, all named `<name>_…`. get_groups has an example"
         ),
     ],
     replace: Annotated[
@@ -217,8 +324,12 @@ def edit_composite(
     if name in existing:
         if existing[name][0] != type:
             raise ActionError(f"'{name}' is a {existing[name][0]}.")
+        home = groups.home_of(n, name)
+        before = groups.position(n, home) if home else (0, 0)
         with groups.following_buses(n):
             change(n, definition, name, given)
+        if groups.home_of(n, name) != home:
+            groups.place_composite(n, name, before)
     else:
         missing = [k for k, p in known.items() if p["required"] and k not in given]
         if missing:
@@ -234,6 +345,7 @@ def edit_composite(
                 n.add(type, name, **series)
         except (ValueError, TypeError, KeyError) as error:
             raise ActionError(str(error)) from error
+        groups.place_composite(n, name)
     members = groups.instances(n)[name][1]
     for type_, member in members:
         if type_ != "Bus" and not n.has_scenarios:
@@ -258,7 +370,7 @@ def change(n: Any, definition: Json, name: str, values: Json) -> None:
     static = {
         (type_, tag): member
         for type_ in definition["components"]
-        for member, instance, tag in parts_of(n, type_)
+        for member, instance, tag, _ in parts_of(n, type_)
         if instance == name
     }
     for parameter, value in values.items():
@@ -275,8 +387,11 @@ def change(n: Any, definition: Json, name: str, values: Json) -> None:
             table.loc[table.index.get_level_values("name") == member, attribute] = value
 
 
-def parts_of(n: Any, type_: ComponentType) -> list[tuple[str, str, str]]:
+def parts_of(n: Any, type_: ComponentType) -> list[tuple[str, str, str, str]]:
+    """Each component that is part of a composite, with that, its part and the type."""
     table = groups.first_scenario(n, grid.components(n, type_).static)
     if "composite_member" not in table:
         return []
-    return list(zip(table.index, table.composite, table.composite_member, strict=True))
+    table = table[table.composite_type.fillna("") != ""]
+    columns = [table.composite, table.composite_member, table.composite_type]
+    return list(zip(table.index, *columns, strict=True))

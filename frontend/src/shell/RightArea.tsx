@@ -29,6 +29,7 @@ export function RightArea() {
       </div>
       {PANELS.filter(({ id }) => used.includes(id)).map((panel) => (
         <div key={panel.id} className="beside" hidden={panel.id !== open}>
+          {panel.id === "inspector" && <Slot name="above-selected" />}
           <Show panel={panel} visible={panel.id === open} />
           {panel.id === "inspector" && <Slot name="selected" />}
         </div>

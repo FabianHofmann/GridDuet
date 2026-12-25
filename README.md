@@ -72,7 +72,9 @@ The panel on the left has two blocks. A line opens to show what is in it, and **
 - **Technology** is the carrier of all else, such as wind or gas. PyPSA keeps both in one table of carriers. Loads and lines that only repeat the carrier of their bus are not listed as a technology.
 - **Your own groups**, such as countries or operators, have any labels and columns you like. If your buses have a column such as `country` already, one click makes it a group. To put components into a label, select them and press the folder beside it. What is at a bus belongs to the label of its bus, and a line belongs to a label if both of its ends do. A group can be inside another one: give the countries a column `bidding_zone`, and each zone opens to its countries.
 
-**Assets** are what you pick one by one: the components, buses included, and the composites made of them. Here a click on a bus selects the bus only, while in *Groups* it selects all that is attached, too. A **composite** is a technology of several components with the constraints that tie them, such as a battery whose charger and discharger share one inverter. Define a type once, in YAML and starting from an example, and then add as many as you need. A click on one selects all of its parts. PyPSA needs it complete, so deleting a part deletes all of it.
+**Assets** are what you pick one by one: the components, buses included, and the composites made of them. Here a click on a bus selects the bus only, while in *Groups* it selects all that is attached, too. A **composite** is a technology of several components with the constraints that tie them, such as a battery whose charger and discharger share one inverter. Define a type once, in YAML and starting from an example, and then add as many as you need. A click on one selects all of its parts, and **Properties** then shows its parameters above them. PyPSA needs it complete, so deleting a part deletes all of it.
+
+The tab **Composites** in *Input* compares them. For each type, it draws how the parts are connected, lists the constraints that tie them, and has a table of its composites with their parameters. The example network has one: a hydrogen storage in Hamburg, made of an electrolyser, a tank and a fuel cell.
 
 Groups and composites are those of PyPSA, [`n.groups`](https://github.com/PyPSA/PyPSA/blob/v2/docs/api/components/groups.md) and [`n.composites`](https://github.com/PyPSA/PyPSA/blob/v2/docs/user-guide/optimization/composites.md), and are saved with the network.
 
@@ -87,7 +89,7 @@ A bar above the views then chooses the scenario, and in *Output* the period, tha
 
 ## Explore the results
 
-The main area has two groups. **Input** is what goes into the optimization: the network, as a schematic or a map, and the table. **Output** is what comes out. A dot appears there when a run is done, and it says *outdated* once you change the network.
+The main area has two groups. **Input** is what goes into the optimization: the network, as a schematic or a map, the table and the composites. **Output** is what comes out. A dot appears there when a run is done, and it says *outdated* once you change the network.
 
 - **Overview** sums up each carrier: energy, capacities, costs and what it earned. Click a carrier to select its components. *By component* has the numbers of each one.
 - **Dispatch** shows the flows in the network, as a map or a schematic, above supply, demand and price over time. Colours show the loading, arrows the direction of flow. Move the slider or click the chart to go to a moment. Point at a bus on the map to see its price, or select it to see only its supply and demand.

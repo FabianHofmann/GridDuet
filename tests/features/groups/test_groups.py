@@ -50,7 +50,7 @@ def names(refs: list[Any]) -> set[str]:
 @pytest.mark.usefixtures("two_carriers")
 def test_energy_carriers_and_technologies_differ(call: Any, session: Session) -> None:
     energy = group(call, "bus_carrier")
-    assert list(energy) == ["AC", "H2"]
+    assert list(energy) == ["AC", "hydrogen", "H2"]
     assert energy["H2"]["unit"] == "kg"
     assert "unit" not in energy["AC"]
     technologies = group(call, "carrier")
@@ -150,7 +150,7 @@ def test_technologies_without_a_carrier_or_a_table(call: Any, session: Session) 
 def test_a_bus_carrier_without_a_carrier(call: Any, session: Session) -> None:
     session.network.add("Bus", "b", carrier="steam")
     call("set_scenarios", weights={"low": 0.5, "high": 0.5})
-    assert list(group(call, "bus_carrier")) == ["AC", "steam"]
+    assert list(group(call, "bus_carrier")) == ["AC", "hydrogen", "steam"]
     call("select_group", group="bus_carrier", label="steam")
     assert names(session.selection) == {"b"}
 
@@ -194,7 +194,7 @@ def test_labels_change(call: Any, session: Session) -> None:
 
 
 def test_a_column_becomes_a_group(call: Any, session: Session) -> None:
-    session.network.buses["country"] = ["DE", "DE", "FR", "FR", "FR", ""]
+    session.network.buses["country"] = ["DE", "DE", "FR", "FR", "FR", "", ""]
     column = {"name": "country", "types": ["Bus"], "labels": 2}
     assert call("get_groups")["possible"] == [column]
     call("edit_group", name="country")

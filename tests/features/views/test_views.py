@@ -27,7 +27,7 @@ def test_open_panel_checks_what_it_shows(call: Any) -> None:
     call("optimize")
     call.wait_for_run()
     call("open_panel", panel="overview", type="Store")
-    for type_ in ("Load", "Link"):  # One has no table, the other no components.
+    for type_ in ("Load", "Transformer"):  # One has no table, the other no components.
         with pytest.raises(ActionError, match=type_):
             call("open_panel", panel="overview", type=type_)
 

@@ -60,12 +60,6 @@ nav p.none { margin: 4px 6px 6px; font-size: 12px; }
 .menu-list button { gap: 9px; padding: 4px 8px; }
 .menu-list button svg { width: 13px; height: 13px; margin: 0 -2px; color: var(--accent); }
 
-.explorer-dialog h2 { margin: 0; }
-.explorer-dialog p { margin: 0; }
-.explorer-dialog label { display: grid; gap: 3px; }
-.explorer-dialog label:has([type="checkbox"]) { grid-template-columns: auto 1fr; align-items: center; gap: 8px; }
-.explorer-dialog .actions { margin: 0; }
-.explorer-dialog textarea { height: 46vh; resize: vertical; font: 12.5px/1.5 ui-monospace, monospace; white-space: pre; }
 .labels { max-height: 46vh; overflow: auto; }
 .labels table { width: 100%; }
 .labels th { top: 0; }
@@ -74,3 +68,4 @@ nav p.none { margin: 4px 6px 6px; font-size: 12px; }
 .add-line { display: flex; gap: 8px; }
 .add-line input { width: 170px !important; }
 .choices { display: flex; flex-wrap: wrap; gap: 6px; }
+nav .heading h4 { padding: 8px 6px 3px; }

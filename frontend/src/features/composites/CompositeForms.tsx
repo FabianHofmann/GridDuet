@@ -1,49 +1,20 @@
 import { useMemo, useState, type FormEvent } from "react";
 import type { CompositeTypeInfo, Parameter } from "../../core/generated";
 import { act, useStore } from "../../core/store";
-import { Outdated } from "./Outdated";
-import { selectGroup } from "./groups";
-
-const EXAMPLE = `name: battery
-description: a battery whose charger and discharger share one inverter
-parameters:
-  bus: null
-  efficiency: 0.95
-  max_hours: 8
-  capital_cost_power: 0
-  capital_cost_energy: 0
-components:
-  Bus:
-    dc: {carrier: battery}
-  Link:
-    charger: {bus0: $bus, bus1: "@dc", carrier: battery, efficiency: $efficiency,
-              p_nom_extendable: true, capital_cost: $capital_cost_power}
-    discharger: {bus0: "@dc", bus1: $bus, carrier: battery, efficiency: $efficiency,
-                 p_nom_extendable: true}
-  Store:
-    store: {bus: "@dc", carrier: battery, e_nom_extendable: true, e_cyclic: true,
-            capital_cost: $capital_cost_energy}
-math:
-  constraints:
-    battery_inverter:
-      description: the charger and the discharger share one rating
-      dims: [scenario, battery]
-      expression: >-
-        at(links_p_nom_effective, by=battery[charger])
-        == at(links_p_nom_effective, by=battery[discharger])
-    battery_duration:
-      description: the store holds at most max_hours of discharge
-      dims: [scenario, battery]
-      expression: >-
-        at(stores_e_nom_effective, by=battery[store])
-        <= battery_max_hours * at(links_p_nom_effective, by=battery[discharger])
-`;
+import { Outdated } from "../../ui/Outdated";
+import { selectGroup } from "../../core/groups";
 
 /** Defines a type of composite as YAML, starting from an example. */
-export function TypeForm({ type, close }: { type: CompositeTypeInfo | undefined; close: () => void }) {
+export function TypeForm(props: {
+  type: CompositeTypeInfo | undefined;
+  /** What a new type starts from. */
+  example: string;
+  close: () => void;
+}) {
+  const { type, example, close } = props;
   const [before] = useState(type?.definition);
   const isOutdated = type !== undefined && type.definition !== before;
-  const [definition, setDefinition] = useState(type?.definition ?? EXAMPLE);
+  const [definition, setDefinition] = useState(type?.definition ?? example);
   const run = async (done: Promise<boolean>) => {
     if (await done) close();
   };
@@ -78,8 +49,8 @@ export function TypeForm({ type, close }: { type: CompositeTypeInfo | undefined;
           <button
             data-agent="remove_group"
             type="button"
-            disabled={type.composites.length > 0}
-            title={type.composites.length > 0 ? "Delete its composites first" : undefined}
+            disabled={type.total > 0}
+            title={type.total > 0 ? "Delete its composites first" : undefined}
             onClick={() => void run(act("remove_group", { name: type.name }))}
           >
             Remove the type
@@ -91,8 +62,15 @@ export function TypeForm({ type, close }: { type: CompositeTypeInfo | undefined;
 }
 
 /** The parameters of a composite, or of a new one. */
-export function CompositeForm(props: { type: CompositeTypeInfo; name: string | undefined; close: () => void }) {
-  const { type, close } = props;
+export function CompositeForm(props: {
+  type: CompositeTypeInfo;
+  name: string | undefined;
+  /** Beside the network instead of in a dialog. */
+  isInline?: boolean;
+  /** After a change, or without one. */
+  close: () => void;
+}) {
+  const { type, isInline = false, close } = props;
   const composite = type.composites.find(({ name }) => name === props.name);
   const [name, setName] = useState(composite?.name ?? "");
   const [values, setValues] = useState<Record<string, string | boolean>>({});
@@ -100,10 +78,12 @@ export function CompositeForm(props: { type: CompositeTypeInfo; name: string | u
   const buses = useMemo(() => items.filter((item) => item.type === "Bus"), [items]);
   const isTaken = !composite && type.composites.some((other) => other.name === name.trim());
 
+  const isChanged = Object.keys(values).length > 0;
+
   const save = async (event: FormEvent) => {
     event.preventDefault();
     if (!(await act("edit_composite", { type: type.name, name: name.trim(), values }))) return;
-    selectGroup("composite", name.trim());
+    if (!isInline) selectGroup("composite", name.trim());
     close();
   };
   const field = ({ name, kind, default: usual, required }: Parameter) => {
@@ -148,8 +128,8 @@ export function CompositeForm(props: { type: CompositeTypeInfo; name: string | u
   };
   return (
     <form data-agent="edit_composite" onSubmit={save}>
-      <h2>{composite ? composite.name : `New ${type.name}`}</h2>
-      {type.description && <p className="muted">{type.description}</p>}
+      {!isInline && <h2>{composite ? composite.name : `New ${type.name}`}</h2>}
+      {!isInline && type.description && <p className="muted">{type.description}</p>}
       {!composite && (
         <label>
           name
@@ -165,10 +145,10 @@ export function CompositeForm(props: { type: CompositeTypeInfo; name: string | u
       {isTaken && <p className="warning">There is a {type.name} with this name.</p>}
       {type.parameters.map(field)}
       <div className="actions">
-        <button className="primary" disabled={isTaken}>
+        <button className="primary" disabled={isTaken || (isInline && !isChanged)}>
           {composite ? "Apply" : "Create"}
         </button>
-        <button data-agent="step" type="button" onClick={close}>
+        <button data-agent="step" type="button" disabled={isInline && !isChanged} onClick={close}>
           Cancel
         </button>
       </div>

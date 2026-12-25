@@ -316,6 +316,48 @@ def instances(n: pypsa.Network) -> dict[str, tuple[str, list[Member]]]:
     return found
 
 
+def place_composite(
+    n: pypsa.Network, name: str, before: tuple[float, float] = (0, 0)
+) -> None:
+    """Put the buses of a composite where the bus is that it is connected to.
+
+    Without coordinates, a map would draw them far away. It moves those without any and
+    those at the place `before`, but none that has a place of its own.
+    """
+    home = home_of(n, name)
+    if home is None:
+        return
+    static = grid.components(n, "Bus").static
+    names = static.index.get_level_values("name")
+    own = [bus for type_, bus in instances(n)[name][1] if type_ == "Bus"]
+    is_unset = (static.x.isin([0]) | static.x.isna()) & (
+        static.y.isin([0]) | static.y.isna()
+    )
+    is_there = (static.x == before[0]) & (static.y == before[1])
+    moving = names.isin(own) & (is_unset | is_there)
+    static.loc[moving, ["x", "y"]] = position(n, home)
+
+
+def home_of(n: pypsa.Network, name: str) -> str | None:
+    """The first bus outside of a composite that one of its parts is connected to."""
+    members = instances(n)[name][1]
+    own = {member for type_, member in members if type_ == "Bus"}
+    for type_, member in members:
+        if type_ == "Bus":
+            continue
+        c = grid.components(n, type_)
+        row = first_scenario(n, c.static).loc[member]
+        for bus in row[grid.bus_columns(c)]:
+            if bus and bus not in own:
+                return str(bus)
+    return None
+
+
+def position(n: pypsa.Network, bus: str) -> tuple[float, float]:
+    row = first_scenario(n, grid.components(n, "Bus").static).loc[bus]
+    return float(row.x), float(row.y)
+
+
 def changes(old: pypsa.Network, new: pypsa.Network) -> list[str]:
     """What differs in groups and composites, in words."""
     found = []
