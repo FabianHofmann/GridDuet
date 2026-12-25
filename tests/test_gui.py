@@ -1387,6 +1387,22 @@ def test_the_composites_are_compared(server: Any, page: Page) -> None:
     expect(form.get_by_role("heading", name="4 selected")).to_be_visible()
 
 
+def test_a_composite_is_edited_in_one_scenario(server: Any, page: Page) -> None:
+    weights = {"calm": 0.5, "windy": 0.5}
+    registry.call(server.session, "set_scenarios", {"weights": weights}, "human")
+    scenario = page.get_by_role("group", name="Scenario")
+    scenario.get_by_role("button", name="windy", exact=True).click()
+    page.get_by_role("button", name="only windy").click()
+    listed(page, "hydrogen_storage", "Hamburg storage").click()
+    chosen = page.get_by_role("region", name="Composite", exact=True)
+    chosen.get_by_label("cost_electrolyser").fill("55")
+    chosen.get_by_role("button", name="Apply").click()
+    expect(chosen.get_by_role("button", name="Apply")).to_be_disabled()
+    cost = server.session.network.links.capital_cost
+    assert cost["windy", "Hamburg storage electrolyser"] == 55
+    assert cost["calm", "Hamburg storage electrolyser"] == 20
+
+
 def test_the_agent_adds_a_composite_and_shows_it(server: Any, page: Page) -> None:
     arguments = {"type": "hydrogen_storage", "name": "b", "values": {"bus": "Berlin"}}
     in_thread(use_tool, server, "edit_composite", **arguments)

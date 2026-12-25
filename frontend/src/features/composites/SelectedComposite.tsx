@@ -11,6 +11,7 @@ export function SelectedComposite() {
   const groups = useGroups();
   const chosen = useStore((s) => s.session!.selected_group);
   const selection = useStore((s) => s.session!.selection);
+  const scenario = useStore((s) => s.session!.parts.scenario);
   const isDrafting = useStore((s) => s.draft !== null);
   const [count, setCount] = useState(0);
   if (!groups || isDrafting) return null;
@@ -32,7 +33,8 @@ export function SelectedComposite() {
           {type.description && `: ${type.description}`}
         </p>
         <CompositeForm
-          key={`${composite.name} ${count}`}
+          // What is typed belongs to one scenario.
+          key={`${scenario} ${composite.name} ${count}`}
           type={type}
           name={composite.name}
           isInline

@@ -68,6 +68,8 @@ class CompositeMember(TypedDict):
 class CompositeInfo(TypedDict):
     name: str
     values: dict[str, Value]
+    series: list[str]
+    """Parameters that change over time. They have no value here."""
     members: list[CompositeMember]
 
 
@@ -120,6 +122,7 @@ def composite_types(n: Any, limit: int) -> list[CompositeTypeInfo]:
             values = composite.static
         except (KeyError, ValueError) as error:
             problem = str(error)
+        series = over_time(n, definition, found.get(name, {}))
         result.append(
             {
                 "name": name,
@@ -133,11 +136,14 @@ def composite_types(n: Any, limit: int) -> list[CompositeTypeInfo]:
                     {
                         "name": instance,
                         "values": {
-                            str(k): grid.to_json(v)
+                            str(k): None
+                            if k in series.get(instance, [])
+                            else grid.to_json(v)
                             for k, v in values.loc[instance].items()
                         }
                         if instance in values.index
                         else {},
+                        "series": series.get(instance, []),
                         "members": members,
                     }
                     for instance, members in list(found.get(name, {}).items())[:limit]
@@ -145,6 +151,23 @@ def composite_types(n: Any, limit: int) -> list[CompositeTypeInfo]:
                 "problem": problem,
             }
         )
+    return result
+
+
+def over_time(
+    n: Any, definition: Json, composites: dict[str, list[CompositeMember]]
+) -> dict[str, list[str]]:
+    """The parameters of each composite that are a time series."""
+    result: dict[str, list[str]] = {}
+    for parameter in definition["parameters"]:
+        type_, part, attribute = places(definition, parameter)[0]
+        dynamic = grid.components(n, type_).dynamic
+        varying = set(dynamic[attribute].columns) if attribute in dynamic else set()
+        if not varying:
+            continue
+        for instance, members in composites.items():
+            if any(m["part"] == part and m["name"] in varying for m in members):
+                result.setdefault(instance, []).append(parameter)
     return result
 
 
@@ -288,8 +311,9 @@ def read(definition: str) -> tuple[Json, str]:
 
 
 @action(
-    summary=lambda s, type, name, **_: (
+    summary=lambda s, type, name, scenario=None, **_: (
         f"{'Edit' if name in groups.instances(s.network) else 'Add'} {type} '{name}'"
+        f"{f' in {scenario}' if scenario else ''}"
     ),
     edits_network=True,
 )
@@ -305,6 +329,10 @@ def edit_composite(
             "time series",
         ),
     ],
+    scenario: Annotated[
+        str | None,
+        Field(description="Change only this scenario, by default all of them"),
+    ] = None,
 ) -> Json:
     """Add a composite, such as a battery, or change the parameters of one.
 
@@ -319,18 +347,18 @@ def edit_composite(
     known = {p["name"]: p for p in parameters(definition)}
     if unknown := [key for key in values if key not in known]:
         raise ActionError(f"A {type} has no '{unknown[0]}', but {list(known)}.")
+    if scenario is not None and scenario not in n.scenarios:
+        raise ActionError(f"There is no scenario '{scenario}'.")
     given = {key: checked(n, known[key], value) for key, value in values.items()}
     existing = groups.instances(n)
     if name in existing:
         if existing[name][0] != type:
             raise ActionError(f"'{name}' is a {existing[name][0]}.")
-        home = groups.home_of(n, name)
-        before = groups.position(n, home) if home else (0, 0)
         with groups.following_buses(n):
-            change(n, definition, name, given)
-        if groups.home_of(n, name) != home:
-            groups.place_composite(n, name, before)
+            change(n, definition, name, given, scenario)
     else:
+        if scenario is not None:
+            raise ActionError("A new composite is in all scenarios.")
         missing = [k for k, p in known.items() if p["required"] and k not in given]
         if missing:
             raise ActionError(f"A {type} needs {', '.join(missing)}.")
@@ -345,7 +373,6 @@ def edit_composite(
                 n.add(type, name, **series)
         except (ValueError, TypeError, KeyError) as error:
             raise ActionError(str(error)) from error
-        groups.place_composite(n, name)
     members = groups.instances(n)[name][1]
     for type_, member in members:
         if type_ != "Bus" and not n.has_scenarios:
@@ -366,7 +393,9 @@ def checked(n: Any, parameter: Parameter, value: Any) -> Any:
     return grid.coerce(name, kind, value)
 
 
-def change(n: Any, definition: Json, name: str, values: Json) -> None:
+def change(
+    n: Any, definition: Json, name: str, values: Json, scenario: str | None
+) -> None:
     static = {
         (type_, tag): member
         for type_ in definition["components"]
@@ -379,12 +408,15 @@ def change(n: Any, definition: Json, name: str, values: Json) -> None:
             if member is None:
                 raise ActionError(f"The composite '{name}' has no {part}.")
             if attribute in grid.inputs(n, type_).index:
-                grid.set_values(n, type_, {member: {attribute: value}})
+                grid.set_values(n, type_, {member: {attribute: value}}, scenario)
                 continue
             if isinstance(value, list):
                 raise ActionError(f"'{parameter}' cannot be a time series.")
             table = grid.components(n, type_).static
-            table.loc[table.index.get_level_values("name") == member, attribute] = value
+            rows = table.index.get_level_values("name") == member
+            if scenario is not None:
+                rows &= table.index.get_level_values("scenario") == scenario
+            table.loc[rows, attribute] = value
 
 
 def parts_of(n: Any, type_: ComponentType) -> list[tuple[str, str, str, str]]:

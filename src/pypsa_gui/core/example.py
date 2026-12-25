@@ -147,6 +147,6 @@ def build_example() -> pypsa.Network:
         efficiency_dispatch=0.95,
     )
     n.composites.register(HYDROGEN_STORAGE)
-    n.add("hydrogen_storage", "Hamburg storage", bus="Hamburg")
-    groups.place_composite(n, "Hamburg storage")
+    with groups.following_buses(n):
+        n.add("hydrogen_storage", "Hamburg storage", bus="Hamburg")
     return n

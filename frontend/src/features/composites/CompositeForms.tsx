@@ -1,5 +1,6 @@
 import { useMemo, useState, type FormEvent } from "react";
 import type { CompositeTypeInfo, Parameter } from "../../core/generated";
+import { editedScenario } from "../../core/parts";
 import { act, useStore } from "../../core/store";
 import { Outdated } from "../../ui/Outdated";
 import { selectGroup } from "../../core/groups";
@@ -82,12 +83,13 @@ export function CompositeForm(props: {
 
   const save = async (event: FormEvent) => {
     event.preventDefault();
-    if (!(await act("edit_composite", { type: type.name, name: name.trim(), values }))) return;
+    if (!(await act("edit_composite", { type: type.name, name: name.trim(), values, scenario: composite ? editedScenario() : null }))) return;
     if (!isInline) selectGroup("composite", name.trim());
     close();
   };
   const field = ({ name, kind, default: usual, required }: Parameter) => {
-    const value = values[name] ?? composite?.values[name] ?? usual ?? "";
+    const isSeries = composite?.series.includes(name) ?? false;
+    const value = values[name] ?? (isSeries ? "" : (composite?.values[name] ?? usual ?? ""));
     const change = (next: string | boolean) => setValues({ ...values, [name]: next });
     return (
       <label key={name}>
@@ -117,7 +119,8 @@ export function CompositeForm(props: {
           <input
             data-agent="edit_composite.values"
             aria-label={name}
-            required={required}
+            required={required && !isSeries}
+            placeholder={isSeries ? "Over time" : undefined}
             value={String(value)}
             onChange={(e) => change(e.target.value)}
           />

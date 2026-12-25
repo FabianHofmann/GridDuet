@@ -196,3 +196,71 @@ def test_a_long_list_of_composites_is_cut(call: Any) -> None:
     call("edit_composite", type="hydrogen_storage", name="b", values={"bus": "Berlin"})
     (found,) = call("get_groups", limit=1)["composite_types"]
     assert (found["total"], len(found["composites"])) == (2, 1)
+
+
+def test_one_scenario_of_a_composite(call: Any, session: Session) -> None:
+    call("set_scenarios", weights={"calm": 0.5, "windy": 0.5})
+    storage = {"type": "hydrogen_storage", "name": "Hamburg storage"}
+    values = {"cost_electrolyser": 55, "min_hours": 5}
+    call("edit_composite", **storage, values=values, scenario="windy")
+    links = session.network.links.capital_cost
+    assert links["windy", "Hamburg storage electrolyser"] == 55
+    assert links["calm", "Hamburg storage electrolyser"] == 20
+    hours = session.network.buses.hydrogen_storage_min_hours
+    assert hours["windy", "Hamburg storage h2"] == 5
+    assert hours["calm", "Hamburg storage h2"] == 20
+    for wrong in [
+        {**storage, "scenario": "cold"},
+        {**storage, "name": "new", "values": {"bus": "Berlin"}, "scenario": "calm"},
+    ]:
+        with pytest.raises(ActionError, match="scenario"):
+            call("edit_composite", **wrong)
+
+
+@pytest.mark.usefixtures("battery")
+def test_a_wrong_bus_of_a_composite_can_be_repaired(
+    call: Any, session: Session
+) -> None:
+    session.network.links.loc["big charger", "bus0"] = "typo"
+    call("edit_composite", type="battery", name="big", values={"bus": "Munich"})
+    assert session.network.links.bus0["big charger"] == "Munich"
+
+
+def test_a_type_with_an_unknown_bus_says_so(call: Any) -> None:
+    text = "name: a\ncomponents: {Link: {l: {bus0: Nowhere, bus1: Berlin}}}"
+    call("define_composite", definition=text)
+    with pytest.raises(ActionError, match="'Nowhere' does not exist"):
+        call("edit_composite", type="a", name="one")
+
+
+@pytest.mark.usefixtures("battery")
+def test_a_parameter_over_time_has_no_value(call: Any, session: Session) -> None:
+    arguments = {"type": "battery", "name": "big"}
+    series = [0.5] * len(session.network.snapshots)
+    call("edit_composite", **arguments, values={"efficiency": series})
+    (big,) = info(call)["composites"]
+    assert (big["series"], big["values"]["efficiency"]) == (["efficiency"], None)
+    call("edit_composite", **arguments, values={"efficiency": 0.8})
+    (big,) = info(call)["composites"]
+    assert (big["series"], big["values"]["efficiency"]) == ([], 0.8)
+
+
+def test_a_bus_without_a_place_does_not_count(call: Any, session: Session) -> None:
+    call("create_components", components=[{"type": "Bus", "name": "EU gas"}])
+    text = """
+name: plant
+parameters: {bus: null}
+components:
+  Bus: {x: {}}
+  Link: {l: {bus0: EU gas, bus1: "@x", bus2: $bus}}
+"""
+    call("define_composite", definition=text)
+    call("edit_composite", type="plant", name="one", values={"bus": "Berlin"})
+    assert session.network.buses.x["one x"] == 13.40
+
+
+def test_a_composite_follows_its_bus(call: Any, session: Session) -> None:
+    hamburg = {"type": "Bus", "name": "Hamburg", "values": {"x": 8.0, "y": 50.0}}
+    call("update_components", components=[hamburg])
+    place = session.network.buses.loc["Hamburg storage h2", ["x", "y"]]
+    assert list(place) == [8, 50]

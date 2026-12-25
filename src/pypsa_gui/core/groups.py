@@ -154,6 +154,8 @@ def following_buses(n: pypsa.Network) -> Iterator[None]:
     of this type from their column, and an empty one means none. So the others have the
     label of their bus there, which has to change with it. The same holds for a bus and
     the label that its country has, if the group contains countries.
+
+    The buses of composites also stay beside the bus that they are connected to.
     """
     places = [
         (c, group)
@@ -168,7 +170,8 @@ def following_buses(n: pypsa.Network) -> Iterator[None]:
         # Without a clear way to the group, as in a cycle, each keeps what it has.
         with suppress(ValueError):
             own[c.name, group] = labels, labels != inherited(c, group)
-    yield
+    with following_homes(n):
+        yield
     for c, group in places:
         if group not in custom(n) or (c.name, group) not in own:
             continue
@@ -316,46 +319,71 @@ def instances(n: pypsa.Network) -> dict[str, tuple[str, list[Member]]]:
     return found
 
 
-def place_composite(
-    n: pypsa.Network, name: str, before: tuple[float, float] = (0, 0)
-) -> None:
-    """Put the buses of a composite where the bus is that it is connected to.
+Place = tuple[float, float]
 
-    Without coordinates, a map would draw them far away. It moves those without any and
-    those at the place `before`, but none that has a place of its own.
+
+def places_of_buses(n: pypsa.Network) -> dict[str, Place]:
+    table = first_scenario(n, grid.components(n, "Bus").static)[["x", "y"]].fillna(0)
+    return dict(zip(table.index, zip(table.x, table.y, strict=True), strict=True))
+
+
+def homes(n: pypsa.Network) -> dict[str, Place]:
+    """Where the bus is that a composite is connected to, for each bus of a composite.
+
+    That is the first one outside of it that has coordinates.
     """
-    home = home_of(n, name)
-    if home is None:
+    inner: dict[str, list[str]] = {}
+    outer: dict[str, dict[str, None]] = {}
+    for type_ in CATALOGUE:
+        c = grid.components(n, type_)
+        if "composite_type" not in c.static:
+            continue
+        static = first_scenario(n, c.static)
+        rows = static[static.composite_type.fillna("") != ""]
+        if type_ == "Bus":
+            for name, instance in rows[COMPOSITE].items():
+                inner.setdefault(instance, []).append(str(name))
+            continue
+        ends = [rows[column] for column in grid.bus_columns(c)]
+        for instance, *buses in zip(rows[COMPOSITE], *ends, strict=True):
+            outer.setdefault(instance, {}).update(dict.fromkeys(buses))
+    if not inner:
+        return {}
+    known = places_of_buses(n)
+    found = {}
+    for instance, own in inner.items():
+        others = [bus for bus in outer.get(instance, {}) if bus not in own]
+        home = next((known[bus] for bus in others if any(known.get(bus, ()))), None)
+        if home is not None:
+            found.update(dict.fromkeys(own, home))
+    return found
+
+
+@contextmanager
+def following_homes(n: pypsa.Network) -> Iterator[None]:
+    """Keep the buses of composites where the composites are while the network changes.
+
+    Without coordinates, a map would draw them far away. Those that have a place of
+    their own stay there.
+    """
+    before, old = homes(n), places_of_buses(n)
+    yield
+    after = homes(n)
+    if after == before:
+        return
+    now = places_of_buses(n)
+    moving = {
+        bus: home
+        for bus, home in after.items()
+        if home != before.get(bus)
+        and (not any(now[bus]) or now[bus] == old.get(bus) == before.get(bus))
+    }
+    if not moving:
         return
     static = grid.components(n, "Bus").static
     names = static.index.get_level_values("name")
-    own = [bus for type_, bus in instances(n)[name][1] if type_ == "Bus"]
-    is_unset = (static.x.isin([0]) | static.x.isna()) & (
-        static.y.isin([0]) | static.y.isna()
-    )
-    is_there = (static.x == before[0]) & (static.y == before[1])
-    moving = names.isin(own) & (is_unset | is_there)
-    static.loc[moving, ["x", "y"]] = position(n, home)
-
-
-def home_of(n: pypsa.Network, name: str) -> str | None:
-    """The first bus outside of a composite that one of its parts is connected to."""
-    members = instances(n)[name][1]
-    own = {member for type_, member in members if type_ == "Bus"}
-    for type_, member in members:
-        if type_ == "Bus":
-            continue
-        c = grid.components(n, type_)
-        row = first_scenario(n, c.static).loc[member]
-        for bus in row[grid.bus_columns(c)]:
-            if bus and bus not in own:
-                return str(bus)
-    return None
-
-
-def position(n: pypsa.Network, bus: str) -> tuple[float, float]:
-    row = first_scenario(n, grid.components(n, "Bus").static).loc[bus]
-    return float(row.x), float(row.y)
+    rows = names.isin(list(moving))
+    static.loc[rows, ["x", "y"]] = [moving[bus] for bus in names[rows]]
 
 
 def changes(old: pypsa.Network, new: pypsa.Network) -> list[str]:

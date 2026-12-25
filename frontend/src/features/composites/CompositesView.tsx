@@ -85,7 +85,7 @@ function Composites({ type }: { type: CompositeTypeInfo }) {
           </tr>
         </thead>
         <tbody>
-          {composites.slice(0, limit).map(({ name, values, members }) => (
+          {composites.slice(0, limit).map(({ name, values, series, members }) => (
             <tr key={name} aria-selected={chosen?.group === "composite" && chosen.label === name}>
               <td>
                 <button
@@ -105,7 +105,7 @@ function Composites({ type }: { type: CompositeTypeInfo }) {
                     className={isNumber(parameter.kind) ? "number" : undefined}
                     data-usual={value === parameter.default}
                   >
-                    {typeof value === "number" ? value.toLocaleString("en", { maximumSignificantDigits: 6 }) : String(value ?? "")}
+                    {series.includes(parameter.name) ? "∿ over time" : typeof value === "number" ? value.toLocaleString("en", { maximumSignificantDigits: 6 }) : String(value ?? "")}
                   </td>
                 );
               })}

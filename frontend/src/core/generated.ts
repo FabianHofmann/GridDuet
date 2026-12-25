@@ -418,6 +418,7 @@ export type Component = {
 export type CompositeInfo = {
   name: string;
   values: Record<string, string | number | boolean | null>;
+  series: Array<string>;
   members: Array<CompositeMember>;
 };
 
@@ -511,6 +512,7 @@ export type EditCompositeArgs = {
   type: string;
   name: string;
   values?: Record<string, unknown>;
+  scenario?: string | null;
 };
 
 export type EditGroupArgs = {
