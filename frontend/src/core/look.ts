@@ -1,6 +1,5 @@
-import { connections, isAttached, isBranch, isBusAttribute } from "./catalogue";
+import { connections, isAttached, isBranch, isBusAttribute, refKey } from "./catalogue";
 import type { Item, Ref } from "./generated";
-import { refKey } from "./preview";
 
 /** The names of the buses where these components are. */
 export function busesOf(items: Item[], refs: Ref[]): string[] {

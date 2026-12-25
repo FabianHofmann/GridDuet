@@ -41,7 +41,8 @@ import { keep, recall } from "../../core/kept";
 import { useFlows } from "../../core/moment";
 import type { PanelProps } from "../../core/panels";
 import { draftBuses, pick, startDraft } from "../../core/draft";
-import { refKey, useShown, type Kinds } from "../../core/preview";
+import { useDrawn } from "../../core/drawn";
+import { refKey, type Kinds } from "../../core/preview";
 import { sameRef, useStore } from "../../core/store";
 import { TypeDot } from "../../ui/TypeDot";
 import { arrange, WIDTH, type Positions } from "./layout";
@@ -202,47 +203,59 @@ function toNodes(
 }
 
 export default function Schematic({ withResults = false }: PanelProps) {
-  const { items, kinds } = useShown(!withResults);
+  const { items, kinds, carriers } = useDrawn(!withResults);
+  /** Each choice of energy carriers has its own layout. */
+  const choice = carriers ? JSON.stringify(carriers) : "";
   const itemsOf = useStore((s) => s.itemsOf);
-  const [layout, setLayout] = useState<{ of: number | null; positions: Positions }>();
+  const [layout, setLayout] = useState<Layout>();
 
-  const network = useMemo<Network>(
-    () => ({
-      buses: items.filter((i) => i.type === "Bus"),
-      branches: items.filter((i) => isBranch(i.type)).flatMap(connections),
+  const network = useMemo<Network>(() => {
+    const buses = items.filter((i) => i.type === "Bus");
+    const names = new Set(buses.map(({ name }) => name));
+    return {
+      buses,
+      branches: items
+        .filter((i) => isBranch(i.type))
+        .flatMap(connections)
+        .filter(({ from, to }) => names.has(from) && names.has(to)),
       assets: Map.groupBy(
         items.filter((i) => isAttached(i.type)),
         (item) => String(item.values.bus),
       ),
       kinds,
-    }),
-    [items, kinds],
-  );
+    };
+  }, [items, kinds]);
 
   const { buses, branches, assets } = network;
   const topology = JSON.stringify([
     itemsOf,
+    choice,
     buses.map((bus) => [bus.name, height(assets.get(bus.name)), bus.values.x, bus.values.y]),
     branches.map(({ id, from, to }) => [id, from, to]),
   ]);
   useEffect(() => {
     let current = true;
     void arrange(buses, branches, (bus) => height(assets.get(bus.name))).then(
-      (positions) => current && setLayout({ of: itemsOf, positions }),
+      (positions) => current && setLayout({ of: itemsOf, choice, network, positions }),
     );
     return () => {
       current = false;
     };
   }, [topology]);
 
+  // Until the buses have their new places, the old drawing stays. To draw a large network
+  // takes seconds, so do it once.
+  const isArranged = layout?.choice === choice;
   const isEmpty = !layout || Object.keys(layout.positions).length === 0;
   return (
     <section className="view" aria-label="Schematic">
-      {/* The key makes another network start with a view of all its buses. */}
-      <ReactFlowProvider key={`${layout?.of} ${isEmpty}`}>
+      {/* The key makes another network or choice start with a view of all its buses. */}
+      <ReactFlowProvider key={`${layout?.of} ${isEmpty} ${layout?.choice}`}>
         <Canvas
           of={layout?.of ?? null}
-          network={network}
+          choice={layout?.choice ?? ""}
+          isArranged={isArranged}
+          network={layout && !isArranged ? layout.network : network}
           positions={layout?.positions ?? {}}
           withResults={withResults}
         />
@@ -251,15 +264,27 @@ export default function Schematic({ withResults = false }: PanelProps) {
   );
 }
 
+/** Where the buses are, for one network and one choice of energy carriers. */
+interface Layout {
+  of: number | null;
+  choice: string;
+  network: Network;
+  positions: Positions;
+}
+
 interface CanvasProps {
   /** The id of the network, for which the canvas remembers what the user did. */
   of: number | null;
+  /** The energy carriers of the layout, for which it remembers that, too. */
+  choice: string;
+  /** False while a layout for another choice is on its way. */
+  isArranged: boolean;
   network: Network;
   positions: Positions;
   withResults: boolean;
 }
 
-function Canvas({ of, network, positions, withResults }: CanvasProps) {
+function Canvas({ of, choice, isArranged, network, positions, withResults }: CanvasProps) {
   const { flows, moment } = useFlows(withResults);
   const selection = useStore((s) => s.session!.selection);
   const isDrafting = useStore((s) => s.draft !== null);
@@ -282,15 +307,16 @@ function Canvas({ of, network, positions, withResults }: CanvasProps) {
     zoom < FAR ? 2 ** Math.round(Math.log2(zoom)) : 1,
   );
   const far = scale < 1;
+  const places = `placed buses ${choice}`;
   /** Where the user has put buses. */
-  const placed = useRef<Positions>(recall("placed buses", of) ?? {});
+  const placed = useRef<Positions>(recall(places, of) ?? {});
   const [nodes, setNodes] = useState(() => toNodes(network, positions, placed.current));
   const place = (name: string, position: { x: number; y: number }) => {
     placed.current[name] = position;
-    keep("placed buses", of, placed.current);
+    keep(places, of, placed.current);
     setNodes(toNodes(network, positions, placed.current));
   };
-  const viewport = withResults ? "schematic with results" : "schematic";
+  const viewport = `${withResults ? "schematic with results" : "schematic"} ${choice}`;
 
   useEffect(
     () => setNodes(toNodes(network, positions, placed.current)),
@@ -354,7 +380,7 @@ function Canvas({ of, network, positions, withResults }: CanvasProps) {
         onNodesChange={(changes) => setNodes((old) => changes.applyTo(old))}
         onNodeDragStop={(_, node) => {
           placed.current[node.id] = node.position;
-          keep("placed buses", of, placed.current);
+          keep(places, of, placed.current);
         }}
         onNodeClick={(e, node) => pick([node.data.bus], e.ctrlKey || e.metaKey)}
         onEdgeClick={(e, edge) => pick([edge.data!.item], e.ctrlKey || e.metaKey)}
@@ -400,7 +426,7 @@ function Canvas({ of, network, positions, withResults }: CanvasProps) {
         <Controls data-agent="look_at.zoom" showInteractive={false} />
         <KeepFitted moved={moved} />
         <FollowSelection network={network} />
-        {nodes.length > 0 && <FollowAgent network={network} moved={moved} placed={placed} onPlace={place} />}
+        {isArranged && nodes.length > 0 && <FollowAgent network={network} moved={moved} placed={placed} onPlace={place} />}
       </ReactFlow>
     </Fading>
     </Together>

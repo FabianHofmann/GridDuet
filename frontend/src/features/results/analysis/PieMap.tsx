@@ -6,6 +6,7 @@ import type { Analysis } from "../../../core/generated";
 import { busesOf } from "../../../core/look";
 import { useRequest } from "../../../core/opened";
 import { useStore } from "../../../core/store";
+import { Ramp } from "../../../ui/Ramp";
 import { createMap, lookAt } from "../../../ui/basemap";
 import { extent, number, scaleOf, show, slice, slices } from "./numbers";
 import type { OnPick, OnTip } from "./parts";
@@ -119,7 +120,7 @@ export default function PieMap({ data, withLines, focus, onPick, onTip }: Props)
       const all = components?.length || zoom ? points : places.map(({ place }) => place);
       if (map.current) lookAt(map.current, all, zoom);
     },
-    { accepts: ({ drawing }) => !drawing || drawing === "map" },
+    { accepts: ({ drawing, carriers }) => !carriers && (!drawing || drawing === "map") },
   );
 
   const isPie = data.is_sum;
@@ -235,7 +236,7 @@ export default function PieMap({ data, withLines, focus, onPick, onTip }: Props)
             </>
           ) : (
             <>
-              {show(low, factor)} <i className="ramp" /> {show(high, factor)} {unit}
+              {show(low, factor)} <Ramp /> {show(high, factor)} {unit}
             </>
           )}
         </p>

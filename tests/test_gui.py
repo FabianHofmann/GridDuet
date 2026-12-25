@@ -796,6 +796,10 @@ def test_the_statistics_answer_with_charts(server: Any, page: Page) -> None:
     # Five cities have power plants, and hydrogen has a bus of its own.
     spots = area.get_by_role("group", name="Capacity on the map").get_by_role("button")
     expect(spots).to_have_count(6)
+    area.get_by_role("button", name="Price", exact=True).click()
+    # The scale has the colours of the circles.
+    ramp = area.locator(".ramp")
+    expect(ramp).to_have_css("background-image", re.compile("gradient"))
 
 
 def test_groups_are_selected_together(server: Any, page: Page) -> None:
@@ -1258,6 +1262,82 @@ def test_the_agent_looks_at_buses(server: Any, page: Page) -> None:
     assert at("Berlin")["y"] < at("Munich")["y"] < at("Hamburg")["y"]
     show("look_at", components=[MUNICH], drawing="map")
     expect(map_view(page)).to_be_visible()
+
+
+def test_energy_carriers_to_draw(server: Any, page: Page) -> None:
+    show = partial(in_thread, use_tool, server)
+    bars = schematic(page).locator(".busbar")
+    link = schematic(page).get_by_label("Link Hamburg storage electrolyser")
+    everything = bars.count()
+    opener = page.get_by_role("button", name="Energy carriers to draw")
+    choice = page.get_by_role("group", name="Energy carriers to draw")
+
+    def told(wanted: list[str] | None) -> None:
+        eventually(page, lambda: server.session.view.get("carriers"), wanted)
+
+    opener.click()
+    choice.get_by_role("button", name="Only AC").click()
+    expect(bars).to_have_count(6)
+    expect(link).to_have_count(0)
+    told(["AC"])
+    expect(choice.get_by_role("checkbox", name="AC")).to_be_disabled()
+    choice.get_by_role("checkbox", name="hydrogen").check()
+    expect(bars).to_have_count(everything)
+    expect(link).to_have_count(1)
+    told(None)
+    page.keyboard.press("Escape")
+
+    # The agent does the same, also while another view is open.
+    page.get_by_role("tab", name="Table").click()
+    show("look_at", carriers=["hydrogen"])
+    expect(bars).to_have_count(everything - 6)
+    told(["hydrogen"])
+    # The choice stays on the map, and with a selection that it leaves out.
+    draw_as(page, "Map")
+    expect(opener).to_contain_text("hydrogen")
+    show("select", components=[MUNICH])
+    page.get_by_role("button", name="Show the selection").click()
+    told(None)
+    show("look_at", carriers=["hydrogen"], drawing="schematic")
+    told(["hydrogen"])
+    # What the agent wants to show is drawn.
+    show("look_at", components=[MUNICH])
+    expect(bars.filter(has_text="Munich")).to_be_in_viewport()
+    show("look_at", carriers=["AC"])
+    expect(bars).to_have_count(6)
+    show("look_at", carriers=[])
+    expect(bars).to_have_count(everything)
+
+
+def test_what_is_new_is_drawn(server: Any, page: Page) -> None:
+    show = partial(in_thread, use_tool, server)
+    bars = schematic(page).locator(".busbar")
+    opener = page.get_by_role("button", name="Energy carriers to draw")
+
+    def bus(name: str, carrier: str) -> dict[str, Any]:
+        values = {"carrier": carrier, "x": 9, "y": 50}
+        return {"type": "Bus", "name": name, "values": values}
+
+    show("look_at", carriers=["hydrogen"])
+    expect(bars).to_have_count(1)
+    server.session.preview = True
+    # A proposal is drawn, and stays when it is applied.
+    show("create_components", components=[bus("Kiel", "AC")])
+    expect(bars).to_have_count(2)
+    page.get_by_role("button", name="Apply").click()
+    expect(opener).to_contain_text("All energy carriers")
+    expect(bars).to_have_count(8)
+    # All means also what comes later.
+    human = partial(registry.call, server.session, actor="human")
+    human("create_components", {"components": [bus("Boiler", "heat")]})
+    expect(bars).to_have_count(9)
+    # Something new can be shown at once.
+    human("look_at", {"carriers": ["heat"]})
+    expect(bars).to_have_count(1)
+    human("create_components", {"components": [bus("Ulm", "AC")]})
+    human("look_at", {"components": [{"type": "Bus", "name": "Ulm"}]})
+    expect(bars.filter(has_text="Ulm")).to_be_in_viewport()
+    expect(opener).to_contain_text("2 of 3 carriers")
 
 
 def test_the_agent_leaves_what_is_typed(server: Any, page: Page) -> None:

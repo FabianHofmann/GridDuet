@@ -1,5 +1,6 @@
 .legend { position: absolute; left: 10px; top: 14px; z-index: 5; padding: 4px 10px; border-radius: var(--radius-small); background: var(--surface); box-shadow: var(--shadow); white-space: nowrap; pointer-events: none; color: var(--muted); font-size: 12px; }
-.ramp { display: inline-block; width: 70px; height: 6px; margin: 0 3px; border-radius: 3px; vertical-align: 1px; }
+/* Without room beside the choices above the drawing. */
+@container (max-width: 720px) { .legend { top: auto; bottom: 10px; left: 56px; } }
 .overview { display: flex; flex-direction: column; gap: 6px; padding-top: 6px; container-type: inline-size; }
 .overview > * { flex: none; margin-top: 0; margin-bottom: 0; }
 .totals { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 36px; }

@@ -1,5 +1,5 @@
-import { LOADING_GRADIENT } from "../../core/colors";
 import { useStore } from "../../core/store";
+import { Ramp } from "../../ui/Ramp";
 import "./results.css";
 
 export function Legend() {
@@ -8,7 +8,7 @@ export function Legend() {
   if (!results) return null;
   return (
     <span className="legend">
-      {moment ? "Loading" : "Highest loading"}: 0 % <i className="ramp" style={{ background: LOADING_GRADIENT }} /> 100 %
+      {moment ? "Loading" : "Highest loading"}: 0 % <Ramp /> 100 %
     </span>
   );
 }

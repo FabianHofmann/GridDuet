@@ -21,6 +21,8 @@ interface Store {
   items: Item[];
   /** The id of the network that `items` belong to. */
   itemsOf: number | null;
+  /** The inputs that `items` show, see `inputsVersion`. */
+  itemsVersion: string | null;
   results: ResultTables | null;
   /** Changes with each run and each opened network. */
   resultsId: number | null;
@@ -38,6 +40,7 @@ export const useStore = create<Store>(() => ({
   session: null,
   items: [],
   itemsOf: null,
+  itemsVersion: null,
   results: null,
   resultsId: null,
   preview: null,
@@ -126,7 +129,7 @@ async function receive(session: SessionState) {
       const { items } = await callAction("get_components", {
         limit: EVERYTHING,
       });
-      if (isCurrent()) set({ items, itemsOf: session.network.id });
+      if (isCurrent()) set({ items, itemsOf: session.network.id, itemsVersion: inputs });
     }
     const version = session.proposal?.version ?? null;
     if (version !== (previous?.proposal?.version ?? null) || (isNew && version !== null)) await loadPreview(version);
