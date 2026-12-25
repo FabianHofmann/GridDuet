@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Item } from "../src/core/generated.ts";
-import { fading } from "../src/features/map/fading.ts";
+import { fading, layered } from "../src/features/map/fading.ts";
 
 const item = (type: string, name: string) => ({ type, name, values: {} }) as unknown as Item;
 const bus = (name: string) => ({ items: [item("Bus", name)] });
@@ -39,4 +39,24 @@ test("a selected asset can be found, also without room for its badge", () => {
   assert.equal(isNameFaded(south), true);
   const crowded = select(["gas"], [], false);
   assert.deepEqual([crowded.isDotFaded(north), crowded.isDotFaded(south)], [false, true]);
+});
+
+test("faded branches between the same two places are drawn once, below the others", () => {
+  const branch = (name: string, from: string, to: string) => ({ name, from, to });
+  const all = [
+    branch("chosen", "a", "b"),
+    branch("faint 1", "a", "b"),
+    branch("faint 2", "b", "a"),
+    branch("elsewhere", "a", "c"),
+    branch("also chosen", "b", "a"),
+  ];
+  const drawn = layered(
+    all,
+    ({ name }) => !name.includes("chosen"),
+    ({ from, to }) => [from, to],
+  );
+  assert.deepEqual(
+    drawn.map(({ name }) => name),
+    ["faint 2", "elsewhere", "chosen", "also chosen"],
+  );
 });
