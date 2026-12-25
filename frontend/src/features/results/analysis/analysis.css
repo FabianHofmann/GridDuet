@@ -78,7 +78,3 @@
 .map-scale circle { fill: none; stroke: var(--muted); }
 .unplaced-note { left: 12px; top: 12px; }
 
-.tip { position: fixed; z-index: 10; max-width: 300px; padding: 8px 11px; border-radius: var(--radius-small); background: var(--surface); box-shadow: 0 6px 24px #3a240f33; pointer-events: none; font-size: 13px; }
-.tip p { margin: 0 0 3px; color: var(--muted); font-size: 12px; }
-.tip i { display: inline-block; width: 10px; height: 3px; margin-right: 5px; border-radius: 2px; vertical-align: 4px; }
-.tip strong { font-variant-numeric: tabular-nums; }

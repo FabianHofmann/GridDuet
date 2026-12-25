@@ -7,7 +7,7 @@ export default defineFeature({
       id: "schematic",
       title: "Schematic",
       slot: "main",
-      group: "network",
+      group: "input",
       isDrawing: true,
       order: 10,
       component: lazy(() => import("./Schematic")),

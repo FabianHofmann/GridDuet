@@ -10,8 +10,11 @@ import { Show, Slot } from "./Slot";
 
 const PANELS = panelsIn("main");
 const DRAWINGS = PANELS.filter((panel) => panel.isDrawing);
-const GROUPS: Record<Group, string> = { network: "Network", results: "Results" };
+const GROUPS: Record<Group, string> = { input: "Input", output: "Output" };
 const panelsOf = (group: Group) => PANELS.filter((panel) => panel.group === group);
+/** The drawings share one tab, and a switch in the view chooses between them. */
+const tabsOf = (group: Group) =>
+  panelsOf(group).filter((panel) => !panel.isDrawing || panel === DRAWINGS[0]);
 const find = (id: string | null | undefined) => PANELS.find((panel) => panel.id === id);
 
 // Other features ask for it before any panel was opened.
@@ -32,16 +35,17 @@ export function MainArea() {
   const area = useArea();
   const { group } = area;
   const results = useStore((s) => s.results);
-  const open = find(area.open[group]) ?? panelsOf(group)[0];
   const drawing = find(area.drawing);
-  const isMissing = group === "results" && !results;
+  const chosen = find(area.open[group]) ?? panelsOf(group)[0];
+  const open = chosen?.isDrawing ? drawing : chosen;
+  const isMissing = group === "output" && !results;
   useOpenRequest(
     (id) => find(id) !== undefined,
     (id) => show(find(id)!),
   );
   // New components are drawn in the network, so go there when one is started.
   useOpenRequest(
-    (id) => id === INSPECTOR && group === "results" && useStore.getState().draft !== null,
+    (id) => id === INSPECTOR && group === "output" && useStore.getState().draft !== null,
     () => drawing && show(drawing),
   );
 
@@ -58,14 +62,14 @@ export function MainArea() {
     if (!next && !place_in_schematic?.length) return;
     const wanted = (next ? find(next.drawing) : find("schematic")) ?? drawing;
     if (!wanted) return;
-    if (isDrawn) useArea.setState({ drawing: wanted.id });
+    if (isDrawn || open?.isDrawing) useArea.setState({ drawing: wanted.id });
     else show(wanted);
   }, [requests, isReady]);
 
   return (
     <main>
       <div className="tabs">
-        <div className="groups" role="tablist" aria-label="Network or results">
+        <div className="groups" role="tablist" aria-label="Input or output">
           {(Object.keys(GROUPS) as Group[]).map((key) => (
             <button
               data-agent="open_panel.panel"
@@ -75,20 +79,20 @@ export function MainArea() {
               onClick={() => useArea.setState({ group: key })}
             >
               {GROUPS[key]}
-              {key === "results" && <ResultsMark isOpen={group === key} />}
+              {key === "output" && <ResultsMark isOpen={group === key} />}
             </button>
           ))}
         </div>
         <div className="group" role="tablist" aria-label={GROUPS[group]}>
-          {panelsOf(group).map((panel) => (
+          {tabsOf(group).map((panel) => (
             <button
               data-agent="open_panel.panel"
               key={panel.id}
               role="tab"
-              aria-selected={panel === open}
-              onClick={() => show(panel)}
+              aria-selected={panel === open || Boolean(panel.isDrawing && open?.isDrawing)}
+              onClick={() => show(panel.isDrawing && drawing ? drawing : panel)}
             >
-              {panel.title}
+              {panel.isDrawing ? "Network" : panel.title}
             </button>
           ))}
         </div>
@@ -100,14 +104,18 @@ export function MainArea() {
         </div>
       ) : (
         <div className="stack">
-          {open?.hasDrawing && drawing && (
+          {(open?.isDrawing || open?.hasDrawing) && drawing && (
             <div className="views drawing">
-              <Show key={drawing.id} panel={drawing} withResults />
-              <Slot name="main-status" />
+              <Show
+                key={`${group} ${drawing.id}`}
+                panel={drawing}
+                withResults={open.hasDrawing}
+              />
+              {open.hasDrawing && <Slot name="main-status" />}
               <div className="switch" role="group" aria-label="Draw the network as">
                 {DRAWINGS.map(({ id, title }) => (
                   <button
-                    data-agent="show_dispatch.drawing"
+                    data-agent="open_panel.panel show_dispatch.drawing"
                     key={id}
                     aria-pressed={id === drawing.id}
                     onClick={() => useArea.setState({ drawing: id })}
@@ -118,7 +126,7 @@ export function MainArea() {
               </div>
             </div>
           )}
-          {open && (
+          {open && !open.isDrawing && (
             <div className={open.hasDrawing ? "views below" : "views"}>
               <Show key={open.id} panel={open} />
             </div>

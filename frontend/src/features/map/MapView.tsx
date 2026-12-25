@@ -3,7 +3,7 @@ import { LineLayer, ScatterplotLayer, TextLayer } from "@deck.gl/layers";
 import { MapboxOverlay } from "@deck.gl/mapbox";
 import type { Map as MapLibre } from "maplibre-gl";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ACCENT, KIND_COLORS, TYPE_COLORS, branchColor } from "../../core/colors";
+import { ACCENT, KIND_COLORS, TYPE_COLORS, branchColor, faded, type Rgb } from "../../core/colors";
 import {
   CATALOGUE,
   connections,
@@ -24,6 +24,7 @@ import { draftBuses, editDraft, pick } from "../../core/draft";
 import { SIGNS, refKey as key, useShown, type Kind } from "../../core/preview";
 import { useStore } from "../../core/store";
 import { createMap, lookAt } from "../../ui/basemap";
+import { Tip } from "../../ui/Tip";
 import {
   badgeOffset,
   declutter,
@@ -35,8 +36,11 @@ import {
   worldSize,
   type Place,
 } from "./declutter";
+import { fading } from "./fading";
 import "./map.css";
 
+const INK: Rgb = [44, 37, 33];
+const WHITE: Rgb = [255, 255, 255];
 const FONT = "Figtree Variable, system-ui, sans-serif";
 const MOST_BADGES = 4;
 const MOST_RINGS = 3;
@@ -158,10 +162,11 @@ function describe(items: Item[], flows: Map<string, Flow>, prices: Map<string, n
     return parts.join(", ");
   });
   if (items.length > lines.length) lines.push(`and ${items.length - lines.length} more`);
-  return lines.join("\n");
+  return lines;
 }
 
 interface Arrow {
+  item: Item;
   position: Point;
   angle: number;
 }
@@ -176,7 +181,7 @@ function arrows({ branches, byName }: Drawn, flows: Map<string, Flow>, zoom: num
     if (Math.hypot(b.x - a.x, b.y - a.y) * worldSize(zoom) < SHORTEST_ARROW) return [];
     const middle = unproject((a.x + b.x) / 2, (a.y + b.y) / 2);
     const angle = (Math.atan2(a.y - b.y, b.x - a.x) * 180) / Math.PI;
-    return [{ position: middle, angle }];
+    return [{ item, position: middle, angle }];
   });
 }
 
@@ -185,8 +190,8 @@ export default function MapView({ withResults = false }: PanelProps) {
   const map = useRef<MapLibre>(null);
   const overlay = useRef<MapboxOverlay>(null);
   const fitted = useRef<number>(null);
-  const tooltip = useRef<(info: PickingInfo<Bus | Badge | Branch>) => string | null>(() => null);
-  tooltip.current = ({ object }) => (object ? describe(object.items, flows, prices) : null);
+  /** What is under the pointer, and where that is in the window. */
+  const [hovered, setHovered] = useState<{ items: Item[]; x: number; y: number } | null>(null);
   const fit = useRef(() => {});
   const moved = useRef(false);
   const viewport = withResults ? "map with results" : "map";
@@ -229,12 +234,13 @@ export default function MapView({ withResults = false }: PanelProps) {
         const bus = object && "bus" in object ? object.bus.items[0] : undefined;
         pick(object?.items ?? [], ctrlKey || metaKey, bus);
       },
-      onHover: ({ coordinate }) => {
+      onHover: ({ object, x, y, coordinate }: PickingInfo<Bus | Badge | Branch>) => {
+        const { left, top } = container.current!.getBoundingClientRect();
+        setHovered(object ? { items: object.items, x: left + x, y: top + y } : null);
         // Only while a line is drawn, because each change draws the map again.
         if (draftBuses(useStore.getState().draft).length === 1)
           setPointer((coordinate as Point | undefined) ?? null);
       },
-      getTooltip: (info: PickingInfo<Bus | Badge | Branch>) => tooltip.current(info),
     });
     view.addControl(layers);
     // Round down, so that everything fits until the next step.
@@ -245,6 +251,7 @@ export default function MapView({ withResults = false }: PanelProps) {
       moved.current = true;
     });
     view.on("movestart", ({ originalEvent }) => {
+      setHovered(null);
       if (originalEvent) moved.current = true;
     });
     view.on("moveend", () => {
@@ -261,11 +268,16 @@ export default function MapView({ withResults = false }: PanelProps) {
     return remove;
   }, []);
 
+  // It may be gone after a change, or have another name.
+  useEffect(() => setHovered(null), [drawn]);
+
   const radius = dotRadius(drawn.distance, zoom);
   const visible = useMemo(() => {
     const chosen = new Set(selection.map(key));
-    const isChosen = (bus: Bus) =>
-      bus.items.some((item) => chosen.has(key(item)) || kinds.has(key(item)));
+    const anyChosen = (items: Item[]) =>
+      items.some((item) => chosen.has(key(item)) || kinds.has(key(item)));
+    const withAsset = new Set(drawn.badges.filter((b) => anyChosen(b.items)).map((b) => b.bus));
+    const isChosen = (bus: Bus) => anyChosen(bus.items) || withAsset.has(bus);
     const first = drawn.buses.filter(isChosen);
     const order = first.length
       ? [...first, ...drawn.buses.filter((bus) => !isChosen(bus))]
@@ -281,10 +293,23 @@ export default function MapView({ withResults = false }: PanelProps) {
       drafted.length ? drafted.map((name) => `Bus/${name}`) : selection.map(key),
     );
     const selected = (item: Item) => chosen.has(key(item));
-    const anySelected = ({ items }: Bus | Badge) => items.some(selected);
+    const anySelected = ({ items }: { items: Item[] }) => items.some(selected);
     /** What the agent proposes for these. */
     const kindOf = (items: Item[]): Kind | undefined =>
       kinds.size ? items.map((item) => kinds.get(key(item))).find(Boolean) : undefined;
+    const { isFading, isFaded, isNameFaded, isDotFaded } = fading(
+      drawn,
+      // While something new is drawn, all buses can be clicked.
+      (item) => !draft && selected(item),
+      (item) => kinds.has(key(item)),
+      (bus) => visible.badges.has(bus.name),
+    );
+    /** What the colours depend on. */
+    const stands = [selection, draft, kinds, drawn, visible];
+    /** What stands out is drawn last, on top of the others. */
+    const lines = isFading
+      ? branches.toSorted((a, b) => Number(isFaded([b.item])) - Number(isFaded([a.item])))
+      : branches;
     const lineWidth = Math.max(1.25, radius / 2);
     const ends = {
       widthUnits: "pixels" as const,
@@ -300,13 +325,6 @@ export default function MapView({ withResults = false }: PanelProps) {
 
     overlay.current?.setProps({
       layers: [
-        new LineLayer<Branch>({
-          id: "selected-lines",
-          data: branches.filter((b) => selected(b.item)),
-          ...ends,
-          getColor: [...ACCENT, 90],
-          getWidth: lineWidth * 2 + 6,
-        }),
         new LineLayer<Branch>({
           id: "proposed-lines",
           data: branches.filter((b) => kindOf([b.item])),
@@ -326,13 +344,14 @@ export default function MapView({ withResults = false }: PanelProps) {
         }),
         new LineLayer<Branch>({
           id: "lines",
-          data: branches,
+          data: lines,
           pickable: true,
           ...ends,
-          getColor: (b) => branchColor(b.item.type, flows.get(b.item.name)?.loading),
+          getColor: (b) =>
+            faded(branchColor(b.item.type, flows.get(b.item.name)?.loading), isFaded([b.item])),
           getWidth: (b) => lineWidth * (selected(b.item) ? 1.75 : 1),
           // In a list, because deck.gl sees no difference between two maps.
-          updateTriggers: { getColor: [flows], getWidth: [selection, draft, lineWidth] },
+          updateTriggers: { getColor: [flows, ...stands], getWidth: [selection, draft, lineWidth] },
         }),
         new LineLayer<{ from: Point; to: Point }>({
           id: "new-line",
@@ -362,7 +381,8 @@ export default function MapView({ withResults = false }: PanelProps) {
           getAngle: (a) => a.angle,
           getText: () => ">",
           getSize: 13 + lineWidth * 2,
-          getColor: [44, 37, 33],
+          getColor: (a) => faded(INK, isFaded([a.item])),
+          updateTriggers: { getColor: stands },
           fontFamily: FONT,
           fontWeight: 900,
         }),
@@ -376,11 +396,13 @@ export default function MapView({ withResults = false }: PanelProps) {
           stroked: true,
           getPosition: (b) => b.position,
           getRadius: (b) => ringRadius(radius, b.rank) + (anySelected(b) ? 3 : 0),
-          getFillColor: (b) => (anySelected(b) ? ACCENT : TYPE_COLORS.Bus),
-          getLineColor: [255, 255, 255],
+          getFillColor: (b) =>
+            faded(draft && anySelected(b) ? ACCENT : TYPE_COLORS.Bus, isDotFaded(b)),
+          getLineColor: (b) => faded(WHITE, isDotFaded(b)),
           getLineWidth: Math.min(2, radius / 3),
           updateTriggers: {
-            getFillColor: [selection, draft],
+            getFillColor: stands,
+            getLineColor: stands,
             getRadius: [selection, draft, radius],
             getLineWidth: radius,
           },
@@ -394,14 +416,19 @@ export default function MapView({ withResults = false }: PanelProps) {
             return kind ? `${SIGNS[kind]} ${b.label}` : b.label;
           },
           getSize: 13,
-          getColor: [44, 37, 33],
+          getColor: (b) => faded(INK, isNameFaded(b)),
           getPixelOffset: (b) => [0, visible.labels.get(b.name) ?? 0],
           characterSet: "auto",
           fontFamily: FONT,
           background: true,
-          getBackgroundColor: [255, 255, 255, 215],
+          getBackgroundColor: (b) => faded(WHITE, isNameFaded(b), 215),
           backgroundPadding: [3, 1],
-          updateTriggers: { getPixelOffset: visible, getText: [kinds] },
+          updateTriggers: {
+            getPixelOffset: visible,
+            getText: [kinds],
+            getColor: stands,
+            getBackgroundColor: stands,
+          },
         }),
         new TextLayer<Badge>({
           id: "assets",
@@ -414,21 +441,23 @@ export default function MapView({ withResults = false }: PanelProps) {
           },
           getText: (b) => b.text,
           getSize: 12,
-          getColor: [255, 255, 255],
+          getColor: (b) => faded(WHITE, isFaded(b.items)),
           characterSet: "auto",
           fontFamily: FONT,
           fontWeight: 700,
           background: true,
           backgroundPadding: [5, 2],
-          getBackgroundColor: (b) => TYPE_COLORS[b.type],
+          getBackgroundColor: (b) => faded(TYPE_COLORS[b.type], isFaded(b.items)),
           getBorderColor: (b) => {
             const kind = kindOf(b.items);
-            return anySelected(b) ? ACCENT : kind ? KIND_COLORS[kind] : [255, 255, 255];
+            return faded(kind ? KIND_COLORS[kind] : WHITE, isFaded(b.items));
           },
-          getBorderWidth: (b) => (anySelected(b) || kindOf(b.items) ? 3 : 1),
+          getBorderWidth: (b) => (kindOf(b.items) ? 3 : 1),
           updateTriggers: {
-            getBorderColor: [selection, draft, kinds],
-            getBorderWidth: [selection, draft, kinds],
+            getColor: stands,
+            getBackgroundColor: stands,
+            getBorderColor: stands,
+            getBorderWidth: [kinds],
             getPixelOffset: radius,
           },
         }),
@@ -485,7 +514,14 @@ export default function MapView({ withResults = false }: PanelProps) {
 
   return (
     <section className="view" aria-label="Map" data-drawing={draft !== null}>
-      <div ref={container} className="map" />
+      <div ref={container} className="map" onPointerLeave={() => setHovered(null)} />
+      {hovered && (
+        <Tip x={hovered.x} y={hovered.y}>
+          {describe(hovered.items, flows, prices).map((line) => (
+            <div key={line}>{line}</div>
+          ))}
+        </Tip>
+      )}
       {drawn.unplaced > 0 && (
         <p className="unplaced">
           {drawn.buses.length === 0

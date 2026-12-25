@@ -55,9 +55,9 @@ To sign the macOS app, add these secrets to the repository: `APPLE_CERTIFICATE` 
 ## Edit a network
 
 - **Draw a line**: press **+** in *Assets*, choose *Line* and click two buses, on the map or in the schematic. Or drag from the dot below a bus to another bus. Links and other branches work the same way. A new bus goes where you click on the map.
-- **Table** edits all components of a type like a spreadsheet. You can paste a block of cells. The bar above it changes many components at once, for example to multiply all loads by 1.1.
+- **Table** edits all components of a type like a spreadsheet. You can paste a block of cells. The bar above it changes many components at once, for example to multiply all loads by 1.1: those you have selected, or else all that the filter shows.
 - **∿** opens a time series, with a chart. Paste values, or import a CSV file. In the table, one CSV file can set the series of many components: one column for each, with its name in the first row.
-- **Select many**: hold Shift and draw a box on the map or in the schematic to select its buses. In the inspector, a selection can grow to the same carrier, the same bus or the whole type.
+- **Select many**: hold Ctrl or ⌘ and click, in the panel on the left or in the network. Or hold Shift and draw a box on the map or in the schematic to select its buses. In the inspector, a selection can grow to the same carrier, the same bus or the whole type. What is not selected fades.
 - **Undo** and **Redo** work for your changes and for those of the agent. Press Ctrl+Z and Ctrl+Shift+Z.
 
 The sliders beside **Optimize** choose the solver, its method, a time limit and more. **Solver** shows its log while it runs, and **Cancel** stops it.
@@ -82,11 +82,11 @@ The layers button beside **Save as** opens *Scenarios and periods*:
 - **Scenarios** are possible futures with a probability, such as a calm and a windy year. The optimization finds the capacities that are best on average.
 - **Investment periods** plan several years at once. Give components a `build_year` and a `lifetime` to say when they exist. A CSV file with time series can have the rows of one period, which all get, or a column `period` before the times.
 
-A bar above the views then chooses the scenario, and in *Results* the period, that everything shows. It also says if your edits change all scenarios or only this one.
+A bar above the views then chooses the scenario, and in *Output* the period, that everything shows. It also says if your edits change all scenarios or only this one.
 
 ## Explore the results
 
-The main area has two groups. **Network** is what goes into the optimization: the schematic, the map and the table. **Results** is what comes out. A dot appears there when a run is done, and it says *outdated* once you change the network.
+The main area has two groups. **Input** is what goes into the optimization: the network, as a schematic or a map, and the table. **Output** is what comes out. A dot appears there when a run is done, and it says *outdated* once you change the network.
 
 - **Overview** sums up each carrier: energy, capacities, costs and what it earned. Click a carrier to select its components. *By component* has the numbers of each one.
 - **Dispatch** shows the flows in the network, as a map or a schematic, above supply, demand and price over time. Colours show the loading, arrows the direction of flow. Move the slider or click the chart to go to a moment. Point at a bus on the map to see its price, or select it to see only its supply and demand.
@@ -114,7 +114,7 @@ Open the **Agent** tab beside the network and write what you want. For example:
 
 > Add a 500 MW wind farm in Bremen, connect it to Hamburg and Hannover, and optimize.
 
-- **You decide on its changes.** The agent works on a copy first. A bar above the views sums up what it proposes, and the map and the schematic in *Network* mark it: green is new, amber is changed, red goes away. **Apply** makes the changes as one step for undo, **Discard** drops them. If the agent has more to do, such as optimizing, it goes on after you apply.
+- **You decide on its changes.** The agent works on a copy first. A bar above the views sums up what it proposes, and the map and the schematic in *Input* mark it: green is new, amber is changed, red goes away. **Apply** makes the changes as one step for undo, **Discard** drops them. If the agent has more to do, such as optimizing, it goes on after you apply.
 - You can edit meanwhile. The proposal follows your changes, and says so if a part no longer fits.
 - Opening another network, taking back a change of yours and overwriting a file need your confirmation.
 - Without **Preview changes first**, its changes happen at once. You can undo them.
