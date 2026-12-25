@@ -34,7 +34,7 @@
 .bus-card[data-composite="true"] { border-color: var(--composite); }
 .bus-card[data-composite="true"] .busbar { border-radius: 9px; }
 .bus-card[data-composite="true"] :is(.busbar, .far-name) { background: var(--surface); color: var(--ink); }
-.bus-card[data-composite="true"] .busbar .dot { width: 16px; height: 16px; margin-right: 3px; font-size: 10px; color: #fff; }
+.bus-card[data-composite="true"] .busbar .dot { width: 16px; height: 16px; margin-right: 7px; font-size: 10px; color: #fff; }
 .bus-card[data-composite="true"] .react-flow__handle { opacity: 0; pointer-events: none; }
 .asset[data-partly="true"], .busbar[data-partly="true"] { text-decoration: underline dashed; text-underline-offset: 3px; }
 .composite-frame { height: 100%; border: 1.5px dashed var(--composite); border-radius: 14px; background: color-mix(in srgb, var(--composite) 5%, transparent); }

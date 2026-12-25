@@ -653,7 +653,8 @@ def test_views_remember_what_the_user_did(server: Any, page: Page) -> None:
     expect(results.get_by_role("img", name="new")).to_be_visible(timeout=60_000)
 
     # A bus stays where the user puts it, also in the drawing of the results.
-    card = schematic(page).get_by_role("group").filter(has_text="Hamburg wind")
+    # In a small view, a card has only its name.
+    card = schematic(page).get_by_role("group").filter(has_text=re.compile("^Hamburg"))
     page.wait_for_timeout(500)
     before = card.evaluate("e => e.style.transform")
     box = card.bounding_box()
@@ -897,7 +898,7 @@ def test_groups_are_selected_together(server: Any, page: Page) -> None:
         page.mouse.move(right - 5, bottom - 5, steps=2)
         page.mouse.up()
         page.keyboard.up("Shift")
-        expect(form.get_by_role("heading", name="7 selected")).to_be_visible()
+        expect(form.get_by_role("heading", name="6 selected")).to_be_visible()
         listed(page, "Bus", "Berlin").click()
         expect(form.get_by_role("heading", name="Bus Berlin")).to_be_visible()
 
@@ -1343,6 +1344,8 @@ def test_energy_carriers_to_draw(server: Any, page: Page) -> None:
     show = partial(in_thread, use_tool, server)
     bars = schematic(page).locator(".busbar")
     link = schematic(page).get_by_label("Link Hamburg storage electrolyser")
+    show("look_at", open_composites="all")
+    expect(link).to_have_count(1)
     everything = bars.count()
     opener = page.get_by_role("button", name="Energy carriers to draw")
     choice = page.get_by_role("group", name="Energy carriers to draw")
@@ -1384,6 +1387,110 @@ def test_energy_carriers_to_draw(server: Any, page: Page) -> None:
     expect(bars).to_have_count(everything)
 
 
+def test_a_composite_is_one_element(server: Any, page: Page) -> None:
+    show = partial(in_thread, use_tool, server)
+    human = partial(registry.call, server.session, actor="human")
+    view = schematic(page)
+    bars = view.locator(".busbar")
+    row = view.locator(".asset").filter(has_text="Hamburg storage")
+    frame = view.locator(".composite-frame")
+    switch = page.get_by_role("button", name="folded")
+
+    def told(wanted: list[str] | str) -> None:
+        eventually(page, lambda: server.session.view.get("open_composites"), wanted)
+
+    expect(row).to_have_count(1)
+    expect(bars).to_have_count(6)
+    told([])
+    # A click selects all of it, and a second one shows its parts.
+    row.click()
+    group = {"group": "composite", "label": "Hamburg storage"}
+    eventually(page, lambda: server.session.selected_group, group)
+    row.dblclick()
+    expect(frame).to_have_count(1)
+    expect(bars).to_have_count(7)
+    told(["Hamburg storage"])
+    page.get_by_role("button", name="Show as one element").click()
+    expect(row).to_have_count(1)
+    page.get_by_role("button", name="Show the parts").click()
+    frame.get_by_role("button", name="Fold Hamburg storage").click()
+    expect(row).to_have_count(1)
+    switch.click()
+    expect(frame).to_have_count(1)
+    told("all")
+
+    # The agent does the same.
+    show("look_at", open_composites=[])
+    expect(row).to_have_count(1)
+    show("look_at", open_composites=["Hamburg storage"])
+    expect(frame).to_have_count(1)
+    show("place_in_schematic", bus="Hamburg storage", side="right of", beside="Hamburg")
+    page.wait_for_timeout(300)
+    boxes = [frame.bounding_box(), bars.filter(has_text="Hamburg").first.bounding_box()]
+    assert boxes[0]["x"] > boxes[1]["x"]
+    show("look_at", open_composites=[])
+    whole = {"type": "Composite", "name": "Hamburg storage"}
+    show("look_at", components=[whole])
+    expect(row).to_be_in_viewport()
+    # To look at a part opens it.
+    show("look_at", components=[{"type": "Bus", "name": "Hamburg storage h2"}])
+    expect(bars.filter(has_text="Hamburg storage h2")).to_be_in_viewport()
+
+    # Something else at a bus inside does not disappear with it.
+    show("look_at", open_composites=[])
+    values = {"bus": "Hamburg storage h2", "p_set": 5}
+    load = {"type": "Load", "name": "Refuelling", "values": values}
+    human("create_components", {"components": [load]})
+    expect(bars).to_have_count(7)
+    expect(view.locator(".asset").filter(has_text="Refuelling")).to_have_count(1)
+    expect(view.get_by_label("Composite Hamburg storage")).to_have_count(1)
+    # Its card can be moved like that of a bus.
+    show("place_in_schematic", bus="Hamburg storage", side="below", beside="Munich")
+    page.wait_for_timeout(300)
+    card = bars.filter(has_text="Hamburg storage").bounding_box()
+    assert card["y"] > bars.filter(has_text="Munich").bounding_box()["y"]
+
+
+def test_a_proposal_marks_a_folded_composite(server: Any, page: Page) -> None:
+    server.session.preview = True
+    tank = {"type": "Store", "name": "Hamburg storage tank", "values": {"e_nom": 7}}
+    in_thread(use_tool, server, "update_components", components=[tank])
+    row = schematic(page).locator(".asset").filter(has_text="Hamburg storage")
+    expect(row).to_have_attribute("data-proposed", "changed")
+
+
+def test_a_composite_on_the_map(server: Any, page: Page) -> None:
+    draw_as(page, "Map")
+    page.wait_for_timeout(1000)
+    expect(page.get_by_role("button", name="1 composite folded")).to_be_visible()
+    before = map_view(page).screenshot()
+    in_thread(use_tool, server, "look_at", open_composites="all")
+    expect(page.get_by_role("button", name="Fold 1 composite")).to_be_visible()
+    page.wait_for_timeout(500)
+    assert map_view(page).screenshot() != before
+
+
+def test_composites_in_the_other_views(server: Any, page: Page) -> None:
+    # On the left, a composite is one entry at its bus.
+    page.get_by_role("button", name="What is in AC", exact=True).click()
+    page.get_by_role("button", name="What is in Hamburg", exact=True).click()
+    page.get_by_role("button", name="Parts of Hamburg storage").click()
+    expect(page.get_by_title("Store Hamburg storage tank")).to_be_visible()
+    page.get_by_role("tab", name="Table").click()
+    in_thread(use_tool, server, "show_table", type="Store", sort_by="composite")
+    page.get_by_role("button", name="composite of Hamburg storage tank").click()
+    group = {"group": "composite", "label": "Hamburg storage"}
+    eventually(page, lambda: server.session.selected_group, group)
+
+    # Results are about the whole, and the drawing says what it takes from its bus.
+    in_thread(use_tool, server, "optimize")
+    in_thread(use_tool, server, "get_state", wait=50)
+    in_thread(use_tool, server, "show_overview", drawing="schematic")
+    row = schematic(page).locator(".asset").filter(has_text="Hamburg storage")
+    expect(row.locator("small")).to_contain_text("Wh")
+    expect(page.locator(".scope strong")).to_have_text("Hamburg storage")
+
+
 def test_what_is_new_is_drawn(server: Any, page: Page) -> None:
     show = partial(in_thread, use_tool, server)
     bars = schematic(page).locator(".busbar")
@@ -1401,11 +1508,11 @@ def test_what_is_new_is_drawn(server: Any, page: Page) -> None:
     expect(bars).to_have_count(2)
     page.get_by_role("button", name="Apply").click()
     expect(opener).to_contain_text("All energy carriers")
-    expect(bars).to_have_count(8)
+    expect(bars).to_have_count(7)
     # All means also what comes later.
     human = partial(registry.call, server.session, actor="human")
     human("create_components", {"components": [bus("Boiler", "heat")]})
-    expect(bars).to_have_count(9)
+    expect(bars).to_have_count(8)
     # Something new can be shown at once.
     human("look_at", {"carriers": ["heat"]})
     expect(bars).to_have_count(1)
@@ -1690,7 +1797,7 @@ def test_a_composite_from_the_example(server: Any, page: Page) -> None:
     dialog.get_by_label("bus", exact=True).select_option("Berlin")
     dialog.get_by_role("button", name="Create").click()
     form = page.get_by_role("complementary", name="Inspector")
-    expect(form.get_by_role("heading", name="4 selected")).to_be_visible()
+    expect(form.get_by_text("4 parts")).to_be_visible()
     listed(page, "battery", "big").hover()
     page.get_by_role("button", name="Edit big").click()
     dialog = page.get_by_role("dialog", name="big")
@@ -1728,10 +1835,11 @@ def test_the_composites_are_compared(server: Any, page: Page) -> None:
 
     # A part says what it belongs to.
     form = page.get_by_role("complementary", name="Inspector")
+    form.get_by_text("4 parts").click()
     form.get_by_role("button", name="Munich storage tank").click()
     expect(page.get_by_text("The tank of")).to_be_visible()
     page.locator(".part-of").get_by_role("button", name="Munich storage").click()
-    expect(form.get_by_role("heading", name="4 selected")).to_be_visible()
+    expect(form.get_by_text("4 parts")).to_be_visible()
 
 
 def test_a_composite_is_edited_in_one_scenario(server: Any, page: Page) -> None:

@@ -142,7 +142,8 @@ function BusCard({ data: { spot, assets, kinds } }: NodeProps<BusNode>) {
             data-proposed={proposed(own)}
             data-faded={faded(own)}
           >
-            {!isBus && <TypeDot type={element.type} symbol />} {element.name}
+            {!isBus && <TypeDot type={element.type} symbol />}
+            {element.name}
           </div>
           {shown(assets).map(({ type, items, elements, text }) => (
             <button

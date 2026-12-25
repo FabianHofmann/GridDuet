@@ -56,6 +56,15 @@ def test_views_of_the_inputs_check_what_they_show(call: Any, session: Any) -> No
     call("look_at", carriers=["AC"])
     call("look_at", carriers=[])
     refuses(call, "look_at", {"carriers": ["AC", "steam"]})
+    storage = {"type": "Composite", "name": "Hamburg storage"}
+    call("look_at", components=[storage], open_composites=["Hamburg storage"])
+    call("look_at", open_composites="all")
+    refuses(
+        call,
+        "look_at",
+        {"open_composites": ["Nope"]},
+        {"components": [storage | {"name": "Nope"}]},
+    )
     call("place_in_schematic", bus="Berlin", side="above", beside="Munich")
     refuses(
         call,
@@ -70,5 +79,11 @@ def test_views_of_the_inputs_check_what_they_show(call: Any, session: Any) -> No
         "look_at",
         "look_at",
         "look_at",
+        "look_at",
+        "look_at",
         "place_in_schematic",
     ]
+
+
+def test_the_table_can_be_sorted_by_composite(call: Any) -> None:
+    assert call("show_table", type="Store", sort_by="composite")
