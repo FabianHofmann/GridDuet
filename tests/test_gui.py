@@ -60,7 +60,7 @@ def switch(page: Page, name: str) -> Any:
 
 
 def explorer(page: Page) -> Any:
-    return page.get_by_role("navigation", name="Components")
+    return page.get_by_role("navigation", name="Groups and components")
 
 
 def listed(page: Page, type_: str, name: str) -> Any:
@@ -78,7 +78,7 @@ def listed(page: Page, type_: str, name: str) -> Any:
 
 def add(page: Page, type_: str) -> None:
     is_group = type_ in {"Carrier", "GlobalConstraint"}
-    menu = f"Add to the {'groups' if is_group else 'assets'}"
+    menu = f"Add to the {'groups' if is_group else 'components'}"
     explorer(page).get_by_role("button", name=menu).click()
     explorer(page).locator(".menu-list").get_by_role(
         "button", name=type_, exact=True
@@ -1560,7 +1560,7 @@ def test_groups_are_made_and_selected(server: Any, page: Page) -> None:
 
 def test_energy_carriers_open_to_buses_and_components(server: Any, page: Page) -> None:
     form = page.get_by_role("complementary", name="Inspector")
-    # In the assets, a bus is only itself.
+    # Among the components, a bus is only itself.
     listed(page, "Bus", "Hamburg").click()
     expect(form.get_by_role("heading", name="Bus Hamburg")).to_be_visible()
 
@@ -1592,13 +1592,15 @@ def test_energy_carriers_open_to_buses_and_components(server: Any, page: Page) -
 def test_the_table_has_the_headings_of_the_panel(page: Page) -> None:
     page.get_by_role("tab", name="Table").click()
     types = page.get_by_label("Component type")
-    expect(types.locator("optgroup[label=Assets] option").first).to_have_text("Bus (7)")
+    expect(types.locator("optgroup[label=Components] option").first).to_have_text(
+        "Bus (7)"
+    )
     groups = types.locator("optgroup[label=Groups] option")
     expect(groups).to_have_text(["Carrier (7)"])
 
 
 def test_a_composite_from_the_example(server: Any, page: Page) -> None:
-    explorer(page).get_by_role("button", name="Add to the assets").click()
+    explorer(page).get_by_role("button", name="Add to the components").click()
     page.get_by_role("button", name="New composite type").click()
     page.get_by_role("dialog").get_by_role("button", name="Define").click()
     expect(explorer(page).get_by_role("region", name="battery")).to_be_visible()
