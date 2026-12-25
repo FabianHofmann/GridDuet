@@ -5,7 +5,7 @@ import { showMoment } from "../../../core/moment";
 import { useStore } from "../../../core/store";
 import { shortTime } from "../../../ui/scale";
 import { TimeChart } from "../../../ui/TimeChart";
-import { spans } from "../DispatchPanel";
+import { spans } from "../spans";
 import { useResult } from "../useResult";
 import type { ChartFilter } from "./AnalysisPanel";
 import { Heatmap } from "./Heatmap";

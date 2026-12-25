@@ -7,10 +7,10 @@ import pypsa
 from pydantic import Field
 
 from pypsa_gui.core import grid
-from pypsa_gui.core.catalogue import ComponentType
+from pypsa_gui.core.catalogue import CATALOGUE, ComponentType
 from pypsa_gui.core.grid import ActionError
 from pypsa_gui.core.panels import Drawing
-from pypsa_gui.core.refs import Ref
+from pypsa_gui.core.refs import Ref, label
 from pypsa_gui.core.registry import action
 from pypsa_gui.core.session import Selected, Session, ViewRequest
 from pypsa_gui.features.results import analysis, statistics
@@ -70,8 +70,25 @@ def get_results(
     return cast(ResultTables, head | {"tables": result_tables(results, limit)})
 
 
+Chosen = Annotated[
+    list[Ref] | None,
+    Field(description="Only these components. A bus stands for everything at it"),
+]
+
+
+def require_known(
+    s: Session, results: pypsa.Network, components: list[Ref] | None
+) -> None:
+    """A component can be newer than the results, or gone since, but not neither."""
+    for c in components or []:
+        if c.name not in grid.names(results, c.type):
+            grid.require(s.network, c.type, c.name)
+
+
 @action()
-def get_statistics(s: Session, step: Step = None) -> Statistics:
+def get_statistics(
+    s: Session, components: Chosen = None, step: Step = None
+) -> Statistics:
     """Sum up the last optimization by carrier: start here to explain a result.
 
     Gives capacities, energy, curtailment, costs and market values of each carrier,
@@ -79,17 +96,21 @@ def get_statistics(s: Session, step: Step = None) -> Statistics:
     existing capacity, which the objective leaves out.
     """
     results, head = solved(s, step)
-    return cast(Statistics, head | statistics.statistics(results, s.inputs))
+    require_known(s, results, components)
+    found = statistics.statistics(results, s.inputs, components)
+    return cast(Statistics, head | found)
 
 
 @action()
 def get_dispatch(
     s: Session,
-    bus: Annotated[
-        str | None, Field(description="Only this bus, by default the whole network")
-    ] = None,
+    components: Chosen = None,
     bus_carrier: Annotated[
-        str | None, Field(description="By default the one with the highest demand")
+        str | None,
+        Field(
+            description="By default the one with the highest demand, also if the "
+            "components have nothing at a bus of this kind"
+        ),
     ] = None,
     start: Annotated[int, Field(ge=0, description="Number of a snapshot")] = 0,
     count: Annotated[int | None, Field(ge=1)] = None,
@@ -98,10 +119,14 @@ def get_dispatch(
     ] = 24,
     step: Step = None,
 ) -> Dispatch:
-    """Get supply by carrier, demand and price over time, in MW and per MWh."""
+    """Get supply by carrier, demand and price over time, in MW and per MWh.
+
+    The price is the mean of the buses where the components are.
+    """
     results, head = solved(s, step)
+    require_known(s, results, components)
     found = statistics.dispatch(
-        results, s.inputs, bus, bus_carrier, start, count, points
+        results, s.inputs, components, bus_carrier, start, count, points
     )
     return cast(Dispatch, head | found)
 
@@ -125,10 +150,6 @@ Where = Annotated[
         '{"bus_carrier": ["AC"], "carrier": ["wind", "solar"]}. The keys are those '
         "that `group_by` takes. Group by one of them to see its values"
     ),
-]
-Chosen = Annotated[
-    list[Ref] | None,
-    Field(description="Only these components. A bus stands for everything at it"),
 ]
 GroupBy = Annotated[
     str,
@@ -283,45 +304,82 @@ def require_span(results: pypsa.Network, span: str) -> None:
     raise ActionError(f"The results are not longer than one {span.lower()}. Use All.")
 
 
-@action(
-    summary=lambda s, bus=None, **_: f"Show the dispatch{f' at {bus}' if bus else ''}"
-)
-def show_dispatch(
+def name_overview(s: Session, components: list[Ref] | None = None, **_: object) -> str:
+    if components is None:
+        return "Show the overview"
+    return f"Show the overview of {label(components) or 'the whole network'}"
+
+
+@action(summary=name_overview)
+def show_overview(
     s: Session,
+    components: Annotated[
+        list[Ref] | None,
+        Field(
+            description="Select these first, or nothing with an empty list. By default "
+            "the selection stays"
+        ),
+    ] = None,
+    view: Annotated[
+        Literal["time", "carriers", "components"],
+        Field(
+            description="Below the network. time: supply, demand and price over time; "
+            "carriers, components: a table of the results of each one"
+        ),
+    ] = "time",
+    type: Annotated[
+        ComponentType | None,
+        Field(description="Only for components: go to the table of this type"),
+    ] = None,
     drawing: Annotated[
         Drawing | None,
         Field(description="How to draw the network. By default as before"),
     ] = None,
-    bus: Annotated[
-        str | None, Field(description="Select this bus, and chart only this one")
-    ] = None,
     bus_carrier: Annotated[
         str | None,
-        Field(description="Chart this kind of bus, by default the main one"),
+        Field(description="Only for time: this kind of bus, by default the main one"),
     ] = None,
     snapshot: Moment = None,
     span: Span = "All",
 ) -> ViewRequest:
-    """Show the results to the human, on the map or in the schematic.
+    """Show the results to the human: the network with its flows, above their numbers.
 
-    Draws flows and prices, above a chart of supply, demand and price over time.
+    The overview always follows the selection. Its totals, chart and tables are those
+    of the selected components, where a bus stands for everything at it, or of the whole
+    network if nothing is selected.
     """
     results, _ = solved(s, None)
-    if bus is not None:
-        grid.require(s.network, "Bus", bus)
-        if bus_carrier is not None:
-            raise ActionError("Give either `bus` or `bus_carrier`.")
+    for c in components or []:
+        grid.require(s.network, c.type, c.name)
+    if type is not None:
+        if view != "components":
+            raise ActionError("`type` is only for the view components.")
+        measured = CATALOGUE[type].measure is not None
+        if not measured or grid.components(results, type).static.empty:
+            raise ActionError(f"The overview has no results of the type {type}.")
+    if view != "time" and (bus_carrier is not None or span != "All"):
+        raise ActionError("`bus_carrier` and `span` are only for the view time.")
     require_moment(results, snapshot)
     require_span(results, span)
-    # Says what is wrong with the arguments before the human sees it.
-    statistics.dispatch(results, s.inputs, bus, bus_carrier, 0, None, 1)
-    if bus is not None:
-        s.selection = [{"type": "Bus", "name": bus}]
+    chosen = components
+    if chosen is None:
+        chosen = [Ref.model_validate(ref) for ref in s.selection]
+    if bus_carrier is not None:
+        found = statistics.dispatch(
+            results, s.inputs, chosen or None, bus_carrier, 0, None, 1
+        )
+        if bus_carrier not in found["bus_carriers"]:
+            raise ActionError(
+                f"Nothing selected is at a bus of the kind {bus_carrier}."
+            )
+    if components is not None:
+        s.selection = [{"type": c.type, "name": c.name} for c in components]
         s.selected_group = None
     return s.show(
-        "show_dispatch",
+        "show_overview",
+        view=view,
+        type=type,
         drawing=drawing,
-        bus=bus,
         bus_carrier=bus_carrier,
         snapshot=snapshot,
         span=span,
@@ -389,6 +447,7 @@ def show_statistics(
 ) -> ViewRequest:
     """Show a chart of any statistic to the human. This replaces their choices there.
 
+    Unlike the overview, it does not follow the selection. Give `components` for that.
     To read the numbers yourself, use get_analysis or get_analysis_over_time.
     """
     results, _ = solved(s, None)

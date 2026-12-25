@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import type { ComponentType } from "../../core/generated";
+import type { ComponentType, Ref } from "../../core/generated";
 import { select, useStore } from "../../core/store";
 import { formatter, type Column, type Table } from "./numbers";
 import "./results.css";
@@ -7,17 +7,28 @@ import "./results.css";
 const MOST_ROWS = 200;
 
 /** The numbers of each component, with one table for each type. */
-export function ComponentTables({ wanted }: { wanted: { type: ComponentType } | null }) {
+export function ComponentTables(props: {
+  wanted: { type: ComponentType } | null;
+  isChosen: (ref: Ref) => boolean;
+}) {
+  const { wanted, isChosen } = props;
   const results = useStore((s) => s.results);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (wanted) box.current?.querySelector(`[data-type="${wanted.type}"]`)?.scrollIntoView();
   }, [wanted]); // A new object with each request, also for the same type.
+  const tables = (results?.tables ?? [])
+    .map((table) => ({
+      ...table,
+      rows: table.rows.filter(({ name }) => isChosen({ type: table.type, name: String(name) })),
+    }))
+    .filter(({ rows }) => rows.length > 0);
   return (
     <div className="components" ref={box}>
-      {results?.tables.map((table) => (
+      {tables.map((table) => (
         <ResultTable key={table.type} table={table} />
       ))}
+      {tables.length === 0 && <p className="muted">These components have no results of their own.</p>}
     </div>
   );
 }

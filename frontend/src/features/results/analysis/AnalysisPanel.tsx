@@ -1,4 +1,3 @@
-import { X } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useResultSnapshots } from "../../../core/parts";
 import { callAction } from "../../../core/api";
@@ -6,7 +5,7 @@ import type { AnalysisChoices, Ref, ShowStatisticsArgs } from "../../../core/gen
 import { setPlaying, showMoment } from "../../../core/moment";
 import { useRequest } from "../../../core/opened";
 import { select, showError, useResultsReady, useStore } from "../../../core/store";
-import { spans, type Span } from "../DispatchPanel";
+import { spans, type Span } from "../spans";
 import { TimeBar } from "../TimeBar";
 import { useResult } from "../useResult";
 import { BarChart } from "./BarChart";
@@ -14,6 +13,7 @@ import { DayPatternView, TimeView } from "./TimeViews";
 import { Filter } from "./Filter";
 import { number, scaleOf, show } from "./numbers";
 import { Key, Tooltip, type OnPick, type OnTip, type ShownTip, type Tip } from "./parts";
+import { SelectionNote } from "./SelectionNote";
 import { change, follow, questionOf, resolve, restart, useSetup, VIEWS, type Resolved, type View } from "./state";
 import { useTold } from "../../../core/view";
 import { AnalysisTable, saveCsv } from "./AnalysisTable";
@@ -108,6 +108,7 @@ function Analysis({ choices }: { choices: AnalysisChoices }) {
       <Metrics choices={choices} current={setup.metric.key} />
       <div className="analysis-main">
         <Controls choices={choices} setup={setup} />
+        {!isUnknown && <SelectionNote setup={setup} only={only} />}
         {isUnknown ? (
           <p className="muted">
             Unknown. A run finds no prices if units are on or off, or built as a whole.
@@ -161,8 +162,7 @@ function Metrics({ choices, current }: { choices: AnalysisChoices; current: stri
 }
 
 function Controls({ choices, setup }: { choices: AnalysisChoices; setup: Resolved }) {
-  const { only, span } = useSetup();
-  const selection = useStore((s) => s.session!.selection);
+  const { span } = useSetup();
   const snapshots = useResultSnapshots();
   const { view, metric } = setup;
   const kinds = choices.groupings.find(({ key }) => key === "bus_carrier")!.values;
@@ -255,23 +255,6 @@ function Controls({ choices, setup }: { choices: AnalysisChoices; setup: Resolve
           </label>
         )}
         <Filter choices={choices} setup={setup} />
-        {only ? (
-          <button data-agent="show_statistics.components" className="active" onClick={() => change({ only: null, part: null })}>
-            Only {only.length === 1 ? only[0]!.name : `${only.length} components`} <X />
-          </button>
-        ) : (
-          selection.length > 0 && (
-            <button
-              data-agent="show_statistics.components"
-              title="A bus stands for everything at it"
-              onClick={() =>
-                change({ only: selection.map(({ type, name }) => ({ type, name })), part: null })
-              }
-            >
-              Only the selection ({selection.length})
-            </button>
-          )
-        )}
         {view !== "days" && ["time", "duration"].includes(view) && names.length > 0 && (
           <label>
             Show

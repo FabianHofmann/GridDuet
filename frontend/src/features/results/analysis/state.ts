@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import type { Actions, AnalysisChoices, Ref, ShowStatisticsArgs } from "../../../core/generated";
-import type { Span } from "../DispatchPanel";
+import type { Span } from "../spans";
 
 export type Metric = AnalysisChoices["metrics"][number]["key"];
 export const VIEWS = {

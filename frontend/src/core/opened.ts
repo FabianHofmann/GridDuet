@@ -13,7 +13,7 @@ type Requests = { [N in ViewAction]?: Actions[N]["arguments"][] };
 /** Panels that these open by themselves. */
 const PANEL_OF: Partial<Record<ViewAction, PanelName>> = {
   show_table: "table",
-  show_dispatch: "dispatch",
+  show_overview: "overview",
   show_statistics: "statistics",
 };
 
@@ -76,11 +76,9 @@ function follow({ action, arguments: given }: ViewRequest) {
   const name = action as ViewAction;
   if (name === "open_panel") {
     const { panel, size } = given as unknown as OpenPanelArgs;
-    // Only the overview has something to choose.
-    if (panel === "overview") ask(name, given);
     return openPanel(panel, size);
   }
-  if (name === "show_dispatch" && given.drawing) useArea.setState({ drawing: String(given.drawing) });
+  if (name === "show_overview" && given.drawing) useArea.setState({ drawing: String(given.drawing) });
   ask(name, given);
   const panel = PANEL_OF[name];
   if (panel) openPanel(panel);

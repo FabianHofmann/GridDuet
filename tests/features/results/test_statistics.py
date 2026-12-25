@@ -43,10 +43,51 @@ def test_the_dispatch_is_balanced(results: Any) -> None:
 
 
 def test_a_bus_imports_what_it_does_not_produce(results: Any) -> None:
-    found = results("get_dispatch", bus="Hannover")
+    found = results("get_dispatch", components=[{"type": "Bus", "name": "Hannover"}])
     # Hannover has only a load, so everything comes from its neighbours.
     assert [area["label"] for area in found["supply"]] == ["Net import"]
     assert found["supply"][0]["values"] == pytest.approx(found["demand"])
+
+
+def test_the_overview_counts_only_the_selection(results: Any, session: Session) -> None:
+    wind = [{"type": "Generator", "name": "Hamburg wind"}]
+    power = results("get_dispatch", components=wind)
+    assert [area["label"] for area in power["supply"]] == ["wind"]
+    assert set(power["demand"]) == {0}
+    # Its price is that of its bus.
+    n = session.results
+    assert n is not None
+    price = n.buses_t.marginal_price["Hamburg"]
+    assert power["price"] == pytest.approx(price.to_list())
+    found = results("get_statistics", components=wind)
+    everything = results("get_statistics")
+    assert found["carriers"] == [
+        row for row in everything["carriers"] if row["carrier"] == "wind"
+    ]
+    assert found["total_cost"] == pytest.approx(found["carriers"][0]["operating_cost"])
+
+    # A bus stands for everything at it, also if that is selected as well.
+    munich = {"type": "Bus", "name": "Munich"}
+    results("select_group", group="bus", label="Munich")
+    assert len(session.selection) > 2
+    for action in ("get_dispatch", "get_statistics"):
+        alone = results(action, components=[munich])
+        assert results(action, components=session.selection) == alone
+
+    # Lines pass on what others supply.
+    line = [{"type": "Line", "name": "Berlin-Munich"}]
+    assert results("get_dispatch", components=line)["bus_carriers"] == []
+    rows = results("get_statistics", components=line)["carriers"]
+    assert [row["type"] for row in rows] == ["Line"]
+
+
+def test_what_is_newer_than_the_results_is_missing(results: Any) -> None:
+    new = {"type": "Bus", "name": "Bremen"}
+    results("create_components", components=[new | {"values": {}}])
+    for action in ("get_dispatch", "get_statistics"):
+        found = results(action, components=[new])
+        assert found["missing"] == [new]
+        assert results(action)["missing"] == []
 
 
 def test_many_snapshots_are_averaged(results: Any) -> None:
@@ -98,6 +139,16 @@ def test_energy_carriers_are_kept_apart(call: Any, session: Session) -> None:
     heat = call("get_dispatch", bus_carrier="heat")
     assert heat["price"] == pytest.approx([10 / 3] * 3)
     assert heat["supply"][0]["values"] == pytest.approx([30] * 3)
+
+    # What is at a bus of one kind only shows this kind.
+    homes = [{"type": "Load", "name": "homes"}]
+    found = call("get_dispatch", components=homes, bus_carrier="AC")
+    assert (found["bus_carrier"], found["bus_carriers"]) == ("heat", ["heat"])
+    # Of a link that is selected with one of its buses, only that end counts.
+    pump_ = [{"type": "Link", "name": "pump"}, {"type": "Bus", "name": "warmth"}]
+    found = call("get_dispatch", components=pump_)
+    assert found["bus_carriers"] == ["heat"]
+    assert call("get_dispatch", components=pump_[:1])["bus_carriers"] == ["AC", "heat"]
 
 
 def one_bus(session: Session, hours: tuple[float, ...] = (1, 1)) -> pypsa.Network:
@@ -197,7 +248,11 @@ def test_only_a_new_run_changes_the_identity_of_the_results(
 @pytest.mark.parametrize(
     ("action", "arguments", "message"),
     [
-        ("get_dispatch", {"bus": "Paris"}, "Paris"),
+        (
+            "get_dispatch",
+            {"components": [{"type": "Bus", "name": "Paris"}]},
+            "Paris",
+        ),
         ("get_dispatch", {"bus_carrier": "heat"}, "heat"),
         ("get_dispatch", {"start": 24}, "24 snapshots"),
         ("get_snapshot", {"index": 24}, "24 snapshots"),

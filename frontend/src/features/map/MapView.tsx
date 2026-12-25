@@ -15,7 +15,7 @@ import {
   type Group,
 } from "../../core/catalogue";
 import type { Item } from "../../core/generated";
-import { busesOf } from "../../core/look";
+import { busesOf, covers } from "../../core/look";
 import { useRequest } from "../../core/opened";
 import { keep, recall } from "../../core/kept";
 import { useFlows, type Flow } from "../../core/moment";
@@ -296,8 +296,10 @@ export default function MapView({ withResults = false }: PanelProps) {
       kinds.size ? items.map((item) => kinds.get(key(item))).find(Boolean) : undefined;
     // Nothing fades if no part of the selection is on the map, such as a carrier.
     const isFading = !draft && [...buses, ...badges, ...branches].some(anySelected);
+    /** With results, a bus stands for everything at it, as in the numbers below. */
+    const stays = withResults ? covers(items, selection) : selected;
     /** The selection keeps its colours, and so does what the agent proposes. */
-    const isFaded = (items: Item[]) => isFading && !items.some(selected) && !kindOf(items);
+    const isFaded = (items: Item[]) => isFading && !items.some(stays) && !kindOf(items);
     // The bus of what is selected keeps its name.
     const named = new Set(badges.filter(({ items }) => !isFaded(items)).map(({ bus }) => bus));
     const isUnnamed = (bus: Bus) => isFaded(bus.items) && !named.has(bus);
@@ -460,7 +462,7 @@ export default function MapView({ withResults = false }: PanelProps) {
         }),
       ],
     });
-  }, [drawn, kinds, flows, moment, selection, visible, radius, zoom, draft, pointer]);
+  }, [drawn, items, withResults, kinds, flows, moment, selection, visible, radius, zoom, draft, pointer]);
 
   useEffect(() => {
     const points = drawn.buses.map((bus) => bus.position);

@@ -63,7 +63,7 @@ export function TimeBar() {
         {playing ? <Pause /> : <Play />}
       </button>
       <input
-        data-agent="show_dispatch.snapshot"
+        data-agent="show_overview.snapshot"
         type="range"
         aria-label="Snapshot"
         aria-valuetext={moment ? shortTime(moment.snapshot) : "Whole period"}
@@ -80,7 +80,7 @@ export function TimeBar() {
       <span className="time">{moment ? shortTime(moment.snapshot) : "Whole period"}</span>
       {moment && (
         <button
-          data-agent="show_dispatch.snapshot"
+          data-agent="show_overview.snapshot"
           onClick={() => {
             setPlaying(false);
             void showMoment(null);

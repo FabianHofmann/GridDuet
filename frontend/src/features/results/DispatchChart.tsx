@@ -1,97 +1,66 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { Dispatch } from "../../core/generated";
+import { showMoment } from "../../core/moment";
 import { useResultSnapshots } from "../../core/parts";
-import type { Dispatch, ShowDispatchArgs } from "../../core/generated";
-import { useKept } from "../../core/kept";
-import { setPlaying, showMoment, useFlows } from "../../core/moment";
-import { useRequest } from "../../core/opened";
-import { useResultsReady, useStore } from "../../core/store";
-import { useTold } from "../../core/view";
+import { useStore } from "../../core/store";
 import { formatShort, readable, shortTime } from "../../ui/scale";
 import { TimeChart } from "../../ui/TimeChart";
-import { TimeBar } from "./TimeBar";
+import type { Chosen } from "./chosen";
+import { spans, type Span } from "./spans";
 import { useResult } from "./useResult";
 import "./results.css";
 
 /** More points than this cannot be seen, so the server averages them. */
 const POINTS = 400;
-const HOURS = { Year: 8760, Month: 730, Week: 168, Day: 24 };
-export type Span = keyof typeof HOURS | "All";
 
 const number = (value: Dispatch["mean_demand"]) => (typeof value === "number" ? value : 0);
 const numbers = (values: Dispatch["demand"]) => values.map(number);
 
-const ISO_DATE = /^\d{4}-\d\d-\d\d/;
-
-/** How many snapshots each span has, for the spans that are shorter than the whole. */
-export function spans({ count, first, last }: { count: number; first: string; last: string }) {
-  if (!ISO_DATE.test(first) || !ISO_DATE.test(last)) return [];
-  const hours = (Date.parse(last) - Date.parse(first)) / 3_600_000 / (count - 1);
-  if (!(hours > 0)) return [];
-  return Object.entries(HOURS)
-    .map(([name, length]) => [name as Span, Math.round(length / hours)] as const)
-    .filter(([, length]) => length >= 2 && length < count);
+interface Props {
+  chosen: Chosen;
+  span: Span;
+  onSpan: (span: Span) => void;
+  busCarrier: string | undefined;
+  onBusCarrier: (busCarrier: string | undefined) => void;
 }
 
-export default function DispatchPanel() {
-  const network = useStore((s) => s.session?.network.id);
-  return (
-    <>
-      <TimeBar />
-      <DispatchView key={network} />
-    </>
-  );
-}
-
-function DispatchView() {
-  const selection = useStore((s) => s.session!.selection);
+/** Supply, demand and price over time, of the selection or the whole network. */
+export function DispatchChart({ chosen, span, onSpan, busCarrier, onBusCarrier }: Props) {
   const snapshots = useResultSnapshots();
   const moment = useStore((s) => s.moment);
-  const [span, setSpan] = useKept<Span>("dispatch span", "All");
-  const [busCarrier, setBusCarrier] = useKept<string | undefined>("dispatch kind of bus", undefined);
-  const [onlyBus, setOnlyBus] = useKept("dispatch at one bus", false);
-  const { prices } = useFlows();
-  const selected = selection.length === 1 ? selection[0]! : null;
-  // A bus that is newer than the results has none.
-  const only = selected?.type === "Bus" && prices.has(selected.name) ? selected.name : null;
-  const bus = onlyBus ? only : null;
-
-  const take = (request: ShowDispatchArgs) => {
-    // For one bus, which is selected already, or for the whole network.
-    setOnlyBus(Boolean(request.bus));
-    setBusCarrier(request.bus_carrier ?? undefined);
-    setSpan(request.span ?? "All");
-    setPlaying(false);
-    void showMoment(request.snapshot ?? null);
-  };
-  useRequest("show_dispatch", take, { ready: useResultsReady() });
-  useTold("dispatch", { bus, bus_carrier: busCarrier ?? null, span });
-
   const choices = useMemo(() => spans(snapshots), [snapshots.count, snapshots.first, snapshots.last]);
   const length = choices.find(([name]) => name === span)?.[1];
   // The window moves in whole steps, so that playing does not reload it each time.
   const start = length ? Math.floor((moment?.index ?? 0) / length) * length : 0;
   const { data, failed } = useResult("get_dispatch", {
-    bus,
-    bus_carrier: bus ? null : busCarrier,
+    components: chosen.refs,
+    bus_carrier: busCarrier,
     start,
     count: length,
     points: POINTS,
   });
   // The chosen kind of bus may be gone after a new run.
   useEffect(() => {
-    if (failed) setBusCarrier(undefined);
+    if (failed) onBusCarrier(undefined);
   }, [failed]);
   if (!data) return null;
+  if (data.bus_carriers.length === 0)
+    return data.missing.length === chosen.refs?.length ? null : (
+      <p className="muted">
+        Lines and transformers only pass energy on, so they have no supply or demand of their own.
+        Properties shows the flow of a single one.
+      </p>
+    );
 
   return (
-    <div className="panel dispatch">
+    <div className="dispatch">
       <div className="choices">
-        {data.bus_carriers.length > 1 && !bus && (
+        {data.bus_carriers.length > 1 && (
           <select
-            data-agent="show_dispatch.bus_carrier"
+            data-agent="show_overview.bus_carrier"
             aria-label="Kind of bus"
             value={data.bus_carrier}
-            onChange={(e) => setBusCarrier(e.target.value)}
+            onChange={(e) => onBusCarrier(e.target.value)}
           >
             {data.bus_carriers.map((carrier) => (
               <option key={carrier} value={carrier}>
@@ -100,21 +69,10 @@ function DispatchView() {
             ))}
           </select>
         )}
-        {only && (
-          <label>
-            <input
-              data-agent="show_dispatch.bus"
-              type="checkbox"
-              checked={onlyBus}
-              onChange={(e) => setOnlyBus(e.target.checked)}
-            />{" "}
-            Only {only}
-          </label>
-        )}
         {choices.length > 0 && (
           <span className="segments" role="group" aria-label="Time span">
             {(["All", ...choices.map(([name]) => name)] as Span[]).map((name) => (
-              <button data-agent="show_dispatch.span" key={name} aria-pressed={name === span} onClick={() => setSpan(name)}>
+              <button data-agent="show_overview.span" key={name} aria-pressed={name === span} onClick={() => onSpan(name)}>
                 {name}
               </button>
             ))}
@@ -131,6 +89,8 @@ function Charts({ data }: { data: Dispatch }) {
   const [hover, setHover] = useState<number | null>(null);
   const [focus, setFocus] = useState<string | null>(null);
 
+  /** Without a load there is no demand to compare with. */
+  const hasDemand = data.demand.some((value) => value !== 0);
   const { areas, demand, meanDemand, unit } = useMemo(() => {
     const raw = data.supply.map((area) => numbers(area.values));
     const { factor, unit } = readable([...raw.flat(), ...numbers(data.demand)], "MW");
@@ -185,13 +145,13 @@ function Charts({ data }: { data: Dispatch }) {
     <div className="charts" ref={box}>
       <div>
         <h3>
-          Supply and demand{data.bus ? ` at ${data.bus}` : ""}, {unit}
+          Supply and demand, {unit}
         </h3>
         <TimeChart
           title={`Supply and demand, ${unit}`}
           height={Math.max(100, (height - 48) * 0.68)}
           areas={areas}
-          line={demand}
+          line={hasDemand ? demand : undefined}
           focus={focus}
           {...shared}
         />
@@ -225,12 +185,14 @@ function Charts({ data }: { data: Dispatch }) {
               <td className="number">{read(values, mean)}</td>
             </tr>
           ))}
-          <tr>
-            <td>
-              <i className="stroke" /> Demand
-            </td>
-            <td className="number">{read(demand, meanDemand)}</td>
-          </tr>
+          {hasDemand && (
+            <tr>
+              <td>
+                <i className="stroke" /> Demand
+              </td>
+              <td className="number">{read(demand, meanDemand)}</td>
+            </tr>
+          )}
           {price && (
             <tr>
               <td>Price, per MWh</td>
