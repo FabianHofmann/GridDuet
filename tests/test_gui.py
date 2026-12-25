@@ -1311,6 +1311,8 @@ def test_energy_carriers_open_to_buses_and_components(server: Any, page: Page) -
     tree.get_by_role("button", name="AC", exact=True).click()
     count = sum(server.session.network.c[t].static.shape[0] for t in ATTACHED)
     expect(form.get_by_role("heading", name=f"{count} selected")).to_be_visible()
+    berlin = tree.get_by_role("button", name="Berlin", exact=True)
+    expect(berlin).to_have_attribute("aria-pressed", "true")
 
     wind = {"type": "Generator", "name": "Hamburg wind"}
     registry.call(server.session, "delete_components", {"components": [wind]}, "human")

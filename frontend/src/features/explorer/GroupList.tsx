@@ -192,12 +192,20 @@ function Branch(props: {
         </button>
         {children}
       </div>
-      {isOpen && !isEmpty && <InsideOf group={group} label={name} path={path} depth={depth + 1} />}
+      {isOpen && !isEmpty && <InsideOf group={group} label={name} path={path} depth={depth + 1} isChosen={isActive} />}
     </>
   );
 }
 
-function InsideOf({ group, label, path, depth }: { group: string; label: string; path: string; depth: number }) {
+function InsideOf(props: {
+  group: string;
+  label: string;
+  path: string;
+  depth: number;
+  /** The label is selected, and so is all that is inside. */
+  isChosen: boolean;
+}) {
+  const { group, label, path, depth, isChosen } = props;
   const inside = useInside(group, label);
   const selection = useStore((s) => s.session!.selection);
   const chosen = useStore((s) => s.session!.selected_group);
@@ -213,7 +221,7 @@ function InsideOf({ group, label, path, depth }: { group: string; label: string;
           label={child}
           path={path}
           depth={depth}
-          isActive={chosen?.group === child.group && chosen.label === child.name}
+          isActive={isChosen || (chosen?.group === child.group && chosen.label === child.name)}
         />
       ))}
       {labels.more}
