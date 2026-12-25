@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { callAction } from "../../core/api";
 import type { Attribute } from "../../core/generated";
+import { useRequest } from "../../core/opened";
 import { inputsVersion, loadSchema, showError, useStore } from "../../core/store";
 import { editedScenario } from "../../core/parts";
 import { formatShort, shortTime } from "../../ui/scale";
@@ -13,6 +14,7 @@ export function SeriesEditor() {
   const open = useSeries((s) => s.open);
   const scenario = useStore((s) => s.session!.parts.scenario);
   const dialog = useRef<HTMLDialogElement>(null);
+  useRequest("show_time_series", openSeries);
   useEffect(() => {
     if (open) dialog.current?.showModal();
     else dialog.current?.close();
@@ -104,6 +106,7 @@ function Series({ of }: { of: SeriesRef }) {
       <p className="muted">{schema.description}</p>
       <div className="series-editor">
         <textarea
+          data-agent="step"
           aria-label="Values"
           spellCheck={false}
           value={text}
@@ -134,13 +137,14 @@ function Series({ of }: { of: SeriesRef }) {
                 : `${values.length} of ${count} values`}
           </p>
           <div className="actions">
-            <button onClick={importCsv}>Import CSV …</button>
+            <button data-agent="import_time_series" onClick={importCsv}>Import CSV …</button>
             {canRepeat && (
-              <button onClick={() => setText(seriesText(repeat(values, count)))}>
+              <button data-agent="step" onClick={() => setText(seriesText(repeat(values, count)))}>
                 Repeat to fill {count}
               </button>
             )}
             <form
+              data-agent="change_many.change"
               className="scale"
               onSubmit={(e) => {
                 e.preventDefault();
@@ -149,6 +153,7 @@ function Series({ of }: { of: SeriesRef }) {
               }}
             >
               <input
+                data-agent="step"
                 type="number"
                 step="any"
                 required
@@ -168,10 +173,10 @@ function Series({ of }: { of: SeriesRef }) {
         </p>
       )}
       <div className="actions">
-        <button className="primary" disabled={!isComplete} onClick={save}>
+        <button data-agent="update_components" className="primary" disabled={!isComplete} onClick={save}>
           Save
         </button>
-        <button onClick={() => openSeries(null)}>Cancel</button>
+        <button data-agent="step" onClick={() => openSeries(null)}>Cancel</button>
       </div>
     </>
   );

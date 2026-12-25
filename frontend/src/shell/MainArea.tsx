@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useArea } from "../core/area";
 import { INSPECTOR } from "../core/draft";
-import { openPanel, useOpenRequest } from "../core/opened";
+import { openPanel, useOpened, useOpenRequest } from "../core/opened";
 import type { Group, Panel } from "../core/panels";
 import { useStore } from "../core/store";
 import { panelsIn } from "./features";
@@ -42,12 +42,25 @@ export function MainArea() {
     () => drawing && show(drawing),
   );
 
+  // If no view here can follow, open one that can. It takes the request once it is there.
+  const lookAt = useOpened((s) => s.requests.look_at);
+  const place = useOpened((s) => s.requests.place_in_schematic);
+  useEffect(() => {
+    const { requests } = useOpened.getState();
+    const isWaiting = (lookAt && requests.look_at) || (place && requests.place_in_schematic);
+    const wanted = find(place ? "schematic" : lookAt?.drawing) ?? drawing;
+    if (!isWaiting || !wanted) return;
+    if (open?.hasDrawing && !isMissing) useArea.setState({ drawing: wanted.id });
+    else show(wanted);
+  }, [lookAt, place]);
+
   return (
     <main>
       <div className="tabs">
         <div className="groups" role="tablist" aria-label="Network or results">
           {(Object.keys(GROUPS) as Group[]).map((key) => (
             <button
+              data-agent="open_panel.panel"
               key={key}
               role="tab"
               aria-selected={key === group}
@@ -61,6 +74,7 @@ export function MainArea() {
         <div className="group" role="tablist" aria-label={GROUPS[group]}>
           {panelsOf(group).map((panel) => (
             <button
+              data-agent="open_panel.panel"
               key={panel.id}
               role="tab"
               aria-selected={panel === open}
@@ -85,6 +99,7 @@ export function MainArea() {
               <div className="switch" role="group" aria-label="Draw the network as">
                 {DRAWINGS.map(({ id, title }) => (
                   <button
+                    data-agent="show_dispatch.drawing"
                     key={id}
                     aria-pressed={id === drawing.id}
                     onClick={() => useArea.setState({ drawing: id })}

@@ -81,7 +81,7 @@ def test_the_agent_goes_on_after_its_changes_are_applied(
         talk.until(lambda talk: "Solved" in talk.texts()[-1][1] and not talk.working)
     assert ("note", "Applied. Next: optimize") in talk.texts()
     assert session.run.status == "solved"
-    assert session.opened["bus"] == "Bremen"
+    assert session.view_requests[-1]["arguments"]["bus"] == "Bremen"
     assert {e["status"] for e in talk.entries.values()} == {None, "done"}
 
 
@@ -94,6 +94,17 @@ def test_the_agent_hears_of_discarded_changes(
         call("discard_proposal")
         [(_, text)] = talk.ask("Hello")
         assert "discarded the changes" in text
+        [(_, text)] = talk.ask("Hello")
+        assert "discarded" not in text
+
+
+def test_the_agent_knows_what_it_has_discarded(
+    server: Any, session: Any, call: Any
+) -> None:
+    session.preview = True
+    with talking(server) as talk:
+        talk.ask("Add wind in Bremen")
+        call("discard_proposal", actor="agent")
         [(_, text)] = talk.ask("Hello")
         assert "discarded" not in text
 
@@ -179,5 +190,4 @@ def test_claude_code_may_be_missing(session: Any, monkeypatch: Any) -> None:
 def test_the_chat_gets_only_the_pypsa_tools() -> None:
     command = chat_command(["claude"], "/tmp/mcp.json")
     assert {"--tools=", "--strict-mcp-config", "--setting-sources=user"} <= set(command)
-    described = {f"{name}" for name, a in registry.ACTIONS.items() if not a.human_only}
-    assert {"propose_changes", "open_panel"} <= described
+    assert {"propose_changes", "open_panel"} <= set(registry.ACTIONS)

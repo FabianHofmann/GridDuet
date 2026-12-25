@@ -93,6 +93,7 @@ export function TimeChart(props: Props) {
 
   return (
     <svg
+      data-agent="show_dispatch.snapshot show_statistics.snapshot"
       ref={box}
       className="time-chart"
       height={height}

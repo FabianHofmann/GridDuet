@@ -13,6 +13,7 @@ export function PartsDialog() {
   return (
     <>
       <button
+        data-agent="step"
         className="quiet icon"
         aria-label="Scenarios and periods"
         title="Scenarios and investment periods"
@@ -27,7 +28,7 @@ export function PartsDialog() {
         {/* A new key starts with the current values each time. */}
         <Periods key={`periods ${opened}`} parts={parts} close={() => dialog.current?.close()} />
         <Scenarios key={`scenarios ${opened}`} parts={parts} close={() => dialog.current?.close()} />
-        <button onClick={() => dialog.current?.close()}>Close</button>
+        <button data-agent="step" onClick={() => dialog.current?.close()}>Close</button>
       </dialog>
     </>
   );
@@ -49,6 +50,7 @@ function Periods({ parts: { periods }, close }: FormProps) {
     list.length > 0 && list.every((y, i) => Number.isInteger(y) && (i === 0 || y > list[i - 1]!));
   return (
     <form
+      data-agent="set_investment_periods"
       onSubmit={async (event) => {
         event.preventDefault();
         const done = await act("set_investment_periods", {
@@ -68,6 +70,7 @@ function Periods({ parts: { periods }, close }: FormProps) {
       <label>
         First year of each period
         <input
+          data-agent="set_investment_periods.years"
           value={years}
           readOnly={exist}
           placeholder="2030, 2040, 2050"
@@ -78,6 +81,7 @@ function Periods({ parts: { periods }, close }: FormProps) {
         <label>
           Years in the last one
           <input
+            data-agent="set_investment_periods.last_period_years"
             type="number"
             min={1}
             required
@@ -88,6 +92,7 @@ function Periods({ parts: { periods }, close }: FormProps) {
         <label>
           Discount rate, %
           <input
+            data-agent="set_investment_periods.discount_rate"
             type="number"
             min={0}
             max={99}
@@ -127,6 +132,7 @@ function Scenarios({ parts: { scenarios }, close }: FormProps) {
     setRows(rows.map((row, i) => (i === index ? { ...row, ...next } : row)));
   return (
     <form
+      data-agent="set_scenarios"
       onSubmit={async (event) => {
         event.preventDefault();
         const weights = Object.fromEntries(
@@ -143,12 +149,14 @@ function Scenarios({ parts: { scenarios }, close }: FormProps) {
       {rows.map((row, index) => (
         <div className="scenario" key={index}>
           <input
+            data-agent="set_scenarios.weights"
             aria-label={`Name of scenario ${index + 1}`}
             value={row.name}
             readOnly={exist}
             onChange={(e) => change(index, { name: e.target.value })}
           />
           <input
+            data-agent="set_scenarios.weights"
             aria-label={`Probability of scenario ${index + 1}, %`}
             type="number"
             min={0}
@@ -161,6 +169,7 @@ function Scenarios({ parts: { scenarios }, close }: FormProps) {
           <span className="muted">%</span>
           {!exist && (
             <button
+              data-agent="set_scenarios.weights"
               type="button"
               className="quiet icon"
               aria-label={`Remove scenario ${index + 1}`}
@@ -174,6 +183,7 @@ function Scenarios({ parts: { scenarios }, close }: FormProps) {
       ))}
       {!exist && (
         <button
+          data-agent="set_scenarios.weights"
           type="button"
           className="quiet"
           onClick={() => setRows([...rows, { name: "", share: "0" }])}

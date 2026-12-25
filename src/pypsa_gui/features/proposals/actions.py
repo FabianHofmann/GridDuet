@@ -32,6 +32,8 @@ def why_nothing(s: Session) -> str:
     if s.decision is None:
         return "You have changed nothing yet."
     done = "applied" if s.decision.applied else "discarded"
+    if not s.decision.applied and s.decision.actor == "agent":
+        return "You have discarded your last changes."
     return f"The human has {done} your last changes already. Go on from there."
 
 
@@ -58,11 +60,11 @@ def propose_changes(
     return s.proposal.info()
 
 
-@action(human_only=True)
+@action()
 def get_proposal(
     s: Session, limit: Annotated[int, Field(ge=1)] = 100
 ) -> Preview | None:
-    """What the agent wants to change."""
+    """List what the agent proposes to change, value by value."""
     if s.proposal is None:
         return None
     changes = s.proposal.changes
@@ -85,13 +87,33 @@ def get_proposal(
     }
 
 
-@action(summary=lambda s, version: f"Apply: {require(s).headline}", human_only=True)
-def apply_proposal(s: Session, version: int) -> Json:
-    """Make the proposed changes. They become one step for undo."""
+def check_proposal(s: Session, version: int) -> None:
     if require(s).state_id != version:
         raise ActionError("The proposal has changed. Look at it again.")
     if not require(s).changes and not require(s).parts:
         raise ActionError("The proposal changes nothing.")
+
+
+def confirm_apply(s: Session, version: int) -> str | None:
+    if s.actor == "human":
+        return None
+    check_proposal(s, version)
+    return f"Apply the proposed changes: {require(s).headline}."
+
+
+@action(
+    summary=lambda s, version: f"Apply: {require(s).headline}", confirm=confirm_apply
+)
+def apply_proposal(
+    s: Session,
+    version: Annotated[int, Field(description="From `proposal` in get_state")],
+) -> Json:
+    """Make the proposed changes. They become one step for undo.
+
+    The human must confirm it. Call it only if they ask you to apply. Usually
+    propose_changes is enough, because they can apply the changes themselves.
+    """
+    check_proposal(s, version)
     proposal = s.decide(True)
     needs_confirmation = any(c["kind"] == "removed" for c in proposal.changes)
     s.undo_steps.append(
@@ -103,19 +125,28 @@ def apply_proposal(s: Session, version: int) -> Json:
     return {"applied": len(proposal.changes)}
 
 
-@action(summary=lambda s: f"Discard: {require(s).headline}", human_only=True)
+@action(summary=lambda s: f"Discard: {require(s).headline}")
 def discard_proposal(s: Session) -> Json:
-    """Throw the proposed changes away."""
+    """Throw all proposed changes away. To take back only the last one, use undo."""
     return {"discarded": len(s.decide(False).changes)}
+
+
+def confirm_preview(s: Session, on: bool) -> str | None:
+    if s.actor == "human" or on or not s.preview:
+        return None
+    return "Let the agent change the network directly, without a preview."
 
 
 @action(
     summary=lambda s, on: (
         "Look at changes of the agent first" if on else "Let the agent change directly"
     ),
-    human_only=True,
+    confirm=confirm_preview,
 )
 def set_preview(s: Session, on: bool) -> Json:
-    """Choose whether changes of the agent wait until the human applies them."""
+    """Choose whether changes of the agent wait until the human applies them.
+
+    The human must confirm it if you turn this off.
+    """
     s.preview = on
     return {"preview": on}

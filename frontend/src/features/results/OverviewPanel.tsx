@@ -29,9 +29,9 @@ function Overview() {
   const [by, setBy] = useKept<"carrier" | "component">("overview by", "carrier");
   /** The type of component that the agent talks about. */
   const [wanted, setWanted] = useState<{ type: ComponentType } | null>(null);
-  useRequest("overview", ({ type }) => {
+  useRequest("open_panel", ({ type }) => {
     setBy(type ? "component" : "carrier");
-    setWanted(type && { type });
+    setWanted(type ? { type } : null);
   });
   if (!data) return null;
   const { carriers, prices, objective, total_cost } = data;
@@ -58,7 +58,7 @@ function Overview() {
       </dl>
       <span className="segments" role="group" aria-label="Rows">
         {(["carrier", "component"] as const).map((key) => (
-          <button key={key} aria-pressed={key === by} onClick={() => {
+          <button data-agent="open_panel.type" key={key} aria-pressed={key === by} onClick={() => {
               setBy(key);
               setWanted(null);
             }}>
@@ -128,6 +128,7 @@ function CarrierTable({ rows }: { rows: Row[] }) {
           <tr key={`${row.type}/${row.carrier}`}>
             <td>
               <button
+                data-agent="select"
                 className="link"
                 title={`Select every ${row.type} of this carrier`}
                 onClick={() => select(members(row))}

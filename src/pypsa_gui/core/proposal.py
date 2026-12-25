@@ -10,6 +10,7 @@ import pypsa
 from pypsa_gui.core import grid, parts
 from pypsa_gui.core.catalogue import CATALOGUE, ComponentType
 from pypsa_gui.core.grid import Json, Value
+from pypsa_gui.core.runs import Actor
 
 
 class ValueChange(TypedDict):
@@ -70,6 +71,8 @@ class Decision:
     applied: bool
     then: str | None
     dropped: list[str]
+    actor: Actor
+    """Who asked for it. The human has confirmed what the agent applies."""
 
 
 @dataclass

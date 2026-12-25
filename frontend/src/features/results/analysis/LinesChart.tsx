@@ -70,6 +70,7 @@ export function LinesChart(props: Props) {
 
   return (
     <svg
+      data-agent="show_statistics.snapshot"
       ref={box}
       className="time-chart lines"
       height={height}

@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { create } from "zustand";
 import { callAction } from "./api";
 import type { ResultTables, SnapshotState } from "./generated";
 import { EVERYTHING, showError, useStore } from "./store";
@@ -24,6 +25,10 @@ export async function showMoment(index: number | null): Promise<boolean> {
     return false;
   }
 }
+
+/** Whether the snapshots play like a film. */
+export const usePlaying = create<{ playing: boolean }>(() => ({ playing: false }));
+export const setPlaying = (playing: boolean) => usePlaying.setState({ playing });
 
 export interface Flow {
   /** Share of the capacity, or null if the capacity is zero. */

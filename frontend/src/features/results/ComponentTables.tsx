@@ -42,7 +42,7 @@ function ResultTable({ table: { type, columns, rows } }: { table: Table }) {
         {rows.slice(0, MOST_ROWS).map((row) => (
           <tr key={row.name}>
             <td>
-              <button className="link" onClick={() => select([{ type, name: String(row.name) }])}>
+              <button data-agent="select" className="link" onClick={() => select([{ type, name: String(row.name) }])}>
                 {row.name}
               </button>
             </td>

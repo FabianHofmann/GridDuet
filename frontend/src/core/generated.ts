@@ -266,7 +266,7 @@ export const CATALOGUE = {
 
 export type ComponentType = keyof typeof CATALOGUE;
 
-export type PanelName = "schematic" | "map" | "table" | "overview" | "dispatch" | "statistics" | "solver" | "log";
+export type PanelName = "schematic" | "map" | "table" | "overview" | "dispatch" | "statistics" | "inspector" | "agent" | "log" | "solver" | "terminal" | "proposal";
 
 export type Analysis = {
   outdated: boolean;
@@ -619,6 +619,12 @@ export type LogEntry = {
   summary: string;
 };
 
+export type LookAtArgs = {
+  components?: Array<Ref> | null;
+  zoom?: number | null;
+  drawing?: "map" | "schematic" | null;
+};
+
 export type MetricChoice = {
   key: "energy_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "total_cost" | "capital_cost" | "fixed_cost" | "operating_cost" | "revenue" | "market_value" | "price";
   label: string;
@@ -647,16 +653,7 @@ export type NewNetworkArgs = {
 export type OpenPanelArgs = {
   panel: PanelName;
   type?: ComponentType | null;
-  bus?: string | null;
-  snapshot?: number | null;
-};
-
-export type Opened = {
-  id: number;
-  panel: PanelName;
-  type: ComponentType | null;
-  bus: string | null;
-  snapshot: number | null;
+  size?: "folded" | "normal" | "tall" | null;
 };
 
 export type OptimizeArgs = {
@@ -685,6 +682,12 @@ export type Period = {
   year: number;
   years: number;
   weight: number;
+};
+
+export type PlaceInSchematicArgs = {
+  bus: string;
+  side: "left of" | "right of" | "above" | "below";
+  beside: string;
 };
 
 export type Preview = {
@@ -793,7 +796,7 @@ export type SessionState = {
   waiting_for_confirmation: Array<Pending>;
   preview: boolean;
   proposal: ProposalInfo | null;
-  opened: Opened | null;
+  view_requests: Array<ViewRequest>;
   next_undo: string | null;
   next_redo: string | null;
   log: Array<LogEntry>;
@@ -813,9 +816,52 @@ export type SetScenariosArgs = {
   weights: Record<string, number>;
 };
 
+export type SetSolverSettingsArgs = {
+  solver?: string;
+  options?: Record<string, string | number | boolean> | null;
+  linearized_unit_commitment?: boolean;
+};
+
+export type ShowDispatchArgs = {
+  drawing?: "map" | "schematic" | null;
+  bus?: string | null;
+  bus_carrier?: string | null;
+  snapshot?: number | null;
+  span?: "All" | "Year" | "Month" | "Week" | "Day";
+  play?: boolean;
+};
+
 export type ShowPartArgs = {
   scenario?: string | null;
   period?: number | null;
+};
+
+export type ShowStatisticsArgs = {
+  metric: "energy_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "total_cost" | "capital_cost" | "fixed_cost" | "operating_cost" | "revenue" | "market_value" | "price";
+  chart?: "bars" | "time" | "duration" | "days" | "map" | "table";
+  group_by?: string | null;
+  split_by?: string | null;
+  bus_carrier?: string | null;
+  where?: Record<string, Array<string>> | null;
+  components?: Array<Ref> | null;
+  part?: string | null;
+  snapshot?: number | null;
+  span?: "All" | "Year" | "Month" | "Week" | "Day";
+  save_csv?: boolean;
+};
+
+export type ShowTableArgs = {
+  type: ComponentType;
+  filter?: string;
+  sort_by?: string | null;
+  descending?: boolean;
+  columns?: Array<string> | null;
+};
+
+export type ShowTimeSeriesArgs = {
+  type: ComponentType;
+  name: string;
+  attribute: string;
 };
 
 export type SnapshotState = {
@@ -890,6 +936,12 @@ export type ValueChange = {
   scenario: string | null;
 };
 
+export type ViewRequest = {
+  id: number;
+  action: string;
+  arguments: Record<string, unknown>;
+};
+
 export type Waiting = {
   status: "waiting_for_confirmation";
   confirmation_id: string;
@@ -898,7 +950,7 @@ export type Waiting = {
 };
 
 export interface Actions {
-  apply_proposal: { arguments: ApplyProposalArgs; result: Record<string, unknown> };
+  apply_proposal: { arguments: ApplyProposalArgs; result: Record<string, unknown> | Waiting };
   cancel_optimization: { arguments: CancelOptimizationArgs; result: Record<string, unknown> };
   change_many: { arguments: ChangeManyArgs; result: Record<string, unknown> };
   create_components: { arguments: CreateComponentsArgs; result: Record<string, unknown> };
@@ -922,17 +974,24 @@ export interface Actions {
   list_files: { arguments: ListFilesArgs; result: Array<string> };
   list_solvers: { arguments: ListSolversArgs; result: Array<string> };
   load_network: { arguments: LoadNetworkArgs; result: NetworkInfo | Waiting };
+  look_at: { arguments: LookAtArgs; result: ViewRequest };
   new_network: { arguments: NewNetworkArgs; result: NetworkInfo | Waiting };
-  open_panel: { arguments: OpenPanelArgs; result: Opened };
+  open_panel: { arguments: OpenPanelArgs; result: ViewRequest };
   optimize: { arguments: OptimizeArgs; result: Run };
+  place_in_schematic: { arguments: PlaceInSchematicArgs; result: ViewRequest };
   propose_changes: { arguments: ProposeChangesArgs; result: ProposalInfo };
   redo: { arguments: RedoArgs; result: Record<string, unknown> | Waiting };
   save_network: { arguments: SaveNetworkArgs; result: Record<string, unknown> | Waiting };
   select: { arguments: SelectArgs; result: Record<string, unknown> };
   set_investment_periods: { arguments: SetInvestmentPeriodsArgs; result: Parts };
-  set_preview: { arguments: SetPreviewArgs; result: Record<string, unknown> };
+  set_preview: { arguments: SetPreviewArgs; result: Record<string, unknown> | Waiting };
   set_scenarios: { arguments: SetScenariosArgs; result: Parts };
+  set_solver_settings: { arguments: SetSolverSettingsArgs; result: ViewRequest };
+  show_dispatch: { arguments: ShowDispatchArgs; result: ViewRequest };
   show_part: { arguments: ShowPartArgs; result: Parts };
+  show_statistics: { arguments: ShowStatisticsArgs; result: ViewRequest };
+  show_table: { arguments: ShowTableArgs; result: ViewRequest };
+  show_time_series: { arguments: ShowTimeSeriesArgs; result: ViewRequest };
   undo: { arguments: UndoArgs; result: Record<string, unknown> | Waiting };
   update_components: { arguments: UpdateComponentsArgs; result: Record<string, unknown> };
 }

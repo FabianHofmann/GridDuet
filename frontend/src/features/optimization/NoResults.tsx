@@ -11,7 +11,7 @@ export function NoResults() {
     <div className="no-results muted">
       <p>{isRunning ? "The solver is running …" : "No results yet. Optimize the network, or ask the agent."}</p>
       {!isRunning && (
-        <button className="primary" onClick={optimize}>
+        <button data-agent="optimize" className="primary" onClick={optimize}>
           <Zap /> Optimize
         </button>
       )}

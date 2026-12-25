@@ -3,6 +3,8 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react"
 import { useResultSnapshots } from "../../../core/parts";
 import { callAction } from "../../../core/api";
 import type { AnalysisChoices, Ref } from "../../../core/generated";
+import { showMoment } from "../../../core/moment";
+import { useRequest } from "../../../core/opened";
 import { select, showError, useStore } from "../../../core/store";
 import { spans, type Span } from "../DispatchPanel";
 import { TimeBar } from "../TimeBar";
@@ -12,7 +14,7 @@ import { DayPatternView, TimeView } from "./TimeViews";
 import { Filter } from "./Filter";
 import { number, scaleOf, show } from "./numbers";
 import { Key, Tooltip, type OnPick, type OnTip, type ShownTip, type Tip } from "./parts";
-import { change, resolve, restart, useSetup, VIEWS, type Resolved, type View } from "./state";
+import { change, follow, resolve, restart, useSetup, VIEWS, type Resolved, type View } from "./state";
 import { AnalysisTable } from "./AnalysisTable";
 import "./analysis.css";
 
@@ -34,6 +36,10 @@ export default function AnalysisPanel() {
   useEffect(() => {
     if (setup.network !== network) restart(network);
   }, [network, setup.network]);
+  useRequest("show_statistics", (request) => {
+    follow(network, request);
+    void showMoment(request.snapshot ?? null);
+  });
   return (
     <section className="analysis" aria-label="Statistics">
       {setup.network === network && <Loaded key={network} />}
@@ -125,6 +131,7 @@ function Metrics({ choices, current }: { choices: AnalysisChoices; current: stri
             .filter((metric) => metric.theme === theme)
             .map(({ key, label }) => (
               <button
+                data-agent="show_statistics.metric"
                 key={key}
                 aria-pressed={key === current}
                 onClick={() => change({ metric: key, part: null })}
@@ -156,6 +163,7 @@ function Controls({ choices, setup }: { choices: AnalysisChoices; setup: Resolve
         <label>
           Chart
           <select
+            data-agent="show_statistics.chart"
             aria-label="Chart"
             value={view}
             onChange={(e) => change({ view: e.target.value as View })}
@@ -174,6 +182,7 @@ function Controls({ choices, setup }: { choices: AnalysisChoices; setup: Resolve
         <label>
           {isMap ? "Place" : "By"}
           <select
+            data-agent="show_statistics.group_by"
             aria-label="Group by"
             value={group}
             onChange={(e) =>
@@ -191,6 +200,7 @@ function Controls({ choices, setup }: { choices: AnalysisChoices; setup: Resolve
           <label>
             Split by
             <select
+              data-agent="show_statistics.split_by"
               aria-label="Split by"
               value={setup.splitBy ?? ""}
               onChange={(e) => change({ splitBy: e.target.value || null })}
@@ -210,6 +220,7 @@ function Controls({ choices, setup }: { choices: AnalysisChoices; setup: Resolve
           <label>
             At
             <select
+              data-agent="show_statistics.bus_carrier"
               aria-label="Kind of bus"
               value={setup.busCarrier ?? "all kinds of bus"}
               onChange={(e) =>
@@ -230,12 +241,13 @@ function Controls({ choices, setup }: { choices: AnalysisChoices; setup: Resolve
         )}
         <Filter choices={choices} setup={setup} />
         {only ? (
-          <button className="active" onClick={() => change({ only: null, part: null })}>
+          <button data-agent="show_statistics.components" className="active" onClick={() => change({ only: null, part: null })}>
             Only {only.length === 1 ? only[0]!.name : `${only.length} components`} <X />
           </button>
         ) : (
           selection.length > 0 && (
             <button
+              data-agent="show_statistics.components"
               title="A bus stands for everything at it"
               onClick={() =>
                 change({ only: selection.map(({ type, name }) => ({ type, name })), part: null })
@@ -249,6 +261,7 @@ function Controls({ choices, setup }: { choices: AnalysisChoices; setup: Resolve
           <label>
             Show
             <select
+              data-agent="show_statistics.span"
               aria-label="Time span"
               value={span}
               onChange={(e) => change({ span: e.target.value as Span })}

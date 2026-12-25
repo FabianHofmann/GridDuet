@@ -1,7 +1,9 @@
 import { Download } from "lucide-react";
+import { useEffect } from "react";
 import type { Analysis } from "../../../core/generated";
 import { number, scaleOf, show, toCsv } from "./numbers";
 import type { OnPick } from "./parts";
+import { change, useSetup } from "./state";
 
 interface Props {
   data: Analysis;
@@ -29,9 +31,15 @@ export function AnalysisTable({ data, isSplit, isWaiting, onPick }: Props) {
     // The browser reads it after this.
     setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
   };
+  const isWanted = useSetup((s) => s.save);
+  useEffect(() => {
+    if (!isWanted || isWaiting) return;
+    change({ save: false });
+    save();
+  }, [isWanted, isWaiting]);
   return (
     <div className="analysis-table">
-      <button onClick={save} disabled={isWaiting}>
+      <button data-agent="show_statistics.save_csv" onClick={save} disabled={isWaiting}>
         <Download /> Save as CSV
       </button>
       <table>
@@ -52,6 +60,7 @@ export function AnalysisTable({ data, isSplit, isWaiting, onPick }: Props) {
             <tr key={group.key}>
               <td>
                 <button
+                  data-agent="find_result_components select"
                   className="link"
                   title="Select its components"
                   onClick={(e) => onPick(group.key, null, e.ctrlKey || e.metaKey)}

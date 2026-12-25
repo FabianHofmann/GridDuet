@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { Actions, AnalysisChoices, Ref } from "../../../core/generated";
+import type { Actions, AnalysisChoices, Ref, ShowStatisticsArgs } from "../../../core/generated";
 import type { Span } from "../DispatchPanel";
 
 export type Metric = AnalysisChoices["metrics"][number]["key"];
@@ -31,6 +31,8 @@ export interface Setup {
   span: Span;
   /** The part that the day pattern shows. */
   part: string | null;
+  /** Save the table once it is there. */
+  save: boolean;
 }
 
 const START: Setup = {
@@ -45,11 +47,31 @@ const START: Setup = {
   only: null,
   span: "All",
   part: null,
+  save: false,
 };
 
 export const useSetup = create<Setup>(() => START);
 export const change = (changes: Partial<Setup>) => useSetup.setState(changes);
 export const restart = (network: number) => useSetup.setState({ ...START, network });
+
+/** What the agent wants to show, instead of all that was chosen before. */
+export const follow = (network: number, request: ShowStatisticsArgs) =>
+  useSetup.setState({
+    ...START,
+    network,
+    metric: request.metric,
+    view: request.chart ?? "bars",
+    ...(request.chart === "map"
+      ? { place: request.group_by ?? "bus" }
+      : { groupBy: request.group_by ?? "carrier" }),
+    splitBy: request.split_by ?? null,
+    busCarrier: request.bus_carrier === "*" ? null : (request.bus_carrier ?? undefined),
+    where: request.where ?? {},
+    only: request.components ?? null,
+    span: request.span ?? "All",
+    part: request.part ?? null,
+    save: request.save_csv ?? false,
+  });
 
 /** Energy of different kinds, such as power and heat, does not add up to anything. */
 const OF_ONE_KIND: Metric[] = ["energy_balance", "supply", "withdrawal", "curtailment"];

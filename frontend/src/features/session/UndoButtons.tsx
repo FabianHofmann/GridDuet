@@ -5,6 +5,7 @@ import { useShortcut } from "../../ui/shortcuts";
 export function UndoButtons() {
   const undo = useStore((s) => s.session!.next_undo);
   const redo = useStore((s) => s.session!.next_redo);
+  // data-agent: undo redo
   useShortcut((event) => {
     if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
     const key = event.key.toLowerCase();
@@ -17,6 +18,7 @@ export function UndoButtons() {
   return (
     <>
       <button
+        data-agent="undo"
         className="quiet"
         disabled={!undo}
         title={undo ? `${undo} (Ctrl+Z)` : ""}
@@ -25,6 +27,7 @@ export function UndoButtons() {
         <Undo2 /> Undo
       </button>
       <button
+        data-agent="redo"
         className="quiet"
         disabled={!redo}
         title={redo ? `${redo} (Ctrl+Shift+Z)` : ""}

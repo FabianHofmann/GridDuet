@@ -42,3 +42,19 @@ export function createMap(container: HTMLElement, onBox?: OnBox) {
   };
   return { map, remove };
 }
+
+/** Show these points, closer or farther by a factor. Without points, only the zoom changes. */
+export function lookAt(map: MapLibre, points: [number, number][], factor?: number | null) {
+  const [xs, ys] = [points.map(([x]) => x), points.map(([, y]) => y)];
+  const camera = points.length
+    ? map.cameraForBounds(
+        [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)],
+        { padding: { top: 60, bottom: 60, left: 90, right: 90 }, maxZoom: 9 },
+      )
+    : undefined;
+  map.easeTo({
+    center: camera?.center ?? map.getCenter(),
+    zoom: (camera?.zoom ?? map.getZoom()) + Math.log2(factor ?? 1),
+    duration: 300,
+  });
+}

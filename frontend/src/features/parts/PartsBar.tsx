@@ -66,14 +66,14 @@ function Choice(props: {
     <div className="part" role="group" aria-label={label}>
       <span className="muted">{label}</span>
       {options.length > MOST_BUTTONS ? (
-        <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)}>
+        <select data-agent="show_part update_components.scenario" aria-label={label} value={value} onChange={(e) => onChange(e.target.value)}>
           {options.map((option) => (
             <option key={option}>{option}</option>
           ))}
         </select>
       ) : (
         options.map((option) => (
-          <button key={option} aria-pressed={option === value} onClick={() => onChange(option)}>
+          <button data-agent="show_part update_components.scenario" key={option} aria-pressed={option === value} onClick={() => onChange(option)}>
             {option}
           </button>
         ))

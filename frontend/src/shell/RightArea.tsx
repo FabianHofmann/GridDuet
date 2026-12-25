@@ -19,7 +19,7 @@ export function RightArea() {
     <section className="right">
       <div className="tabs" role="tablist" aria-label="Beside the network">
         {PANELS.map(({ id, title }) => (
-          <button key={id} role="tab" aria-selected={id === open} onClick={() => show(id)}>
+          <button data-agent="open_panel.panel" key={id} role="tab" aria-selected={id === open} onClick={() => show(id)}>
             {title}
           </button>
         ))}

@@ -1,6 +1,6 @@
 """Read the results of the last run."""
 
-from typing import Annotated, cast
+from typing import Annotated, Literal, cast
 
 import pypsa
 from pydantic import Field
@@ -8,9 +8,10 @@ from pydantic import Field
 from pypsa_gui.core import grid
 from pypsa_gui.core.catalogue import ComponentType
 from pypsa_gui.core.grid import ActionError
+from pypsa_gui.core.panels import Drawing
 from pypsa_gui.core.refs import Ref
 from pypsa_gui.core.registry import action
-from pypsa_gui.core.session import Selected, Session
+from pypsa_gui.core.session import Selected, Session, ViewRequest
 from pypsa_gui.features.results import analysis, statistics
 from pypsa_gui.features.results.analysis import (
     Analysis,
@@ -137,7 +138,7 @@ GroupBy = Annotated[
 ]
 
 
-@action(human_only=True)
+@action()
 def get_analysis_choices(s: Session, step: Step = None) -> AnalysisChoices:
     """List what get_analysis can show: metrics, groupings and values to filter by."""
     results, _ = solved(s, step)
@@ -206,7 +207,7 @@ def get_analysis_over_time(
     return cast(AnalysisOverTime, head | found)
 
 
-@action(human_only=True)
+@action()
 def get_day_pattern(
     s: Session,
     metric: Metric,
@@ -229,7 +230,7 @@ def get_day_pattern(
     return cast(DayPattern, head | found)
 
 
-@action(human_only=True)
+@action()
 def find_result_components(
     s: Session,
     where: Where = None,
@@ -243,6 +244,185 @@ def find_result_components(
     ] = None,
     step: Step = None,
 ) -> list[Selected]:
-    """Find the components behind a group of an analysis, for example to select them."""
+    """Find the components behind a group of an analysis, for example to select them.
+
+    `groups` is for example {"carrier": ["wind"]}, with the keys of get_analysis.
+    """
     results, _ = solved(s, step)
     return analysis.members(results, metric, where, components, groups)
+
+
+Span = Annotated[
+    Literal["All", "Year", "Month", "Week", "Day"],
+    Field(description="How much time to show at once, around `snapshot`"),
+]
+Moment = Annotated[
+    int | None,
+    Field(ge=0, description="Number of a snapshot. By default the whole period"),
+]
+
+
+def require_moment(results: pypsa.Network, snapshot: int | None) -> None:
+    if snapshot is not None and snapshot >= len(results.snapshots):
+        raise ActionError(f"There are only {len(results.snapshots)} snapshots.")
+
+
+@action(
+    summary=lambda s, bus=None, **_: f"Show the dispatch{f' at {bus}' if bus else ''}"
+)
+def show_dispatch(
+    s: Session,
+    drawing: Annotated[
+        Drawing | None,
+        Field(description="How to draw the network. By default as before"),
+    ] = None,
+    bus: Annotated[
+        str | None, Field(description="Select this bus, and chart only this one")
+    ] = None,
+    bus_carrier: Annotated[
+        str | None,
+        Field(description="Chart this kind of bus, by default the main one"),
+    ] = None,
+    snapshot: Moment = None,
+    span: Span = "All",
+    play: Annotated[bool, Field(description="Play the snapshots like a film")] = False,
+) -> ViewRequest:
+    """Show the results to the human, on the map or in the schematic.
+
+    Draws flows and prices, above a chart of supply, demand and price over time.
+    """
+    results, _ = solved(s, None)
+    if bus is not None:
+        grid.require(s.network, "Bus", bus)
+        if bus_carrier is not None:
+            raise ActionError("Give either `bus` or `bus_carrier`.")
+    require_moment(results, snapshot)
+    # Says what is wrong with the arguments before the human sees it.
+    statistics.dispatch(results, s.inputs, bus, bus_carrier, 0, None, 1)
+    if bus is not None:
+        s.selection = [{"type": "Bus", "name": bus}]
+    return s.show(
+        "show_dispatch",
+        drawing=drawing,
+        bus=bus,
+        bus_carrier=bus_carrier,
+        snapshot=snapshot,
+        span=span,
+        play=play,
+    )
+
+
+Chart = Annotated[
+    Literal["bars", "time", "duration", "days", "map", "table"],
+    Field(
+        description="time: values over time; duration: sorted from high to low; days: "
+        "pattern by day and hour; map: a pie for each place"
+    ),
+]
+
+
+@action(
+    summary=lambda s, metric, chart="bars", **_: (
+        f"Show {analysis.METRICS[metric].label.lower()} ({chart})"
+    )
+)
+def show_statistics(
+    s: Session,
+    metric: Metric,
+    chart: Chart = "bars",
+    group_by: Annotated[
+        str | None,
+        Field(
+            description="As in get_analysis, by default carrier. The map needs a "
+            "place, by default bus"
+        ),
+    ] = None,
+    split_by: Annotated[
+        str | None, Field(description="Only for bars and table, like `group_by`")
+    ] = None,
+    bus_carrier: Annotated[
+        str | None,
+        Field(
+            description="Kind of bus, or `*` for all. By default the main one where "
+            "adding up all kinds, such as power and heat, means nothing"
+        ),
+    ] = None,
+    where: Where = None,
+    components: Chosen = None,
+    part: Annotated[
+        str | None,
+        Field(description="Only for days: the group to show, by default the largest"),
+    ] = None,
+    snapshot: Moment = None,
+    span: Span = "All",
+    save_csv: Annotated[
+        bool, Field(description="Only for table: also download it for the human")
+    ] = False,
+) -> ViewRequest:
+    """Show a chart of any statistic to the human. This replaces their choices there.
+
+    To read the numbers yourself, use get_analysis or get_analysis_over_time.
+    """
+    results, _ = solved(s, None)
+    is_over_time = chart in {"time", "duration", "days"}
+    if is_over_time and analysis.METRICS[metric].over_time is None:
+        raise ActionError(f"'{metric}' has no values over time.")
+    if split_by is not None and chart not in {"bars", "table"}:
+        raise ActionError("`split_by` is only for bars and table.")
+    if part is not None and chart != "days":
+        raise ActionError("`part` is only for days.")
+    if save_csv and chart != "table":
+        raise ActionError("`save_csv` is only for table.")
+    if snapshot is not None or span != "All":
+        if chart not in {"time", "duration"}:
+            raise ActionError("`snapshot` and `span` are only for time and duration.")
+        require_moment(results, snapshot)
+    if where and "bus_carrier" in where:
+        raise ActionError("Give `bus_carrier` on its own, not in `where`.")
+    group = group_by or ("bus" if chart == "map" else "carrier")
+    known = analysis.choices(results, s.inputs)["groupings"]
+    if chart == "map" and group not in {g["key"] for g in known if g["is_place"]}:
+        raise ActionError(f"'{group}' is no place on the map. Try `bus`.")
+    kinds = next(g["values"] for g in known if g["key"] == "bus_carrier")
+    if bus_carrier not in {None, "*", *(kind["key"] for kind in kinds)}:
+        raise ActionError(f"There is no kind of bus '{bus_carrier}'.")
+    for key, values in (where or {}).items():
+        found = {v["key"] for g in known if g["key"] == key for v in g["values"]}
+        missing = [value for value in values if value not in found]
+        # An unknown key is reported below, with those that there are.
+        if missing and any(g["key"] == key and g["values"] for g in known):
+            raise ActionError(f"There is no {key} '{missing[0]}'.")
+        if any(g["key"] == key and not g["values"] for g in known):
+            raise ActionError(f"Use `components` instead of {key} in `where`.")
+    # Says what else is wrong with the arguments before the human sees it.
+    analysis.analyze(results, s.inputs, metric, group, split_by, where, components, 1)
+    if chart == "days":
+        only = (
+            where
+            if bus_carrier in {None, "*"}
+            else {
+                **(where or {}),
+                "bus_carrier": [bus_carrier],
+            }
+        )
+        pattern = analysis.day_pattern(
+            results, s.inputs, metric, group, part, only, components, 2
+        )
+        if len(pattern["days"]) < 2:
+            raise ActionError("A pattern needs at least two days. Use time.")
+    return s.show(
+        "show_statistics",
+        metric=metric,
+        chart=chart,
+        group_by=group,
+        split_by=split_by,
+        bus_carrier=bus_carrier,
+        where=where or {},
+        components=None
+        if components is None
+        else [{"type": c.type, "name": c.name} for c in components],
+        part=part,
+        snapshot=snapshot,
+        span=span,
+        save_csv=save_csv,
+    )

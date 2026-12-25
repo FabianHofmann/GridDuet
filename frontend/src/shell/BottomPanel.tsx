@@ -19,13 +19,20 @@ export function BottomPanel() {
     if (useLayout.getState().bottom === "folded") setBottom("normal");
     setUsed((old) => (old.includes(id) ? old : [...old, id]));
   };
-  useOpenRequest((id) => PANELS.some((panel) => panel.id === id), show);
+  useOpenRequest(
+    (id) => PANELS.some((panel) => panel.id === id),
+    (id, wanted) => {
+      show(id);
+      if (wanted) setBottom(wanted);
+    },
+  );
 
   return (
     <footer className={size}>
       <div className="tabs" role="tablist" aria-label="Panel">
         {PANELS.map(({ id, title }) => (
           <button
+            data-agent="open_panel.panel"
             key={id}
             role="tab"
             aria-selected={id === open && !isFolded}
@@ -38,6 +45,7 @@ export function BottomPanel() {
         <span className="spacer" />
         {!isFolded && (
           <button
+            data-agent="open_panel.size"
             className="quiet icon"
             aria-label="Fold"
             title="Fold"
@@ -47,6 +55,7 @@ export function BottomPanel() {
           </button>
         )}
         <button
+          data-agent="open_panel.size"
           className="quiet icon"
           aria-label={isTall ? "Smaller" : "Larger"}
           title={isTall ? "Smaller" : "Larger"}

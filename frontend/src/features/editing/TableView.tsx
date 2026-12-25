@@ -10,7 +10,7 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { CATALOGUE, isBusAttribute, TYPES } from "../../core/catalogue";
-import type { Attribute, ComponentType, Item } from "../../core/generated";
+import type { Attribute, ComponentType, Item, ShowTableArgs } from "../../core/generated";
 import { useRequest } from "../../core/opened";
 import { act, inputsVersion, loadSchema, select, useStore } from "../../core/store";
 import { editedScenario } from "../../core/parts";
@@ -42,14 +42,19 @@ export default function TableView() {
     // But not while the user types in a cell.
     if (chosenType && !document.activeElement?.closest(".grid-box")) setType(chosenType);
   }, [chosenType]);
-  useRequest("table", (request) => {
-    if (request.type) setType(request.type);
+  /** How the agent wants to see one type. */
+  const [wanted, setWanted] = useState<{ count: number; request: ShowTableArgs } | null>(null);
+  useRequest("show_table", (request) => {
+    setType(request.type);
+    setQuery(request.filter ?? "");
+    setWanted({ count: (wanted?.count ?? 0) + 1, request });
   });
 
   return (
     <section className="view table-view" aria-label="Table">
       <div className="table-bar">
         <select
+          data-agent="show_table.type"
           aria-label="Component type"
           value={type}
           onChange={(e) => setType(e.target.value as ComponentType)}
@@ -61,6 +66,7 @@ export default function TableView() {
           ))}
         </select>
         <input
+          data-agent="show_table.filter"
           type="search"
           placeholder="Filter by name, bus or carrier"
           aria-label="Filter"
@@ -68,25 +74,33 @@ export default function TableView() {
           onChange={(e) => setQuery(e.target.value)}
         />
       </div>
-      <Table key={type} type={type} query={query.trim().toLowerCase()} />
+      <Table
+        key={`${type} ${wanted?.count}`}
+        type={type}
+        query={query.trim().toLowerCase()}
+        wanted={wanted?.request.type === type ? wanted.request : null}
+      />
     </section>
   );
 }
 
-function Table({ type, query }: { type: ComponentType; query: string }) {
+function Table(props: { type: ComponentType; query: string; wanted: ShowTableArgs | null }) {
+  const { type, query, wanted } = props;
   const items = useStore((s) => s.items);
   const version = useStore((s) => inputsVersion(s.session!));
   const schema = useStore((s) => s.schemas[type]);
   const selection = useStore((s) => s.session!.selection);
-  const [added, setAdded] = useState<string[]>([]);
-  const [sorting, setSorting] = useState<Sorting | null>(null);
+  const [added, setAdded] = useState<string[]>(wanted?.columns ?? []);
+  const [sorting, setSorting] = useState<Sorting | null>(
+    wanted?.sort_by ? { by: wanted.sort_by, down: wanted.descending ?? false } : null,
+  );
   const [note, setNote] = useState("");
   useEffect(() => void loadSchema(type), [type, version]);
 
   const own = useMemo(() => items.filter((item) => item.type === type), [items, type]);
   const columns = useMemo(() => {
-    const names = ["name", ...CATALOGUE[type].main_attributes, ...added];
-    return names.flatMap((name) => schema?.find((a) => a.name === name) ?? []);
+    const names = new Set(["name", ...CATALOGUE[type].main_attributes, ...added]);
+    return [...names].flatMap((name) => schema?.find((a) => a.name === name) ?? []);
   }, [schema, type, added]);
 
   // Editing a value does not move its row. Only sorting again does.
@@ -97,7 +111,7 @@ function Table({ type, query }: { type: ComponentType; query: string }) {
       ? own.toSorted((a, b) => compare(valueOf(a, column), valueOf(b, column)))
       : own;
     return (sorting?.down ? sorted.toReversed() : sorted).map((item) => item.name);
-  }, [names, sorting]);
+  }, [names, sorting, columns.length]);
   const byName = useMemo(() => new Map(own.map((item) => [item.name, item])), [own]);
   const rows = useMemo(() => {
     const found = order.flatMap((name) => byName.get(name) ?? []);
@@ -128,6 +142,7 @@ function Table({ type, query }: { type: ComponentType; query: string }) {
         onNote={setNote}
       >
         <select
+          data-agent="show_table.columns"
           aria-label="Add a column"
           value=""
           onChange={(e) => setAdded([...added, e.target.value])}
@@ -260,6 +275,7 @@ function Grid({ type, columns, rows, chosen, sorting, onSort, onNote }: GridProp
         <span role="columnheader" aria-label="Selected" />
         {columns.map(({ name, unit, description, kind }) => (
           <button
+            data-agent="show_table.sort_by show_table.descending"
             key={name}
             role="columnheader"
             className={kind === "number" || kind === "integer" ? "number" : ""}
@@ -287,6 +303,7 @@ function Grid({ type, columns, rows, chosen, sorting, onSort, onNote }: GridProp
             >
               <span role="cell">
                 <input
+                  data-agent="select"
                   type="checkbox"
                   aria-label={`Select ${item.name}`}
                   checked={chosen.has(item.name)}
@@ -359,6 +376,7 @@ function Cell(props: {
     return (
       <span role="cell">
         <button
+          data-agent="show_time_series"
           className="link series"
           data-cell={id}
           aria-label={label}
@@ -375,6 +393,7 @@ function Cell(props: {
     return (
       <span role="cell">
         <input
+          data-agent="update_components"
           type="checkbox"
           data-cell={id}
           aria-label={label}
@@ -410,6 +429,7 @@ function Cell(props: {
   return (
     <span role="cell">
       <input
+        data-agent="update_components"
         ref={input}
         type="text"
         data-cell={id}

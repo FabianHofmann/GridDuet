@@ -65,6 +65,7 @@ export function Key(props: {
           <tr key={key} onPointerEnter={() => onFocus(key)}>
             <td>
               <button
+                data-agent="find_result_components select show_statistics.part"
                 className="link"
                 title={hint}
                 aria-pressed={chosen === undefined ? undefined : chosen === key}
