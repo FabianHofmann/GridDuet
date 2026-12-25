@@ -33,3 +33,19 @@ export function fading<Bus extends { items: Item[] }>(
     isDotFaded: (bus: Bus) => isFaded(bus.items) && (isBadgeShown(bus) || !withAsset.has(bus)),
   };
 }
+
+/**
+ * What to draw of the branches, with those that stand out last and so on top. Of the
+ * faded ones between the same two places only one is left, because many faint lines on
+ * top of each other look like a solid one.
+ */
+export function layered<Branch>(
+  branches: Branch[],
+  isFaded: (branch: Branch) => boolean,
+  placesOf: (branch: Branch) => [string, string],
+): Branch[] {
+  const [faded, clear] = [branches.filter(isFaded), branches.filter((b) => !isFaded(b))];
+  const pair = (branch: Branch) => placesOf(branch).sort().join("\n");
+  // A map keeps the last one of each pair, which was on top before.
+  return [...new Map(faded.map((branch) => [pair(branch), branch])).values(), ...clear];
+}
