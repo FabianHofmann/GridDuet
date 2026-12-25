@@ -4,7 +4,7 @@ export const CATALOGUE = {
   "Bus": {
     "plural": "buses",
     "symbol": "B",
-    "color": "#2c2521",
+    "color": "#2f4d6e",
     "main_attributes": [
       "x",
       "y",
@@ -24,7 +24,7 @@ export const CATALOGUE = {
   "Line": {
     "plural": "lines",
     "symbol": "L",
-    "color": "#a39689",
+    "color": "#8195ab",
     "main_attributes": [
       "bus0",
       "bus1",
@@ -48,7 +48,7 @@ export const CATALOGUE = {
   "Transformer": {
     "plural": "transformers",
     "symbol": "T",
-    "color": "#a39689",
+    "color": "#8195ab",
     "main_attributes": [
       "bus0",
       "bus1",
@@ -221,7 +221,7 @@ export const CATALOGUE = {
   "ShuntImpedance": {
     "plural": "shunt_impedances",
     "symbol": "Z",
-    "color": "#a39689",
+    "color": "#8195ab",
     "main_attributes": [
       "bus",
       "g",

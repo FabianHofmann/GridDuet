@@ -70,7 +70,7 @@
 .pie-map .map { position: absolute; inset: 0; }
 .pie-map .maplibregl-ctrl-group { border-radius: var(--radius-small); box-shadow: var(--shadow); }
 .pie-map > svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.grid-lines { fill: none; stroke: #a39689; stroke-width: 1.5; opacity: 0.6; }
+.grid-lines { fill: none; stroke: #8195ab; stroke-width: 1.5; opacity: 0.6; }
 .spot { pointer-events: auto; cursor: pointer; }
 .spot path, .spot circle:not(.target) { stroke: var(--surface); stroke-width: 1; }
 .spot .target { fill: transparent; }

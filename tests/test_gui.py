@@ -238,7 +238,8 @@ def test_what_is_not_selected_fades(server: Any, page: Page) -> None:
     expect(berlin).to_have_css("opacity", "0.22")
     expect(path).to_have_css("opacity", "0.22")
     # The selection keeps its colour.
-    expect(munich.locator(".busbar")).to_have_css("background-color", "rgb(44, 37, 33)")
+    busbar = munich.locator(".busbar")
+    expect(busbar).to_have_css("background-color", "rgb(47, 77, 110)")
 
     # While a line is drawn, all buses can be clicked.
     add(page, "Line")

@@ -11,6 +11,8 @@
   --accent: #c2491d;
   --accent-hover: #a83c15;
   --accent-soft: #fdeee6;
+  /* A bus in the schematic; also in core/catalogue.py. */
+  --bus: #2f4d6e;
   /* What the agent proposes; also in core/colors.ts. */
   --added: #2f7d4f;
   --changed: #a5650c;
