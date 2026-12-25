@@ -130,6 +130,8 @@ The main area has two groups. **Input** is what goes into the optimization: the 
 
 The panel at the bottom says what the app is doing: the **Log** of all changes, the **Solver** and the **Terminal**.
 
+Units come from the column `unit` of the buses, and are MWh without one. So carbon is in tonnes, if its buses have a unit such as `t_co2`. A chart adds up one unit only, and says so if it leaves out another.
+
 The numbers are those of PyPSA's own `n.statistics`, and the agent reads the same ones. Ask it, for example, why the price rises in the evening.
 
 With investment periods, costs are those of one year in the period. PyPSA multiplies them by the weight of the period, which has its length and discount.

@@ -14,7 +14,7 @@ from pypsa_gui.core.catalogue import CATALOGUE, ComponentType
 from pypsa_gui.core.grid import ActionError, Amount, Json, snapshot_label, to_json
 from pypsa_gui.core.refs import Ref
 from pypsa_gui.core.session import Selected, Snapshots, snapshots
-from pypsa_gui.features.results import carriers
+from pypsa_gui.features.results import carriers, units
 from pypsa_gui.features.results.facts import (
     GRID,
     Direction,
@@ -323,6 +323,8 @@ class Analysis(Head):
     metric: Metric
     label: str
     unit: str
+    other_units: list[str]
+    """What is counted in these is left out, because it cannot be added."""
     is_sum: bool
     total: Amount
     parts: list[GroupKey]
@@ -342,6 +344,7 @@ class AnalysisOverTime(Head):
     metric: Metric
     label: str
     unit: str
+    other_units: list[str]
     is_sum: bool
     positions: list[int]
     """The number of the first snapshot that each value stands for."""
@@ -355,6 +358,7 @@ class DayPattern(Head):
     metric: Metric
     label: str
     unit: str
+    other_units: list[str]
     parts: list[GroupKey]
     """All parts there are, the largest first."""
     part: str | None
@@ -465,6 +469,31 @@ def resolve(metric: str, where: Where | None) -> MetricInfo:
     if metric in at_ports and len((where or {}).get("bus_carrier", [])) == 1:
         return replace(info, values=at_ports[metric], at_buses=True)
     return info
+
+
+@dataclass(frozen=True)
+class Counted:
+    """The rows of a metric that can be added up, and what they count."""
+
+    rows: pd.DataFrame
+    amount: str
+    others: list[str]
+    """What the rows that were left out count."""
+
+
+def counted(known: Rows, info: MetricInfo, rows: pd.DataFrame) -> Counted:
+    """Leave out what has another unit, such as tonnes among MWh.
+
+    Money can be added up anyway. A share, such as the capacity in use, has no unit.
+    """
+    if units.adapt(info.unit, "") == info.unit:
+        return Counted(rows, units.ENERGY, [])
+    values = getattr(known, info.values).reindex(rows.index)
+    amounts = known.rows.unit.reindex(rows.index).fillna(units.ENERGY)
+    used = amounts[values.notna() & (values != 0)]
+    amount = units.preferred(used if len(used) else amounts)
+    others = sorted(set(used) - {amount})
+    return Counted(rows[amounts == amount], amount, others)
 
 
 class Painter:
@@ -596,7 +625,8 @@ def analyze(
 ) -> Json:
     info = resolve(metric, where)
     check(known, group_by, split_by)
-    rows = pick(known, info, where, chosen)
+    found = counted(known, info, pick(known, info, where, chosen))
+    rows = found.rows
     data = pd.DataFrame(
         {
             "group": rows[group_by].fillna("").astype(str),
@@ -654,7 +684,8 @@ def analyze(
     return {
         "metric": metric,
         "label": info.label,
-        "unit": info.unit,
+        "unit": units.adapt(info.unit, found.amount),
+        "other_units": found.others,
         "is_sum": is_sum(info),
         "total": to_json(float(whole.iloc[0]) * scale) if len(whole) else None,
         "parts": Painter(known, colors, split_by)(parts)
@@ -693,14 +724,15 @@ def series_of(
     split_by: str,
     where: Where | None,
     chosen: list[Ref] | None,
-) -> pd.DataFrame:
-    """One column for each part, the largest first."""
+) -> tuple[pd.DataFrame, Counted]:
+    """One column for each part, the largest first, and what was counted."""
     info = METRICS[metric]
     if info.over_time is None:
         available = [key for key, each in METRICS.items() if each.over_time]
         raise ActionError(f"'{metric}' has no values over time. Only {available} do.")
     check(known, split_by)
-    rows = pick(known, info, where, chosen)
+    measured = counted(known, info, pick(known, info, where, chosen))
+    rows = measured.rows
     parts = rows[split_by].fillna("").astype(str)
     if info.is_mean:
         found = known.over_time(info.over_time[0], parts, info.over_time[1])
@@ -708,7 +740,7 @@ def series_of(
         if metric == "price" and not known.has_prices:
             found[:] = np.nan
         order = found.mean().sort_values(ascending=False).index
-        return found[order[:MOST_PARTS]]
+        return found[order[:MOST_PARTS]], measured
     # Sorted by energy, which the facts know. Then only the parts that show are summed.
     # What lines take at one end comes out at the other, so only the difference counts.
     energy = getattr(known, info.values).reindex(rows.index).fillna(0.0)
@@ -721,7 +753,7 @@ def series_of(
     found = found[order_]
     sizes = found.abs().sum()
     largest = sizes.max() if len(sizes) else 0.0
-    return found.loc[:, sizes > NEGLIGIBLE * largest]
+    return found.loc[:, sizes > NEGLIGIBLE * largest], measured
 
 
 def over_time(
@@ -740,7 +772,7 @@ def over_time(
     if start >= len(n.snapshots):
         raise ActionError(f"There are only {len(n.snapshots)} snapshots.")
     info = METRICS[metric]
-    found = series_of(known, metric, split_by, where, chosen)
+    found, measured = series_of(known, metric, split_by, where, chosen)
     window = slice(start, None if count is None else start + count)
     values = found.to_numpy()[window] * scale_of(info)
     weights_of = n.snapshot_weightings
@@ -763,7 +795,8 @@ def over_time(
     return {
         "metric": metric,
         "label": info.label,
-        "unit": time_unit(info),
+        "unit": units.adapt(time_unit(info), measured.amount),
+        "other_units": measured.others,
         "is_sum": is_sum(info),
         "positions": first.tolist(),
         "snapshots": [snapshot_label(n.snapshots[i]) for i in first.tolist()],
@@ -815,7 +848,7 @@ def day_pattern(
     if not isinstance(n.snapshots, pd.DatetimeIndex):
         raise ActionError("The snapshots have no dates, so there are no days.")
     info = METRICS[metric]
-    found = series_of(known, metric, split_by, where, chosen)
+    found, measured = series_of(known, metric, split_by, where, chosen)
     parts = Painter(known, colors, split_by)(list(found.columns))
     if part is None and len(found.columns):
         part = str(found.columns[0])
@@ -836,7 +869,8 @@ def day_pattern(
     return {
         "metric": metric,
         "label": info.label,
-        "unit": time_unit(info),
+        "unit": units.adapt(time_unit(info), measured.amount),
+        "other_units": measured.others,
         "parts": parts,
         "part": part,
         "days": [str(day.date()) for day in known_days[::size]],
@@ -862,7 +896,7 @@ def members(
         if metric
         else MetricInfo("", "Energy", "", "", at_buses=True)
     )
-    rows = pick(known, info, where, chosen)
+    rows = counted(known, info, pick(known, info, where, chosen)).rows
     check(known, *(groups or {}))
     for key, values in (groups or {}).items():
         rows = rows[rows[key].isin(values)]

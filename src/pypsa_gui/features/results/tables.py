@@ -3,6 +3,7 @@
 The catalogue says what the table of a type measures, such as a loading or an energy.
 """
 
+import re
 from typing import Literal, TypedDict
 
 import pandas as pd
@@ -18,6 +19,7 @@ from pypsa_gui.core.grid import (
     snapshot_label,
     to_json,
 )
+from pypsa_gui.features.results import units
 
 Kind = Literal["text", "amount", "price", "share"]
 
@@ -26,6 +28,8 @@ class Column(TypedDict):
     key: str
     label: str
     unit: str
+    unit_key: str | None
+    """If the unit differs between the rows, which of their values says it."""
     kind: Kind
 
 
@@ -114,7 +118,16 @@ def output_names(n: pypsa.Network, type_: ComponentType, name: str) -> list[str]
 def result_series(n: pypsa.Network, type_: ComponentType, name: str) -> Json:
     require(n, type_, name)
     c = components(n, type_)
-    units = c.defaults.unit
+    given = c.defaults.unit
+
+    def unit(attr: str) -> str | None:
+        if pd.isna(given[attr]):
+            return None
+        port = attr[1:] if re.fullmatch(r"p\d+", attr) else ""
+        bus = f"bus{port}" if f"bus{port}" in c.static else "bus0"
+        place = c.static.at[name, bus] if bus in c.static else name
+        return units.adapt(str(given[attr]), units.of_buses(n, pd.Series([place]))[0])
+
     series = {
         attr: output(n, type_, attr)[name] for attr in output_names(n, type_, name)
     }
@@ -122,7 +135,7 @@ def result_series(n: pypsa.Network, type_: ComponentType, name: str) -> Json:
         "snapshots": [snapshot_label(s) for s in n.snapshots],
         "series": {
             attr: {
-                "unit": None if pd.isna(units[attr]) else units[attr],
+                "unit": unit(attr),
                 "values": [to_json(v) for v in values],
             }
             for attr, values in series.items()
@@ -158,17 +171,47 @@ def result_table(n: pypsa.Network, type_: ComponentType, limit: int) -> Table | 
         key, values = "energy", series.mul(hours, axis=0).sum()
 
     label, unit, kind = LABELS[measure]
-    columns: list[Column] = [{"key": key, "label": label, "unit": unit, "kind": kind}]
+    columns: list[Column] = [
+        {"key": key, "label": label, "unit": unit, "unit_key": None, "kind": kind}
+    ]
     table = pd.DataFrame({key: values}, index=c.static.index)
     if info.capacity:
         unit = c.defaults.unit[info.capacity]
         columns.append(
-            {"key": "capacity", "label": "Capacity", "unit": unit, "kind": "amount"}
+            {
+                "key": "capacity",
+                "label": "Capacity",
+                "unit": unit,
+                "unit_key": None,
+                "kind": "amount",
+            }
         )
         table["capacity"] = capacity
     table = table.sort_values(key, ascending=False).head(limit)
+    place = next((bus for bus in ("bus", "bus0") if bus in c.static), None)
+    buses = c.static[place] if place else c.static.index.to_series()
+    amounts = units.of_buses(n, buses)[table.index]
+    if amounts.nunique() > 1:
+        for column in columns:
+            if column["unit"]:
+                key = column["unit_key"] = f"{column['key']}_unit"
+                known = {a: units.adapt(column["unit"], a) for a in amounts.unique()}
+                table[key] = amounts.map(known)
+                column["unit"] = ""
+    else:
+        for column in columns:
+            column["unit"] = units.adapt(column["unit"], units.common(amounts))
     if "bus" in info.main_attributes:
-        columns.insert(0, {"key": "bus", "label": "Bus", "unit": "", "kind": "text"})
+        columns.insert(
+            0,
+            {
+                "key": "bus",
+                "label": "Bus",
+                "unit": "",
+                "unit_key": None,
+                "kind": "text",
+            },
+        )
         table.insert(0, "bus", c.static.bus)
     records = table.reset_index(names="name").to_dict("records")
     rows = [{str(k): to_json(v) for k, v in row.items()} for row in records]

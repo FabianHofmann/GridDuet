@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { amountOf, rateOf } from "../src/core/units.ts";
 import { readable, shortTime, ticks } from "../src/ui/scale.ts";
 
 test("ticks are round and enclose the range", () => {
@@ -16,4 +17,16 @@ test("large energies get a larger unit", () => {
 test("a snapshot without a date keeps its name", () => {
   assert.equal(shortTime("2030-06-01T14:00:00"), "06-01 14:00");
   assert.equal(shortTime("17"), "17");
+});
+
+test("tonnes have larger units, too", () => {
+  assert.deepEqual(readable([18.6e6], "t"), { factor: 1e6, unit: "Mt" });
+  assert.deepEqual(readable([43_400], "t/h"), { factor: 1e3, unit: "kt/h" });
+  assert.deepEqual(readable([5e9], "per t"), { factor: 1, unit: "per t" });
+});
+
+test("a bus says what it counts", () => {
+  assert.deepEqual(["", "MWh_LHV", "MW", "t_co2", "t/h"].map(amountOf), ["MWh", "MWh", "MWh", "t", "t"]);
+  assert.deepEqual(["MWhel", "mwh", "GWth", "MWh/a", "-", "t/a", "kg"].map(amountOf), ["MWh", "MWh", "GWh", "MWh", "MWh", "t", "kg"]);
+  assert.deepEqual(["MWh", "t"].map(rateOf), ["MW", "t/h"]);
 });

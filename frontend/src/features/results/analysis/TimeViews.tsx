@@ -11,7 +11,7 @@ import type { ChartFilter } from "./AnalysisPanel";
 import { Heatmap } from "./Heatmap";
 import { LinesChart } from "./LinesChart";
 import { number, scaleOf, show } from "./numbers";
-import { Key, type OnPick, type OnTip } from "./parts";
+import { Key, OtherUnits, type OnPick, type OnTip } from "./parts";
 import { useChange, useSetup, type Resolved } from "./state";
 
 /** More points than this cannot be seen, so the server averages them. */
@@ -130,6 +130,7 @@ function Chart(props: {
               : `${unit}. Click a time to see it in the overview, too`}
         </span>
         {note && <span className="muted">({note})</span>}
+        <OtherUnits units={data.other_units} />
       </header>
       <div className="analysis-body">
         <Fill>
@@ -216,6 +217,7 @@ function DayPatternChart(props: Omit<Props, "snapshots"> & { wanted: string | nu
           {data.label}: {label}
         </h2>
         <span className="muted">Days from left to right, times of the day from top to bottom</span>
+        <OtherUnits units={data.other_units} />
       </header>
       <div className="analysis-body">
         <Heatmap data={data} label={label} onTip={onTip} />

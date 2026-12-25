@@ -12,7 +12,7 @@ import { BarChart } from "./BarChart";
 import { DayPatternView, TimeView } from "./TimeViews";
 import { Filter } from "./Filter";
 import { number, scaleOf, show } from "./numbers";
-import { Key, Tooltip, type OnPick, type OnTip, type ShownTip, type Tip } from "./parts";
+import { Key, OtherUnits, Tooltip, type OnPick, type OnTip, type ShownTip, type Tip } from "./parts";
 import { SelectionNote } from "./SelectionNote";
 import { follow, questionOf, resolve, restart, useChange, useSetup, VIEWS, type Resolved, type View } from "./state";
 import { useTold } from "../../../core/view";
@@ -26,6 +26,7 @@ const THEMES = ["Energy", "Capacity", "Money"] as const;
 /** Groups that a colour can tell apart. */
 const COLOURED = ["carrier", "type", "bus_carrier"];
 const NEEDS_PRICES = ["price", "revenue", "market_value"];
+const NOT_OF_STORES: string[] = ["capacity", "capacity_added", "installed_capacity"];
 const NEEDS_EXPANSION = ["expansion_limit", "investment_cost"];
 const ACCENT = "var(--accent)";
 
@@ -351,6 +352,7 @@ function Comparison(props: {
           </span>
         )}
         {setup.metric.note && <span className="muted">({setup.metric.note})</span>}
+        <OtherUnits units={data.other_units} />
         {data.left_out > 0 && !isMap && (
           <span className="muted">“Other” sums up the {data.left_out} smallest groups</span>
         )}
@@ -360,7 +362,7 @@ function Comparison(props: {
           {NEEDS_EXPANSION.includes(data.metric)
             ? "No generator, link or process here can expand. Filter by component type to see lines and transformers. Stores are not in this chart."
             : "Nothing to show with these filters."}
-          {data.unit === "MW" && !NEEDS_EXPANSION.includes(data.metric) && " Stores have a storage capacity instead."}
+          {NOT_OF_STORES.includes(data.metric) && !NEEDS_EXPANSION.includes(data.metric) && " Stores have a storage capacity instead."}
         </p>
       ) : (
         <div className="analysis-body">

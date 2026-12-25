@@ -36,6 +36,7 @@ import {
   worldSize,
   type Place,
 } from "./declutter";
+import { amountOf, rateOf } from "../../core/units";
 import { fading, layered } from "./fading";
 import "./map.css";
 
@@ -151,14 +152,21 @@ function arrange(items: Item[]): Drawn {
 
 const whole = (value: number) => value.toLocaleString(undefined, { maximumFractionDigits: 0 });
 
-function describe(items: Item[], flows: Map<string, Flow>, prices: Map<string, number | null>) {
+function describe(
+  items: Item[],
+  flows: Map<string, Flow>,
+  prices: Map<string, number | null>,
+  byName: Map<string, Bus>,
+) {
+  const amountAt = (bus: unknown) =>
+    amountOf(byName.get(String(bus))?.items.find(({ name }) => name === bus)?.values.unit);
   const lines = items.slice(0, 10).map((item) => {
     const parts = [`${item.type} ${item.name}`];
     const flow = isBranch(item.type) ? flows.get(item.name) : undefined;
     if (flow?.loading != null) parts.push(`${whole(flow.loading * 100)} % loaded`);
-    if (flow?.power) parts.push(`${whole(Math.abs(flow.power))} MW`);
+    if (flow?.power) parts.push(`${whole(Math.abs(flow.power))} ${rateOf(amountAt(item.values.bus0))}`);
     const price = item.type === "Bus" ? prices.get(item.name) : null;
-    if (price != null) parts.push(`${price.toFixed(2)} per MWh`);
+    if (price != null) parts.push(`${price.toFixed(2)} per ${amountOf(item.values.unit)}`);
     return parts.join(", ");
   });
   if (items.length > lines.length) lines.push(`and ${items.length - lines.length} more`);
@@ -531,7 +539,7 @@ export default function MapView({ withResults = false }: PanelProps) {
       <div ref={container} className="map" onPointerLeave={() => setHovered(null)} />
       {hovered && (
         <Tip x={hovered.x} y={hovered.y}>
-          {describe(hovered.items, flows, prices).map((line) => (
+          {describe(hovered.items, flows, prices, drawn.byName).map((line) => (
             <div key={line}>{line}</div>
           ))}
         </Tip>

@@ -137,7 +137,9 @@ def get_dispatch(
     ] = 24,
     step: Step = None,
 ) -> Dispatch:
-    """Get supply by carrier, demand and price over time, in MW and per MWh.
+    """Get supply by carrier, demand and price over time.
+
+    `unit` and `price_unit` say what is counted, such as MW or t/h.
 
     The price is the mean of the buses where the components are.
     """
@@ -209,8 +211,10 @@ def get_analysis(
     """Compare a statistic between groups, such as costs by country and carrier.
 
     Energy of different kinds of bus, such as AC and heat, is added up unless `where`
-    names one `bus_carrier`. Lines and transformers count in supply, withdrawal and
-    capacities only if `where` names their `type`.
+    names one `bus_carrier`. What has another `unit`, such as tonnes of carbon among
+    MWh, is left out and named in `other_units`: choose its `bus_carrier` to see it.
+    Lines and transformers count in supply, withdrawal and capacities only if `where`
+    names their `type`.
 
     These describe the inputs, so they need no optimization and are never outdated:
     demand, available_energy (capacity times availability), installed_capacity,

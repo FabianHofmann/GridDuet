@@ -19,7 +19,7 @@ from pypsa_gui.core.grid import (
 )
 from pypsa_gui.core.refs import Ref
 from pypsa_gui.core.session import Selected
-from pypsa_gui.features.results import carriers
+from pypsa_gui.features.results import carriers, units
 from pypsa_gui.features.results.facts import GRID, component_of, covered, facts
 from pypsa_gui.features.results.tables import Head, output
 
@@ -36,6 +36,10 @@ class CarrierRow(TypedDict):
     capacity: Amount
     capacity_unit: str | None
     capacity_added: Amount
+    unit: str
+    """What is supplied and withdrawn. Of several units, the one of most buses."""
+    other_units: list[str]
+    """What else is supplied or withdrawn, and not in the numbers."""
     supplied: Amount
     withdrawn: Amount
     capacity_factor: Amount
@@ -48,6 +52,8 @@ class CarrierRow(TypedDict):
 
 class Price(TypedDict):
     bus_carrier: str
+    unit: str
+    """What the price is for, such as MWh or t."""
     price: Amount
 
 
@@ -75,6 +81,11 @@ class Dispatch(Head):
     bus_carriers: list[str]
     """The kinds of bus to choose from. None if the chosen components have neither
     supply nor demand, such as lines."""
+    unit: str
+    """Of all but the price, such as MW or t/h."""
+    price_unit: str
+    other_units: list[str]
+    """What is counted in these is left out, because it cannot be added."""
     start: int
     positions: list[int]
     """The number of the first snapshot that each value stands for."""
@@ -93,6 +104,8 @@ class Dispatch(Head):
 class BranchState(TypedDict):
     type: ComponentType
     name: str
+    unit: str
+    """Of the power, such as MW or t/h."""
     power: Amount
     """Positive from bus0 to bus1."""
     loading: Amount
@@ -100,6 +113,8 @@ class BranchState(TypedDict):
 
 class BusState(TypedDict):
     name: str
+    unit: str
+    """What the price is for, such as MWh or t."""
     price: Amount
 
 
@@ -131,18 +146,37 @@ def statistics(
         keys = [among.type.to_numpy(), among.carrier.fillna("").to_numpy()]
         return values.reindex(among.index).groupby(keys).sum(min_count=1)
 
-    capacity = total(known.capacity)
+    # A link can take energy and give tonnes, which cannot be one number.
+    kinds_at = pd.Series(
+        list(zip(at.type, at.carrier.fillna(""), strict=True)), index=at.index
+    )
+    amounts = {key: units.common(found) for key, found in at.unit.groupby(kinds_at)}
+    fits = at[(at.unit == kinds_at.map(amounts)).to_numpy(bool)]
+    others = {
+        key: sorted(set(found) - {amounts[key]})
+        for key, found in at.unit.groupby(kinds_at)
+    }
+    # What a component has only once is in the unit of its first bus.
+    first = whole[whole.port.isin(("", "0"))]
+    kinds_of = pd.Series(
+        list(zip(first.type, first.carrier.fillna(""), strict=True)), index=first.index
+    )
+    sized = {key: units.common(found) for key, found in first.unit.groupby(kinds_of)}
+    once = first[(first.unit == kinds_of.map(sized)).to_numpy(bool)]
+
+    capacity = total(known.capacity, once)
     table = pd.DataFrame(
         {
             "capacity": capacity,
-            "capacity_added": total(known.capacity_added),
-            "supplied": total(known.supply, at),
-            "withdrawn": total(known.withdrawal, at),
-            "capacity_factor": total(known.operation) / capacity,
-            "curtailed": total(known.curtailment),
+            "capacity_added": total(known.capacity_added, once),
+            "supplied": total(known.supply, fits),
+            "withdrawn": total(known.withdrawal, fits),
+            "capacity_factor": total(known.operation, once) / capacity,
+            "curtailed": total(known.curtailment, once),
             "capital_cost": total(known.capital_cost),
             "operating_cost": total(known.operating_cost),
-            "market_value": total(known.revenue) / total(known.operated_energy),
+            "market_value": total(known.revenue, once)
+            / total(known.operated_energy, once),
         }
     ).dropna(how="all")
     has_prices = known.has_prices
@@ -152,6 +186,8 @@ def statistics(
         values = {str(k): to_json(v) for k, v in row.items()}
         size = CATALOGUE[type_].capacity
         unit = components(n, type_).defaults.unit[size] if size else None
+        if unit is not None:
+            unit = units.adapt(str(unit), sized.get(key, units.ENERGY))
         if type_ != "Generator" or not has_prices:
             values["market_value"] = None
         found.append(
@@ -161,17 +197,27 @@ def statistics(
                 "label": carriers.label(n, type_, carrier),
                 "color": carriers.color(colors, carrier),
                 "capacity_unit": unit,
+                "unit": amounts.get(key, units.ENERGY),
+                "other_units": others.get(key, []),
                 **values,
             }
         )
     found.sort(key=lambda row: (row["type"] in GRID, -(row["supplied"] or 0)))
     is_priced = (rows.type == "Bus") & rows.bus.isin(at.bus)
     kinds = rows.bus_carrier[is_priced]
-    prices = known.price[is_priced]
+    priced = {
+        kind: units.preferred(u) for kind, u in rows.unit[is_priced].groupby(kinds)
+    }
+    is_same = rows.unit[is_priced] == kinds.map(priced)
+    prices, kinds = known.price[is_priced][is_same], kinds[is_same]
     return {
         "total_cost": to_json(float(known.total_cost.reindex(whole.index).sum())),
         "prices": [
-            {"bus_carrier": str(carrier), "price": to_json(price)}
+            {
+                "bus_carrier": str(carrier),
+                "unit": priced[carrier],
+                "price": to_json(price),
+            }
             for carrier, price in prices.groupby(kinds, sort=False).mean().items()
         ],
         "carriers": found,
@@ -201,6 +247,9 @@ def dispatch(
     if bus_carrier not in kinds:
         bus_carrier = main_kind(n, rows)
     rows = rows[rows.bus_carrier == bus_carrier]
+    amount = units.preferred(rows.unit)
+    other_units = sorted(set(rows.unit) - {amount})
+    rows = rows[rows.unit == amount]
     buses = rows.bus.unique()
     # What some buses do not supply themselves comes over lines and transformers.
     places = [ref.name for ref in chosen or [] if ref.type == "Bus"]
@@ -257,6 +306,9 @@ def dispatch(
     return {
         "bus_carrier": bus_carrier,
         "bus_carriers": kinds,
+        "unit": units.rate(amount),
+        "price_unit": f"per {amount}",
+        "other_units": other_units,
         "start": start,
         "positions": first.tolist(),
         "snapshots": [snapshot_label(n.snapshots[i]) for i in first],
@@ -314,11 +366,13 @@ def snapshot_state(n: pypsa.Network, index: int, limit: int) -> Json:
         power = output(n, type_, "p0").iloc[index]
         used = output(n, type_, info.measure[1]).iloc[index]
         capacity = c.static[f"{info.capacity}_opt"]
+        rates = units.of_buses(n, c.static.bus0).map(units.rate)
         loading = used.abs() / capacity.where(capacity > 0)
         branches += [
             {
                 "type": type_,
                 "name": name,
+                "unit": rates[name],
                 "power": to_json(p),
                 "loading": to_json(share),
             }
@@ -326,12 +380,13 @@ def snapshot_state(n: pypsa.Network, index: int, limit: int) -> Json:
         ]
     branches.sort(key=lambda b: -(b["loading"] or 0))
     prices = output(n, "Bus", "marginal_price").iloc[index].sort_values(ascending=False)
+    amounts = units.of_buses(n, n.buses.index.to_series()).to_dict()
     return {
         "index": index,
         "snapshot": snapshot_label(n.snapshots[index]),
         "branches": branches[:limit],
         "buses": [
-            {"name": name, "price": to_json(price)}
+            {"name": name, "unit": amounts[name], "price": to_json(price)}
             for name, price in prices.head(limit).items()
         ],
     }
