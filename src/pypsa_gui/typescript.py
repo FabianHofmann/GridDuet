@@ -15,6 +15,7 @@ from pypsa_gui.core.catalogue import CATALOGUE
 from pypsa_gui.core.panels import PANELS
 from pypsa_gui.core.registry import ACTIONS, Waiting
 from pypsa_gui.features import load_features
+from pypsa_gui.features.results.analysis import INPUT_METRICS
 from pypsa_gui.transport.chat import ChatUpdate
 
 TARGET = Path(__file__).parents[2] / "frontend" / "src" / "core" / "generated.ts"
@@ -88,6 +89,7 @@ def generate() -> str:
         f"export const CATALOGUE = {json.dumps(catalogue(), indent=2)} as const;",
         "export type ComponentType = keyof typeof CATALOGUE;",
         f"export type PanelName = {' | '.join(json.dumps(name) for name in PANELS)};",
+        f"export const INPUT_METRICS: readonly string[] = {json.dumps(INPUT_METRICS)};",
     ]
     parts += [
         f"export type {name} = {to_type(schema)};"

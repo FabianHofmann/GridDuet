@@ -197,6 +197,7 @@ class Session:
             None
         )
         self._inputs: tuple[pypsa.Network, int, str | None, pypsa.Network] | None = None
+        self._period: tuple[pypsa.Network, int, int, pypsa.Network] | None = None
         self._results: list[tuple[pypsa.Network, Shown, pypsa.Network]] = []
 
     @property
@@ -213,6 +214,18 @@ class Session:
         ):
             part = parts.one_scenario(n, scenario)
             known = self._inputs = (n, self.state_id, scenario, part)
+        return known[3]
+
+    @property
+    def period_inputs(self) -> pypsa.Network:
+        """The inputs in the shown investment period, only to read."""
+        n, period = self.inputs, self.shown_in(self.network)[1]
+        if period is None:
+            return n
+        known = self._period
+        if known is None or known[0] is not n or known[1:3] != (self.state_id, period):
+            part = parts.one_period(n, period)
+            known = self._period = (n, self.state_id, period, part)
         return known[3]
 
     def members(self, group: str) -> groups.Members:

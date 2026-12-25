@@ -8,12 +8,13 @@ const MOST_BUTTONS = 5;
 
 /** Chooses the scenario and the period that all views show. */
 export function PartsBar() {
-  const { scenarios, scenario } = useStore((s) => s.session!.parts);
+  const { scenarios, scenario, periods, period: inputPeriod } = useStore((s) => s.session!.parts);
   const results = useStore((s) => s.session!.results);
   const onlyShown = useOnlyShown();
-  // The network itself is the same in all periods.
+  // The network itself is the same in all periods, but what exists and its demand are not.
+  const isInputChart = useArea(({ group, open }) => group === "input" && open.input === "input_statistics");
   const isResults = useArea(({ group }) => group === "output");
-  const period = isResults ? (results?.period ?? null) : null;
+  const period = isResults ? (results?.period ?? null) : isInputChart ? inputPeriod : null;
   // After undo, the results can still have scenarios that the network has not.
   const onlyResults = isResults && scenario === null ? (results?.scenario ?? null) : null;
   if (scenario === null && onlyResults === null && period === null) return null;
@@ -45,8 +46,8 @@ export function PartsBar() {
       )}
       {period !== null && (
         <Choice
-          label="Results of"
-          options={results!.periods.map(String)}
+          label={isResults ? "Results of" : "Inputs of"}
+          options={isResults ? results!.periods.map(String) : periods.map(({ year }) => String(year))}
           value={String(period)}
           onChange={(next) => act("show_part", { period: Number(next) })}
         />

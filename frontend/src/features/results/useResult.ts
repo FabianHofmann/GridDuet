@@ -1,11 +1,15 @@
 import { useEffect, useState } from "react";
 import { callAction, type ActionName, type Arguments } from "../../core/api";
 import type { Actions } from "../../core/generated";
-import { showError, useStore } from "../../core/store";
+import { inputsVersion, showError, useStore } from "../../core/store";
+import { useSource } from "./source";
 
-/** Call a reading action, and again when the results or its arguments change. */
+/** Call a reading action, and again when its arguments, or the results or inputs that it reads, change. */
 export function useResult<N extends ActionName>(name: N, ...args: Arguments<N>) {
-  const results = useStore((s) => s.results);
+  const source = useSource();
+  const read = useStore((s) =>
+    source === "results" ? s.results : `${inputsVersion(s.session!)}/${s.session!.parts.period}`,
+  );
   const [data, setData] = useState<Actions[N]["result"] | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -26,6 +30,6 @@ export function useResult<N extends ActionName>(name: N, ...args: Arguments<N>) 
     return () => {
       current = false;
     };
-  }, [name, JSON.stringify(args), results]);
+  }, [name, JSON.stringify(args), read]);
   return { data, failed };
 }

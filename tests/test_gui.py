@@ -409,6 +409,92 @@ def test_the_overview_follows_the_selection(server: Any, page: Page) -> None:
     expect(key.get_by_role("cell", name="lignite")).to_be_visible()
 
 
+def test_the_inputs_have_statistics_without_a_run(server: Any, page: Page) -> None:
+    show = partial(in_thread, use_tool, server)
+    page.get_by_role("tab", name="Statistics").click()
+    area = page.get_by_role("region", name="Statistics of the inputs")
+    bars = area.get_by_role("figure", name="Installed capacity")
+    expect(bars.get_by_role("button", name="wind")).to_contain_text("6")
+
+    # A click on a bar selects what is behind it, and the chart follows each edit.
+    bars.get_by_role("button", name="lignite").locator(".bars-name").click()
+    form = page.get_by_role("complementary", name="Inspector")
+    expect(form.get_by_role("heading", name="2 selected")).to_be_visible()
+    wind = {"type": "Generator", "name": "Hamburg wind", "values": {"p_nom": 9000}}
+    show("update_components", components=[wind])
+    expect(bars.get_by_role("button", name="wind")).to_contain_text("9")
+
+    area.get_by_role("button", name="Demand", exact=True).click()
+    expect(area.get_by_label("Group by")).to_have_value("bus")
+    area.get_by_label("Chart", exact=True).select_option("Over time")
+    demand = area.get_by_role("img", name="Demand over time")
+    expect(demand.locator(".area")).to_have_count(6)
+    # There is no moment of the results to go to.
+    demand.click()
+    page.wait_for_timeout(300)
+    assert "error" not in page.locator("body").inner_text().lower()
+    area.get_by_role("button", name="Availability", exact=True).click()
+    lines = area.get_by_role("img", name="Availability over time")
+    expect(lines.locator(".line")).to_have_count(2)
+
+    # Each request goes to its own tab, and each tab keeps its choices.
+    show("optimize")
+    show("get_state", wait=50)
+    show("show_statistics", metric="supply")
+    results = page.get_by_role("region", name="Statistics", exact=True)
+    expect(results.get_by_role("heading", name="Supply")).to_be_visible()
+    show("show_statistics", metric="marginal_cost", group_by="name")
+    expect(area.get_by_role("heading", name="Marginal cost")).to_be_visible()
+    page.wait_for_timeout(500)
+    view = server.session.view
+    assert view["panel"] == "input_statistics"
+    assert view["statistics"]["metric"] == "marginal_cost"
+    page.get_by_role("tab", name="Output").click()
+    expect(results.get_by_role("heading", name="Supply")).to_be_visible()
+
+
+def test_each_statistics_tab_takes_its_requests(server: Any, page: Page) -> None:
+    show = partial(in_thread, use_tool, server)
+    show("optimize")
+    show("get_state", wait=50)
+    # Both reach the page at once, so the tab of the first one does not open.
+    with server.session.lock:
+        for metric in ("demand", "supply"):
+            server.session.show("show_statistics", metric=metric)
+    server.session.publish()
+    results = page.get_by_role("region", name="Statistics", exact=True)
+    expect(results.get_by_role("heading", name="Supply")).to_be_visible()
+    show("show_statistics", metric="price")
+    expect(results.get_by_role("heading", name="Price")).to_be_visible()
+    page.get_by_role("tab", name="Input").click()
+    page.get_by_role("tab", name="Statistics").click()
+    area = page.get_by_role("region", name="Statistics of the inputs")
+    expect(area.get_by_role("heading", name="Demand")).to_be_visible()
+
+
+def test_the_inputs_of_one_day_and_one_period(server: Any, page: Page) -> None:
+    show = partial(in_thread, use_tool, server)
+    show("new_network", hours=72)
+    load = {"type": "Load", "name": "town", "values": {"bus": "b", "p_set": 5}}
+    show("create_components", components=[{"type": "Bus", "name": "b"}, load])
+    show("show_statistics", metric="demand", chart="time", snapshot=30, span="Day")
+    area = page.get_by_role("region", name="Statistics of the inputs")
+    slider = area.get_by_role("slider", name="Day")
+    expect(slider).to_have_attribute("aria-valuetext", "Day 2 of 3")
+    slider.press("ArrowRight")
+    expect(area).to_contain_text("Day 3 of 3")
+    page.wait_for_timeout(500)
+    assert server.session.view["statistics"]["snapshot"] == 48
+
+    show("set_investment_periods", years=[2030, 2040])
+    choice = page.get_by_role("group", name="Inputs of")
+    choice.get_by_role("button", name="2040").click()
+    expect(choice.get_by_role("button", name="2040")).to_have_attribute(
+        "aria-pressed", "true"
+    )
+    expect(area.get_by_role("img", name="Demand over time")).to_be_visible()
+
+
 def test_the_statistics_say_that_they_are_apart(server: Any, page: Page) -> None:
     in_thread(use_tool, server, "optimize")
     in_thread(use_tool, server, "get_state", wait=50)
@@ -1026,6 +1112,7 @@ def test_the_agent_opens_panels(server: Any, page: Page) -> None:
     in_thread(use_tool, server, "get_state", wait=50)
     in_thread(use_tool, server, "select", components=[MUNICH])
     titles = {name: name.capitalize() for name in PANELS} | {"inspector": "Properties"}
+    titles["input_statistics"] = "Statistics"
     del titles["proposal"]  # It has no tab, and there is none now.
     # Not the schematic first, because it is open already.
     for name in sorted(titles, key=lambda name: name != "table"):

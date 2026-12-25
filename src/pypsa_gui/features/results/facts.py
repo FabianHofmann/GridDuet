@@ -30,7 +30,16 @@ KNOWN_ELSEWHERE = {"carrier", "type", "unit", "control", "generator", "sub_netwo
 OWN = {*KEY, "bus", "bus_carrier", "carrier"}
 """Columns of the rows, which a column of the buses must not replace."""
 
-Quantity = Literal["power", "price", "stored"]
+Quantity = Literal[
+    "power",
+    "price",
+    "stored",
+    "demand",
+    "available",
+    "availability",
+    "marginal_cost",
+]
+"""The last four are inputs, see `inputs.py`."""
 STORED = {"Store": "e", "StorageUnit": "state_of_charge"}
 SERIES = {"price": {"Bus": "marginal_price"}, "stored": STORED}
 OPERATING_COSTS = (
@@ -104,11 +113,12 @@ def regions(n: pypsa.Network) -> list[str]:
     return found
 
 
-class Facts:
-    """The statistics of one solved network, each computed when it is first needed."""
+class Rows:
+    """What can be grouped: the components of a network and the buses they are at."""
+
+    has_prices: bool
 
     def __init__(self, n: pypsa.Network) -> None:
-        add_zeros(n)
         # Not the network itself, or neither of them could be forgotten.
         self._network = weakref.ref(n)
         self.regions = regions(n)
@@ -175,6 +185,35 @@ class Facts:
             return pd.Series(np.nan, index=self.rows.index)
         return values.reindex(self.rows.index)
 
+    def _at_first_port(self, type_: str, names: pd.Index, values: Any) -> pd.Series:
+        port = first_port(self.n, type_)
+        index = pd.MultiIndex.from_product([[type_], names, [port]])
+        return pd.Series(np.asarray(values, dtype=float), index=index)
+
+    def _joined(self, parts: list[pd.Series]) -> pd.Series:
+        """One value for each row, and NaN where no part has one."""
+        parts = [part for part in parts if len(part)]
+        if not parts:
+            return pd.Series(np.nan, index=self.rows.index)
+        return pd.concat(parts).reindex(self.rows.index)
+
+    def over_time(
+        self,
+        quantity: Quantity,
+        groups: pd.Series,
+        direction: Direction = "both",
+    ) -> pd.DataFrame:
+        """Add up the time series of the rows in each group, one column per group."""
+        raise NotImplementedError
+
+
+class Facts(Rows):
+    """The statistics of one solved network, each computed when it is first needed."""
+
+    def __init__(self, n: pypsa.Network) -> None:
+        add_zeros(n)
+        super().__init__(n)
+
     @cached_property
     def balance(self) -> pd.Series:
         return self._statistic("energy_balance", at_port="all")
@@ -189,7 +228,7 @@ class Facts:
         return (self.supply - self.balance).clip(lower=0)
 
     @cached_property
-    def has_prices(self) -> bool:
+    def has_prices(self) -> bool:  # type: ignore[override]
         """A run with whole units has none."""
         return not self.price.dropna().empty
 
@@ -307,18 +346,6 @@ class Facts:
                 found.append(self._at_first_port(type_, level.columns, means))
         return self._joined(found)
 
-    def _at_first_port(self, type_: str, names: pd.Index, values: Any) -> pd.Series:
-        port = first_port(self.n, type_)
-        index = pd.MultiIndex.from_product([[type_], names, [port]])
-        return pd.Series(np.asarray(values, dtype=float), index=index)
-
-    def _joined(self, parts: list[pd.Series]) -> pd.Series:
-        """One value for each row, and NaN where no part has one."""
-        parts = [part for part in parts if len(part)]
-        if not parts:
-            return pd.Series(np.nan, index=self.rows.index)
-        return pd.concat(parts).reindex(self.rows.index)
-
     def over_time(
         self,
         quantity: Quantity,
@@ -361,10 +388,17 @@ class Facts:
             # PyPSA leaves out what it does not know.
             if quantity != "price" and np.isnan(values).any():
                 values = np.nan_to_num(values)
-            weights = np.zeros((len(chosen), len(names)))
-            weights[np.arange(len(chosen)), codes[chosen]] = sign
-            total += values @ weights
+            total += series_product(values, codes[chosen], len(names), sign)
         return pd.DataFrame(total, index=n.snapshots, columns=names)
+
+
+def series_product(
+    values: np.ndarray, codes: np.ndarray, count: int, sign: Any = 1.0
+) -> np.ndarray:
+    """Add up the columns with the same code, as a product of two matrices."""
+    weights = np.zeros((len(codes), count))
+    weights[np.arange(len(codes)), codes] = sign
+    return cast(np.ndarray, values @ weights)
 
 
 def add_zeros(n: pypsa.Network) -> None:
