@@ -96,6 +96,32 @@ def test_unlimited_capacities_do_not_hide_the_others(unsolved: Any) -> None:
 def test_capacity_is_what_reaches_one_kind_of_bus(unsolved: Any) -> None:
     where = {"bus_carrier": ["heat"]}
     assert totals(unsolved, "installed_capacity", where=where) == {"heat pump": 30}
+    values = {"p_nom_extendable": True, "p_nom_max": 20, "capital_cost": 300}
+    pump = {"type": "Link", "name": "pump", "values": values}
+    unsolved("update_components", components=[pump])
+    assert totals(unsolved, "expansion_limit", where=where) == {"heat pump": 60}
+    power = totals(unsolved, "expansion_limit", where={"bus_carrier": ["AC"]})
+    assert power == {"wind": 700, "heat pump": -20}
+    assert totals(unsolved, "expansion_limit")["heat pump"] == 20
+
+
+def test_a_mark_has_only_what_it_counts(unsolved: Any) -> None:
+    found = unsolved(
+        "find_result_components",
+        metric="installed_capacity",
+        where={"bus_carrier": ["AC"]},
+        groups={"country": ["DE"]},
+    )
+    assert {ref["name"] for ref in found} == {"DE wind", "DE gas", "pump"}
+
+
+def test_means_are_the_same_in_all_charts(unsolved: Any, session: Session) -> None:
+    session.network.snapshot_weightings["objective"] = np.arange(48.0)
+    session.mark_changed()
+    found = unsolved("get_analysis_over_time", metric="availability")
+    assert found["parts"][0]["mean"] == pytest.approx(
+        totals(unsolved, "availability")["wind"]
+    )
 
 
 def test_inputs_over_time(unsolved: Any) -> None:
@@ -186,5 +212,7 @@ def test_show_them(unsolved: Any, session: Session) -> None:
     unsolved("show_statistics", metric="demand", chart="time", snapshot=30, span="Day")
     unsolved("show_statistics", metric="marginal_cost", chart="map")
     unsolved("open_panel", panel="input_statistics")
+    with pytest.raises(ActionError, match="needs a `span`"):
+        unsolved("show_statistics", metric="demand", chart="time", snapshot=30)
     with pytest.raises(ActionError, match="no values over time"):
         unsolved("show_statistics", metric="installed_capacity", chart="time")

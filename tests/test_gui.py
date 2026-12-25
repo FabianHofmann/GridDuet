@@ -444,6 +444,25 @@ def test_the_inputs_have_statistics_without_a_run(server: Any, page: Page) -> No
     expect(results.get_by_role("heading", name="Supply")).to_be_visible()
 
 
+def test_each_statistics_tab_takes_its_requests(server: Any, page: Page) -> None:
+    show = partial(in_thread, use_tool, server)
+    show("optimize")
+    show("get_state", wait=50)
+    # Both reach the page at once, so the tab of the first one does not open.
+    with server.session.lock:
+        for metric in ("demand", "supply"):
+            server.session.show("show_statistics", metric=metric)
+    server.session.publish()
+    results = page.get_by_role("region", name="Statistics", exact=True)
+    expect(results.get_by_role("heading", name="Supply")).to_be_visible()
+    show("show_statistics", metric="price")
+    expect(results.get_by_role("heading", name="Price")).to_be_visible()
+    page.get_by_role("tab", name="Input").click()
+    page.get_by_role("tab", name="Statistics").click()
+    area = page.get_by_role("region", name="Statistics of the inputs")
+    expect(area.get_by_role("heading", name="Demand")).to_be_visible()
+
+
 def test_the_inputs_of_one_day_and_one_period(server: Any, page: Page) -> None:
     show = partial(in_thread, use_tool, server)
     show("new_network", hours=72)

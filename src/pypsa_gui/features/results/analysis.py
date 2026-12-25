@@ -257,7 +257,7 @@ METRICS: dict[str, MetricInfo] = {
         never=("Store",),
         is_mean=True,
         source="inputs",
-        note="mean of what can expand",
+        note="mean of what can expand, of links for what they take",
     ),
     "installed_cost": MetricInfo(
         "Cost of installed capacity",
@@ -435,20 +435,23 @@ def pick(
         mask &= rows[key].isin(values)
     if chosen is not None:
         mask &= covered(rows, chosen)
-    if info.at_buses:
-        return rows[mask]
     rows = rows[mask]
+    if info.at_buses:
+        return with_input(known, info, rows)
     rows = rows[~component_of(rows).duplicated()]
     # The value itself is known for the first port.
     ports = [first_port(known.n, type_) for type_ in rows.type]
     index = pd.MultiIndex.from_arrays(
         [rows.type, rows["name"], ports], names=rows.index.names
     )
-    rows = rows.set_axis(index)
-    if info.source == "inputs":
-        # Many components have no such input, and are not behind a mark either.
-        rows = rows[getattr(known, info.values).reindex(rows.index).notna()]
-    return rows
+    return with_input(known, info, rows.set_axis(index))
+
+
+def with_input(known: Rows, info: MetricInfo, rows: pd.DataFrame) -> pd.DataFrame:
+    """Many components do not have such an input, and are not behind a mark either."""
+    if info.source == "results":
+        return rows
+    return rows[getattr(known, info.values).reindex(rows.index).notna()]
 
 
 def resolve(metric: str, where: Where | None) -> MetricInfo:
@@ -458,13 +461,13 @@ def resolve(metric: str, where: Where | None) -> MetricInfo:
     electrolysis gives and not what it takes. PyPSA does the same.
     """
     info = METRICS[metric]
-    if metric == "capacity" and len((where or {}).get("bus_carrier", [])) == 1:
-        return replace(info, values="capacity_at_ports", at_buses=True)
-    if (
-        metric == "installed_capacity"
-        and len((where or {}).get("bus_carrier", [])) == 1
-    ):
-        return replace(info, values="installed_at_ports", at_buses=True)
+    at_ports = {
+        "capacity": "capacity_at_ports",
+        "installed_capacity": "installed_at_ports",
+        "expansion_limit": "limit_at_ports",
+    }
+    if metric in at_ports and len((where or {}).get("bus_carrier", [])) == 1:
+        return replace(info, values=at_ports[metric], at_buses=True)
     return info
 
 
@@ -772,7 +775,11 @@ def over_time(
     found, measured = series_of(known, metric, split_by, where, chosen)
     window = slice(start, None if count is None else start + count)
     values = found.to_numpy()[window] * scale_of(info)
-    hours = n.snapshot_weightings.objective.to_numpy()[window]
+    weights_of = n.snapshot_weightings
+    # The totals of the inputs count the hours like this, too.
+    is_input = info.source == "inputs"
+    weighting = weights_of.generators if is_input else weights_of.objective
+    hours = weighting.to_numpy()[window]
     means = hours @ values / hours.sum()
     first = np.arange(len(hours))
     shares: list[float] = []
