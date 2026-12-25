@@ -30,7 +30,7 @@ def open_panel(
     """Open a panel in the GUI of the human.
 
     The views have two groups: Input with the network, as a schematic or a map, the
-    table, composites and constraints, and Output with overview, dispatch and statistics.
+    table, composites and constraints. Output has overview, dispatch and statistics.
     To show results on the map, use show_dispatch. To highlight components, use select.
     """
     if type is not None and panel != "overview":
