@@ -276,6 +276,7 @@ export type Analysis = {
   metric: "energy_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "total_cost" | "capital_cost" | "fixed_cost" | "operating_cost" | "revenue" | "market_value" | "price" | "demand" | "available_energy" | "installed_capacity" | "installed_storage" | "expansion_limit" | "availability" | "marginal_cost" | "investment_cost" | "installed_cost";
   label: string;
   unit: string;
+  other_units: Array<string>;
   is_sum: boolean;
   total: number | "inf" | "-inf" | null;
   parts: Array<GroupKey>;
@@ -306,6 +307,7 @@ export type AnalysisOverTime = {
   metric: "energy_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "total_cost" | "capital_cost" | "fixed_cost" | "operating_cost" | "revenue" | "market_value" | "price" | "demand" | "available_energy" | "installed_capacity" | "installed_storage" | "expansion_limit" | "availability" | "marginal_cost" | "investment_cost" | "installed_cost";
   label: string;
   unit: string;
+  other_units: Array<string>;
   is_sum: boolean;
   positions: Array<number>;
   snapshots: Array<string>;
@@ -373,6 +375,7 @@ export type CarrierRow = {
   capacity: number | "inf" | "-inf" | null;
   capacity_unit: string | null;
   capacity_added: number | "inf" | "-inf" | null;
+  unit: string;
   supplied: number | "inf" | "-inf" | null;
   withdrawn: number | "inf" | "-inf" | null;
   capacity_factor: number | "inf" | "-inf" | null;
@@ -449,6 +452,7 @@ export type DayPattern = {
   metric: "energy_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "total_cost" | "capital_cost" | "fixed_cost" | "operating_cost" | "revenue" | "market_value" | "price" | "demand" | "available_energy" | "installed_capacity" | "installed_storage" | "expansion_limit" | "availability" | "marginal_cost" | "investment_cost" | "installed_cost";
   label: string;
   unit: string;
+  other_units: Array<string>;
   parts: Array<GroupKey>;
   part: string | null;
   days: Array<string>;
@@ -477,6 +481,8 @@ export type Dispatch = {
   objective: number | "inf" | "-inf" | null;
   bus_carrier: string;
   bus_carriers: Array<string>;
+  unit: string;
+  price_unit: string;
   start: number;
   positions: Array<number>;
   snapshots: Array<string>;
@@ -859,6 +865,7 @@ export type Preview = {
 
 export type Price = {
   bus_carrier: string;
+  unit: string;
   price: number | "inf" | "-inf" | null;
 };
 

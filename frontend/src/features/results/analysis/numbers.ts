@@ -19,8 +19,7 @@ const LARGE = [
 /** Bring values to a unit in which the largest one is easy to read. */
 export function scaleOf(all: (number | null)[], unit: string) {
   const values = all.filter((value) => value !== null && Number.isFinite(value));
-  if (unit === "MW" || unit === "MWh") return readable(values, unit);
-  if (unit !== "") return { factor: 1, unit };
+  if (unit !== "") return readable(values, unit);
   const largest = values.reduce<number>((most, v) => Math.max(most, Math.abs(v ?? 0)), 0);
   const [factor, name] = LARGE.find(([factor]) => largest >= 10 * factor) ?? [1, ""];
   return { factor, unit: name };

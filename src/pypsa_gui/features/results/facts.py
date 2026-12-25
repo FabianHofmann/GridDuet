@@ -19,6 +19,7 @@ from pypsa.statistics.expressions import get_operation
 from pypsa_gui.core.catalogue import CATALOGUE
 from pypsa_gui.core.grid import components, is_bus
 from pypsa_gui.core.refs import Ref
+from pypsa_gui.features.results import units
 from pypsa_gui.features.results.tables import output, time_mean
 
 GRID = ("Line", "Transformer")
@@ -27,7 +28,7 @@ KEY = ["type", "name", "port"]
 KNOWN_ELSEWHERE = {"carrier", "type", "unit", "control", "generator", "sub_network"}
 """Texts of a bus that say nothing about where it is."""
 
-OWN = {*KEY, "bus", "bus_carrier", "carrier"}
+OWN = {*KEY, "bus", "bus_carrier", "carrier", "unit"}
 """Columns of the rows, which a column of the buses must not replace."""
 
 Quantity = Literal[
@@ -172,6 +173,7 @@ class Rows:
         table = table.astype({column: object for column in columns})
         buses = n.buses.reindex(table.bus)
         table["bus_carrier"] = buses.carrier.fillna("").to_numpy(object)
+        table["unit"] = units.of_buses(n, table.bus)
         for region in self.regions:
             table[region] = buses[region].fillna("").to_numpy(object)
         return table.set_index(KEY, drop=False).rename_axis(["_type", "_name", "_port"])

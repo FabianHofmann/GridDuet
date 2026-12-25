@@ -12,7 +12,7 @@ import { BarChart } from "./BarChart";
 import { DayPatternView, TimeView } from "./TimeViews";
 import { Filter } from "./Filter";
 import { number, scaleOf, show } from "./numbers";
-import { Key, Tooltip, type OnPick, type OnTip, type ShownTip, type Tip } from "./parts";
+import { Key, OtherUnits, Tooltip, type OnPick, type OnTip, type ShownTip, type Tip } from "./parts";
 import { SelectionNote } from "./SelectionNote";
 import { follow, questionOf, resolve, restart, useChange, useSetup, VIEWS, type Resolved, type View } from "./state";
 import { useTold } from "../../../core/view";
@@ -350,6 +350,7 @@ function Comparison(props: {
           </span>
         )}
         {setup.metric.note && <span className="muted">({setup.metric.note})</span>}
+        <OtherUnits units={data.other_units} />
         {data.left_out > 0 && !isMap && (
           <span className="muted">“Other” sums up the {data.left_out} smallest groups</span>
         )}
@@ -359,7 +360,7 @@ function Comparison(props: {
           {NEEDS_EXPANSION.includes(data.metric)
             ? "Nothing here can expand. Set “p_nom_extendable” of a component to let a run choose its capacity."
             : "Nothing to show with these filters."}
-          {data.unit === "MW" && !NEEDS_EXPANSION.includes(data.metric) && " Stores have a storage capacity instead."}
+          {["MW", "t/h"].includes(data.unit) && !NEEDS_EXPANSION.includes(data.metric) && " Stores have a storage capacity instead."}
         </p>
       ) : (
         <div className="analysis-body">

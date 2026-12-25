@@ -113,9 +113,11 @@ function Overview() {
 
 function Totals({ data, chosen }: { data: Statistics; chosen: Chosen }) {
   const { carriers, prices, objective, total_cost } = data;
-  const demand = carriers.filter((row) => row.type === "Load");
+  const loads = carriers.filter((row) => row.type === "Load");
+  const counts = mainUnit(loads);
+  const demand = loads.filter((row) => row.unit === counts);
   const used = demand.reduce((sum, row) => sum + (number(row.withdrawn) ?? 0), 0);
-  const energy = readable([used], "MWh");
+  const energy = readable([used], counts);
   const cost = number(total_cost) ?? 0;
   // The objective leaves out the capital cost of capacity that exists already.
   const isMore =
@@ -138,12 +140,12 @@ function Totals({ data, chosen }: { data: Statistics; chosen: Chosen }) {
       </div>
       <dl>
         <Fact label={`Total cost${isMore ? ", with existing capacity" : ""}`} value={formatShort(cost)} />
-        {prices.map(({ bus_carrier, price }) => (
+        {prices.map(({ bus_carrier, unit, price }) => (
           <Fact
             key={bus_carrier}
             label={`Mean price${prices.length > 1 ? `, ${bus_carrier}` : ""}`}
             value={price === null ? "unknown" : format(number(price) ?? 0, 2)}
-            unit={price === null ? "with whole units" : "per MWh"}
+            unit={price === null ? "with whole units" : `per ${unit}`}
           />
         ))}
         {isMore && <Fact label="Objective" value={formatShort(number(objective) ?? 0)} />}
@@ -154,6 +156,10 @@ function Totals({ data, chosen }: { data: Statistics; chosen: Chosen }) {
     </div>
   );
 }
+
+/** What most rows count. Tonnes, for example, cannot be added to MWh. */
+const mainUnit = (rows: Row[]) =>
+  rows.length > 0 && rows.every(({ unit }) => unit === rows[0]!.unit) ? rows[0]!.unit : "MWh";
 
 const Fact = (props: { label: string; value: string; unit?: string }) => (
   <div>
@@ -174,11 +180,20 @@ function CarrierTable({ rows, isChosen }: { rows: Row[]; isChosen: (ref: Ref) =>
       );
   const values = (key: NumberKey) => rows.map((row) => number(row[key]));
   const isUsed = (key: NumberKey) => values(key).some((value) => value);
-  const energy = readable(
-    [...values("supplied"), ...values("withdrawn"), ...values("curtailed")],
-    "MWh",
-  );
-  const amount = (value: number) => formatShort(value / energy.factor);
+  const counts = mainUnit(rows);
+  const scaleOf = (unit: string) => {
+    const same = rows.filter((row) => row.unit === unit);
+    return readable(
+      same.flatMap((row) => [number(row.supplied), number(row.withdrawn), number(row.curtailed)]),
+      unit,
+    );
+  };
+  const energy = scaleOf(counts);
+  /** What counts something else than the others says so in its own cell. */
+  const amount = (value: number, { unit }: Row) => {
+    const own = unit === counts ? energy : scaleOf(unit);
+    return `${formatShort(value / own.factor)}${unit === counts ? "" : ` ${own.unit}`}`;
+  };
 
   const columns: { key: NumberKey; title: string; bar?: boolean; text: (v: number, row: Row) => string }[] =
     [
@@ -193,12 +208,16 @@ function CarrierTable({ rows, isChosen }: { rows: Row[]; isChosen: (ref: Ref) =>
       { key: "market_value", title: "Earned per MWh", text: (v) => format(v, 2) },
     ];
   const shown = columns.filter(({ key }) => isUsed(key));
+  const isAmount = (key: NumberKey) => key === "supplied" || key === "withdrawn";
+  /** A bar compares with others, which takes the same unit. */
+  const hasBar = (row: Row, key: NumberKey) =>
+    !isGrid(row) && (!isAmount(key) || row.unit === counts);
   // Lines pass on the energy of others, so they would dwarf all other bars.
   const isGrid = (row: Row) => row.type === "Line" || row.type === "Transformer";
   const largest = new Map(
     shown.map(({ key }) => [
       key,
-      rows.reduce((most, row) => (isGrid(row) ? most : Math.max(most, number(row[key]) ?? 0)), 0),
+      rows.reduce((most, row) => (hasBar(row, key) ? Math.max(most, number(row[key]) ?? 0) : most), 0),
     ]),
   );
 
@@ -230,7 +249,7 @@ function CarrierTable({ rows, isChosen }: { rows: Row[]; isChosen: (ref: Ref) =>
             </td>
             {shown.map(({ key, bar, text }) => {
               const value = number(row[key]);
-              const share = bar && value && !isGrid(row) ? value / (largest.get(key) || 1) : 0;
+              const share = bar && value && hasBar(row, key) ? value / (largest.get(key) || 1) : 0;
               return (
                 <td key={key} className="number">
                   {value === null ? "" : value === 0 ? <span className="muted">0</span> : text(value, row)}

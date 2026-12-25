@@ -16,15 +16,25 @@ export function shortTime(snapshot: string): string {
   return date ? `${period}${date} ${clock}` : snapshot;
 }
 
+/** A million and a thousand of a unit. */
+const LARGER: Record<string, readonly [string, string]> = {
+  MW: ["TW", "GW"],
+  MWh: ["TWh", "GWh"],
+  t: ["Mt", "kt"],
+  "t/h": ["Mt/h", "kt/h"],
+};
+
 /** Bring values to the largest unit that keeps them readable, such as GWh for MWh. */
-export function readable(values: (number | null)[], unit: "MW" | "MWh") {
+export function readable(values: (number | null)[], unit: string) {
+  const larger = LARGER[unit];
+  if (!larger) return { factor: 1, unit };
   const largest = values.reduce<number>((most, v) => Math.max(most, Math.abs(v ?? 0)), 0);
   const steps = [
-    [1e6, "T"],
-    [1e3, "G"],
+    [1e6, larger[0]],
+    [1e3, larger[1]],
   ] as const;
-  const [factor, prefix] = steps.find(([factor]) => largest >= 10 * factor) ?? [1, "M"];
-  return { factor, unit: prefix + unit.slice(1) };
+  const [factor, name] = steps.find(([factor]) => largest >= 10 * factor) ?? [1, unit];
+  return { factor, unit: name };
 }
 
 export const format = (value: number, digits = 0) =>

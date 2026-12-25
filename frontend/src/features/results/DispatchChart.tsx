@@ -98,7 +98,7 @@ function Charts({ data }: { data: Dispatch }) {
   const hasDemand = data.demand.some((value) => value !== 0);
   const { areas, demand, meanDemand, unit } = useMemo(() => {
     const raw = data.supply.map((area) => numbers(area.values));
-    const { factor, unit } = readable([...raw.flat(), ...numbers(data.demand)], "MW");
+    const { factor, unit } = readable([...raw.flat(), ...numbers(data.demand)], data.unit);
     const scale = (values: number[]) => values.map((value) => value / factor);
     return {
       areas: data.supply.map((area, i) => ({
@@ -160,10 +160,10 @@ function Charts({ data }: { data: Dispatch }) {
           focus={focus}
           {...shared}
         />
-        <h3>Price, per MWh</h3>
+        <h3>Price, {data.price_unit}</h3>
         {price ? (
           <TimeChart
-            title="Price, per MWh"
+            title={`Price, ${data.price_unit}`}
             height={Math.max(52, (height - 48) * 0.32)}
             line={price}
             {...shared}
@@ -200,7 +200,7 @@ function Charts({ data }: { data: Dispatch }) {
           )}
           {price && (
             <tr>
-              <td>Price, per MWh</td>
+              <td>Price, {data.price_unit}</td>
               <td className="number">{read(price, number(data.mean_price))}</td>
             </tr>
           )}

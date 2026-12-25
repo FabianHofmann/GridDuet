@@ -22,7 +22,8 @@ until the human applies them: when they are complete, call propose_changes and e
 turn. Without it, deleting waits until the human confirms it in the GUI, and overwriting
 a file always does. You can do everything that the human can do in the GUI: select,
 look_at, open_panel, show_overview, show_statistics and show_table control what they
-see. Units: MW, MWh, kV, Ohm; currency per MWh.
+see. Units: MW, MWh, kV, Ohm; currency per MWh. At a bus with another `unit`, such
+as t_co2, it is t, t/h and currency per t instead.
 """
 
 
