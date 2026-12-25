@@ -240,14 +240,15 @@ def test_what_is_not_selected_fades(server: Any, page: Page) -> None:
     expect(faded).to_have_count(0)
     expect(path).to_have_css("opacity", "1")
 
-    # It is the same with the results.
+    # With the results, a bus stands for everything at it, as in the numbers below.
     in_thread(use_tool, server, "optimize")
     in_thread(use_tool, server, "get_state", wait=50)
-    in_thread(use_tool, server, "show_dispatch", drawing="schematic")
+    in_thread(use_tool, server, "show_overview", drawing="schematic")
     in_thread(use_tool, server, "select", components=[MUNICH])
     expect(page.get_by_role("slider", name="Snapshot")).to_be_visible()
-    expect(path).to_have_css("opacity", "0.22")
-    expect(munich).to_have_attribute("data-faded", "false")
+    expect(berlin).to_have_css("opacity", "0.22")
+    expect(path).to_have_css("opacity", "1")
+    expect(munich.locator('[data-faded="true"]')).to_have_count(0)
 
 
 def large_network() -> pypsa.Network:
@@ -325,6 +326,7 @@ def test_optimize_and_explain_the_results(server: Any, page: Page) -> None:
     expect(page.get_by_role("heading", name="2 selected")).to_be_visible()
 
     # The numbers of one component, and beside them its values over time.
+    page.get_by_role("button", name="Show the whole network").click()
     page.get_by_role("button", name="By component").click()
     page.get_by_role("row", name="Munich battery").get_by_role("button").click()
     expect(page.get_by_role("img", name="Stored energy")).to_be_visible()
@@ -366,11 +368,25 @@ def test_the_overview_follows_the_selection(server: Any, page: Page) -> None:
     panel.get_by_role("button", name="By carrier").click()
     expect(panel.locator("tbody tr")).to_have_count(1)
 
+    # The agent hears what the chart shows.
+    panel.get_by_role("button", name="Over time").click()
+    page.wait_for_timeout(500)
+    assert server.session.view["overview"]["bus_carrier"] == "AC"
+
+    # The results know what was at a bus when they were found.
+    listed(page, "Bus", "Munich").click()
+    panel.get_by_role("button", name="By component").click()
+    server.session.preview = False
+    gas = {"type": "Generator", "name": "Munich gas"}
+    moved = gas | {"values": {"bus": "Berlin"}}
+    in_thread(use_tool, server, "update_components", components=[moved])
+    expect(page.get_by_role("tab", name="Output")).to_contain_text("outdated")
+    expect(panel.get_by_role("row", name="Munich gas")).to_be_visible()
+
     # What has no numbers says why.
     panel.get_by_role("button", name="Over time").click()
     listed(page, "Line", "Berlin-Munich").click()
     expect(panel.get_by_text("only pass energy on")).to_be_visible()
-    server.session.preview = False
     in_thread(use_tool, server, "create_components", components=[BREMEN])
     listed(page, "Bus", "Bremen").click()
     expect(panel.get_by_text("Bremen is not part of these results")).to_be_visible()
@@ -397,6 +413,10 @@ def test_the_statistics_say_that_they_are_apart(server: Any, page: Page) -> None
     only.click()
     expect(note).to_contain_text("Shows only Hamburg.")
     in_thread(use_tool, server, "show_statistics", metric="supply")
+    # Its two ends cancel out in total, but not on the map.
+    in_thread(use_tool, server, "show_statistics", metric="energy_balance", chart="map")
+    listed(page, "Line", "Berlin-Munich").click()
+    expect(only).to_be_visible()
     listed(page, "Bus", "Hamburg").click()
     only.click()
     listed(page, "Bus", "Munich").click()

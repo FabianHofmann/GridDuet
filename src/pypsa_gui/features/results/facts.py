@@ -70,12 +70,16 @@ def component_of(rows: pd.DataFrame) -> pd.MultiIndex:
 def covered(rows: pd.DataFrame, chosen: Sequence[Ref]) -> pd.Series:
     """Which rows a selection stands for. A bus stands for everything at it.
 
-    Of a link that is chosen with one of its buses, only that end counts. So the bus
-    alone and the bus with all that is attached to it are the same.
+    A carrier stands for all that has it, and for its buses. Of a link that is chosen
+    with one of its buses, only that end counts. So the bus alone and the bus with all
+    that is attached to it are the same.
     """
     names = component_of(rows)
+    carriers = [ref.name for ref in chosen if ref.type == "Carrier"]
     at_bus = rows.bus.isin([ref.name for ref in chosen if ref.type == "Bus"])
+    at_bus |= rows.bus_carrier.isin(carriers)
     is_chosen = names.isin([(ref.type, ref.name) for ref in chosen])
+    is_chosen |= rows.carrier.isin(carriers).to_numpy()
     return at_bus | (is_chosen & ~names.isin(names[at_bus]))
 
 

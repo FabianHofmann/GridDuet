@@ -22,10 +22,13 @@ interface Props {
   onSpan: (span: Span) => void;
   busCarrier: string | undefined;
   onBusCarrier: (busCarrier: string | undefined) => void;
+  /** Hears which kind of bus the chart really has. */
+  onShown: (busCarrier: string | null) => void;
 }
 
 /** Supply, demand and price over time, of the selection or the whole network. */
-export function DispatchChart({ chosen, span, onSpan, busCarrier, onBusCarrier }: Props) {
+export function DispatchChart(props: Props) {
+  const { chosen, span, onSpan, busCarrier, onBusCarrier, onShown } = props;
   const snapshots = useResultSnapshots();
   const moment = useStore((s) => s.moment);
   const choices = useMemo(() => spans(snapshots), [snapshots.count, snapshots.first, snapshots.last]);
@@ -43,11 +46,13 @@ export function DispatchChart({ chosen, span, onSpan, busCarrier, onBusCarrier }
   useEffect(() => {
     if (failed) onBusCarrier(undefined);
   }, [failed]);
+  const shown = data?.bus_carriers.length ? data.bus_carrier : null;
+  useEffect(() => onShown(shown), [shown]);
   if (!data) return null;
   if (data.bus_carriers.length === 0)
     return data.missing.length === chosen.refs?.length ? null : (
       <p className="muted">
-        Lines and transformers only pass energy on, so they have no supply or demand of their own.
+        Nothing here has a supply or demand of its own. Lines and transformers only pass energy on.
         Properties shows the flow of a single one.
       </p>
     );

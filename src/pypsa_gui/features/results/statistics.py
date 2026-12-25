@@ -13,13 +13,14 @@ from pypsa_gui.core.grid import (
     Amount,
     Json,
     components,
+    names,
     snapshot_label,
     to_json,
 )
 from pypsa_gui.core.refs import Ref
 from pypsa_gui.core.session import Selected
 from pypsa_gui.features.results import carriers
-from pypsa_gui.features.results.facts import GRID, Facts, component_of, covered, facts
+from pypsa_gui.features.results.facts import GRID, component_of, covered, facts
 from pypsa_gui.features.results.tables import Head, output
 
 SEPARATOR = "\n"
@@ -109,12 +110,11 @@ class SnapshotState(Head):
     buses: list[BusState]
 
 
-def missing(known: Facts, chosen: Sequence[Ref] | None) -> list[Selected]:
-    names = component_of(known.rows)
+def missing(n: pypsa.Network, chosen: Sequence[Ref] | None) -> list[Selected]:
     return [
         {"type": ref.type, "name": ref.name}
         for ref in chosen or []
-        if (ref.type, ref.name) not in names
+        if ref.name not in names(n, ref.type)
     ]
 
 
@@ -175,7 +175,7 @@ def statistics(
             for carrier, price in prices.groupby(kinds, sort=False).mean().items()
         ],
         "carriers": found,
-        "missing": missing(known, chosen),
+        "missing": missing(n, chosen),
     }
 
 
@@ -207,8 +207,8 @@ def dispatch(
     is_place = bool(places) and bool(rows.bus.isin(places).all())
     rows = rows[rows.type != "Bus"]
 
-    names = rows.type + SEPARATOR + rows.carrier.fillna("")
-    balance = known.over_time("power", names).T
+    series = rows.type + SEPARATOR + rows.carrier.fillna("")
+    balance = known.over_time("power", series).T
     keys = [tuple(str(name).split(SEPARATOR)) for name in balance.index]
     balance.index = pd.MultiIndex.from_tuples(keys, names=["component", "carrier"])
     is_load = balance.index.get_level_values("component") == "Load"
@@ -265,7 +265,7 @@ def dispatch(
         "mean_demand": mean(demand),
         "price": values(prices),
         "mean_price": mean(prices),
-        "missing": missing(known, chosen),
+        "missing": missing(n, chosen),
     }
 
 

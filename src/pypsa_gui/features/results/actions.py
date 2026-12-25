@@ -21,6 +21,7 @@ from pypsa_gui.features.results.analysis import (
     DayPattern,
     Metric,
 )
+from pypsa_gui.features.results.facts import covered, facts
 from pypsa_gui.features.results.statistics import Dispatch, SnapshotState, Statistics
 from pypsa_gui.features.results.tables import (
     Head,
@@ -72,7 +73,10 @@ def get_results(
 
 Chosen = Annotated[
     list[Ref] | None,
-    Field(description="Only these components. A bus stands for everything at it"),
+    Field(
+        description="Only these components. A bus stands for everything at it, and a "
+        "carrier for all that has it"
+    ),
 ]
 
 
@@ -364,6 +368,15 @@ def show_overview(
     chosen = components
     if chosen is None:
         chosen = [Ref.model_validate(ref) for ref in s.selection]
+    # A constraint has no results of its own, so the overview does not follow it.
+    chosen = [ref for ref in chosen if ref.type != "GlobalConstraint"]
+    if type is not None and chosen:
+        rows = facts(results).rows
+        if type not in set(rows[covered(rows, chosen)].type):
+            raise ActionError(
+                f"Nothing selected is of the type {type}. Give `components`, or an "
+                "empty list for the whole network."
+            )
     if bus_carrier is not None:
         found = statistics.dispatch(
             results, s.inputs, chosen or None, bus_carrier, 0, None, 1

@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import type { ComponentType, Ref, ShowOverviewArgs, Statistics } from "../../core/generated";
 import { useKept } from "../../core/kept";
-import { covers } from "../../core/look";
+import { refKey } from "../../core/preview";
 import { useRequest } from "../../core/opened";
 import { setPlaying, showMoment } from "../../core/moment";
 import { select, useResultsReady, useStore } from "../../core/store";
@@ -38,14 +38,21 @@ export default function OverviewPanel() {
 /** The results of what is selected, or of the whole network. */
 function Overview() {
   const chosen = useChosen();
-  const items = useStore((s) => s.items);
   const [view, setView] = useKept<View>("overview view", "time");
   const [span, setSpan] = useKept<Span>("overview span", "All");
   const [busCarrier, setBusCarrier] = useKept<string | undefined>("overview kind of bus", undefined);
   /** The type of component that the agent talks about. */
   const [wanted, setWanted] = useState<{ type: ComponentType } | null>(null);
   const { data } = useResult("get_statistics", { components: chosen.refs });
-  const isChosen = useMemo(() => covers(items, chosen.refs), [items, chosen.refs]);
+  // From the results, because what is at a bus may have changed since.
+  const { data: behind } = useResult("find_result_components", { components: chosen.refs ?? [] });
+  const isChosen = useMemo(() => {
+    if (!chosen.refs) return () => true;
+    const keys = new Set([...chosen.refs, ...(behind ?? [])].map(refKey));
+    return (ref: Ref) => keys.has(refKey(ref));
+  }, [chosen.refs, behind]);
+  /** The kind of bus in the chart. The selection may have nothing at the wanted one. */
+  const [shownKind, setShownKind] = useState<string | null>(null);
 
   const take = (request: ShowOverviewArgs) => {
     setView(request.view ?? "time");
@@ -58,7 +65,7 @@ function Overview() {
   useRequest("show_overview", take, { ready: useResultsReady() });
   useTold("overview", {
     view,
-    bus_carrier: view === "time" ? (busCarrier ?? null) : null,
+    bus_carrier: view === "time" ? shownKind : null,
     span: view === "time" ? span : "All",
   });
 
@@ -93,6 +100,7 @@ function Overview() {
           onSpan={setSpan}
           busCarrier={busCarrier}
           onBusCarrier={setBusCarrier}
+          onShown={setShownKind}
         />
       ) : view === "carriers" ? (
         <CarrierTable rows={data.carriers} isChosen={isChosen} />

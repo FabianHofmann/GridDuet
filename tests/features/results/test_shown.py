@@ -13,8 +13,10 @@ def test_show_overview(call: Any, session: Any) -> None:
     call.wait_for_run()
     call("show_overview", components=berlin, snapshot=23, drawing="map")
     assert session.selection == berlin
-    call("show_overview", view="components", type="Store")
+    call("show_overview", view="components", type="Generator")
     assert session.selection == berlin
+    with pytest.raises(ActionError, match="of the type Store"):
+        call("show_overview", view="components", type="Store")
     call("show_overview", components=[])
     assert session.selection == []
     line = {"type": "Line", "name": "Berlin-Munich"}

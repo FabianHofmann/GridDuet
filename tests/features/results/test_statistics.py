@@ -74,6 +74,11 @@ def test_the_overview_counts_only_the_selection(results: Any, session: Session) 
         alone = results(action, components=[munich])
         assert results(action, components=session.selection) == alone
 
+    # A carrier stands for all that has it.
+    carrier = [{"type": "Carrier", "name": "wind"}]
+    for action in ("get_dispatch", "get_statistics"):
+        assert results(action, components=carrier) == results(action, components=wind)
+
     # Lines pass on what others supply.
     line = [{"type": "Line", "name": "Berlin-Munich"}]
     assert results("get_dispatch", components=line)["bus_carriers"] == []

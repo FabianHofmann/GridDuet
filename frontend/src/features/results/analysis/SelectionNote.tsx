@@ -2,7 +2,7 @@ import type { Ref } from "../../../core/generated";
 import { refKey } from "../../../core/preview";
 import { nameOf, useChosen } from "../chosen";
 import { useResult } from "../useResult";
-import { change, type Resolved } from "./state";
+import { change, questionOf, type Resolved } from "./state";
 
 const same = (a: Ref[], b: Ref[]) => {
   const keys = new Set(a.map(refKey));
@@ -37,13 +37,9 @@ export function SelectionNote({ setup, only }: { setup: Resolved; only: Ref[] | 
 /** Something else is selected than what the chart shows. */
 function Apart(props: { setup: Resolved; only: Ref[] | null; refs: Ref[]; name: string }) {
   const { setup, only, refs, name } = props;
-  const { metric, where } = setup;
-  const { data } = useResult("get_analysis", {
-    metric: metric.key,
-    where,
-    components: refs,
-    limit: 1,
-  });
+  const { metric } = setup;
+  // Grouped as in the chart, because the two ends of a line cancel out in one group.
+  const { data } = useResult("get_analysis", questionOf(setup, refs));
   if (data?.metric === metric.key && data.groups.length === 0)
     return (
       <span className="warning">
