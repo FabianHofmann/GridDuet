@@ -117,15 +117,15 @@ The main area has two groups. **Input** is what goes into the optimization: the 
 
 - **Overview** draws the network with its flows, as a map or a schematic, above the numbers. Colours show the loading, arrows the direction of flow. *Over time* has supply, demand and price: move the slider or click the chart to go to a moment. *By technology* and *By component* have energy, capacities, costs and what was earned.
 - **The overview follows the selection.** Select a bus, a group or any components, on the left or in the drawing, and all of its numbers are those of the selection. A bus stands for everything at it. With nothing selected, it shows the whole network.
-- **Statistics** answers most other questions with a chart. It does not follow the selection, so that you can click through a chart and still compare. A line above the chart says so, and also if the selection is not in the chart at all:
+- **Statistics** answers most other questions with a chart. It follows the selection, too, in *Input* and *Output*. A line above the chart says what it shows, or that the selection has nothing in it, and **Show the whole network** resets it:
 
 ![The statistics](docs/statistics.png)
 
 - **Pick a statistic** on the left, such as the energy balance, capacities, costs, revenue or prices.
 - **Pick a chart** from the list: bars, values over time, a duration curve, a pattern by day and hour, a map with a pie for each place, or a table that you can save as CSV.
 - **Group and split** by technology, component type, energy carrier, bus or component. If your buses have a column such as `country`, you can group by it too.
-- **Filter**, or press **Only the selection** above the chart to see just the components you have selected. A bus stands for everything at it.
-- **Click a bar, a pie or an entry of the legend** to select the components behind it.
+- **Filter** by any of these groups.
+- **Click a bar, a pie or an entry of the legend** to select the components behind it. The chart stays as it is, so that you can still compare. Press **Only the selection** to see just these.
 
 **Properties** shows the results of the selected component over time, below its inputs.
 

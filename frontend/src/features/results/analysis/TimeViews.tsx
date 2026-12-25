@@ -11,8 +11,8 @@ import type { ChartFilter } from "./AnalysisPanel";
 import { Heatmap } from "./Heatmap";
 import { LinesChart } from "./LinesChart";
 import { number, scaleOf, show } from "./numbers";
-import { Key, OtherUnits, type OnPick, type OnTip } from "./parts";
-import { useChange, useSetup, type Resolved } from "./state";
+import { Key, NOTHING, OtherUnits, useEmpty, type OnPick, type OnTip } from "./parts";
+import { partOf, useChange, useSetup, type Resolved } from "./state";
 
 /** More points than this cannot be seen, so the server averages them. */
 const POINTS = 600;
@@ -23,6 +23,7 @@ interface Props {
   filter: ChartFilter;
   snapshots: AnalysisChoices["snapshots"];
   onTip: OnTip;
+  onEmpty: (isEmpty: boolean) => void;
 }
 
 /** The height that is left for a chart. */
@@ -43,12 +44,12 @@ function Fill({ children }: { children: (height: number) => ReactNode }) {
 
 /** Values over time, or each part from its highest to its lowest value. */
 export function TimeView(props: Props & { isSorted: boolean; onPick: OnPick }) {
-  const { setup, filter, snapshots, isSorted, onPick, onTip } = props;
+  const { setup, filter, snapshots, isSorted, onPick, onTip, onEmpty } = props;
   const { span, at } = useSetup();
   const isInput = useSource() === "inputs";
   const index = useStore((s) => (isInput ? Math.min(at, snapshots.count - 1) : (s.moment?.index ?? 0)));
   const length = spans(snapshots).find(([name]) => name === span)?.[1];
-  const { data } = useResult("get_analysis_over_time", {
+  const { data, isCurrent } = useResult("get_analysis_over_time", {
     metric: setup.metric.key,
     split_by: setup.groupBy,
     // In whole steps, so that playing does not load a new window each time.
@@ -58,7 +59,11 @@ export function TimeView(props: Props & { isSorted: boolean; onPick: OnPick }) {
     sort: isSorted,
     ...filter,
   });
+  const isEmpty = data?.parts.length === 0;
+  useEmpty(isEmpty && isCurrent, onEmpty);
   if (!data) return null;
+  // The line above says why there is nothing in a selection.
+  if (isEmpty) return filter.components ? null : <p className="muted">{NOTHING}</p>;
   return <Chart data={data} note={setup.metric.note} isSorted={data.shares.length > 0} onPick={onPick} onTip={onTip} />;
 }
 
@@ -88,7 +93,6 @@ function Chart(props: {
     () => parts.map(({ key, color, values }) => ({ key, color, values: values.map((v) => v ?? 0) })),
     [parts],
   );
-  if (parts.length === 0) return <p className="muted">Nothing to show with these filters.</p>;
 
   const last = data.positions.length - 1;
   const step = last > 0 ? data.positions[1]! - data.positions[0]! : 1;
@@ -181,8 +185,8 @@ function Chart(props: {
 }
 
 /** One part by day and time of day, to see patterns of the day and the year at once. */
-export function DayPatternView({ setup, filter, snapshots, onTip }: Props) {
-  const wanted = useSetup((s) => s.part);
+export function DayPatternView({ snapshots, ...props }: Props) {
+  const wanted = partOf(useSetup(), props.filter.components);
   const { first, last } = snapshots;
   const hasDays = /^\d{4}-\d\d-\d\d/.test(first) && first.slice(0, 10) !== last.slice(0, 10);
   if (!hasDays)
@@ -191,13 +195,13 @@ export function DayPatternView({ setup, filter, snapshots, onTip }: Props) {
         A day pattern needs snapshots of at least two days. “Over time” shows a single day.
       </p>
     );
-  return <DayPatternChart wanted={wanted} setup={setup} filter={filter} onTip={onTip} />;
+  return <DayPatternChart wanted={wanted} {...props} />;
 }
 
 function DayPatternChart(props: Omit<Props, "snapshots"> & { wanted: string | null }) {
-  const { setup, filter, onTip, wanted } = props;
+  const { setup, filter, onTip, onEmpty, wanted } = props;
   const change = useChange();
-  const { data, failed } = useResult("get_day_pattern", {
+  const { data, failed, isCurrent } = useResult("get_day_pattern", {
     metric: setup.metric.key,
     split_by: setup.groupBy,
     part: wanted,
@@ -208,7 +212,10 @@ function DayPatternChart(props: Omit<Props, "snapshots"> & { wanted: string | nu
   useEffect(() => {
     if (failed && wanted !== null) change({ part: null });
   }, [failed]);
+  const isEmpty = data?.parts.length === 0;
+  useEmpty(isEmpty && isCurrent, onEmpty);
   if (!data) return null;
+  if (isEmpty) return filter.components ? null : <p className="muted">{NOTHING}</p>;
   const label = data.parts.find(({ key }) => key === data.part)?.label ?? "";
   return (
     <div className="analysis-chart">
@@ -228,7 +235,7 @@ function DayPatternChart(props: Omit<Props, "snapshots"> & { wanted: string | nu
           chosen={data.part}
           entries={data.parts.map((part) => ({ ...part, value: "" }))}
           onFocus={() => undefined}
-          onPick={(key) => change({ part: key })}
+          onPick={(key) => change({ part: { key, of: filter.components } })}
         />
       </div>
     </div>

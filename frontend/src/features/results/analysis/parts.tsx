@@ -1,4 +1,4 @@
-import type { PointerEvent } from "react";
+import { useEffect, type PointerEvent } from "react";
 import { Tip as Frame } from "../../../ui/Tip";
 
 /** Select the components of a group, and of one part of it. */
@@ -15,6 +15,16 @@ export type OnTip = {
 export interface ShownTip extends Tip {
   x: number;
   y: number;
+}
+
+export const NOTHING = "Nothing to show with these filters.";
+
+/** Tells the line above a chart that there is nothing in it, for as long as it is there. */
+export function useEmpty(isEmpty: boolean, onEmpty: (isEmpty: boolean) => void) {
+  useEffect(() => {
+    onEmpty(isEmpty);
+    return () => onEmpty(false);
+  }, [isEmpty]);
 }
 
 export function Tooltip({ tip }: { tip: ShownTip | null }) {

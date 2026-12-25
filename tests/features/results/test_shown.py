@@ -57,6 +57,7 @@ def test_show_statistics(call: Any, session: Any) -> None:
         ({"bus_carrier": "tea"}, "tea"),
         ({"save_csv": True}, "only for table"),
         ({"snapshot": 1}, "only for time"),
+        ({"components": [{"type": "Bus", "name": "Atlantis"}]}, "Atlantis"),
         ({"part": "wind"}, "only for days"),
         ({"metric": "price", "split_by": "type"}, "no sum"),
         ({"split_by": "carrier"}, "must differ"),
@@ -67,9 +68,65 @@ def test_show_statistics(call: Any, session: Any) -> None:
         with pytest.raises(ActionError, match=reason):
             call("show_statistics", **({"metric": "total_cost"} | wrong))
 
+    # Like the overview, it shows what is selected.
+    berlin = [{"type": "Bus", "name": "Berlin"}]
+    call("show_statistics", metric="supply", components=berlin)
+    assert session.selection == berlin
+    call("show_statistics", metric="price")
+    assert session.selection == berlin
+    call("show_statistics", metric="price", components=[])
+    assert session.selection == []
+
+
+def test_the_main_energy_carrier_of_a_selection(call: Any, session: Any) -> None:
+    call("new_network", template="example")
+    call("optimize")
+    call.wait_for_run()
+    buses = session.network.buses
+    for source in ("results", "inputs"):
+        assert call("get_analysis_choices", source=source)["main_bus_carrier"] == "AC"
+        for bus in ("Berlin", buses.index[buses.carrier != "AC"][0]):
+            chosen = [{"type": "Bus", "name": bus}]
+            found = call("get_analysis_choices", source=source, components=chosen)
+            assert found["main_bus_carrier"] == buses.carrier[bus]
+
 
 def test_solver_settings_are_checked(call: Any, session: Any) -> None:
     call("set_solver_settings", options={"time_limit": 60})
     assert session.view_requests[-1]["arguments"]["options"] == {"time_limit": 60}
     with pytest.raises(ActionError, match="not installed"):
         call("set_solver_settings", solver="abacus")
+
+
+def test_a_selection_can_leave_the_charts_as_they_are(call: Any, session: Any) -> None:
+    munich = [{"type": "Bus", "name": "Munich"}]
+    solar = [{"type": "Generator", "name": "Munich solar"}]
+
+    def shown() -> Any:
+        return session.shown_in_charts()["selection"]
+
+    call("select", components=munich)
+    assert (shown(), session.charted) == (munich, None)
+    call("select", components=solar, keep_charts=True)
+    assert (shown(), session.selection) == (munich, solar)
+    call("select", components=[], keep_charts=True)
+    assert shown() == munich
+
+    # It follows a new name, but not one that is only proposed.
+    session.preview = True
+    renamed = [munich[0] | {"new_name": "Minga"}]
+    call("update_components", actor="agent", components=renamed)
+    assert shown() == munich
+    call("discard_proposal")
+    call("update_components", components=renamed)
+    minga = [{"type": "Bus", "name": "Minga"}]
+    assert shown() == minga
+    call("show_statistics", metric="demand")
+    assert session.view_requests[-1]["arguments"]["components"] == minga
+    call.confirm(call("delete_components", components=minga))
+    assert shown() == []
+
+    call("select", components=solar[:0], keep_charts=True)
+    call("select_group", group="carrier", label="lignite")
+    assert session.charted is None
+    assert len(shown()) == 2

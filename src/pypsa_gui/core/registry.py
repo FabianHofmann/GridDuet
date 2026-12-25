@@ -193,14 +193,15 @@ def attempt(
     session: Session, act: Action, kwargs: Json, before: Any
 ) -> tuple[Any, str]:
     """Run an action. If it fails, restore the network and log it."""
-    selection = [ref.copy() for ref in session.selection]
+    selection = session.copy_selection()
     summary = act.name
     try:
         summary = act.summary(session, **kwargs) if act.summary else ""
         return act.result.dump_python(act.run(session, **kwargs)), summary
     except Exception as error:
         if before is not None:
-            session.network, session.selection = before, selection
+            session.network = before
+            session.selection, session.charted = selection
         session.record(act.name, "failed", f"{summary}: {error}")
         if isinstance(error, ActionError):
             raise
@@ -211,7 +212,7 @@ def propose(session: Session, act: Action, kwargs: Json) -> Any:
     """Make a change of the agent on a copy, for the human to look at."""
     is_new = session.proposal is None
     proposal = session.proposal or session.start_proposal()
-    selection = [ref.copy() for ref in session.selection]
+    selection = session.copy_selection()
     try:
         with session.on_draft(proposal):
             before = session.network.copy()
@@ -222,7 +223,7 @@ def propose(session: Session, act: Action, kwargs: Json) -> Any:
             session.proposal = None
         raise
     finally:
-        session.selection = selection
+        session.selection, session.charted = selection
     proposal.steps.append(ProposedStep(act.name, kwargs, summary, before))
     proposal.follow(session.network)
     session.forget_apply()
@@ -243,7 +244,7 @@ def follow_network(session: Session) -> None:
         old.title,
         old.then,
     )
-    selection = [ref.copy() for ref in session.selection]
+    selection = session.copy_selection()
     with session.on_draft(new):
         for step in old.steps:
             before = session.network.copy()
@@ -256,7 +257,7 @@ def follow_network(session: Session) -> None:
             # It stays in the list, because it may fit again after the next change.
             new.steps.append(replace(step, before=before, problem=problem))
         session.mark_changed()
-    session.selection = selection
+    session.selection, session.charted = selection
     new.follow(session.network)
     session.proposal = new
     session.forget_apply()

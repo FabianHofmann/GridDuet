@@ -10,7 +10,10 @@ export function useResult<N extends ActionName>(name: N, ...args: Arguments<N>) 
   const read = useStore((s) =>
     source === "results" ? s.results : `${inputsVersion(s.session!)}/${s.session!.parts.period}`,
   );
+  const asked = JSON.stringify(args);
   const [data, setData] = useState<Actions[N]["result"] | null>(null);
+  /** The arguments that the data answers. */
+  const [answered, setAnswered] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     let current = true;
@@ -18,6 +21,7 @@ export function useResult<N extends ActionName>(name: N, ...args: Arguments<N>) 
       .then((next) => {
         if (!current) return;
         setData(next);
+        setAnswered(asked);
         setFailed(false);
       })
       .catch((error) => {
@@ -30,6 +34,6 @@ export function useResult<N extends ActionName>(name: N, ...args: Arguments<N>) 
     return () => {
       current = false;
     };
-  }, [name, JSON.stringify(args), read]);
-  return { data, failed };
+  }, [name, asked, read]);
+  return { data, failed, isCurrent: answered === asked };
 }

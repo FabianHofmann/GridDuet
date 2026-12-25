@@ -29,10 +29,9 @@ export interface Setup {
   /** One kind of bus, null for all, or undefined for what suits the metric. */
   busCarrier: string | null | undefined;
   where: Where;
-  only: Ref[] | null;
   span: Span;
-  /** The part that the day pattern shows. */
-  part: string | null;
+  /** The part that the day pattern shows, and the components of which it is a part. */
+  part: { key: string; of: Ref[] | null } | null;
   /** The snapshot around which charts of the inputs show a span. Results share a moment. */
   at: number;
 }
@@ -46,7 +45,6 @@ const START: Setup = {
   place: "bus",
   busCarrier: undefined,
   where: {},
-  only: null,
   span: "All",
   part: null,
   at: 0,
@@ -72,8 +70,17 @@ export const useChange = () => SETUPS[useSource()].setState as (changes: Partial
 export const restart = (source: Source, network: number) =>
   SETUPS[source].setState({ ...FIRST[source], network });
 
+/** The chosen part, unless it was a part of something else. */
+export const partOf = ({ part }: Setup, only: Ref[] | null) =>
+  part && JSON.stringify(part.of) === JSON.stringify(only) ? part.key : null;
+
 /** What the agent wants to show, instead of all that was chosen before. */
-export function follow(source: Source, network: number, request: ShowStatisticsArgs): Setup {
+export function follow(
+  source: Source,
+  network: number,
+  request: ShowStatisticsArgs,
+  shown: Ref[] | null,
+): Setup {
   const setup: Setup = {
     ...START,
     network,
@@ -85,9 +92,8 @@ export function follow(source: Source, network: number, request: ShowStatisticsA
     splitBy: request.split_by ?? null,
     busCarrier: request.bus_carrier === "*" ? null : (request.bus_carrier ?? undefined),
     where: request.where ?? {},
-    only: request.components ?? null,
     span: request.span ?? "All",
-    part: request.part ?? null,
+    part: request.part ? { key: request.part, of: shown } : null,
     at: request.snapshot ?? 0,
   };
   SETUPS[source].setState(setup);
