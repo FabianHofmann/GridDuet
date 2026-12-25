@@ -92,7 +92,7 @@ export function MainArea() {
               aria-selected={panel === open || Boolean(panel.isDrawing && open?.isDrawing)}
               onClick={() => show(panel.isDrawing && drawing ? drawing : panel)}
             >
-              {panel.isDrawing ? "Network" : panel.title}
+              {panel.isDrawing ? "Topology" : panel.title}
             </button>
           ))}
         </div>

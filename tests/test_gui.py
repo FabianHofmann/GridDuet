@@ -1,7 +1,7 @@
 import asyncio
 import os
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from typing import Any
@@ -50,7 +50,7 @@ def map_view(page: Page) -> Any:
 def draw_as(page: Page, name: str) -> None:
     """Draw the network in the open view as a map or as a schematic."""
     if not switch(page, name).is_visible():
-        page.get_by_role("tab", name="Network").click()
+        page.get_by_role("tab", name="Topology").click()
     switch(page, name).click()
 
 
@@ -93,6 +93,15 @@ def use_tool(server: Any, tool: str, /, **arguments: Any) -> None:
     asyncio.run(run())
 
 
+def eventually(page: Page, read: Callable[[], Any], wanted: Any) -> None:
+    """Wait for the server, which saves what is typed after the page shows it."""
+    for _ in range(100):
+        if read() == wanted:
+            return
+        page.wait_for_timeout(100)
+    assert read() == wanted
+
+
 def in_thread(function: Any, *args: Any, **kwargs: Any) -> None:
     with ThreadPoolExecutor(1) as pool:
         pool.submit(function, *args, **kwargs).result()
@@ -100,7 +109,7 @@ def in_thread(function: Any, *args: Any, **kwargs: Any) -> None:
 
 def test_change_via_mcp_appears_in_the_open_gui(server: Any, page: Page) -> None:
     expect(page.get_by_text("Bremen")).to_have_count(0)
-    page.get_by_role("tab", name="Log").click()
+    page.get_by_role("tab", name="Log", exact=True).click()
     in_thread(use_tool, server, "create_components", components=[BREMEN])
     expect(listed(page, "Bus", "Bremen")).to_be_visible()
     expect(schematic(page).get_by_text("Bremen", exact=True)).to_be_visible()
@@ -152,7 +161,7 @@ def test_human_creates_edits_undoes_and_saves(server: Any, page: Page) -> None:
     expect(page.get_by_role("alert")).to_contain_text("needs a number")
     form.get_by_label("p_set MW").fill("20")
     form.get_by_role("button", name="Apply").click()
-    page.get_by_role("tab", name="Log").click()
+    page.get_by_role("tab", name="Log", exact=True).click()
     expect(page.get_by_role("row", name="Edit Load 'Station'")).to_have_count(2)
     page.get_by_role("button", name="Undo").click()
     expect(form.get_by_label("p_set MW")).to_have_value("12.5")
@@ -552,7 +561,7 @@ def test_inputs_and_results_are_apart(server: Any, page: Page) -> None:
     expect(page.get_by_role("img", name="Supply and demand")).to_be_visible()
     # New components belong to the input.
     add(page, "Line")
-    expect(page.get_by_role("tab", name="Network")).to_have_attribute(
+    expect(page.get_by_role("tab", name="Topology")).to_have_attribute(
         "aria-selected", "true"
     )
     expect(schematic(page)).to_be_visible()
@@ -580,7 +589,7 @@ def test_views_remember_what_the_user_did(server: Any, page: Page) -> None:
     expect(card).to_have_attribute("style", re.compile(re.escape(placed)))
 
     # Both parts stay usable beside an open panel, with a scroll bar if needed.
-    page.get_by_role("tab", name="Log").click()
+    page.get_by_role("tab", name="Log", exact=True).click()
     page.get_by_role("button", name="Larger").click()
     drawing = schematic(page).bounding_box()
     assert drawing and drawing["height"] >= 180
@@ -650,7 +659,7 @@ def test_the_map_stays_where_the_user_left_it(server: Any, page: Page) -> None:
     moved = place()
     assert abs(moved[0] - start[0]) > 0.2
     page.get_by_role("tab", name="Table").click()
-    page.get_by_role("tab", name="Network").click()
+    page.get_by_role("tab", name="Topology").click()
     page.wait_for_timeout(1500)
     assert place() == pytest.approx(moved, abs=0.02)
 
@@ -943,8 +952,7 @@ def test_the_table_protects_what_is_there(server: Any, page: Page) -> None:
     expect(cell).to_have_value("123")
     cell.press("Enter")
     expect(table.get_by_label("p_nom of Cologne lignite")).to_be_focused()
-    page.wait_for_timeout(300)
-    assert session.network.generators.p_nom["Berlin lignite"] == 123
+    eventually(page, lambda: session.network.generators.p_nom["Berlin lignite"], 123)
 
     # The arrows also pass a time series.
     cell = table.get_by_label("p_max_pu of Hamburg wind")
@@ -958,8 +966,11 @@ def test_the_table_protects_what_is_there(server: Any, page: Page) -> None:
     page.keyboard.type("31\n32\n33\n")
     expect(table.get_by_label("marginal_cost of Frankfurt gas")).to_have_value("33")
     names = ["Berlin lignite", "Cologne lignite", "Frankfurt gas"]
-    page.wait_for_timeout(500)
-    assert session.network.generators.marginal_cost[names].tolist() == [31, 32, 33]
+
+    def costs() -> list[float]:
+        return session.network.generators.marginal_cost[names].tolist()
+
+    eventually(page, costs, [31, 32, 33])
 
 
 def test_time_series_from_a_dialog_and_from_csv(
@@ -1093,7 +1104,7 @@ def test_the_agent_opens_panels(server: Any, page: Page) -> None:
     def is_open(name: str) -> None:
         if name in {"Map", "Schematic"}:
             expect(switch(page, name)).to_have_attribute("aria-pressed", "true")
-            name = "Network"
+            name = "Topology"
         tab = page.get_by_role("tab", name=name, exact=True)
         expect(tab).to_have_attribute("aria-selected", "true")
 

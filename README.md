@@ -112,7 +112,7 @@ A bar above the views then chooses the scenario, and in *Output* the period, tha
 
 ## Explore the results
 
-The main area has two groups. **Input** is what goes into the optimization: the network, as a schematic or a map, the table, the composites and your own constraints. **Output** is what comes out. A dot appears there when a run is done, and it says *outdated* once you change the network.
+The main area has two groups. **Input** is what goes into the optimization: the topology, as a schematic or a map, the table, the composites and your own constraints. **Output** is what comes out. A dot appears there when a run is done, and it says *outdated* once you change the network.
 
 - **Overview** draws the network with its flows, as a map or a schematic, above the numbers. Colours show the loading, arrows the direction of flow. *Over time* has supply, demand and price: move the slider or click the chart to go to a moment. *By technology* and *By component* have energy, capacities, costs and what was earned.
 - **The overview follows the selection.** Select a bus, a group or any components, on the left or in the drawing, and all of its numbers are those of the selection. A bus stands for everything at it. With nothing selected, it shows the whole network.
