@@ -1,4 +1,4 @@
-import { CATALOGUE, type ComponentType, type Item } from "./generated";
+import { CATALOGUE, type ComponentType, type Item, type Ref } from "./generated";
 
 export { CATALOGUE };
 export const TYPES = Object.keys(CATALOGUE) as ComponentType[];
@@ -6,6 +6,8 @@ export const TYPES = Object.keys(CATALOGUE) as ComponentType[];
  * real things that one picks, so here they are components that a group can contain. */
 export const GROUP_TYPES: ComponentType[] = ["Carrier", "GlobalConstraint"];
 export const COMPONENT_TYPES = TYPES.filter((type) => !GROUP_TYPES.includes(type));
+
+export const refKey = ({ type, name }: Ref) => `${type}/${name}`;
 
 const attributes = (type: ComponentType): readonly string[] => CATALOGUE[type].main_attributes;
 

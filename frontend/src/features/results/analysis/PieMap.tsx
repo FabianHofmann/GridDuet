@@ -119,7 +119,7 @@ export default function PieMap({ data, withLines, focus, onPick, onTip }: Props)
       const all = components?.length || zoom ? points : places.map(({ place }) => place);
       if (map.current) lookAt(map.current, all, zoom);
     },
-    { accepts: ({ drawing }) => !drawing || drawing === "map" },
+    { accepts: ({ drawing, carriers }) => !carriers && (!drawing || drawing === "map") },
   );
 
   const isPie = data.is_sum;

@@ -53,6 +53,9 @@ def test_views_of_the_inputs_check_what_they_show(call: Any, session: Any) -> No
         {"components": [{"type": "Bus", "name": "Atlantis"}]},
         {"zoom": 0},
     )
+    call("look_at", carriers=["AC"])
+    call("look_at", carriers=[])
+    refuses(call, "look_at", {"carriers": ["AC", "steam"]})
     call("place_in_schematic", bus="Berlin", side="above", beside="Munich")
     refuses(
         call,
@@ -62,6 +65,8 @@ def test_views_of_the_inputs_check_what_they_show(call: Any, session: Any) -> No
     assert [r["action"] for r in session.view_requests] == [
         "show_table",
         "show_time_series",
+        "look_at",
+        "look_at",
         "look_at",
         "look_at",
         "look_at",
