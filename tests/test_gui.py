@@ -1,7 +1,7 @@
 import asyncio
 import os
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from typing import Any
@@ -91,6 +91,15 @@ def use_tool(server: Any, tool: str, /, **arguments: Any) -> None:
             await agent.call_tool(tool, arguments)
 
     asyncio.run(run())
+
+
+def eventually(page: Page, read: Callable[[], Any], wanted: Any) -> None:
+    """Wait for the server, which saves what is typed after the page shows it."""
+    for _ in range(100):
+        if read() == wanted:
+            return
+        page.wait_for_timeout(100)
+    assert read() == wanted
 
 
 def in_thread(function: Any, *args: Any, **kwargs: Any) -> None:
@@ -857,8 +866,7 @@ def test_the_table_protects_what_is_there(server: Any, page: Page) -> None:
     expect(cell).to_have_value("123")
     cell.press("Enter")
     expect(table.get_by_label("p_nom of Cologne lignite")).to_be_focused()
-    page.wait_for_timeout(300)
-    assert session.network.generators.p_nom["Berlin lignite"] == 123
+    eventually(page, lambda: session.network.generators.p_nom["Berlin lignite"], 123)
 
     # The arrows also pass a time series.
     cell = table.get_by_label("p_max_pu of Hamburg wind")
@@ -872,8 +880,11 @@ def test_the_table_protects_what_is_there(server: Any, page: Page) -> None:
     page.keyboard.type("31\n32\n33\n")
     expect(table.get_by_label("marginal_cost of Frankfurt gas")).to_have_value("33")
     names = ["Berlin lignite", "Cologne lignite", "Frankfurt gas"]
-    page.wait_for_timeout(500)
-    assert session.network.generators.marginal_cost[names].tolist() == [31, 32, 33]
+
+    def costs() -> list[float]:
+        return session.network.generators.marginal_cost[names].tolist()
+
+    eventually(page, costs, [31, 32, 33])
 
 
 def test_time_series_from_a_dialog_and_from_csv(
