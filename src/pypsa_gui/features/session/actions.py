@@ -9,7 +9,7 @@ from pypsa_gui.core import grid
 from pypsa_gui.core.grid import ActionError, Json
 from pypsa_gui.core.refs import Ref, label
 from pypsa_gui.core.registry import action
-from pypsa_gui.core.session import Session, SessionState, UndoStep
+from pypsa_gui.core.session import Selected, Session, SessionState, UndoStep
 
 
 def wait_for_run(s: Session, wait: int, **_: Any) -> None:
@@ -38,19 +38,29 @@ def get_state(
 
 
 @action(
-    summary=lambda s, components: (
+    summary=lambda s, components, keep_charts=False: (
         f"Select {label(components)}" if components else "Clear the selection"
     )
 )
-def select(s: Session, components: list[Ref]) -> Json:
+def select(
+    s: Session,
+    components: list[Ref],
+    keep_charts: Annotated[
+        bool,
+        Field(
+            description="Leave the charts of the statistics as they are, as a click on "
+            "one of their marks does. By default they show only the selection"
+        ),
+    ] = False,
+) -> Json:
     """Set the shared selection, which the human sees in every view.
 
     An empty list clears it. Components that you only propose cannot be selected.
     """
     for c in components:
         grid.require(s.network, c.type, c.name)
-    s.selection = [{"type": c.type, "name": c.name} for c in components]
-    s.selected_group = None
+    selection: list[Selected] = [{"type": c.type, "name": c.name} for c in components]
+    s.choose(selection, keep_charts=keep_charts)
     return {"selection": s.selection}
 
 
