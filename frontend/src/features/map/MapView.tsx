@@ -316,6 +316,14 @@ export default function MapView({ withResults = false }: PanelProps) {
           (b) => [placeAt(b.from), placeAt(b.to)],
         )
       : branches;
+    const allArrows = moment ? arrows(drawn, flows, zoom) : [];
+    const flowArrows = isFading
+      ? layered(
+          allArrows,
+          (a) => isFaded([a.item]),
+          (a) => [a.position.join(), ""],
+        )
+      : allArrows;
     const lineWidth = Math.max(1.25, radius / 2);
     const ends = {
       widthUnits: "pixels" as const,
@@ -382,7 +390,7 @@ export default function MapView({ withResults = false }: PanelProps) {
         }),
         new TextLayer<Arrow>({
           id: "flows",
-          data: moment ? arrows(drawn, flows, zoom) : [],
+          data: flowArrows,
           getPosition: (a) => a.position,
           getAngle: (a) => a.angle,
           getText: () => ">",
