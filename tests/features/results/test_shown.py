@@ -30,7 +30,7 @@ def test_show_overview(call: Any, session: Any) -> None:
         ({"view": "technologies", "bus_carrier": "AC"}, "only for the view time"),
         # One has no table, the other no components.
         ({"view": "components", "type": "Load"}, "Load"),
-        ({"view": "components", "type": "Link"}, "Link"),
+        ({"view": "components", "type": "Transformer"}, "Transformer"),
     ):
         with pytest.raises(ActionError, match=reason):
             call("show_overview", **wrong)

@@ -19,7 +19,7 @@ export default defineFeature({
       title: "Statistics",
       slot: "main",
       group: "input",
-      order: 40,
+      order: 35,
       component: lazy(() => import("./analysis/InputAnalysisPanel")),
     },
     {

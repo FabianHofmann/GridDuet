@@ -1,4 +1,4 @@
-import { edit, useEditing } from "./groups";
+import { edit, useEditing } from "../core/groups";
 
 /** Says that somebody else has changed what a form started with. */
 export function Outdated() {

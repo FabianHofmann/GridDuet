@@ -16,7 +16,11 @@ from pypsa_gui.core.refs import Ref
 from pypsa_gui.core.refs import label as label_of
 from pypsa_gui.core.registry import action
 from pypsa_gui.core.session import Selected, Session
-from pypsa_gui.features.groups.composites import CompositeTypeInfo, composite_types
+from pypsa_gui.features.groups.composites import (
+    EXAMPLE,
+    CompositeTypeInfo,
+    composite_types,
+)
 
 GroupName = Annotated[
     str,
@@ -87,6 +91,8 @@ class Groups(TypedDict):
     """Only if a label is given."""
     possible: list[Column]
     composite_types: list[CompositeTypeInfo]
+    composite_example: str
+    """A definition to start from, for define_composite. Empty if a label is given."""
 
 
 class GroupSelection(TypedDict):
@@ -99,7 +105,12 @@ def get_groups(
     s: Session,
     group: Annotated[GroupName | None, Field(description="By default all")] = None,
     limit: Annotated[
-        int, Field(ge=1, description="Labels per group, or entries inside a label")
+        int,
+        Field(
+            ge=1,
+            description="Labels per group, composites per type, or entries inside a "
+            "label",
+        ),
     ] = 100,
     label: Annotated[
         str | None, Field(description="Get what is inside this label of the group")
@@ -111,7 +122,8 @@ def get_groups(
     buses, a bus has what is attached to it, and an added group can be inside another.
 
     Also returns the composite types: technologies made of several components, such as a
-    battery with a charger, a discharger and a store.
+    battery with a charger, a discharger and a store. Each has its parts, its math and
+    its composites. `composite_example` is a definition to start a new type from.
 
     `possible` lists columns that could become a group with edit_group.
     """
@@ -128,11 +140,13 @@ def get_groups(
             "inside": inside(s, group, label, limit),
             "possible": [],
             "composite_types": [],
+            "composite_example": "",
         }
     return {
         "groups": [read(s, name, limit) for name in names if group in {None, name}],
         "possible": possible(n),
-        "composite_types": composite_types(n),
+        "composite_types": composite_types(n, limit),
+        "composite_example": EXAMPLE,
     }
 
 
