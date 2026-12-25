@@ -782,6 +782,7 @@ export type LookAtArgs = {
   components?: Array<Ref> | null;
   zoom?: number | null;
   drawing?: "map" | "schematic" | null;
+  carriers?: Array<string> | null;
 };
 
 export type MetricChoice = {

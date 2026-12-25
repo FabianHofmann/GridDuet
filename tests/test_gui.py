@@ -1259,6 +1259,51 @@ def test_the_agent_looks_at_buses(server: Any, page: Page) -> None:
     expect(map_view(page)).to_be_visible()
 
 
+def test_energy_carriers_to_draw(server: Any, page: Page) -> None:
+    show = partial(in_thread, use_tool, server)
+    bars = schematic(page).locator(".busbar")
+    link = schematic(page).get_by_label("Link Hamburg storage electrolyser")
+    everything = bars.count()
+    opener = page.get_by_role("button", name="Energy carriers to draw")
+    choice = page.get_by_role("group", name="Energy carriers to draw")
+
+    def told(wanted: list[str] | None) -> None:
+        eventually(page, lambda: server.session.view.get("carriers"), wanted)
+
+    opener.click()
+    choice.get_by_role("button", name="Only AC").click()
+    expect(bars).to_have_count(6)
+    expect(link).to_have_count(0)
+    told(["AC"])
+    expect(choice.get_by_role("checkbox", name="AC")).to_be_disabled()
+    choice.get_by_role("checkbox", name="hydrogen").check()
+    expect(bars).to_have_count(everything)
+    expect(link).to_have_count(1)
+    told(None)
+    page.keyboard.press("Escape")
+
+    # The agent does the same, also while another view is open.
+    page.get_by_role("tab", name="Table").click()
+    show("look_at", carriers=["hydrogen"])
+    expect(bars).to_have_count(everything - 6)
+    told(["hydrogen"])
+    # The choice stays on the map, and with a selection that it leaves out.
+    draw_as(page, "Map")
+    expect(opener).to_contain_text("hydrogen")
+    show("select", components=[MUNICH])
+    page.get_by_role("button", name="Show the selection").click()
+    told(None)
+    show("look_at", carriers=["hydrogen"], drawing="schematic")
+    told(["hydrogen"])
+    # What the agent wants to show is drawn.
+    show("look_at", components=[MUNICH])
+    expect(bars.filter(has_text="Munich")).to_be_in_viewport()
+    show("look_at", carriers=["AC"])
+    expect(bars).to_have_count(6)
+    show("look_at", carriers=[])
+    expect(bars).to_have_count(everything)
+
+
 def test_the_agent_leaves_what_is_typed(server: Any, page: Page) -> None:
     show = partial(in_thread, use_tool, server)
     show("show_table", type="Generator", sort_by="build_year")

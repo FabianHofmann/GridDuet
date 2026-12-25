@@ -1,7 +1,8 @@
 import { useEffect, useRef } from "react";
 import { create } from "zustand";
 import { useArea } from "./area";
-import { INPUT_METRICS, type Actions, type OpenPanelArgs, type PanelName, type ViewRequest } from "./generated";
+import { drawCarriers, reveal } from "./drawn";
+import { INPUT_METRICS, type Actions, type LookAtArgs, type OpenPanelArgs, type PanelName, type PlaceInSchematicArgs, type ViewRequest } from "./generated";
 import { showError, useStore } from "./store";
 
 /** The actions of the agent that change only what the views show. */
@@ -80,6 +81,16 @@ function follow({ action, arguments: given }: ViewRequest) {
     return openPanel(panel, size);
   }
   if (name === "show_overview" && given.drawing) useArea.setState({ drawing: String(given.drawing) });
+  // Before the view takes the request, so that it finds what it has to show.
+  if (name === "look_at") {
+    const { carriers, components } = given as unknown as LookAtArgs;
+    if (carriers) drawCarriers(carriers);
+    reveal(components ?? []);
+  }
+  if (name === "place_in_schematic") {
+    const { bus, beside } = given as unknown as PlaceInSchematicArgs;
+    reveal([bus, beside].map((name) => ({ type: "Bus", name })));
+  }
   ask(name, given);
   const isOfInputs = name === "show_statistics" && INPUT_METRICS.includes(String(given.metric));
   const panel = isOfInputs ? "input_statistics" : PANEL_OF[name];

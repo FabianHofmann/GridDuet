@@ -95,15 +95,32 @@ def show_time_series(
     return s.show("show_time_series", type=type, name=name, attribute=attribute)
 
 
-@action(
-    summary=lambda s, components=None, zoom=None, **_: (
-        f"Look at {label(components)}"
-        if components
-        else f"Zoom {'in' if zoom > 1 else 'out'}"
-        if zoom
-        else "Look at the whole network"
-    )
-)
+def name_look(
+    s: Session,
+    components: list[Ref] | None = None,
+    zoom: float | None = None,
+    carriers: list[str] | None = None,
+    **_: object,
+) -> str:
+    if components:
+        return f"Look at {label(components)}"
+    if carriers:
+        return f"Draw only {', '.join(carriers)}"
+    if zoom:
+        return f"Zoom {'in' if zoom > 1 else 'out'}"
+    return "Look at the whole network"
+
+
+def require_carriers(s: Session, carriers: list[str]) -> None:
+    drafts = [s.proposal.network] if s.proposal else []
+    known = {str(x) for n in [s.network, *drafts] for x in n.buses.carrier}
+    for carrier in carriers:
+        if carrier not in known:
+            names = ", ".join(sorted(known))
+            raise ActionError(f"No bus has the carrier '{carrier}', only: {names}.")
+
+
+@action(summary=name_look)
 def look_at(
     s: Session,
     components: Annotated[
@@ -121,17 +138,30 @@ def look_at(
     drawing: Annotated[
         Drawing | None, Field(description="By default the one that is open")
     ] = None,
+    carriers: Annotated[
+        list[str] | None,
+        Field(
+            description="Draw only buses with these energy carriers, and what is at or "
+            "between them, on the map, in the schematic and in the overview. An "
+            "empty list draws all. By default as before, see `carriers` in the view"
+        ),
+    ] = None,
 ) -> ViewRequest:
     """Move and zoom the map or the schematic, so that these components fill it.
 
-    Without arguments, it shows the whole network. It does not select anything.
+    Without arguments, it shows the whole network. It does not select anything. In a
+    network with many sectors, `carriers` keeps the drawing readable. If components are
+    not drawn because of their energy carrier, it is drawn as well.
     """
+    require_carriers(s, carriers or [])
     for c in components or []:
         require_drawn(s, c.type, c.name)
         if c.type == "Carrier":
             raise ActionError("A carrier has no place.")
     refs = [{"type": c.type, "name": c.name} for c in components or []]
-    return s.show("look_at", components=refs, zoom=zoom, drawing=drawing)
+    return s.show(
+        "look_at", components=refs, zoom=zoom, drawing=drawing, carriers=carriers
+    )
 
 
 @action(
