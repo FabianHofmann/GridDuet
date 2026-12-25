@@ -1,0 +1,39 @@
+.composites { overflow: auto; padding: 14px 18px; scrollbar-width: thin; scrollbar-color: #dccfc0 transparent; }
+.composites header { grid-row: auto; padding: 0; gap: 8px; }
+.composites header > :first-child { flex: 1; margin: 0; }
+.composites header > button { margin: 0; padding: 5px 12px; }
+.composites article { margin-top: 14px; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--radius); }
+.composites article > p { margin: 4px 0 0; }
+.composites h2 { display: flex; align-items: center; gap: 8px; }
+.composites h2 svg { width: 18px; height: 18px; color: var(--accent); }
+.composite-diagram { overflow-x: auto; margin: 14px 0; }
+.composite-diagram > div { position: relative; }
+.composite-diagram svg { display: block; overflow: visible; }
+.composite-diagram .edge { fill: none; stroke: #a89a8c; stroke-width: 1.6; }
+.composite-diagram marker path { fill: #a89a8c; }
+.composite-diagram .node { position: absolute; display: flex; align-items: center; gap: 7px; padding: 0 9px; border: 1px solid var(--line); border-radius: var(--radius-small); background: var(--surface); }
+.composite-diagram .outer { border-style: dashed; border-color: #cbbcab; background: var(--soft); }
+.composite-diagram .dot { width: 16px; height: 16px; font-size: 10px; font-weight: 700; color: #fff; }
+.composite-diagram .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rules { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 8px; }
+.rules li { display: grid; grid-template-columns: 74px minmax(0, 1fr); }
+.rules code { grid-column: 2; overflow-wrap: anywhere; font: 12px/1.5 ui-monospace, monospace; color: var(--muted); }
+.composites .scroll { overflow-x: auto; }
+.composites table { width: 100%; }
+.composites th { position: static; }
+.composites td { vertical-align: middle; white-space: nowrap; }
+.composites td:first-child, .composites th:first-child { padding-left: 8px; }
+.composites td:first-child button { font-weight: 600; }
+.composites td:last-child { width: 1px; padding-right: 4px; }
+.composites td[data-usual="true"] { color: var(--muted); }
+.composites tr[aria-selected="true"] td { background: var(--accent-soft); }
+
+.selected-composite { flex: none; max-height: 60%; overflow: auto; margin: 0; padding: 14px 14px 12px; border-bottom: 1px solid var(--line); scrollbar-width: thin; scrollbar-color: #dccfc0 transparent; }
+.selected-composite h2 { margin-bottom: 4px; }
+.selected-composite p { margin: 0 0 10px; }
+.selected-composite form { display: grid; gap: 6px; }
+.selected-composite label { display: grid; grid-template-columns: minmax(0, 1fr) 132px; gap: 10px; align-items: center; }
+.selected-composite .actions { margin-top: 6px; }
+.selected-composite .link svg, .part-of svg { width: 13px; height: 13px; color: var(--accent); }
+.selected-composite .link, .part-of .link { display: inline-flex; gap: 4px; font-weight: 600; color: var(--ink); vertical-align: bottom; }
+.part-of { margin: 0; padding: 12px 14px 0; color: var(--muted); }

@@ -2,7 +2,7 @@ import { Plus, X } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import type { GroupInfo, Groups } from "../../core/generated";
 import { act } from "../../core/store";
-import { Outdated } from "./Outdated";
+import { Outdated } from "../../ui/Outdated";
 import { changesTo, toRows, type Row } from "./rows";
 
 const EMPTY: Row = { old: null, name: "", values: {} };

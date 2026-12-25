@@ -1,13 +1,17 @@
 import { useEffect, useState } from "react";
 import { create } from "zustand";
-import { callAction } from "../../core/api";
-import type { Groups, Inside } from "../../core/generated";
-import { EVERYTHING, act, inputsVersion, showError, useStore } from "../../core/store";
+import { callAction } from "./api";
+import type { Groups, Inside } from "./generated";
+import { EVERYTHING, act, inputsVersion, showError, useStore } from "./store";
 
 const useLoaded = create<{ found: Groups | null; network: number | null }>(() => ({
   found: null,
   network: null,
 }));
+
+/** The state of the network that was asked for last, so that several views ask once. */
+let asked: string | null = null;
+let users = 0;
 
 /** The groups and composites of the network, or null until they are loaded. */
 export function useGroups(): Groups | null {
@@ -15,13 +19,20 @@ export function useGroups(): Groups | null {
   const network = useStore((s) => s.session!.network.id);
   const loaded = useLoaded();
   useEffect(() => {
-    let current = true;
-    callAction("get_groups", { limit: EVERYTHING })
-      .then((found) => current && useLoaded.setState({ found, network }))
-      .catch(showError);
+    users += 1;
     return () => {
-      current = false;
+      users -= 1;
+      // The next one may belong to another server, after the connection was lost.
+      if (users === 0) asked = null;
     };
+  }, []);
+  useEffect(() => {
+    const wanted = `${network} ${version}`;
+    if (asked === wanted) return;
+    asked = wanted;
+    callAction("get_groups", { limit: EVERYTHING })
+      .then((found) => asked === wanted && useLoaded.setState({ found, network }))
+      .catch(showError);
   }, [version, network]);
   return loaded.network === network ? loaded.found : null;
 }
@@ -49,7 +60,7 @@ export function selectGroup(group: string, label: string, add = false) {
   void act("select_group", { group, label, add });
 }
 
-/** What a dialog of the explorer is about. Without a name, it is something new. */
+/** What a dialog for groups and composites is about. Without a name, it is something new. */
 export type Editing =
   | { kind: "group"; name?: string }
   | { kind: "type"; name?: string }
