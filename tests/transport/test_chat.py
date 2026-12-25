@@ -81,7 +81,7 @@ def test_the_agent_goes_on_after_its_changes_are_applied(
         talk.until(lambda talk: "Solved" in talk.texts()[-1][1] and not talk.working)
     assert ("note", "Applied. Next: optimize") in talk.texts()
     assert session.run.status == "solved"
-    assert session.view_requests[-1]["arguments"]["bus"] == "Bremen"
+    assert session.selection == [{"type": "Bus", "name": "Bremen"}]
     assert {e["status"] for e in talk.entries.values()} == {None, "done"}
 
 

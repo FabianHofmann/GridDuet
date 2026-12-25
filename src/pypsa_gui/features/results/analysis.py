@@ -17,6 +17,8 @@ from pypsa_gui.features.results.facts import (
     Direction,
     Facts,
     Quantity,
+    component_of,
+    covered,
     facts,
     first_port,
 )
@@ -315,9 +317,7 @@ def pick(
     for key, values in where.items():
         mask &= rows[key].isin(values)
     if chosen is not None:
-        buses = [ref.name for ref in chosen if ref.type == "Bus"]
-        is_chosen = component_of(rows).isin(refs)
-        mask &= is_chosen | rows.bus.isin(buses)
+        mask &= covered(rows, chosen)
     if info.at_buses:
         return rows[mask]
     rows = rows[mask]
@@ -328,10 +328,6 @@ def pick(
         [rows.type, rows["name"], ports], names=rows.index.names
     )
     return rows.set_axis(index)
-
-
-def component_of(rows: pd.DataFrame) -> pd.MultiIndex:
-    return cast(pd.MultiIndex, cast(pd.MultiIndex, rows.index).droplevel(["_port"]))
 
 
 def resolve(metric: str, where: Where | None) -> MetricInfo:

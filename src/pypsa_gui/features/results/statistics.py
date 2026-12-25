@@ -1,5 +1,6 @@
 """Sum up a solved network by carrier, with PyPSA's own statistics."""
 
+from collections.abc import Sequence
 from typing import TypedDict, cast
 
 import numpy as np
@@ -12,11 +13,14 @@ from pypsa_gui.core.grid import (
     Amount,
     Json,
     components,
+    names,
     snapshot_label,
     to_json,
 )
+from pypsa_gui.core.refs import Ref
+from pypsa_gui.core.session import Selected
 from pypsa_gui.features.results import carriers
-from pypsa_gui.features.results.facts import GRID, facts
+from pypsa_gui.features.results.facts import GRID, component_of, covered, facts
 from pypsa_gui.features.results.tables import Head, output
 
 SEPARATOR = "\n"
@@ -53,6 +57,8 @@ class Statistics(Head):
     prices: list[Price]
     """Means over time and all buses of a kind. None if a run has whole units."""
     carriers: list[CarrierRow]
+    missing: list[Selected]
+    """The chosen components that these results do not know."""
 
 
 class Area(TypedDict):
@@ -65,9 +71,10 @@ class Area(TypedDict):
 
 
 class Dispatch(Head):
-    bus: str | None
     bus_carrier: str
     bus_carriers: list[str]
+    """The kinds of bus to choose from. None if the chosen components have neither
+    supply nor demand, such as lines."""
     start: int
     positions: list[int]
     """The number of the first snapshot that each value stands for."""
@@ -79,6 +86,8 @@ class Dispatch(Head):
     price: list[Amount]
     """None if the run has whole units, because it has no prices then."""
     mean_price: Amount
+    missing: list[Selected]
+    """The chosen components that these results do not know."""
 
 
 class BranchState(TypedDict):
@@ -101,21 +110,34 @@ class SnapshotState(Head):
     buses: list[BusState]
 
 
-def statistics(n: pypsa.Network, colors: pypsa.Network) -> Json:
+def missing(n: pypsa.Network, chosen: Sequence[Ref] | None) -> list[Selected]:
+    return [
+        {"type": ref.type, "name": ref.name}
+        for ref in chosen or []
+        if ref.name not in names(n, ref.type)
+    ]
+
+
+def statistics(
+    n: pypsa.Network, colors: pypsa.Network, chosen: Sequence[Ref] | None
+) -> Json:
     known = facts(n)
     rows = known.rows
-    keys = [rows.type.to_numpy(), rows.carrier.fillna("").to_numpy()]
+    at = rows if chosen is None else rows[covered(rows, chosen)]
+    # What a component has only once, such as its cost, counts wherever it is chosen.
+    whole = rows[component_of(rows).isin(component_of(at))]
 
-    def total(values: pd.Series) -> pd.Series:
-        return values.groupby(keys).sum(min_count=1)
+    def total(values: pd.Series, among: pd.DataFrame = whole) -> pd.Series:
+        keys = [among.type.to_numpy(), among.carrier.fillna("").to_numpy()]
+        return values.reindex(among.index).groupby(keys).sum(min_count=1)
 
     capacity = total(known.capacity)
     table = pd.DataFrame(
         {
             "capacity": capacity,
             "capacity_added": total(known.capacity_added),
-            "supplied": total(known.supply),
-            "withdrawn": total(known.withdrawal),
+            "supplied": total(known.supply, at),
+            "withdrawn": total(known.withdrawal, at),
             "capacity_factor": total(known.operation) / capacity,
             "curtailed": total(known.curtailment),
             "capital_cost": total(known.capital_cost),
@@ -143,56 +165,56 @@ def statistics(n: pypsa.Network, colors: pypsa.Network) -> Json:
             }
         )
     found.sort(key=lambda row: (row["type"] in GRID, -(row["supplied"] or 0)))
-    prices = known.price[rows.type == "Bus"]
+    is_priced = (rows.type == "Bus") & rows.bus.isin(at.bus)
+    kinds = rows.bus_carrier[is_priced]
+    prices = known.price[is_priced]
     return {
-        "total_cost": to_json(float(known.total_cost.sum())),
+        "total_cost": to_json(float(known.total_cost.reindex(whole.index).sum())),
         "prices": [
             {"bus_carrier": str(carrier), "price": to_json(price)}
-            for carrier, price in prices.groupby(n.buses.carrier.to_numpy(), sort=False)
-            .mean()
-            .items()
+            for carrier, price in prices.groupby(kinds, sort=False).mean().items()
         ],
         "carriers": found,
+        "missing": missing(n, chosen),
     }
 
 
 def dispatch(
     n: pypsa.Network,
     colors: pypsa.Network,
-    bus: str | None,
+    chosen: Sequence[Ref] | None,
     bus_carrier: str | None,
     start: int,
     count: int | None,
     points: int,
 ) -> Json:
-    if bus is not None and bus not in n.buses.index:
-        raise ActionError(f"Bus '{bus}' is not part of these results.")
     if start >= len(n.snapshots):
         raise ActionError(f"There are only {len(n.snapshots)} snapshots.")
     known = facts(n)
-    rows = known.rows[known.rows.type != "Bus"]
-    kinds = list(dict.fromkeys(n.buses.carrier))
-    if bus is not None:
-        bus_carrier = str(n.buses.at[bus, "carrier"])
-        # What the bus does not produce itself comes over lines and transformers.
-        rows = rows[rows.bus == bus]
-    else:
-        if bus_carrier is None:
-            bus_carrier = main_kind(n)
-        if bus_carrier not in kinds:
-            raise ActionError(f"There is no bus with the carrier '{bus_carrier}'.")
-        rows = rows[rows.bus_carrier == bus_carrier]
+    # Lines and transformers only pass on what others supply.
+    rows = known.rows[~known.rows.type.isin(GRID)]
+    if chosen is not None:
+        rows = rows[covered(rows, chosen)]
+    kinds = [k for k in dict.fromkeys(n.buses.carrier) if k in set(rows.bus_carrier)]
+    if bus_carrier is not None and bus_carrier not in set(n.buses.carrier):
+        raise ActionError(f"There is no bus with the carrier '{bus_carrier}'.")
+    if bus_carrier not in kinds:
+        bus_carrier = main_kind(n, rows)
+    rows = rows[rows.bus_carrier == bus_carrier]
+    buses = rows.bus.unique()
+    # What some buses do not supply themselves comes over lines and transformers.
+    places = [ref.name for ref in chosen or [] if ref.type == "Bus"]
+    is_place = bool(places) and bool(rows.bus.isin(places).all())
+    rows = rows[rows.type != "Bus"]
 
-    rows = rows[~rows.type.isin(GRID)]
-    names = rows.type + SEPARATOR + rows.carrier.fillna("")
-    balance = known.over_time("power", names).T
+    series = rows.type + SEPARATOR + rows.carrier.fillna("")
+    balance = known.over_time("power", series).T
     keys = [tuple(str(name).split(SEPARATOR)) for name in balance.index]
     balance.index = pd.MultiIndex.from_tuples(keys, names=["component", "carrier"])
     is_load = balance.index.get_level_values("component") == "Load"
     demand = -balance[is_load].sum()
     supply = balance[~is_load]
     supply = supply[supply.abs().sum(axis=1) > 1e-3]
-    buses = [bus] if bus else n.buses.index[n.buses.carrier == bus_carrier]
     prices = output(n, "Bus", "marginal_price")[buses].mean(axis=1)
 
     window = slice(start, None if count is None else start + count)
@@ -228,12 +250,11 @@ def dispatch(
     if len(supply) > len(main):
         rest = supply.drop(index=list(main)).sum()
         areas.append(extra("Other", carriers.OTHER, values(rest), mean(rest)))
-    if bus is not None:
-        traded = demand - supply.sum()
+    traded = demand - supply.sum()
+    if is_place and traded.abs().max() > 1e-3:
         areas.append(extra("Net import", "#d8cbbb", values(traded), mean(traded)))
     first = np.arange(len(weights))[::size] + start
     return {
-        "bus": bus,
         "bus_carrier": bus_carrier,
         "bus_carriers": kinds,
         "start": start,
@@ -244,15 +265,22 @@ def dispatch(
         "mean_demand": mean(demand),
         "price": values(prices),
         "mean_price": mean(prices),
+        "missing": missing(n, chosen),
     }
 
 
-def main_kind(n: pypsa.Network) -> str:
-    """The kind of bus with the highest demand."""
+def main_kind(n: pypsa.Network, among: pd.DataFrame | None = None) -> str:
+    """The kind of bus with the highest demand, of all rows or of some."""
     known = facts(n)
-    loads = known.rows.type == "Load"
-    demand = known.balance[loads].groupby(known.rows.bus_carrier[loads]).sum()
-    return str(demand.idxmin() if len(demand) else n.buses.carrier.iloc[0])
+    rows = known.rows if among is None else among
+    loads = rows[rows.type == "Load"]
+    if len(loads):
+        demand = known.balance.reindex(loads.index).groupby(loads.bus_carrier).sum()
+        return str(demand.idxmin())
+    if among is None:
+        return str(n.buses.carrier.iloc[0])
+    kinds, main = list(rows.bus_carrier), main_kind(n)
+    return main if main in kinds or not kinds else str(kinds[0])
 
 
 def largest(supply: pd.DataFrame) -> dict[tuple[str, str], pd.Series]:

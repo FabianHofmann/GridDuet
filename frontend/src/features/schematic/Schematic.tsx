@@ -69,6 +69,8 @@ const height = (assets: Item[] = []) => 34 + shown(assets).length * 26;
 
 /** Whether what is not selected fades. */
 const Fading = createContext(false);
+/** Whether a bus stands for everything at it, as in the numbers of the results. */
+const Together = createContext(false);
 
 function BusCard({ data: { bus, assets, kinds } }: NodeProps<BusNode>) {
   const far = useViewportStore((s) => s.transform[2] < FAR);
@@ -88,9 +90,12 @@ function BusCard({ data: { bus, assets, kinds } }: NodeProps<BusNode>) {
     return found.size === 1 ? [...found][0] : "changed";
   };
   const isFading = useContext(Fading);
+  const isTogether = useContext(Together);
   /** The selection keeps its colours, and so does what the agent proposes. */
   const faded = (items: Ref[]) =>
-    isFading && !selected(items) && !items.some((item) => kinds.has(refKey(item)));
+    isFading &&
+    !selected(isTogether ? [bus, ...items] : items) &&
+    !items.some((item) => kinds.has(refKey(item)));
   const size = { width: WIDTH, height: height(assets) };
 
   return (
@@ -294,6 +299,7 @@ function Canvas({ of, network, positions, withResults }: CanvasProps) {
 
   const edges = useMemo<BranchEdge[]>(() => {
     const chosen = new Set(selection.map(refKey));
+    const isAtChosen = (bus: string) => withResults && chosen.has(refKey({ type: "Bus", name: bus }));
     const siblings = parallel(network.branches);
     return network.branches.map((branch) => {
       const { id, item, from, to } = branch;
@@ -325,12 +331,12 @@ function Canvas({ of, network, positions, withResults }: CanvasProps) {
         style: {
           stroke: color,
           strokeDasharray: kind && kind !== "changed" ? `${7 / scale} ${5 / scale}` : undefined,
-          opacity: isFading && !selected && !kind ? FADED : undefined,
+          opacity: isFading && !selected && !kind && !isAtChosen(from) && !isAtChosen(to) ? FADED : undefined,
           strokeWidth: (selected ? 5 : far ? 1.5 : 3) / scale,
         },
       };
     });
-  }, [network, positions, flows, moment, selection, isFading, far, scale]);
+  }, [network, positions, flows, moment, selection, isFading, withResults, far, scale]);
 
   const [before] = useState(() => recall<Viewport>(viewport, of));
   const moved = useRef(before !== undefined);
@@ -338,6 +344,7 @@ function Canvas({ of, network, positions, withResults }: CanvasProps) {
   /** The buses inside the box that the user draws. */
   const boxed = useRef<Item[]>([]);
   return (
+    <Together value={withResults}>
     <Fading value={isFading}>
       <ReactFlow
         data-agent="select look_at place_in_schematic create_components"
@@ -396,6 +403,7 @@ function Canvas({ of, network, positions, withResults }: CanvasProps) {
         {nodes.length > 0 && <FollowAgent network={network} moved={moved} placed={placed} onPlace={place} />}
       </ReactFlow>
     </Fading>
+    </Together>
   );
 }
 
