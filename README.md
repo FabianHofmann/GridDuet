@@ -98,7 +98,7 @@ A bar above the views then chooses the scenario, and in *Output* the period, tha
 
 ## Explore the results
 
-The main area has two groups. **Input** is what goes into the optimization: the network, as a schematic or a map, the table and your own constraints. **Output** is what comes out. A dot appears there when a run is done, and it says *outdated* once you change the network.
+The main area has two groups. **Input** is what goes into the optimization: the topology, as a schematic or a map, the table and your own constraints. **Output** is what comes out. A dot appears there when a run is done, and it says *outdated* once you change the network.
 
 - **Overview** sums up each carrier: energy, capacities, costs and what it earned. Click a carrier to select its components. *By component* has the numbers of each one.
 - **Dispatch** shows the flows in the network, as a map or a schematic, above supply, demand and price over time. Colours show the loading, arrows the direction of flow. Move the slider or click the chart to go to a moment. Point at a bus on the map to see its price, or select it to see only its supply and demand.
