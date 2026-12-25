@@ -123,3 +123,18 @@ def test_views_follow_a_whole_composite(results: Any, session: Session) -> None:
     assert len(session.selection) == 4
     with pytest.raises(Exception, match="no composite 'Nope'"):
         results("show_overview", components=[{"type": "Composite", "name": "Nope"}])
+
+
+def test_what_each_composite_gives_and_takes(results: Any) -> None:
+    def plant(found: Any) -> dict[str, tuple[Any, str]]:
+        return {
+            e["bus"]: (pytest.approx(e["amount"], abs=0.1), e["unit"])
+            for e in found["exchanges"]
+            if e["composite"] == "Plant"
+        }
+
+    whole = plant(results("get_results"))
+    assert whole == {"Berlin": (-800, "MWh"), "Berlin heat": (2400, "MWh")}
+    now = plant(results("get_snapshot", index=3))
+    assert now["Berlin heat"] == (100, "MW")
+    assert set(now) == {"Berlin", "Berlin heat"}

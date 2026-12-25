@@ -1,7 +1,7 @@
 """Sum up a solved network by carrier, with PyPSA's own statistics."""
 
 from collections.abc import Sequence
-from typing import Literal, TypedDict, cast
+from typing import Any, Literal, TypedDict, cast
 
 import numpy as np
 import pandas as pd
@@ -21,7 +21,7 @@ from pypsa_gui.core.groups import instances
 from pypsa_gui.core.refs import Shown
 from pypsa_gui.features.results import carriers, units
 from pypsa_gui.features.results.facts import GRID, component_of, covered, facts
-from pypsa_gui.features.results.tables import Head, output
+from pypsa_gui.features.results.tables import Exchange, Head, output
 
 SEPARATOR = "\n"
 MOST_SERIES = 9
@@ -128,6 +128,8 @@ class SnapshotState(Head):
     snapshot: str
     branches: list[BranchState]
     buses: list[BusState]
+    exchanges: list[Exchange]
+    """The power of each composite."""
 
 
 def missing(n: pypsa.Network, chosen: Sequence[Shown] | None) -> list[Missing]:
@@ -360,6 +362,42 @@ def extra(label: str, color: str, values: list[Amount], mean: Amount) -> Json:
     }
 
 
+def exchanges(n: pypsa.Network, limit: int, index: int | None = None) -> list[Exchange]:
+    """What composites exchange with the network, at one snapshot or in all of them."""
+    known = facts(n)
+    rows = known.rows[known.rows.crosses]
+    if rows.empty:
+        return []
+    if index is None:
+        values = known.balance[rows.index].fillna(0.0)
+    else:
+        values = pd.Series(0.0, index=rows.index)
+        for key, at in rows.groupby(["type", "port"]):
+            type_, port = map(str, cast(Any, key))
+            c = components(n, type_)
+            now = output(n, type_, f"p{port}").iloc[index].reindex(at.name).to_numpy()
+            if type_ in n.branch_components:
+                sign: Any = -1.0
+            else:
+                sign = c.static.sign[at.name].to_numpy() if "sign" in c.static else 1.0
+            values[at.index] = np.nan_to_num(now) * sign
+    sums = values.groupby([rows.composite, rows.bus], sort=False).sum()
+    amounts = rows.drop_duplicates("bus").set_index("bus").unit
+    found: list[Exchange] = []
+    for pair, value in sums.head(limit).items():
+        composite, bus = cast(tuple[str, str], pair)
+        unit = amounts[bus] if index is None else units.rate(amounts[bus])
+        found.append(
+            {
+                "composite": composite,
+                "bus": bus,
+                "amount": to_json(value),
+                "unit": unit,
+            }
+        )
+    return found
+
+
 def snapshot_state(n: pypsa.Network, index: int, limit: int) -> Json:
     if index >= len(n.snapshots):
         raise ActionError(f"There are only {len(n.snapshots)} snapshots.")
@@ -397,4 +435,5 @@ def snapshot_state(n: pypsa.Network, index: int, limit: int) -> Json:
             {"name": name, "unit": amounts[name], "price": to_json(price)}
             for name, price in prices.head(limit).items()
         ],
+        "exchanges": exchanges(n, limit, index),
     }

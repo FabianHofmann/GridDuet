@@ -1,11 +1,11 @@
-import { CATALOGUE } from "../core/catalogue";
-import type { ComponentType } from "../core/generated";
+import { markOf, type Element } from "../core/catalogue";
 
-/** The colour of a component type, optionally with its symbol. */
-export function TypeDot({ type, symbol = false }: { type: ComponentType; symbol?: boolean }) {
+/** The colour of a type of component or of a composite, optionally with its symbol. */
+export function TypeDot({ type, symbol = false }: { type: Element["type"]; symbol?: boolean }) {
+  const mark = markOf(type);
   return (
-    <i className="dot" style={{ background: CATALOGUE[type].color }}>
-      {symbol && CATALOGUE[type].symbol}
+    <i className="dot" style={{ background: mark.color }}>
+      {symbol && mark.symbol}
     </i>
   );
 }

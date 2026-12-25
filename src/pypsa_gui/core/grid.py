@@ -39,6 +39,7 @@ class Item(TypedDict):
     values: dict[str, Value]
     composite: NotRequired[str]
     """The composite that it is a part of."""
+    composite_type: NotRequired[str]
     series: NotRequired[dict[str, list[Value]]]
     series_attributes: NotRequired[list[str]]
 
@@ -122,7 +123,7 @@ def read(
         kinds = table.composite_type.fillna("").tolist()
         for item, composite, kind in zip(items, table.composite, kinds, strict=True):
             if kind:
-                item["composite"] = str(composite)
+                item |= {"composite": str(composite), "composite_type": str(kind)}
     for attr in attrs.index[attrs.varying]:
         series = c.dynamic[attr]
         if series.columns.empty:

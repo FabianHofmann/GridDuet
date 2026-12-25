@@ -1,9 +1,11 @@
 import { useMemo } from "react";
 import { create } from "zustand";
-import { countCarriers, resolve, withCarriers, withThose } from "./carriers";
+import { countCarriers, resolve, withThose } from "./carriers";
 import { refKey } from "./catalogue";
+import { busesAround, partsByComposite } from "./composites";
 import type { Item, Ref } from "./generated";
 import { useShown } from "./preview";
+import { sketch } from "./sketch";
 import { useStore } from "./store";
 
 /** The energy carriers that the user wants to see, in all drawings of one network. */
@@ -19,12 +21,53 @@ export function useDrawnCarriers(items: Item[]): string[] | null {
   return useMemo(() => resolve(wanted, [...countCarriers(items).keys()]), [wanted, items]);
 }
 
+/**
+ * The composites that all drawings of one network show with their parts. The others are
+ * one element each, also those that come later.
+ */
+const useOpen = create<{ network: number | null; composites: string[] | "all" }>(() => ({
+  network: null,
+  composites: [],
+}));
+const NONE: string[] = [];
+
+export function useOpenComposites(): string[] | "all" {
+  const network = useStore((s) => s.session!.network.id);
+  return useOpen((s) => (s.network === network ? s.composites : NONE));
+}
+
+export const isOpen = (open: string[] | "all", composite: string) =>
+  open === "all" || open.includes(composite);
+
+/** Draw these composites with their parts, and all others as one element each. */
+export const openComposites = (composites: string[] | "all") =>
+  useOpen.setState({ network: useStore.getState().session!.network.id, composites });
+
+function currentlyOpen() {
+  const { network, composites } = useOpen.getState();
+  return network === useStore.getState().session?.network.id ? composites : NONE;
+}
+
+/** Open or fold one composite. */
+export function openComposite(name: string, open: boolean) {
+  const { items, preview } = useStore.getState();
+  const now = currentlyOpen();
+  if (isOpen(now, name) === open) return;
+  const known = partsByComposite([...items, ...(preview?.items ?? [])]).keys();
+  const all = now === "all" ? [...known] : now;
+  openComposites(open ? [...all, name] : all.filter((other) => other !== name));
+}
+
 /** What the map and the schematic draw. */
 export function useDrawn(withProposed = true) {
   const { items, kinds } = useShown(withProposed);
   const carriers = useDrawnCarriers(items);
-  const drawn = useMemo(() => withCarriers(items, carriers, kinds), [items, carriers, kinds]);
-  return { items: drawn, kinds, carriers };
+  const open = useOpenComposites();
+  const drawing = useMemo(
+    () => sketch(items, carriers, kinds, (name) => !isOpen(open, name)),
+    [items, carriers, kinds, open],
+  );
+  return { drawing, kinds, carriers, open };
 }
 
 /** Draw only these energy carriers, or all of them. */
@@ -41,8 +84,24 @@ export function reveal(refs: Ref[]) {
   const { session, items } = useStore.getState();
   const { network, carriers } = useWanted.getState();
   if (!carriers || refs.length === 0 || network !== session?.network.id) return;
-  const needed = withThose(items, refs, carriers);
+  // A folded composite needs only what it is connected to.
+  const open = currentlyOpen();
+  const parts = partsByComposite(items);
+  const composites = new Map(items.map((item) => [refKey(item), item.composite]));
+  const wanted = refs.flatMap((ref): Ref[] => {
+    const name = composites.get(refKey(ref));
+    const around = name === undefined || isOpen(open, name) ? NONE : busesAround(parts.get(name)!);
+    return around.length ? around.slice(0, 2).map((bus) => ({ type: "Bus", name: bus })) : [ref];
+  });
+  const needed = withThose(items, wanted, carriers);
   if (needed !== carriers) drawCarriers(needed);
+}
+
+/** Open the composites that these are parts of, to show them. */
+export function openAround(refs: Ref[]) {
+  const wanted = new Set(refs.map(refKey));
+  for (const item of useStore.getState().items)
+    if (item.composite !== undefined && wanted.has(refKey(item))) openComposite(item.composite, true);
 }
 
 // Whoever adds something wants to see it, also when a proposal is applied.

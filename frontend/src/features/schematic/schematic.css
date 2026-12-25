@@ -30,3 +30,20 @@
 .asset[data-proposed] { color: var(--kind); font-weight: 600; }
 .busbar[data-proposed]::before, .asset[data-proposed]::before { content: var(--sign); font-weight: 700; margin-right: 5px; }
 .asset[data-proposed="removed"] { text-decoration: line-through; }
+/* A composite is one element, or a frame around its parts. */
+.bus-card[data-composite="true"] { border-color: var(--composite); }
+.bus-card[data-composite="true"] .busbar { border-radius: 9px; }
+.bus-card[data-composite="true"] :is(.busbar, .far-name) { background: var(--surface); color: var(--ink); }
+.bus-card[data-composite="true"] .busbar .dot { width: 16px; height: 16px; margin-right: 3px; font-size: 10px; color: #fff; }
+.bus-card[data-composite="true"] .react-flow__handle { opacity: 0; pointer-events: none; }
+.asset[data-partly="true"], .busbar[data-partly="true"] { text-decoration: underline dashed; text-underline-offset: 3px; }
+.composite-frame { height: 100%; border: 1.5px dashed var(--composite); border-radius: 14px; background: color-mix(in srgb, var(--composite) 5%, transparent); }
+.composite-frame[data-selected="true"] { border-style: solid; }
+.composite-frame[data-faded="true"] { opacity: calc(var(--faded) * 2); }
+.composite-frame[data-proposed] { border-color: var(--kind); }
+.composite-frame header { display: flex; align-items: center; gap: 6px; width: fit-content; max-width: calc(100% - 16px); height: 28px; margin: 0 8px; padding: 0 3px 0 7px; border-radius: 7px; background: var(--surface); font-weight: 600; pointer-events: auto; transform: translateY(8px); }
+.composite-frame header span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.composite-frame header .dot { width: 16px; height: 16px; font-size: 10px; color: #fff; }
+.composite-frame header button { padding: 2px 8px; font-size: 12px; }
+.asset .name { flex: 1; overflow: hidden; text-align: left; text-overflow: ellipsis; }
+.asset small { color: var(--muted); font-weight: 400; }

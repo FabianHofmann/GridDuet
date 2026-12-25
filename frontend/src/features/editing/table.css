@@ -27,3 +27,4 @@
 .grid-row input[type="text"]:focus { background: var(--surface); outline-offset: -2px; }
 .grid-row input[data-usual="true"] { color: var(--muted); }
 .grid-head button.number { justify-content: flex-end; }
+.grid-row .composite { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -6,6 +6,7 @@ import type { Group, Panel } from "../core/panels";
 import { useResultsReady, useStore } from "../core/store";
 import { useTold } from "../core/view";
 import { CarrierChoice } from "./CarrierChoice";
+import { CompositeChoice } from "./CompositeChoice";
 import { panelsIn } from "./features";
 import { Show, Slot } from "./Slot";
 
@@ -115,6 +116,7 @@ export function MainArea() {
               {open.hasDrawing && <Slot name="main-status" />}
               <div className="corner">
               <CarrierChoice withResults={open.hasDrawing} />
+              <CompositeChoice withResults={open.hasDrawing} />
               <div className="switch" role="group" aria-label="Draw the network as">
                 {DRAWINGS.map(({ id, title }) => (
                   <button

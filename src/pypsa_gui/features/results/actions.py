@@ -82,7 +82,11 @@ def get_results(
     results, head = solved(s, step)
     if type is not None and name is not None:
         return cast(ResultSeries, head | result_series(results, type, name))
-    return cast(ResultTables, head | {"tables": result_tables(results, limit)})
+    found = {
+        "tables": result_tables(results, limit),
+        "exchanges": statistics.exchanges(results, limit),
+    }
+    return cast(ResultTables, head | found)
 
 
 Chosen = Annotated[

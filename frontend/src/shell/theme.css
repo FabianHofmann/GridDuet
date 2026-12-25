@@ -11,6 +11,8 @@
   --accent: #c2491d;
   --accent-hover: #a83c15;
   --accent-soft: #fdeee6;
+  /* A composite as one element; also in core/catalogue.ts. */
+  --composite: #c2491d;
   /* What the agent proposes; also in core/colors.ts. */
   --added: #2f7d4f;
   --changed: #a5650c;

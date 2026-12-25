@@ -561,6 +561,13 @@ export type Example = {
   definition: string;
 };
 
+export type Exchange = {
+  composite: string;
+  bus: string;
+  amount: number | "inf" | "-inf" | null;
+  unit: string;
+};
+
 export type FindResultComponentsArgs = {
   where?: Record<string, Array<string>> | null;
   metric?: "energy_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "total_cost" | "capital_cost" | "fixed_cost" | "operating_cost" | "revenue" | "market_value" | "price" | "demand" | "available_energy" | "installed_capacity" | "installed_storage" | "expansion_limit" | "availability" | "marginal_cost" | "investment_cost" | "installed_cost" | null;
@@ -748,6 +755,7 @@ export type Item = {
   name: string;
   values: Record<string, string | number | boolean | null>;
   composite?: string;
+  composite_type?: string;
   series?: Record<string, Array<string | number | boolean | null>>;
   series_attributes?: Array<string>;
 };
@@ -786,10 +794,11 @@ export type LogEntry = {
 };
 
 export type LookAtArgs = {
-  components?: Array<Ref> | null;
+  components?: Array<Shown> | null;
   zoom?: number | null;
   drawing?: "map" | "schematic" | null;
   carriers?: Array<string> | null;
+  open_composites?: Array<string> | "all" | null;
 };
 
 export type MetricChoice = {
@@ -969,6 +978,7 @@ export type ResultTables = {
   outdated: boolean;
   objective: number | "inf" | "-inf" | null;
   tables: Array<Table>;
+  exchanges: Array<Exchange>;
 };
 
 export type ResultsInfo = {
@@ -1136,6 +1146,7 @@ export type SnapshotState = {
   snapshot: string;
   branches: Array<BranchState>;
   buses: Array<BusState>;
+  exchanges: Array<Exchange>;
 };
 
 export type Snapshots = {

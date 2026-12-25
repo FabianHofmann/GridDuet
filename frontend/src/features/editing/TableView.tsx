@@ -11,12 +11,13 @@ import {
 import { flushSync } from "react-dom";
 import { CATALOGUE, COMPONENT_TYPES, GROUP_TYPES, isBusAttribute, TYPES } from "../../core/catalogue";
 import type { Attribute, ComponentType, Item, ShowTableArgs } from "../../core/generated";
+import { selectGroup } from "../../core/groups";
 import { leaveField, useRequest } from "../../core/opened";
 import { act, inputsVersion, loadSchema, useStore } from "../../core/store";
 import { editedScenario } from "../../core/parts";
 import { useTold } from "../../core/view";
 import { BulkBar } from "./BulkBar";
-import { compare, parseBlock, toValue, valueOf } from "./cells";
+import { compare, COMPOSITE, parseBlock, toValue, valueOf } from "./cells";
 import { openSeries } from "./series";
 import "./table.css";
 
@@ -79,7 +80,7 @@ export default function TableView() {
         <input
           data-agent="show_table.filter"
           type="search"
-          placeholder="Filter by name, bus or carrier"
+          placeholder="Filter by name, bus, carrier …"
           aria-label="Filter"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
@@ -109,10 +110,12 @@ function Table(props: { type: ComponentType; query: string; wanted: ShowTableArg
   useEffect(() => void loadSchema(type), [type, version]);
 
   const own = useMemo(() => items.filter((item) => item.type === type), [items, type]);
+  const hasParts = useMemo(() => own.some(({ composite }) => composite), [own]);
   const columns = useMemo(() => {
     const names = new Set(["name", ...CATALOGUE[type].main_attributes, ...added]);
-    return [...names].flatMap((name) => schema?.find((a) => a.name === name) ?? []);
-  }, [schema, type, added]);
+    const found = [...names].flatMap((name) => schema?.find((a) => a.name === name) ?? []);
+    return hasParts ? [...found.slice(0, 1), COMPOSITE, ...found.slice(1)] : found;
+  }, [schema, type, added, hasParts]);
 
   useTold("table", {
     type,
@@ -135,8 +138,8 @@ function Table(props: { type: ComponentType; query: string; wanted: ShowTableArg
   const rows = useMemo(() => {
     const found = order.flatMap((name) => byName.get(name) ?? []);
     if (!query) return found;
-    const texts = ({ name, values }: Item) =>
-      [name, values.carrier, ...Object.entries(values).flatMap(([k, v]) => (isBusAttribute(k) ? v : []))];
+    const texts = ({ name, composite, values }: Item) =>
+      [name, composite, values.carrier, ...Object.entries(values).flatMap(([k, v]) => (isBusAttribute(k) ? v : []))];
     return found.filter((item) =>
       texts(item).some((text) => String(text ?? "").toLowerCase().includes(query)),
     );
@@ -153,7 +156,7 @@ function Table(props: { type: ComponentType; query: string; wanted: ShowTableArg
       <BulkBar
         key={columns.length}
         type={type}
-        columns={columns.slice(1)}
+        columns={columns.slice(1).filter((column) => column !== COMPOSITE)}
         rows={rows}
         chosen={rows.filter((row) => chosen.has(row.name))}
         isFiltered={query !== ""}
@@ -236,7 +239,7 @@ function Grid({ type, columns, rows, chosen, sorting, onSort, onNote }: GridProp
       if (!item) return [];
       const cells = texts.flatMap((text, right) => {
         const attribute = columns[column + right];
-        if (!attribute || attribute.name === "name") return [];
+        if (!attribute || attribute.name === "name" || attribute === COMPOSITE) return [];
         const value = toValue(text, attribute);
         const isSeries = item.series_attributes?.includes(attribute.name);
         if (value === undefined || (isSeries && text.trim() === "")) return [];
@@ -370,6 +373,24 @@ function Cell(props: {
   };
 
   const label = `${attribute.name} of ${item.name}`;
+  if (attribute === COMPOSITE)
+    return (
+      <span role="cell">
+        {text && (
+          <button
+            data-agent="select_group"
+            className="link composite"
+            data-cell={id}
+            title={`Select all parts of ${text}`}
+            aria-label={label}
+            onKeyDown={onKeyDown}
+            onClick={() => selectGroup("composite", text)}
+          >
+            {text}
+          </button>
+        )}
+      </span>
+    );
   if (item.series_attributes?.includes(attribute.name))
     return (
       <span role="cell">

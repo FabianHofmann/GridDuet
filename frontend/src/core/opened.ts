@@ -1,8 +1,9 @@
 import { useEffect, useRef } from "react";
 import { create } from "zustand";
 import { useArea } from "./area";
-import { drawCarriers, reveal } from "./drawn";
-import { INPUT_METRICS, type Actions, type LookAtArgs, type OpenPanelArgs, type PanelName, type PlaceInSchematicArgs, type ViewRequest } from "./generated";
+import { partsByComposite } from "./composites";
+import { drawCarriers, openAround, openComposites, reveal } from "./drawn";
+import { INPUT_METRICS, type Actions, type LookAtArgs, type OpenPanelArgs, type PanelName, type PlaceInSchematicArgs, type Ref, type Shown, type ViewRequest } from "./generated";
 import { inputsVersion, showError, useStore } from "./store";
 
 /** The actions of the agent that change only what the views show. */
@@ -78,7 +79,18 @@ export function leaveField() {
   if (activeElement instanceof HTMLElement && activeElement.closest("main")) activeElement.blur();
 }
 
-function follow({ action, arguments: given }: ViewRequest) {
+/** The components themselves, and the parts of the composites among them. */
+function partsOf(shown: Shown[]): Ref[] {
+  const { items, preview } = useStore.getState();
+  const parts = partsByComposite(items);
+  const proposed = partsByComposite(preview?.items ?? []);
+  return shown.flatMap(({ type, name }) =>
+    type === "Composite" ? (parts.get(name) ?? proposed.get(name) ?? []) : [{ type, name }],
+  );
+}
+
+function follow({ action, arguments: asked }: ViewRequest) {
+  let given = asked;
   const name = action as ViewAction;
   if (name === "open_panel") {
     const { panel, size } = given as unknown as OpenPanelArgs;
@@ -87,13 +99,19 @@ function follow({ action, arguments: given }: ViewRequest) {
   if (name === "show_overview" && given.drawing) useArea.setState({ drawing: String(given.drawing) });
   // Before the view takes the request, so that it finds what it has to show.
   if (name === "look_at") {
-    const { carriers, components } = given as unknown as LookAtArgs;
+    const { carriers, open_composites, components } = given as unknown as LookAtArgs;
     if (carriers) drawCarriers(carriers);
-    reveal(components ?? []);
+    if (open_composites) openComposites(open_composites);
+    const parts = partsOf(components ?? []);
+    openAround(partsOf((components ?? []).filter(({ type }) => type !== "Composite")));
+    reveal(parts);
+    given = { ...given, components: parts };
   }
   if (name === "place_in_schematic") {
     const { bus, beside } = given as unknown as PlaceInSchematicArgs;
-    reveal([bus, beside].map((name) => ({ type: "Bus", name })));
+    const buses = [bus, beside].map((name) => ({ type: "Bus" as const, name }));
+    openAround(buses);
+    reveal(buses);
   }
   ask(name, given);
   const isOfInputs = name === "show_statistics" && INPUT_METRICS.includes(String(given.metric));
