@@ -19,9 +19,6 @@ CHOICES = "; ".join(f"{name}: {text}" for name, text in PANELS.items())
 def open_panel(
     s: Session,
     panel: Annotated[PanelName, Field(description=CHOICES)],
-    type: Annotated[
-        ComponentType | None, Field(description="Only for the overview")
-    ] = None,
     size: Annotated[
         Literal["folded", "normal", "tall"] | None,
         Field(description="Only for log, solver and terminal. `folded` hides them"),
@@ -30,22 +27,16 @@ def open_panel(
     """Open a panel in the GUI of the human.
 
     The views have two groups: Input with the network, as a schematic or a map, and the
-    table, and Output with the overview, the dispatch and the statistics.
-    To show results on the map, use show_dispatch. To highlight components, use select.
+    table, and Output with the overview and the statistics.
+    To show results on the map, use show_overview. To highlight components, use select.
     """
-    if type is not None and panel != "overview":
-        raise ActionError("`type` is only for the overview.")
     if size is not None and panel not in BOTTOM:
         raise ActionError(f"`size` is only for {', '.join(sorted(BOTTOM))}.")
     if panel == "proposal" and s.proposal is None:
         raise ActionError("There are no proposed changes.")
     if panel in RESULTS and s.results is None:
         raise ActionError("There are no results yet. Call optimize first.")
-    if type is not None and s.results is not None:
-        measured = CATALOGUE[type].measure is not None
-        if not measured or grid.components(s.results, type).static.empty:
-            raise ActionError(f"The overview has no results of the type {type}.")
-    return s.show("open_panel", panel=panel, type=type, size=size)
+    return s.show("open_panel", panel=panel, size=size)
 
 
 def require_attributes(s: Session, type: ComponentType, names: list[str]) -> None:

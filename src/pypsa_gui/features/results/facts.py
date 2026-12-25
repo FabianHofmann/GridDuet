@@ -7,8 +7,9 @@ buses. What the user asks for is then a sum over a small table.
 
 import re
 import weakref
+from collections.abc import Sequence
 from functools import cached_property
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 import numpy as np
 import pandas as pd
@@ -17,6 +18,7 @@ from pypsa.statistics.expressions import get_operation
 
 from pypsa_gui.core.catalogue import CATALOGUE
 from pypsa_gui.core.grid import components, is_bus
+from pypsa_gui.core.refs import Ref
 from pypsa_gui.features.results.tables import output, time_mean
 
 GRID = ("Line", "Transformer")
@@ -59,6 +61,26 @@ def by_port(n: pypsa.Network, c: str, port: str = "", **_: Any) -> list[pd.Serie
 def first_port(n: pypsa.Network, type_: str) -> str:
     """The port that carries what a component has only once, such as its cost."""
     return "0" if type_ in n.branch_components else ""
+
+
+def component_of(rows: pd.DataFrame) -> pd.MultiIndex:
+    return cast(pd.MultiIndex, cast(pd.MultiIndex, rows.index).droplevel(["_port"]))
+
+
+def covered(rows: pd.DataFrame, chosen: Sequence[Ref]) -> pd.Series:
+    """Which rows a selection stands for. A bus stands for everything at it.
+
+    A carrier stands for all that has it, and for its buses. Of a link that is chosen
+    with one of its buses, only that end counts. So the bus alone and the bus with all
+    that is attached to it are the same.
+    """
+    names = component_of(rows)
+    carriers = [ref.name for ref in chosen if ref.type == "Carrier"]
+    at_bus = rows.bus.isin([ref.name for ref in chosen if ref.type == "Bus"])
+    at_bus |= rows.bus_carrier.isin(carriers)
+    is_chosen = names.isin([(ref.type, ref.name) for ref in chosen])
+    is_chosen |= rows.carrier.isin(carriers).to_numpy()
+    return at_bus | (is_chosen & ~names.isin(names[at_bus]))
 
 
 def active(c: Any) -> pd.Index:

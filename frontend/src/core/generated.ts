@@ -266,7 +266,7 @@ export const CATALOGUE = {
 
 export type ComponentType = keyof typeof CATALOGUE;
 
-export type PanelName = "schematic" | "map" | "table" | "constraints" | "overview" | "dispatch" | "statistics" | "inspector" | "agent" | "log" | "solver" | "terminal" | "proposal";
+export type PanelName = "schematic" | "map" | "table" | "constraints" | "overview" | "statistics" | "inspector" | "agent" | "log" | "solver" | "terminal" | "proposal";
 
 export type Analysis = {
   outdated: boolean;
@@ -472,7 +472,6 @@ export type DiscardProposalArgs = {
 export type Dispatch = {
   outdated: boolean;
   objective: number | "inf" | "-inf" | null;
-  bus: string | null;
   bus_carrier: string;
   bus_carriers: Array<string>;
   start: number;
@@ -483,6 +482,7 @@ export type Dispatch = {
   mean_demand: number | "inf" | "-inf" | null;
   price: Array<number | "inf" | "-inf" | null>;
   mean_price: number | "inf" | "-inf" | null;
+  missing: Array<Selected>;
 };
 
 export type EditCompositeArgs = {
@@ -587,7 +587,7 @@ export type GetDayPatternArgs = {
 };
 
 export type GetDispatchArgs = {
-  bus?: string | null;
+  components?: Array<Ref> | null;
   bus_carrier?: string | null;
   start?: number;
   count?: number | null;
@@ -637,6 +637,7 @@ export type GetStateArgs = {
 };
 
 export type GetStatisticsArgs = {
+  components?: Array<Ref> | null;
   step?: string | null;
 };
 
@@ -771,7 +772,6 @@ export type NewNetworkArgs = {
 
 export type OpenPanelArgs = {
   panel: PanelName;
-  type?: ComponentType | null;
   size?: "folded" | "normal" | "tall" | null;
 };
 
@@ -1023,9 +1023,11 @@ export type ShowConstraintsArgs = {
   kind?: "constraints" | "objective" | "variables" | "expressions" | "parameters" | "conditions" | "mappings" | "dimensions" | "piecewise" | "assumptions" | "macros" | null;
 };
 
-export type ShowDispatchArgs = {
+export type ShowOverviewArgs = {
+  components?: Array<Ref> | null;
+  view?: "time" | "technologies" | "components";
+  type?: ComponentType | null;
   drawing?: "map" | "schematic" | null;
-  bus?: string | null;
   bus_carrier?: string | null;
   snapshot?: number | null;
   span?: "All" | "Year" | "Month" | "Week" | "Day";
@@ -1090,6 +1092,7 @@ export type Statistics = {
   total_cost: number | "inf" | "-inf" | null;
   prices: Array<Price>;
   carriers: Array<CarrierRow>;
+  missing: Array<Selected>;
 };
 
 export type Step = {
@@ -1213,7 +1216,7 @@ export interface Actions {
   set_scenarios: { arguments: SetScenariosArgs; result: Parts };
   set_solver_settings: { arguments: SetSolverSettingsArgs; result: ViewRequest };
   show_constraints: { arguments: ShowConstraintsArgs; result: ViewRequest };
-  show_dispatch: { arguments: ShowDispatchArgs; result: ViewRequest };
+  show_overview: { arguments: ShowOverviewArgs; result: ViewRequest };
   show_part: { arguments: ShowPartArgs; result: Parts };
   show_statistics: { arguments: ShowStatisticsArgs; result: ViewRequest };
   show_table: { arguments: ShowTableArgs; result: ViewRequest };

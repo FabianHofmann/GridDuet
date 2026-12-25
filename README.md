@@ -4,7 +4,7 @@ Edit and optimize a [PyPSA](https://pypsa.org) network together with an AI agent
 
 This is a prototype. It uses the `v2` branch of PyPSA, pinned to one commit.
 
-![The GUI with the dispatch below the network](docs/screenshot.png)
+![The overview of the results at one bus](docs/screenshot.png)
 
 ## Start
 
@@ -100,16 +100,16 @@ A bar above the views then chooses the scenario, and in *Output* the period, tha
 
 The main area has two groups. **Input** is what goes into the optimization: the network, as a schematic or a map, the table and your own constraints. **Output** is what comes out. A dot appears there when a run is done, and it says *outdated* once you change the network.
 
-- **Overview** sums up each carrier: energy, capacities, costs and what it earned. Click a carrier to select its components. *By component* has the numbers of each one.
-- **Dispatch** shows the flows in the network, as a map or a schematic, above supply, demand and price over time. Colours show the loading, arrows the direction of flow. Move the slider or click the chart to go to a moment. Point at a bus on the map to see its price, or select it to see only its supply and demand.
-- **Statistics** answers most other questions with a chart:
+- **Overview** draws the network with its flows, as a map or a schematic, above the numbers. Colours show the loading, arrows the direction of flow. *Over time* has supply, demand and price: move the slider or click the chart to go to a moment. *By technology* and *By component* have energy, capacities, costs and what was earned.
+- **The overview follows the selection.** Select a bus, a group or any components, on the left or in the drawing, and all of its numbers are those of the selection. A bus stands for everything at it. With nothing selected, it shows the whole network.
+- **Statistics** answers most other questions with a chart. It does not follow the selection, so that you can click through a chart and still compare. A line above the chart says so, and also if the selection is not in the chart at all:
 
 ![The statistics](docs/statistics.png)
 
 - **Pick a statistic** on the left, such as the energy balance, capacities, costs, revenue or prices.
 - **Pick a chart** from the list: bars, values over time, a duration curve, a pattern by day and hour, a map with a pie for each place, or a table that you can save as CSV.
 - **Group and split** by technology, component type, energy carrier, bus or component. If your buses have a column such as `country`, you can group by it too.
-- **Filter**, or press **Only the selection** to see just the components you have selected. A bus stands for everything at it.
+- **Filter**, or press **Only the selection** above the chart to see just the components you have selected. A bus stands for everything at it.
 - **Click a bar, a pie or an entry of the legend** to select the components behind it.
 
 **Properties** shows the results of the selected component over time, below its inputs.

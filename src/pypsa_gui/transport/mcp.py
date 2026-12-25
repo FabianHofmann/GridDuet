@@ -21,7 +21,7 @@ selected, and what the human did. With `preview` there, your changes are made on
 until the human applies them: when they are complete, call propose_changes and end your
 turn. Without it, deleting waits until the human confirms it in the GUI, and overwriting
 a file always does. You can do everything that the human can do in the GUI: select,
-look_at, open_panel, show_dispatch, show_statistics and show_table control what they
+look_at, open_panel, show_overview, show_statistics and show_table control what they
 see. Units: MW, MWh, kV, Ohm; currency per MWh.
 """
 

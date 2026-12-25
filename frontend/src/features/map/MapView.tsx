@@ -15,7 +15,7 @@ import {
   type Group,
 } from "../../core/catalogue";
 import type { Item } from "../../core/generated";
-import { busesOf } from "../../core/look";
+import { busesOf, covers } from "../../core/look";
 import { useRequest } from "../../core/opened";
 import { keep, recall } from "../../core/kept";
 import { useFlows, type Flow } from "../../core/moment";
@@ -297,10 +297,12 @@ export default function MapView({ withResults = false }: PanelProps) {
     /** What the agent proposes for these. */
     const kindOf = (items: Item[]): Kind | undefined =>
       kinds.size ? items.map((item) => kinds.get(key(item))).find(Boolean) : undefined;
+    /** With results, a bus stands for everything at it, as in the numbers below. */
+    const stays = withResults ? covers(items, selection) : selected;
     const { isFading, isFaded, isNameFaded, isDotFaded } = fading(
       drawn,
       // While something new is drawn, all buses can be clicked.
-      (item) => !draft && selected(item),
+      (item) => !draft && stays(item),
       (item) => kinds.has(key(item)),
       (bus) => visible.badges.has(bus.name),
     );
@@ -463,7 +465,7 @@ export default function MapView({ withResults = false }: PanelProps) {
         }),
       ],
     });
-  }, [drawn, kinds, flows, moment, selection, visible, radius, zoom, draft, pointer]);
+  }, [drawn, items, withResults, kinds, flows, moment, selection, visible, radius, zoom, draft, pointer]);
 
   useEffect(() => {
     const points = drawn.buses.map((bus) => bus.position);
