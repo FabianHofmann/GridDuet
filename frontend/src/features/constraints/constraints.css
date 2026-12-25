@@ -1,0 +1,42 @@
+.constraints { display: flex; min-height: 0; }
+.constraints h3 { font-size: 13px; font-weight: 650; margin: 0; }
+.constraints pre, .constraints textarea, .constraints code { font: 12.5px/1.55 ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+.constraints pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.constraints-list { flex: none; width: 220px; overflow: auto; padding: 12px 10px; border-right: 1px solid var(--line); }
+.constraints-list h3 { display: flex; align-items: center; justify-content: space-between; padding: 0 0 6px 8px; }
+.constraints-list > p { margin: 4px 8px; }
+.constraints-list .entry { display: block; width: 100%; padding: 6px 8px; border-color: transparent; background: none; text-align: left; }
+.constraints-list .entry:hover { background: var(--soft); }
+.constraints-list .entry[aria-pressed="true"] { background: var(--accent-soft); }
+.constraints-list .entry > span { display: block; overflow-wrap: anywhere; }
+.constraints-list .entry i { color: var(--accent); font-style: normal; }
+.constraints-list .entry svg { vertical-align: -3px; }
+.constraints-list .formulation-entry { margin-top: 14px; }
+.constraints-main { flex: 1; min-width: 0; overflow: auto; padding: 16px 20px; }
+.constraints-main > * { max-width: 760px; }
+.constraints-start ul { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+/* Only if it stays away, not until a new one has arrived. */
+.gone { animation: gone 0s 0.8s both; }
+@keyframes gone { from { visibility: hidden; } }
+.override { display: grid; gap: 10px; }
+.override h2, .proposed-override h2 { margin: 0; }
+.override .actions { margin-top: 0; }
+.override textarea { resize: vertical; }
+.override .problem { margin: 0; color: var(--danger); white-space: pre-wrap; overflow-wrap: anywhere; }
+.override .warning { margin: 0; }
+.effects { list-style: none; padding: 0; margin: 16px 0; }
+.own-values { margin-top: 20px; }
+.own-values p { margin: 4px 0 8px; }
+.own-values td { vertical-align: middle; padding: 3px 14px 3px 0; }
+.own-values td input:not([type="checkbox"]) { width: 150px; }
+.formulation-search { display: grid; grid-template-columns: 1fr 180px; gap: 8px; }
+.formulation ul { list-style: none; padding: 0; margin: 12px 0; }
+.formulation li { padding: 10px 0; border-top: 1px solid var(--line); }
+.formulation li p { margin: 2px 0 6px; }
+.formulation li pre { padding: 8px 10px; border-radius: var(--radius-small); background: var(--soft); }
+.formulation-head { display: flex; align-items: center; gap: 8px; }
+.formulation-head code { font-weight: 600; overflow-wrap: anywhere; }
+.constraints .sign { margin-right: 6px; font-weight: 700; }
+.constraints .sign[data-kind="added"] { color: var(--added); }
+.constraints .sign[data-kind="changed"] { color: var(--changed); }
+.constraints .sign[data-kind="removed"] { color: var(--danger); }
