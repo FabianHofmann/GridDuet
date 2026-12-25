@@ -21,6 +21,14 @@ export const KIND_COLORS: Record<Kind, Rgb> = {
   removed: fromHex("#b3261e"),
 };
 
+/** How much is left of what is not selected. The same as in shell/theme.css. */
+export const FADED = 0.22;
+/** For deck.gl: a colour, or what is left of it. `alpha` is that of the full colour. */
+export const faded = (color: Rgb, isFaded: boolean, alpha = 255): [...Rgb, number] => [
+  ...color,
+  Math.round(isFaded ? alpha * FADED : alpha),
+];
+
 /** Without a loading, a branch has the colour of its type. */
 export function branchColor(type: ComponentType, loading: number | null | undefined): Rgb {
   if (loading == null) return TYPE_COLORS[type];

@@ -15,6 +15,8 @@
   --added: #2f7d4f;
   --changed: #a5650c;
   --danger: #b3261e;
+  /* What is left of what is not selected; also in core/colors.ts. */
+  --faded: 0.22;
   --radius: 14px;
   --radius-small: 8px;
   --shadow: 0 1px 2px #5a3a1a0f, 0 6px 20px #5a3a1a0d;

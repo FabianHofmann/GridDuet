@@ -12,7 +12,7 @@ import { flushSync } from "react-dom";
 import { ASSET_TYPES, CATALOGUE, GROUP_TYPES, isBusAttribute, TYPES } from "../../core/catalogue";
 import type { Attribute, ComponentType, Item, ShowTableArgs } from "../../core/generated";
 import { leaveField, useRequest } from "../../core/opened";
-import { act, inputsVersion, loadSchema, select, useStore } from "../../core/store";
+import { act, inputsVersion, loadSchema, useStore } from "../../core/store";
 import { editedScenario } from "../../core/parts";
 import { useTold } from "../../core/view";
 import { BulkBar } from "./BulkBar";
@@ -203,7 +203,6 @@ function Grid({ type, columns, rows, chosen, sorting, onSort, onNote }: GridProp
   const [view, setView] = useState({ top: 0, height: 600 });
   /** The row with the cursor stays in the page, also when it is out of sight. */
   const [active, setActive] = useState<number | null>(null);
-  const lastChosen = useRef(0);
   const buses = useStore((s) => s.items).filter((item) => item.type === "Bus");
   const carriers = useStore((s) => s.items).filter((item) => item.type === "Carrier");
 
@@ -228,13 +227,6 @@ function Grid({ type, columns, rows, chosen, sorting, onSort, onNote }: GridProp
   const last = Math.min(rows.length, Math.ceil((view.top + view.height) / ROW) + SPARE);
   const shown = Array.from({ length: Math.max(0, last - first) }, (_, i) => first + i);
   if (active !== null && active < rows.length && !shown.includes(active)) shown.push(active);
-
-  const choose = (index: number, withShift: boolean) => {
-    const [from, to] = [lastChosen.current, index].sort((a, b) => a - b) as [number, number];
-    if (withShift) select([...rows.filter((row) => chosen.has(row.name)), ...rows.slice(from, to + 1)].filter(unique));
-    else select([rows[index]!], true);
-    lastChosen.current = index;
-  };
 
   /** Write a block of texts to the right and down from a cell. */
   const write = async (row: number, column: number, block: string[][]): Promise<boolean> => {
@@ -270,7 +262,7 @@ function Grid({ type, columns, rows, chosen, sorting, onSort, onNote }: GridProp
     if (cell?.type === "text") cell.select();
   };
 
-  const width = 34 + 200 + (columns.length - 1) * 128;
+  const width = 200 + (columns.length - 1) * 128;
   return (
     <div
       ref={box}
@@ -291,7 +283,6 @@ function Grid({ type, columns, rows, chosen, sorting, onSort, onNote }: GridProp
         ))}
       </datalist>
       <div className="grid-head" role="row" style={{ width }}>
-        <span role="columnheader" aria-label="Selected" />
         {columns.map(({ name, unit, description, kind }) => (
           <button
             data-agent="show_table.sort_by show_table.descending"
@@ -320,16 +311,6 @@ function Grid({ type, columns, rows, chosen, sorting, onSort, onNote }: GridProp
               data-selected={chosen.has(item.name)}
               style={{ top: index * ROW }}
             >
-              <span role="cell">
-                <input
-                  data-agent="select"
-                  type="checkbox"
-                  aria-label={`Select ${item.name}`}
-                  checked={chosen.has(item.name)}
-                  onClick={(e) => choose(index, e.shiftKey)}
-                  onChange={() => undefined}
-                />
-              </span>
               {columns.map((attribute, column) => (
                 <Cell
                   // What is typed belongs to one scenario.
@@ -350,8 +331,6 @@ function Grid({ type, columns, rows, chosen, sorting, onSort, onNote }: GridProp
     </div>
   );
 }
-
-const unique = (item: Item, index: number, all: Item[]) => all.indexOf(item) === index;
 
 function Cell(props: {
   id: string;

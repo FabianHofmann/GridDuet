@@ -27,8 +27,10 @@ def open_panel(
         Field(description="Only for log, solver and terminal. `folded` hides them"),
     ] = None,
 ) -> ViewRequest:
-    """Open a panel in the GUI of the human. The map and the schematic have no results.
+    """Open a panel in the GUI of the human.
 
+    The views have two groups: Input with the network, as a schematic or a map, and the
+    table, and Output with the overview, the dispatch and the statistics.
     To show results on the map, use show_dispatch. To highlight components, use select.
     """
     if type is not None and panel != "overview":

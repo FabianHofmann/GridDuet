@@ -5,8 +5,8 @@ import type { Group } from "./panels";
 export interface Area {
   group: Group;
   open: Partial<Record<Group, string>>;
-  /** The panel that draws the network where a view of the results needs one. */
+  /** The panel that draws the network, in both groups. */
   drawing: string | null;
 }
 
-export const useArea = create<Area>(() => ({ group: "network", open: {}, drawing: null }));
+export const useArea = create<Area>(() => ({ group: "input", open: {}, drawing: null }));
