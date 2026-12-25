@@ -349,7 +349,7 @@ function Canvas({ of, network, positions, withResults }: CanvasProps) {
       <Controls data-agent="look_at.zoom" showInteractive={false} />
       <KeepFitted moved={moved} />
       <FollowSelection network={network} />
-      {nodes.length > 0 && <FollowAgent network={network} moved={moved} onPlace={place} />}
+      {nodes.length > 0 && <FollowAgent network={network} moved={moved} placed={placed} onPlace={place} />}
     </ReactFlow>
   );
 }
@@ -374,9 +374,10 @@ function KeepFitted({ moved }: { moved: RefObject<boolean> }) {
 function FollowAgent(props: {
   network: Network;
   moved: RefObject<boolean>;
+  placed: RefObject<Positions>;
   onPlace: (name: string, position: { x: number; y: number }) => void;
 }) {
-  const { network, moved, onPlace } = props;
+  const { network, moved, placed, onPlace } = props;
   const { fitView, getNode, getZoom, zoomTo } = useReactFlow<BusNode>();
   useRequest(
     "look_at",
@@ -386,14 +387,15 @@ function FollowAgent(props: {
       moved.current = Boolean(components?.length || zoom);
       if (names.length > 0) await fitView({ nodes: names.map((id) => ({ id })), maxZoom: 1.5 });
       else if (!moved.current) await fitView();
-      if (zoom) await zoomTo(getZoom() * zoom, { duration: 300 });
+      if (zoom) await zoomTo(getZoom() * zoom);
     },
-    ({ drawing }) => !drawing || drawing === "schematic",
+    { accepts: ({ drawing }) => !drawing || drawing === "schematic" },
   );
   useRequest("place_in_schematic", ({ bus, side, beside }) => {
     const [node, other] = [getNode(bus), getNode(beside)];
     if (!node || !other) return;
-    const { x, y } = other.position;
+    // One that was moved a moment ago is not drawn there yet.
+    const { x, y } = placed.current[beside] ?? other.position;
     const [mine, its] = [node, other].map(({ height }) => height ?? 0) as [number, number];
     const places = {
       "left of": { x: x - WIDTH - GAP, y },

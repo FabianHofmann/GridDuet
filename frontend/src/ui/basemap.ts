@@ -52,9 +52,9 @@ export function lookAt(map: MapLibre, points: [number, number][], factor?: numbe
         { padding: { top: 60, bottom: 60, left: 90, right: 90 }, maxZoom: 9 },
       )
     : undefined;
-  map.easeTo({
+  // At once, because the next request may zoom on from here.
+  map.jumpTo({
     center: camera?.center ?? map.getCenter(),
     zoom: (camera?.zoom ?? map.getZoom()) + Math.log2(factor ?? 1),
-    duration: 300,
   });
 }

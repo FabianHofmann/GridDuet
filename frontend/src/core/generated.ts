@@ -690,6 +690,10 @@ export type PlaceInSchematicArgs = {
   beside: string;
 };
 
+export type PlayResultsArgs = {
+  playing: boolean;
+};
+
 export type Preview = {
   version: number;
   total: number;
@@ -797,6 +801,7 @@ export type SessionState = {
   preview: boolean;
   proposal: ProposalInfo | null;
   view_requests: Array<ViewRequest>;
+  view: Record<string, unknown>;
   next_undo: string | null;
   next_redo: string | null;
   log: Array<LogEntry>;
@@ -828,7 +833,6 @@ export type ShowDispatchArgs = {
   bus_carrier?: string | null;
   snapshot?: number | null;
   span?: "All" | "Year" | "Month" | "Week" | "Day";
-  play?: boolean;
 };
 
 export type ShowPartArgs = {
@@ -979,6 +983,7 @@ export interface Actions {
   open_panel: { arguments: OpenPanelArgs; result: ViewRequest };
   optimize: { arguments: OptimizeArgs; result: Run };
   place_in_schematic: { arguments: PlaceInSchematicArgs; result: ViewRequest };
+  play_results: { arguments: PlayResultsArgs; result: ViewRequest };
   propose_changes: { arguments: ProposeChangesArgs; result: ProposalInfo };
   redo: { arguments: RedoArgs; result: Record<string, unknown> | Waiting };
   save_network: { arguments: SaveNetworkArgs; result: Record<string, unknown> | Waiting };

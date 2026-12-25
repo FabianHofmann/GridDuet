@@ -11,6 +11,9 @@ from pypsa_gui.core.proposal import Change, Proposal, ProposalInfo
 from pypsa_gui.core.registry import action
 from pypsa_gui.core.session import Session, UndoStep
 
+MOST_NAMES = 10
+"""In a confirmation. The bar with the proposal shows all of them."""
+
 
 class Preview(TypedDict):
     version: int
@@ -98,7 +101,21 @@ def confirm_apply(s: Session, version: int) -> str | None:
     if s.actor == "human":
         return None
     check_proposal(s, version)
-    return f"Apply the proposed changes: {require(s).headline}."
+    proposal = require(s)
+    text = f"Apply the changes that the agent calls “{proposal.headline}”:"
+    for kind in ("added", "changed", "removed"):
+        found = [
+            f"{c['type']} '{c['name']}'" for c in proposal.changes if c["kind"] == kind
+        ]
+        if found:
+            more = f" and {len(found) - MOST_NAMES} more"
+            names = ", ".join(found[:MOST_NAMES]) + more * (len(found) > MOST_NAMES)
+            text += f" {len(found)} {kind}: {names}."
+    if proposal.parts:
+        text += f" New: {', '.join(proposal.parts)}."
+    if proposal.dropped:
+        text += f" Left out, because it does not fit: {'; '.join(proposal.dropped)}."
+    return text
 
 
 @action(

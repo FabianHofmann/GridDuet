@@ -1,9 +1,24 @@
 import { Download } from "lucide-react";
-import { useEffect } from "react";
 import type { Analysis } from "../../../core/generated";
 import { number, scaleOf, show, toCsv } from "./numbers";
 import type { OnPick } from "./parts";
-import { change, useSetup } from "./state";
+
+/** Let the browser save the numbers of a table. */
+export function saveCsv(data: Analysis, isSplit: boolean) {
+  const title = [data.label, data.unit].filter(Boolean).join(", ");
+  const head = ["Group", ...(isSplit ? data.parts.map(({ label }) => label) : []), title];
+  const rows = data.groups.map(({ label, total, values }) => [
+    label,
+    ...(isSplit ? values.map(number) : []),
+    number(total),
+  ]);
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([toCsv([head, ...rows])], { type: "text/csv" }));
+  link.download = `${data.metric}.csv`;
+  link.click();
+  // The browser reads it after this.
+  setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
+}
 
 interface Props {
   data: Analysis;
@@ -16,30 +31,9 @@ interface Props {
 export function AnalysisTable({ data, isSplit, isWaiting, onPick }: Props) {
   const all = data.groups.flatMap(({ total, values }) => [total, ...values].map(number));
   const { factor, unit } = scaleOf(all, data.unit);
-  const save = () => {
-    const title = [data.label, data.unit].filter(Boolean).join(", ");
-    const head = ["Group", ...(isSplit ? data.parts.map(({ label }) => label) : []), title];
-    const rows = data.groups.map(({ label, total, values }) => [
-      label,
-      ...(isSplit ? values.map(number) : []),
-      number(total),
-    ]);
-    const link = document.createElement("a");
-    link.href = URL.createObjectURL(new Blob([toCsv([head, ...rows])], { type: "text/csv" }));
-    link.download = `${data.metric}.csv`;
-    link.click();
-    // The browser reads it after this.
-    setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
-  };
-  const isWanted = useSetup((s) => s.save);
-  useEffect(() => {
-    if (!isWanted || isWaiting) return;
-    change({ save: false });
-    save();
-  }, [isWanted, isWaiting]);
   return (
     <div className="analysis-table">
-      <button data-agent="show_statistics.save_csv" onClick={save} disabled={isWaiting}>
+      <button data-agent="show_statistics.save_csv" onClick={() => saveCsv(data, isSplit)} disabled={isWaiting}>
         <Download /> Save as CSV
       </button>
       <table>

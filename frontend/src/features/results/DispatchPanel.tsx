@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useResultSnapshots } from "../../core/parts";
-import type { Dispatch } from "../../core/generated";
+import type { Dispatch, ShowDispatchArgs } from "../../core/generated";
 import { useKept } from "../../core/kept";
 import { setPlaying, showMoment, useFlows } from "../../core/moment";
 import { useRequest } from "../../core/opened";
-import { useStore } from "../../core/store";
+import { useResultsReady, useStore } from "../../core/store";
+import { useTold } from "../../core/view";
 import { formatShort, readable, shortTime } from "../../ui/scale";
 import { TimeChart } from "../../ui/TimeChart";
 import { TimeBar } from "./TimeBar";
@@ -54,15 +55,16 @@ function DispatchView() {
   const only = selected?.type === "Bus" && prices.has(selected.name) ? selected.name : null;
   const bus = onlyBus ? only : null;
 
-  useRequest("show_dispatch", async (request) => {
+  const take = (request: ShowDispatchArgs) => {
     // For one bus, which is selected already, or for the whole network.
     setOnlyBus(Boolean(request.bus));
     setBusCarrier(request.bus_carrier ?? undefined);
     setSpan(request.span ?? "All");
     setPlaying(false);
-    await showMoment(request.snapshot ?? null);
-    if (request.play) setPlaying(true);
-  });
+    void showMoment(request.snapshot ?? null);
+  };
+  useRequest("show_dispatch", take, { ready: useResultsReady() });
+  useTold("dispatch", { bus, bus_carrier: busCarrier ?? null, span });
 
   const choices = useMemo(() => spans(snapshots), [snapshots.count, snapshots.first, snapshots.last]);
   const length = choices.find(([name]) => name === span)?.[1];

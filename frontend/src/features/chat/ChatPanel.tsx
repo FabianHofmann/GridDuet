@@ -165,7 +165,7 @@ const Message = memo(function Message({ entry }: { entry: Entry }) {
           disallowedElements={["img"]}
           components={{
             a: ({ href, children }) => (
-              <a href={href} target="_blank" rel="noreferrer">
+              <a data-agent="conversation" href={href} target="_blank" rel="noreferrer">
                 {children}
               </a>
             ),

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useOpenRequest } from "../core/opened";
+import { useTold } from "../core/view";
 import { panelsIn } from "./features";
 import { Show, Slot } from "./Slot";
 
@@ -14,6 +15,8 @@ export function RightArea() {
     setUsed((old) => (old.includes(id) ? old : [...old, id]));
   };
   useOpenRequest((id) => PANELS.some((panel) => panel.id === id), show);
+
+  useTold("beside", open);
 
   return (
     <section className="right">

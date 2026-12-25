@@ -2,6 +2,7 @@
 
 from typing import Annotated, Literal, cast
 
+import pandas as pd
 import pypsa
 from pydantic import Field
 
@@ -267,6 +268,21 @@ def require_moment(results: pypsa.Network, snapshot: int | None) -> None:
         raise ActionError(f"There are only {len(results.snapshots)} snapshots.")
 
 
+HOURS = {"Year": 8760, "Month": 730, "Week": 168, "Day": 24}
+
+
+def require_span(results: pypsa.Network, span: str) -> None:
+    """The views offer only spans that are shorter than the results."""
+    if span == "All":
+        return
+    times, count = results.snapshots, len(results.snapshots)
+    if isinstance(times, pd.DatetimeIndex) and count > 1:
+        step = (times[-1] - times[0]).total_seconds() / 3600 / (count - 1)
+        if step > 0 and 2 <= round(HOURS[span] / step) < count:
+            return
+    raise ActionError(f"The results are not longer than one {span.lower()}. Use All.")
+
+
 @action(
     summary=lambda s, bus=None, **_: f"Show the dispatch{f' at {bus}' if bus else ''}"
 )
@@ -285,7 +301,6 @@ def show_dispatch(
     ] = None,
     snapshot: Moment = None,
     span: Span = "All",
-    play: Annotated[bool, Field(description="Play the snapshots like a film")] = False,
 ) -> ViewRequest:
     """Show the results to the human, on the map or in the schematic.
 
@@ -297,6 +312,7 @@ def show_dispatch(
         if bus_carrier is not None:
             raise ActionError("Give either `bus` or `bus_carrier`.")
     require_moment(results, snapshot)
+    require_span(results, span)
     # Says what is wrong with the arguments before the human sees it.
     statistics.dispatch(results, s.inputs, bus, bus_carrier, 0, None, 1)
     if bus is not None:
@@ -308,8 +324,19 @@ def show_dispatch(
         bus_carrier=bus_carrier,
         snapshot=snapshot,
         span=span,
-        play=play,
     )
+
+
+@action(summary=lambda s, playing: "Play the results" if playing else "Pause")
+def play_results(s: Session, playing: bool) -> ViewRequest:
+    """Play the snapshots like a film, from the one that the views show, or pause it.
+
+    Everything else in the views stays as it is.
+    """
+    results, _ = solved(s, None)
+    if len(results.snapshots) < 2:
+        raise ActionError("There is only one snapshot.")
+    return s.show("play_results", playing=playing)
 
 
 Chart = Annotated[
@@ -377,9 +404,16 @@ def show_statistics(
         if chart not in {"time", "duration"}:
             raise ActionError("`snapshot` and `span` are only for time and duration.")
         require_moment(results, snapshot)
+        require_span(results, span)
+        if chart == "duration" and span == "All":
+            raise ActionError("With duration, `snapshot` needs a `span`.")
+    group = group_by or ("bus" if chart == "map" else "carrier")
+    if split_by is not None and not analysis.is_sum(analysis.METRICS[metric]):
+        raise ActionError(f"'{metric}' is no sum, so it cannot be split.")
+    if split_by == group:
+        raise ActionError("`split_by` must differ from `group_by`.")
     if where and "bus_carrier" in where:
         raise ActionError("Give `bus_carrier` on its own, not in `where`.")
-    group = group_by or ("bus" if chart == "map" else "carrier")
     known = analysis.choices(results, s.inputs)["groupings"]
     if chart == "map" and group not in {g["key"] for g in known if g["is_place"]}:
         raise ActionError(f"'{group}' is no place on the map. Try `bus`.")

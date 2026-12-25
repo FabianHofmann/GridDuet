@@ -225,6 +225,7 @@ def propose(session: Session, act: Action, kwargs: Json) -> Any:
         session.selection = selection
     proposal.steps.append(ProposedStep(act.name, kwargs, summary, before))
     proposal.follow(session.network)
+    session.forget_apply()
     session.record(act.name, "proposed", summary)
     return result
 
@@ -258,6 +259,7 @@ def follow_network(session: Session) -> None:
     session.selection = selection
     new.follow(session.network)
     session.proposal = new
+    session.forget_apply()
 
 
 def resolve(session: Session, confirmation_id: str, approve: bool) -> Any:

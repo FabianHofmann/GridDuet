@@ -1,8 +1,10 @@
 import { Pause, Play } from "lucide-react";
 import { useEffect, useState } from "react";
-import { setPlaying, showMoment, usePlaying } from "../../core/moment";
+import { momentShown, setPlaying, showMoment, usePlaying } from "../../core/moment";
 import { useResultSnapshots } from "../../core/parts";
-import { useStore } from "../../core/store";
+import { useRequest } from "../../core/opened";
+import { useResultsReady, useStore } from "../../core/store";
+import { useTold } from "../../core/view";
 import { shortTime } from "../../ui/scale";
 import "./results.css";
 
@@ -22,6 +24,15 @@ export function TimeBar() {
   useEffect(() => setWanted(null), [moment, results]);
   useEffect(() => setPlaying(false), [results]);
   useEffect(() => () => setPlaying(false), []);
+  useRequest(
+    "play_results",
+    async ({ playing }) => {
+      await momentShown();
+      setPlaying(playing);
+    },
+    { ready: useResultsReady() },
+  );
+  useTold("time", { snapshot: moment?.index ?? null, playing });
   useEffect(() => {
     if (!playing) return;
     let current = true;
@@ -43,7 +54,7 @@ export function TimeBar() {
   return (
     <div className="time-bar">
       <button
-        data-agent="show_dispatch.play"
+        data-agent="play_results.playing"
         className="quiet icon"
         aria-label={playing ? "Pause" : "Play"}
         title={playing ? "Pause" : "Play"}

@@ -111,6 +111,9 @@ class SessionState(TypedDict):
     proposal: ProposalInfo | None
     view_requests: list[ViewRequest]
     """The last ones. A page follows those that are newer than itself."""
+    view: dict[str, Any]
+    """What the human sees now, in the words of the actions that show it. Empty if the
+    GUI is closed."""
     next_undo: str | None
     next_redo: str | None
     log: list[LogEntry]
@@ -157,6 +160,7 @@ class Session:
     view_requests: deque[ViewRequest] = field(
         default_factory=lambda: deque(maxlen=REQUESTS)
     )
+    view: dict[str, Any] = field(default_factory=dict)
     run: Run | None = None
     solved: pypsa.Network | None = None
     """The results of all scenarios and periods."""
@@ -280,7 +284,16 @@ class Session:
             proposal.id, applied, proposal.then, proposal.dropped, self.actor
         )
         self.proposal = None
+        self.forget_apply()
         return proposal
+
+    def forget_apply(self) -> None:
+        """Drop the question to apply a proposal, because that has changed or ended."""
+        self.pending = {
+            id_: pending
+            for id_, pending in self.pending.items()
+            if pending.action != "apply_proposal"
+        }
 
     @contextmanager
     def on_draft(self, proposal: Proposal) -> Iterator[None]:
@@ -458,6 +471,7 @@ class Session:
             "preview": self.preview,
             "proposal": self.proposal.info() if self.proposal else None,
             "view_requests": list(self.view_requests),
+            "view": self.view,
             "next_undo": self.undo_steps[-1].summary if self.undo_steps else None,
             "next_redo": self.redo_steps[-1].summary if self.redo_steps else None,
             "log": list(self.log)[-log_limit:] if log_limit else [],

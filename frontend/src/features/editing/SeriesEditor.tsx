@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { callAction } from "../../core/api";
 import type { Attribute } from "../../core/generated";
 import { useRequest } from "../../core/opened";
+import { useTold } from "../../core/view";
 import { inputsVersion, loadSchema, showError, useStore } from "../../core/store";
 import { editedScenario } from "../../core/parts";
 import { formatShort, shortTime } from "../../ui/scale";
@@ -14,13 +15,22 @@ export function SeriesEditor() {
   const open = useSeries((s) => s.open);
   const scenario = useStore((s) => s.session!.parts.scenario);
   const dialog = useRef<HTMLDialogElement>(null);
-  useRequest("show_time_series", openSeries);
+  const isEdited = useSeries((s) => s.isEdited);
+  // Another series waits until the user has saved or closed this one.
+  useRequest("show_time_series", openSeries, { ready: !open || !isEdited });
+  useTold("time_series", open);
   useEffect(() => {
     if (open) dialog.current?.showModal();
     else dialog.current?.close();
   }, [open]);
   return (
-    <dialog ref={dialog} className="wide" aria-label="Time series" onClose={() => openSeries(null)}>
+    <dialog
+      ref={dialog}
+      className="wide"
+      aria-label="Time series"
+      // The event comes late, when another series may be open already.
+      onClose={(e) => !e.currentTarget.open && openSeries(null)}
+    >
       {open && <Series key={`${scenario} ${open.type} ${open.name} ${open.attribute}`} of={open} />}
     </dialog>
   );
@@ -39,6 +49,7 @@ function Series({ of }: { of: SeriesRef }) {
   const [failure, setFailure] = useState<string | null>(null);
 
   useEffect(() => void loadSchema(type), [type]);
+  useEffect(() => useSeries.setState({ isEdited: text !== known.current }), [text]);
   useEffect(() => {
     let current = true;
     callAction("get_components", { type, names: [name], include_series: true })

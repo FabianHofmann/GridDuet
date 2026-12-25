@@ -24,17 +24,17 @@ const WITHOUT_AGENT = {
   decision: "the answer of the human to what the agent asks",
   conversation: "the talk with the agent itself",
   shell: "the terminal, which has more rights than the agent",
+  caller: "a helper, whose callers are checked",
   page: "folding a list, closing a message or loading the page again",
 };
-const HANDLER =
-  /^on(Click|DoubleClick|Change|Input|Submit|Toggle|Paste|Drop|Blur|Key(Down|Up|Press)|Pointer(Down|Up)|Mouse(Down|Up)|ContextMenu)$/;
-/**
- * Components of packages that take input by themselves. Our own hand it on to an element
- * that is checked.
- */
+const HANDLER = /^on[A-Z]/;
+/** These only follow the pointer or the page, and do nothing that someone would ask for. */
+const PASSIVE =
+  /^on(Pointer(Move|Enter|Leave|Cancel)|Mouse(Move|Enter|Leave|Over|Out)|Focus|Scroll|Load|Error|Close|Cancel|Animation\w+|Transition\w+)(Capture)?$/;
+/** Components of packages that take input without a handler. */
 const FOREIGN = { "@xyflow/react": ["ReactFlow", "Controls"] };
 /** Calls that listen to input beside JSX. */
-const LISTENERS = new Set(["useShortcut", "MapboxOverlay", "createMap"]);
+const LISTENERS = new Set(["useShortcut", "MapboxOverlay", "createMap", "addEventListener"]);
 /** The files that define these. */
 const DEFINED_IN = { useShortcut: "shortcuts.ts", createMap: "basemap.ts" };
 
@@ -101,21 +101,29 @@ for (const entry of readdirSync(SRC, { recursive: true, withFileTypes: true })) 
       return found ? [[lineAt(end), found[1]]] : [];
     }),
   );
-  const foreign = new Set(
+  /** What comes from packages, and its name there. Our own hand their handlers on. */
+  const imported = new Map(
     program.body
-      .filter((node) => node.type === "ImportDeclaration")
+      .filter(({ type, source }) => type === "ImportDeclaration" && !source.value.startsWith("."))
       .flatMap(({ source, specifiers }) =>
-        specifiers.map(({ local }) => local.name).filter((name) => FOREIGN[source.value]?.includes(name)),
+        specifiers.map((s) => [s.local.name, FOREIGN[source.value]?.includes(s.imported?.name)]),
       ),
   );
   for (const node of walk(program)) {
     const where = `${relative(SRC, path)}:${lineAt(node.start)}`;
     if (node.type === "JSXOpeningElement") {
-      const name = node.name.name ?? "";
-      const isOwn = !/^[a-z]/.test(name) && !foreign.has(name);
-      if (isOwn) continue;
+      let root = node.name;
+      while (root.type === "JSXMemberExpression") root = root.object;
+      const name = text.slice(node.name.start, node.name.end);
+      const isElement = /^[a-z][^.]*$/.test(name);
+      if (!isElement && !imported.has(root.name)) continue;
       const attributes = node.attributes.filter((a) => a.type === "JSXAttribute");
-      const isControl = foreign.has(name) || attributes.some((a) => HANDLER.test(a.name.name));
+      const isControl = imported.get(root.name) ||
+        (root !== node.name && Object.values(FOREIGN).flat().includes(node.name.property.name)) ||
+        // A link, or handlers that cannot be seen here.
+        name === "a" ||
+        (isElement && attributes.length < node.attributes.length) ||
+        attributes.some(({ name: { name } }) => HANDLER.test(name) && !PASSIVE.test(name));
       if (!isControl) continue;
       const mark = attributes.find((a) => a.name.name === "data-agent");
       if (!mark)
@@ -124,7 +132,7 @@ for (const entry of readdirSync(SRC, { recursive: true, withFileTypes: true })) 
         problems.push(`${where}: data-agent must be a plain text`);
       else check(where, mark.value.value);
     } else if (node.type === "CallExpression" || node.type === "NewExpression") {
-      const name = node.callee.name;
+      const name = node.callee.name ?? node.callee.property?.name;
       if (!LISTENERS.has(name) || DEFINED_IN[name] === entry.name) continue;
       const note = notes.get(lineAt(node.start) - 1);
       if (note === undefined)

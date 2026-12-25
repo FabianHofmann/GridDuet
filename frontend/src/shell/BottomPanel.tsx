@@ -1,6 +1,7 @@
 import { ChevronDown, ChevronsDown, ChevronsUp } from "lucide-react";
 import { useState } from "react";
 import { useOpenRequest } from "../core/opened";
+import { useTold } from "../core/view";
 import { panelsIn } from "./features";
 import { setBottom, useLayout } from "./layout";
 import { Show, Slot } from "./Slot";
@@ -26,6 +27,8 @@ export function BottomPanel() {
       if (wanted) setBottom(wanted);
     },
   );
+
+  useTold("bottom", { panel: open, size });
 
   return (
     <footer className={size}>

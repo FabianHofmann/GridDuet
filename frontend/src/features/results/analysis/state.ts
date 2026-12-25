@@ -31,8 +31,6 @@ export interface Setup {
   span: Span;
   /** The part that the day pattern shows. */
   part: string | null;
-  /** Save the table once it is there. */
-  save: boolean;
 }
 
 const START: Setup = {
@@ -47,7 +45,6 @@ const START: Setup = {
   only: null,
   span: "All",
   part: null,
-  save: false,
 };
 
 export const useSetup = create<Setup>(() => START);
@@ -55,8 +52,8 @@ export const change = (changes: Partial<Setup>) => useSetup.setState(changes);
 export const restart = (network: number) => useSetup.setState({ ...START, network });
 
 /** What the agent wants to show, instead of all that was chosen before. */
-export const follow = (network: number, request: ShowStatisticsArgs) =>
-  useSetup.setState({
+export function follow(network: number, request: ShowStatisticsArgs): Setup {
+  const setup: Setup = {
     ...START,
     network,
     metric: request.metric,
@@ -70,8 +67,10 @@ export const follow = (network: number, request: ShowStatisticsArgs) =>
     only: request.components ?? null,
     span: request.span ?? "All",
     part: request.part ?? null,
-    save: request.save_csv ?? false,
-  });
+  };
+  useSetup.setState(setup);
+  return setup;
+}
 
 /** Energy of different kinds, such as power and heat, does not add up to anything. */
 const OF_ONE_KIND: Metric[] = ["energy_balance", "supply", "withdrawal", "curtailment"];
@@ -108,3 +107,23 @@ export function resolve(setup: Setup, choices: AnalysisChoices) {
   };
 }
 export type Resolved = ReturnType<typeof resolve>;
+
+const MOST_BARS = 25;
+const MOST_ROWS = 500;
+/** Every place is on the map. */
+const ALL = 1_000_000;
+
+/** What bars, a map or a table ask the server for. */
+export function questionOf(setup: Resolved, only: Ref[] | null) {
+  const isMap = setup.view === "map";
+  const groupBy = isMap ? setup.place : setup.groupBy;
+  const onMap = setup.metric.is_sum ? "carrier" : null;
+  return {
+    metric: setup.metric.key,
+    group_by: groupBy,
+    split_by: isMap ? onMap : setup.splitBy === groupBy ? null : setup.splitBy,
+    limit: isMap ? ALL : setup.view === "table" ? MOST_ROWS : MOST_BARS,
+    where: setup.where,
+    components: only,
+  };
+}

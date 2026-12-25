@@ -468,7 +468,7 @@ export default function MapView({ withResults = false }: PanelProps) {
       if (!moved.current) return fit.current();
       lookAt(map.current!, buses.map(({ position }) => position), zoom);
     },
-    ({ drawing }) => !drawing || drawing === "map",
+    { accepts: ({ drawing }) => !drawing || drawing === "map" },
   );
 
   const only = selection.length === 1 ? selection[0]! : null;

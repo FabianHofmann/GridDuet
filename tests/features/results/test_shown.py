@@ -16,6 +16,7 @@ def test_show_dispatch(call: Any, session: Any) -> None:
         ({"snapshot": 24}, "only 24 snapshots"),
         ({"bus": "Atlantis"}, "Atlantis"),
         ({"bus_carrier": "tea"}, "tea"),
+        ({"span": "Day"}, "not longer"),
         ({"bus": "Berlin", "bus_carrier": "AC"}, "either"),
     ):
         with pytest.raises(ActionError, match=reason):
@@ -43,6 +44,10 @@ def test_show_statistics(call: Any, session: Any) -> None:
         ({"save_csv": True}, "only for table"),
         ({"snapshot": 1}, "only for time"),
         ({"part": "wind"}, "only for days"),
+        ({"metric": "price", "split_by": "type"}, "no sum"),
+        ({"split_by": "carrier"}, "must differ"),
+        ({"metric": "price", "chart": "duration", "snapshot": 1}, "needs a"),
+        ({"metric": "price", "chart": "time", "span": "Week"}, "not longer"),
         ({"metric": "supply", "chart": "days"}, "two days"),
     ):
         with pytest.raises(ActionError, match=reason):

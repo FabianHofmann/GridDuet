@@ -31,7 +31,8 @@ def get_state(
 
     Returns the open network, whether the human previews your changes, your
     proposal, component counts, the selection, the status of the optimization, requests
-    that wait for confirmation, and the recent log.
+    that wait for confirmation, and the recent log. `view` is what the human sees. To
+    change a part of it, repeat the rest in show_statistics, show_dispatch and so on.
     """
     return s.summary(log_entries)
 
@@ -62,6 +63,7 @@ def undo_proposed(s: Session) -> Json:
     """Take back the last step of a proposal."""
     draft = s.proposal
     assert draft is not None
+    s.forget_apply()
     step = draft.steps.pop()
     if not draft.steps:
         s.proposal = None

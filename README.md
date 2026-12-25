@@ -165,9 +165,11 @@ Each function exists once, as an action. The HTTP route, the MCP tool and the Ty
 <select data-agent="show_table.type" onChange={…}>
 ```
 
+The agent must also know what a user sees. A view tells it with `useTold(…)`, in the words of the action that changes it, and `get_state` returns that as `view`.
+
 What only changes a view, such as a filter or the zoom, lives in the browser. An action for it calls `s.show(…)`, and the view follows with `useRequest(…)`, see `features/views/actions.py` and `core/opened.ts`. Prefer another argument to another action, because a long list of tools makes the agent slower.
 
-The check knows a few words for controls without an equivalent, listed in `frontend/check-controls.mjs`: steps within a form or dialog, the conversation itself, the answer to a confirmation, the terminal, and folding a list. It cannot tell if an action really does the same, so test that. It also does not see input that a package handles beside JSX, unless its name is in the script.
+The check knows a few words for controls without an equivalent, listed in `frontend/check-controls.mjs`: steps within a form or dialog, the conversation itself, the answer to a confirmation, the terminal, and folding a list. It cannot tell if an action really does the same, so test that. It also does not see input that a package handles without a handler in JSX, unless its name is in the script.
 
 The code has three layers in the backend and four in the frontend. Each may use only the ones below it, and a feature may not use another feature. CI checks both.
 

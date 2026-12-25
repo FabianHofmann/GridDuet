@@ -857,11 +857,25 @@ def test_the_agent_shows_the_results(server: Any, page: Page) -> None:
     expect(map_view(page)).to_be_visible()
     expect(page.get_by_label("Only Munich")).to_be_checked()
     expect(snapshot).to_have_value("3")
-    show("show_dispatch", drawing="schematic", play=True)
+    show("show_dispatch", drawing="schematic")
+    show("play_results", playing=True)
     expect(schematic(page)).to_be_visible()
     expect(page.get_by_label("Only Munich")).not_to_be_checked()
     expect(page.get_by_role("button", name="Pause")).to_be_visible()
     expect(snapshot).to_have_value("2")
+    show("show_dispatch", bus="Munich", snapshot=5)
+    show("play_results", playing=True)
+    expect(snapshot).to_have_value("7")
+    show("play_results", playing=False)
+    expect(page.get_by_role("button", name="Play")).to_be_visible()
+    # Everything else stays, and the agent knows it.
+    expect(page.get_by_label("Only Munich")).to_be_checked()
+    assert int(snapshot.input_value()) >= 7
+    page.wait_for_timeout(500)
+    view = server.session.view
+    assert view["panel"] == "dispatch"
+    assert view["dispatch"]["bus"] == "Munich"
+    assert str(view["time"]["snapshot"]) == snapshot.input_value()
 
     where = {"type": ["Generator"]}
     show("show_statistics", metric="supply", split_by="bus", where=where)
@@ -890,6 +904,14 @@ def test_the_agent_shows_the_results(server: Any, page: Page) -> None:
         )
     assert download.value.suggested_filename == "capacity.csv"
     assert "MW" in download.value.path().read_text()
+    # A second request does not replace the first one.
+    files: list[str] = []
+    page.on("download", lambda file: files.append(file.suggested_filename))
+    for metric in ("capacity", "total_cost"):
+        call = {"metric": metric, "chart": "table", "save_csv": True}
+        registry.call(server.session, "show_statistics", call, "agent")
+    page.wait_for_timeout(1500)
+    assert files == ["capacity.csv", "total_cost.csv"]
 
 
 def spread(marks: Any) -> float:
@@ -921,7 +943,56 @@ def test_the_agent_looks_at_buses(server: Any, page: Page) -> None:
     munich, berlin = at("Munich"), at("Berlin")
     assert berlin["x"] > munich["x"] + munich["width"]
     assert berlin["y"] == pytest.approx(munich["y"], abs=3)
+    for bus, side in (("Berlin", "above"), ("Hamburg", "below")):
+        move = {"bus": bus, "side": side, "beside": "Munich"}
+        registry.call(server.session, "place_in_schematic", move, "agent")
+    page.wait_for_timeout(300)
+    show("look_at")
+    assert at("Berlin")["y"] < at("Munich")["y"] < at("Hamburg")["y"]
     show("look_at", components=[MUNICH], drawing="map")
+    expect(map_view(page)).to_be_visible()
+
+
+def test_the_agent_leaves_what_is_typed(server: Any, page: Page) -> None:
+    show = partial(in_thread, use_tool, server)
+    show("show_table", type="Generator", sort_by="build_year")
+    header = page.get_by_role("columnheader", name="build_year")
+    expect(header).to_have_attribute("aria-sort", "ascending")
+    cell = page.get_by_label("p_nom of Hamburg wind")
+    before = cell.input_value()
+    cell.select_text()
+    page.keyboard.type("1")
+    show("set_solver_settings", options={"time_limit": 60})
+    page.wait_for_timeout(500)
+    expect(cell).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(cell).to_have_value(before)
+
+    series = {"type": "Load", "name": "Berlin load", "attribute": "p_set"}
+    show("show_time_series", **series)
+    values = page.get_by_label("Values")
+    expect(values).not_to_be_empty()
+    values.fill("5")
+    show("show_time_series", **series | {"name": "Munich load"})
+    page.wait_for_timeout(500)
+    expect(values).to_have_value("5")
+    dialog = page.get_by_role("dialog", name="Time series")
+    dialog.get_by_role("button", name="Cancel").click()
+    expect(dialog).to_contain_text("p_set of Munich load")
+
+
+def test_the_agent_catches_up_after_a_lost_connection(server: Any, page: Page) -> None:
+    sockets: list[Any] = []
+
+    def pass_on(socket: Any) -> None:
+        sockets.append(socket)
+        socket.connect_to_server()
+
+    page.route_web_socket(re.compile("/ws/events"), pass_on)
+    page.reload()
+    expect(schematic(page).get_by_text("Berlin", exact=True)).to_be_visible()
+    sockets[-1].close()
+    registry.call(server.session, "open_panel", {"panel": "map"}, "agent")
     expect(map_view(page)).to_be_visible()
 
 
@@ -945,7 +1016,7 @@ def test_the_agent_asks_before_it_applies(server: Any, page: Page) -> None:
     version = server.session.proposal.state_id
     in_thread(use_tool, server, "apply_proposal", version=version)
     dialog = page.get_by_role("dialog", name="Confirmation")
-    expect(dialog).to_contain_text("Apply the proposed changes")
+    expect(dialog).to_contain_text("1 added: Bus 'Bremen'")
     assert "Bremen" not in server.session.network.buses.index
     dialog.get_by_role("button", name="Confirm").click()
     expect(bar).to_be_hidden()

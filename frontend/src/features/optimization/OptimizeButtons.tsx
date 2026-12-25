@@ -2,9 +2,10 @@ import { CircleStop, SlidersHorizontal, Zap } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { callAction } from "../../core/api";
 import { useRequest } from "../../core/opened";
+import { useTold } from "../../core/view";
 import { act, showError, useStore } from "../../core/store";
 import { optimize } from "./run";
-import { DEFAULTS, fromArguments, load, store, type Settings } from "./settings";
+import { DEFAULTS, fromArguments, load, store, toArguments, type Settings } from "./settings";
 import "./optimization.css";
 
 export function OptimizeButtons() {
@@ -16,6 +17,7 @@ export function OptimizeButtons() {
     setSettings(next);
     store(next);
   });
+  useTold("solver_settings", toArguments(settings));
   const isChanged = JSON.stringify(settings) !== JSON.stringify(DEFAULTS);
   return (
     <>

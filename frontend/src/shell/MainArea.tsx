@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { useArea } from "../core/area";
 import { INSPECTOR } from "../core/draft";
-import { openPanel, useOpened, useOpenRequest } from "../core/opened";
+import { leaveField, openPanel, useOpened, useOpenRequest } from "../core/opened";
 import type { Group, Panel } from "../core/panels";
-import { useStore } from "../core/store";
+import { useResultsReady, useStore } from "../core/store";
+import { useTold } from "../core/view";
 import { panelsIn } from "./features";
 import { Show, Slot } from "./Slot";
 
@@ -18,6 +19,8 @@ useArea.setState({ drawing: DRAWINGS[0]?.id ?? null });
 
 function show(panel: Panel) {
   const group = panel.group!;
+  const { group: before, open } = useArea.getState();
+  if (before !== group || open[group] !== panel.id) leaveField();
   useArea.setState(({ open, drawing }) => ({
     group,
     open: { ...open, [group]: panel.id },
@@ -42,17 +45,22 @@ export function MainArea() {
     () => drawing && show(drawing),
   );
 
-  // If no view here can follow, open one that can. It takes the request once it is there.
-  const lookAt = useOpened((s) => s.requests.look_at);
-  const place = useOpened((s) => s.requests.place_in_schematic);
+  const isDrawn = open?.hasDrawing && !isMissing;
+  useTold("panel", open?.id);
+  useTold("drawing", isDrawn ? drawing?.id : null);
+  // If no view here takes a request, open one that does. It gets the request then.
+  const requests = useOpened((s) => s.requests);
+  const isReady = useResultsReady();
   useEffect(() => {
-    const { requests } = useOpened.getState();
-    const isWaiting = (lookAt && requests.look_at) || (place && requests.place_in_schematic);
-    const wanted = find(place ? "schematic" : lookAt?.drawing) ?? drawing;
-    if (!isWaiting || !wanted) return;
-    if (open?.hasDrawing && !isMissing) useArea.setState({ drawing: wanted.id });
+    const { look_at, place_in_schematic, play_results } = useOpened.getState().requests;
+    if (isReady && play_results?.length) return show(find("dispatch")!);
+    const next = look_at?.[0];
+    if (!next && !place_in_schematic?.length) return;
+    const wanted = (next ? find(next.drawing) : find("schematic")) ?? drawing;
+    if (!wanted) return;
+    if (isDrawn) useArea.setState({ drawing: wanted.id });
     else show(wanted);
-  }, [lookAt, place]);
+  }, [requests, isReady]);
 
   return (
     <main>

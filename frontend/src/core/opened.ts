@@ -2,13 +2,13 @@ import { useEffect, useRef } from "react";
 import { create } from "zustand";
 import { useArea } from "./area";
 import type { Actions, OpenPanelArgs, PanelName, ViewRequest } from "./generated";
-import { useStore } from "./store";
+import { showError, useStore } from "./store";
 
 /** The actions of the agent that change only what the views show. */
 type ViewAction = {
   [N in keyof Actions]: Actions[N]["result"] extends ViewRequest ? N : never;
 }[keyof Actions];
-type Requests = { [N in ViewAction]?: Actions[N]["arguments"] };
+type Requests = { [N in ViewAction]?: Actions[N]["arguments"][] };
 
 /** Panels that these open by themselves. */
 const PANEL_OF: Partial<Record<ViewAction, PanelName>> = {
@@ -16,6 +16,9 @@ const PANEL_OF: Partial<Record<ViewAction, PanelName>> = {
   show_dispatch: "dispatch",
   show_statistics: "statistics",
 };
+
+/** Each request of these counts. Of the others, only the last one does. */
+const ADDS_UP = new Set<ViewAction>(["look_at", "place_in_schematic", "show_statistics"]);
 
 interface Opening {
   panel: string;
@@ -50,20 +53,23 @@ export function useOpenRequest(
 /** Follow the agent in what it shows, but not in what it showed before this page. */
 export function useFollowAgent() {
   const requests = useStore((s) => s.session?.view_requests);
-  const connected = requests !== undefined;
   const last = requests?.at(-1)?.id ?? 0;
   const known = useRef<number | null>(null);
   useEffect(() => {
+    // It stays while the connection is lost, to catch up afterwards.
+    if (!requests) return;
     const before = known.current;
-    known.current = connected ? last : null;
-    if (!requests || before === null) return;
-    const news = requests.filter(({ id }) => id > before);
-    if (news.length === 0) return;
-    // The panel may disappear. Leaving a cell saves what the user has typed in it.
-    const { activeElement } = document;
-    if (activeElement instanceof HTMLElement && activeElement.closest("main")) activeElement.blur();
-    news.forEach(follow);
-  }, [connected, last]);
+    known.current = last;
+    // A smaller number comes from a server that has started again.
+    if (before === null || last < before) return;
+    requests.filter(({ id }) => id > before).forEach(follow);
+  }, [requests !== undefined, last]);
+}
+
+/** Leave a field in the main area before it disappears. That saves what is typed in it. */
+export function leaveField() {
+  const { activeElement } = document;
+  if (activeElement instanceof HTMLElement && activeElement.closest("main")) activeElement.blur();
 }
 
 function follow({ action, arguments: given }: ViewRequest) {
@@ -81,21 +87,38 @@ function follow({ action, arguments: given }: ViewRequest) {
 }
 
 const ask = (name: ViewAction, given: ViewRequest["arguments"]) =>
-  useOpened.setState(({ requests }) => ({ requests: { ...requests, [name]: given } }));
+  useOpened.setState(({ requests }) => ({
+    requests: { ...requests, [name]: [...(requests[name] ?? []), given] },
+  }));
+
+/** How a view takes requests. */
+interface Taking<N extends ViewAction> {
+  /** Leaves a request to another view, and all after it. */
+  accepts?: (request: Actions[N]["arguments"]) => boolean;
+  /** Requests wait while this is false. */
+  ready?: boolean;
+}
 
 /**
- * Do what the agent asks a view for. Only the first view that accepts it gets it, also if
- * it opens later.
+ * Do what the agent asks a view for, one request after the other. Only the first view that
+ * accepts a request gets it, also if it opens later.
  */
 export function useRequest<N extends ViewAction>(
   name: N,
-  handle: (request: Actions[N]["arguments"]) => void,
-  accepts: (request: Actions[N]["arguments"]) => boolean = () => true,
+  handle: (request: Actions[N]["arguments"]) => unknown,
+  { accepts = () => true, ready = true }: Taking<N> = {},
 ) {
-  const request = useOpened((s) => s.requests[name]) as Actions[N]["arguments"] | undefined;
+  const queue = useOpened((s) => s.requests[name]);
+  const running = useRef<Promise<unknown>>(Promise.resolve());
   useEffect(() => {
-    if (!request || useOpened.getState().requests[name] !== request || !accepts(request)) return;
-    useOpened.setState(({ requests }) => ({ requests: { ...requests, [name]: undefined } }));
-    handle(request);
-  }, [request]);
+    const waiting = (useOpened.getState().requests[name] ?? []) as Actions[N]["arguments"][];
+    if (!ready || waiting.length === 0) return;
+    const end = waiting.findIndex((request) => !accepts(request));
+    const mine = end < 0 ? waiting : waiting.slice(0, end);
+    if (mine.length === 0) return;
+    const left = waiting.slice(mine.length);
+    useOpened.setState(({ requests }) => ({ requests: { ...requests, [name]: left } }));
+    for (const request of ADDS_UP.has(name) ? mine : mine.slice(-1))
+      running.current = running.current.then(() => handle(request)).catch(showError);
+  }, [queue, ready]);
 }

@@ -11,9 +11,10 @@ import {
 import { flushSync } from "react-dom";
 import { CATALOGUE, isBusAttribute, TYPES } from "../../core/catalogue";
 import type { Attribute, ComponentType, Item, ShowTableArgs } from "../../core/generated";
-import { useRequest } from "../../core/opened";
+import { leaveField, useRequest } from "../../core/opened";
 import { act, inputsVersion, loadSchema, select, useStore } from "../../core/store";
 import { editedScenario } from "../../core/parts";
+import { useTold } from "../../core/view";
 import { BulkBar } from "./BulkBar";
 import { compare, parseBlock, toValue, valueOf } from "./cells";
 import { openSeries } from "./series";
@@ -45,6 +46,7 @@ export default function TableView() {
   /** How the agent wants to see one type. */
   const [wanted, setWanted] = useState<{ count: number; request: ShowTableArgs } | null>(null);
   useRequest("show_table", (request) => {
+    leaveField();
     setType(request.type);
     setQuery(request.filter ?? "");
     setWanted({ count: (wanted?.count ?? 0) + 1, request });
@@ -102,6 +104,14 @@ function Table(props: { type: ComponentType; query: string; wanted: ShowTableArg
     const names = new Set(["name", ...CATALOGUE[type].main_attributes, ...added]);
     return [...names].flatMap((name) => schema?.find((a) => a.name === name) ?? []);
   }, [schema, type, added]);
+
+  useTold("table", {
+    type,
+    filter: query,
+    sort_by: sorting?.by ?? null,
+    descending: sorting?.down ?? false,
+    columns: added,
+  });
 
   // Editing a value does not move its row. Only sorting again does.
   const names = own.map((item) => item.name).join("\n");

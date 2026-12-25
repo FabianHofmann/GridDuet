@@ -148,12 +148,16 @@ def test_the_human_confirms_what_the_agent_applies(
     call.confirm(waiting, approve=False)
     assert session.proposal is not None
     waiting = agent("apply_proposal", version=version)
-    agent("update_components", components=[BREMEN | {"values": {"x": 9}}])
-    with pytest.raises(ActionError, match="has changed"):
+    agent("delete_components", components=[{"type": "Load", "name": "Berlin load"}])
+    assert not session.pending
+    with pytest.raises(ActionError, match="does not exist"):
         call.confirm(waiting)
     assert "Bremen" not in call.names("Bus")
     version = agent("get_state")["proposal"]["version"]
-    call.confirm(agent("apply_proposal", version=version))
+    agent("propose_changes", title="Only a bus")
+    waiting = agent("apply_proposal", version=version)
+    assert "1 removed: Load 'Berlin load'" in waiting["reason"]
+    call.confirm(waiting)
     assert "Bremen" in call.names("Bus")
 
 

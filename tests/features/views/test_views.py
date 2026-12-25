@@ -47,6 +47,10 @@ def test_views_of_the_inputs_check_what_they_show(call: Any, session: Any) -> No
     )
     call("look_at", components=[berlin], zoom=2)
     call("look_at")
+    session.preview = True
+    bremen = {"type": "Bus", "name": "Bremen"}
+    call("create_components", actor="agent", components=[bremen | {"values": {}}])
+    call("look_at", actor="agent", components=[bremen])
     refuses(
         call,
         "look_at",
@@ -62,6 +66,7 @@ def test_views_of_the_inputs_check_what_they_show(call: Any, session: Any) -> No
     assert [r["action"] for r in session.view_requests] == [
         "show_table",
         "show_time_series",
+        "look_at",
         "look_at",
         "look_at",
         "place_in_schematic",

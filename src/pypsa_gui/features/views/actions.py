@@ -53,6 +53,13 @@ def require_attributes(s: Session, type: ComponentType, names: list[str]) -> Non
         raise ActionError(f"{type} has no attribute '{unknown[0]}'. See describe_type.")
 
 
+def require_drawn(s: Session, type: ComponentType, name: str) -> None:
+    """The views also draw what is only proposed."""
+    draft = s.proposal.network if s.proposal else None
+    if draft is None or name not in grid.names(draft, type):
+        grid.require(s.network, type, name)
+
+
 @action(summary=lambda s, type, **_: f"Show the table of {CATALOGUE[type].plural}")
 def show_table(
     s: Session,
@@ -68,7 +75,9 @@ def show_table(
 ) -> ViewRequest:
     """Show the inputs of all components of a type to the human, like a spreadsheet."""
     columns = columns or []
-    require_attributes(s, type, [*columns, *([sort_by] if sort_by else [])])
+    if sort_by is not None and sort_by not in {"name", *columns}:
+        columns = [*columns, sort_by]
+    require_attributes(s, type, columns)
     return s.show(
         "show_table",
         type=type,
@@ -124,7 +133,7 @@ def look_at(
     Without arguments, it shows the whole network. It does not select anything.
     """
     for c in components or []:
-        grid.require(s.network, c.type, c.name)
+        require_drawn(s, c.type, c.name)
         if c.type == "Carrier":
             raise ActionError("A carrier has no place.")
     refs = [{"type": c.type, "name": c.name} for c in components or []]
@@ -143,8 +152,8 @@ def place_in_schematic(
     beside: Annotated[str, Field(description="Another bus")],
 ) -> ViewRequest:
     """Move a bus in the schematic. This changes only the drawing, not the network."""
-    grid.require(s.network, "Bus", bus)
-    grid.require(s.network, "Bus", beside)
+    require_drawn(s, "Bus", bus)
+    require_drawn(s, "Bus", beside)
     if bus == beside:
         raise ActionError("Give two different buses.")
     return s.show("place_in_schematic", bus=bus, side=side, beside=beside)
