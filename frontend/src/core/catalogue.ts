@@ -2,6 +2,10 @@ import { CATALOGUE, type ComponentType, type Item } from "./generated";
 
 export { CATALOGUE };
 export const TYPES = Object.keys(CATALOGUE) as ComponentType[];
+/** Types that say something about others. PyPSA counts buses among them too, but they are
+ * real things that one picks, so here they are assets that a group can contain. */
+export const GROUP_TYPES: ComponentType[] = ["Carrier", "GlobalConstraint"];
+export const ASSET_TYPES = TYPES.filter((type) => !GROUP_TYPES.includes(type));
 
 const attributes = (type: ComponentType): readonly string[] => CATALOGUE[type].main_attributes;
 

@@ -1,7 +1,7 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { create } from "zustand";
 import { callAction } from "../../core/api";
-import type { Groups } from "../../core/generated";
+import type { Groups, Inside } from "../../core/generated";
 import { EVERYTHING, act, inputsVersion, showError, useStore } from "../../core/store";
 
 const useLoaded = create<{ found: Groups | null; network: number | null }>(() => ({
@@ -24,6 +24,23 @@ export function useGroups(): Groups | null {
     };
   }, [version, network]);
   return loaded.network === network ? loaded.found : null;
+}
+
+/** The next level below a label, or null until it is loaded. */
+export function useInside(group: string, label: string): Inside | null {
+  const version = useStore((s) => inputsVersion(s.session!));
+  const [inside, setInside] = useState<Inside | null>(null);
+  useEffect(() => {
+    let current = true;
+    callAction("get_groups", { group, label, limit: EVERYTHING })
+      .then((found) => current && setInside(found.inside ?? null))
+      // The label may just have gone, and the list above follows in a moment.
+      .catch(() => current && setInside(null));
+    return () => {
+      current = false;
+    };
+  }, [version, group, label]);
+  return inside;
 }
 
 /** Select all that belongs to a label, or add it to the selection. */

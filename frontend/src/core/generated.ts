@@ -339,6 +339,14 @@ export type Attribute = {
   description: string;
 };
 
+export type Branch = {
+  group: string;
+  name: string;
+  members: number;
+  has_inside: boolean;
+  color: string;
+};
+
 export type BranchState = {
   type: ComponentType;
   name: string;
@@ -596,6 +604,7 @@ export type GetFormulationArgs = {
 export type GetGroupsArgs = {
   group?: string | null;
   limit?: number;
+  label?: string | null;
 };
 
 export type GetOverridesArgs = {
@@ -661,6 +670,7 @@ export type Grouping = {
 
 export type Groups = {
   groups: Array<GroupInfo>;
+  inside?: Inside;
   possible: Array<pypsa_gui__features__groups__actions__Column>;
   composite_types: Array<CompositeTypeInfo>;
 };
@@ -678,6 +688,13 @@ export type Imported = {
   imported: Array<string>;
   ignored: Array<string>;
   matched_by: "time" | "order";
+};
+
+export type Inside = {
+  labels: Array<Branch>;
+  components: Array<Selected>;
+  total_labels: number;
+  total_components: number;
 };
 
 export type Item = {
@@ -698,6 +715,8 @@ export type Label = {
   name: string;
   values: Record<string, string | number | boolean | null>;
   members: number;
+  has_inside: boolean;
+  unit?: string;
 };
 
 export type ListFilesArgs = {
