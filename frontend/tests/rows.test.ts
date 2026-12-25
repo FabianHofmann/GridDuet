@@ -5,6 +5,11 @@ import { changesTo, type Row } from "../src/features/explorer/rows.ts";
 const north: Row = { old: "north", name: "north", values: { goal: "5" } };
 const south: Row = { old: "south", name: "south", values: {} };
 
+test("a new group without labels takes those of the components", () => {
+  const rows = [{ old: null, name: "", values: {} }];
+  assert.deepEqual(changesTo("country", [], rows), { name: "country" });
+});
+
 test("only what differs is sent", () => {
   assert.deepEqual(changesTo("region", [north, south], [north, south]), { name: "region", labels: {} });
   const rows = [

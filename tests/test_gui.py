@@ -1233,3 +1233,24 @@ def test_find_opens_the_lists(page: Page) -> None:
     expect(panel.get_by_role("button", name="Berlin lignite")).to_be_visible()
     expect(panel.get_by_role("button", name="lignite", exact=True)).to_be_visible()
     expect(panel.get_by_role("region", name="Load")).to_have_count(0)
+
+
+def test_a_group_dialog_notices_the_agent(server: Any, page: Page) -> None:
+    in_thread(use_tool, server, "edit_group", name="region", labels={"north": {}})
+    region = explorer(page).get_by_role("region", name="region")
+    region.locator(".toggle").hover()
+    page.get_by_role("button", name="Edit the group region").click()
+    dialog = page.get_by_role("dialog", name="Group region")
+    rename = {"north": "coast"}
+    in_thread(use_tool, server, "edit_group", name="region", rename=rename)
+    expect(dialog.get_by_role("button", name="Apply")).to_be_disabled()
+    dialog.get_by_role("button", name="Load it again").click()
+    expect(dialog.get_by_label("Label 1", exact=True)).to_have_value("coast")
+    page.keyboard.press("Escape")
+    expect(dialog).to_be_hidden()
+    expect(region.locator(".toggle")).to_be_focused()
+
+    region.locator(".toggle").hover()
+    page.get_by_role("button", name="Edit the group region").click()
+    in_thread(use_tool, server, "remove_group", name="region")
+    expect(page.get_by_role("dialog")).to_have_count(0)

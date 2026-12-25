@@ -122,8 +122,9 @@ def create_components(
     so on, each with its own `efficiency2` or `rate2`. Prefer a Store with `max_hours`
     to a StorageUnit, which PyPSA is going to remove.
     """
-    for c in components:
-        grid.create(s.network, c.type, c.name, c.values)
+    with groups.following_buses(s.network):
+        for c in components:
+            grid.create(s.network, c.type, c.name, c.values)
     return {"created": [c.name for c in components]}
 
 
@@ -145,8 +146,9 @@ def update_components(
         grid.require(s.network, c.type, c.name)
         # A component can be listed twice. Its last value counts.
         changes.setdefault(c.type, {}).setdefault(c.name, {}).update(c.values)
-    for type_, values in changes.items():
-        grid.set_values(s.network, type_, values, scenario)
+    with groups.following_buses(s.network):
+        for type_, values in changes.items():
+            grid.set_values(s.network, type_, values, scenario)
     for c in components:
         if c.new_name is not None and c.new_name != c.name:
             grid.rename(s.network, c.type, c.name, c.new_name)
@@ -186,7 +188,8 @@ def change_many(
         raise ActionError(f"There is no {type}.")
     if change == "set":
         changes = {name: {attribute: value} for name in chosen}
-        grid.set_values(s.network, type, changes, scenario)
+        with groups.following_buses(s.network):
+            grid.set_values(s.network, type, changes, scenario)
     else:
         grid.shift_values(s.network, type, attribute, chosen, change, value, scenario)
     return {"changed": len(chosen)}

@@ -447,6 +447,7 @@ export type DayPattern = {
 
 export type DefineCompositeArgs = {
   definition: string;
+  replace?: boolean;
 };
 
 export type DeleteComponentsArgs = {

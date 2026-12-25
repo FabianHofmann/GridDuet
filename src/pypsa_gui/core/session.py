@@ -12,7 +12,7 @@ from typing import Any, Literal, TypedDict
 
 import pypsa
 
-from pypsa_gui.core import grid, parts
+from pypsa_gui.core import grid, groups, parts
 from pypsa_gui.core.catalogue import CATALOGUE, ComponentType
 from pypsa_gui.core.example import build_example
 from pypsa_gui.core.grid import ActionError, Amount, Json
@@ -154,8 +154,7 @@ class Session:
     actor: Actor = "human"
     path: str | None = None
     selection: list[Selected] = field(default_factory=list)
-    chosen_group: tuple[SelectedGroup, list[Selected]] | None = None
-    """The group that was selected last, with what it had then."""
+    selected_group: SelectedGroup | None = None
     undo_steps: deque[UndoStep] = field(
         default_factory=lambda: deque(maxlen=UNDO_STEPS)
     )
@@ -241,12 +240,6 @@ class Session:
         return scenario, period
 
     @property
-    def selected_group(self) -> SelectedGroup | None:
-        if self.chosen_group is None or self.chosen_group[1] != self.selection:
-            return None
-        return self.chosen_group[0]
-
-    @property
     def dirty(self) -> bool:
         return self.state_id != self.saved_state_id
 
@@ -283,6 +276,10 @@ class Session:
             for ref in self.selection
             if ref["name"] in grid.names(self.network, ref["type"])
         ]
+        if self.selected_group is not None:
+            found = groups.selected(self.network, **self.selected_group)
+            if set(found) != {(ref["type"], ref["name"]) for ref in self.selection}:
+                self.selected_group = None
 
     def start_proposal(self) -> Proposal:
         self.proposal = Proposal(
@@ -334,6 +331,7 @@ class Session:
         self.results_state_id = self.state_id if self.solved is not None else None
         self.path = path
         self.selection = []
+        self.selected_group = None
         if self.proposal is not None:
             self.decide(False)
         self.undo_steps.clear()

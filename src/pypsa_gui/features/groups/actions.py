@@ -1,9 +1,12 @@
 """Divide the components into groups, such as countries, and select them."""
 
+import math
+import re
 from typing import Annotated, Any, NotRequired, TypedDict
 
 import pandas as pd
 from pydantic import Field
+from pypsa.components.groups import _check_name
 from pypsa.components.types import component_types_df
 
 from pypsa_gui.core import grid, groups
@@ -125,7 +128,7 @@ def read(n: Any, group: str, limit: int) -> GroupInfo:
 def possible(n: Any) -> list[Column]:
     """Columns with text that PyPSA does not know, so somebody added them."""
     taken = {*groups.custom(n), groups.COMPOSITE, "composite_type", "composite_member"}
-    math = tuple(f"{name}_" for name in n.composites)
+    own = tuple(f"{name}_" for name in n.composites)
     found: dict[str, Column] = {}
     values: dict[str, set[str]] = {}
     for type_ in CATALOGUE:
@@ -133,7 +136,11 @@ def possible(n: Any) -> list[Column]:
         for column in c.static.columns.difference(c.defaults.index, sort=False):
             text = c.static[column]
             is_text = pd.api.types.is_string_dtype(text) or text.dtype == object
-            if column in taken or not is_text or (math and column.startswith(math)):
+            if column in taken or not is_text or (own and column.startswith(own)):
+                continue
+            try:
+                _check_name(str(column), groups.custom(n))
+            except ValueError:
                 continue
             used = {str(value) for value in text.dropna().unique() if value != ""}
             if not used:
@@ -169,19 +176,18 @@ def select_group(
         known = groups.instances(s.network)
         if label not in known:
             raise ActionError(f"There is no composite '{label}'.")
-        found = known[label][1]
     else:
         require_label(s, group, label)
-        found = groups.members(s.network, group).get(label, [])
+    found = groups.selected(s.network, group, label)
     selection: list[Selected] = [{"type": t, "name": name} for t, name in found]
     if add:
         known_refs = {(ref["type"], ref["name"]) for ref in s.selection}
         new = [r for r in selection if (r["type"], r["name"]) not in known_refs]
         s.selection = [*s.selection, *new]
+        s.selected_group = None
     else:
         s.selection = selection
-        chosen = [ref.copy() for ref in selection]
-        s.chosen_group = ({"group": group, "label": label}, chosen)
+        s.selected_group = {"group": group, "label": label}
     result: GroupSelection = {"selection": s.selection}
     if not found:
         result["note"] = f"Nothing belongs to the {group} '{label}'."
@@ -246,9 +252,8 @@ def edit_group(
             groups.require(n, name)
         if labels is None:
             labels = {value: {} for value in used_labels(n, name)}
-        columns = {key: [row.get(key) for row in labels.values()] for key in keys or []}
         try:
-            n.groups.add(name, list(labels) or None, keys=keys, **columns)
+            n.groups.add(name, keys=keys)
         except (ValueError, TypeError) as error:
             raise ActionError(str(error)) from error
     elif keys is not None and groups.keys(n, name) != keys:
@@ -256,11 +261,15 @@ def edit_group(
     for old in [*(remove or []), *(rename or {})]:
         require_label(s, name, old)
     if remove:
+        others = [n.groups[g] for g in groups.custom(n) if name in n.groups[g].static]
+        for other in others:
+            used = other.static[name].isin(remove).any()
+            if used and name in groups.keys(n, other.name):
+                raise ActionError(f"The group '{other.name}' needs these labels.")
         n.groups[name].remove(remove)
-        for type_ in CATALOGUE:
-            static = grid.components(n, type_).static
-            if name in static:
-                static.loc[static[name].isin(remove), name] = ""
+        for table in [*(grid.components(n, t) for t in CATALOGUE), *others]:
+            if name in table.static:
+                table.static.loc[table.static[name].isin(remove), name] = ""
     if rename:
         if any(not new.strip() for new in rename.values()):
             raise ActionError("A label needs a name.")
@@ -285,52 +294,81 @@ def used_labels(n: Any, column: str) -> list[str]:
 
 
 def write(n: Any, group: str, labels: dict[str, dict[str, Any]]) -> None:
-    """Add labels, or change the given values of those that exist."""
+    """Add labels, or change the given values of those that exist, in all scenarios."""
     if any(not name.strip() for name in labels):
         raise ActionError("A label needs a name.")
-    if not labels:
-        return
-    old = groups.table(n, group)
-    new = pd.DataFrame.from_dict(labels, orient="index")
-    kept = old.loc[old.index.intersection(new.index)]
-    # A column that was not given keeps its value, but a given one can become empty.
-    rows = {
-        name: {**(kept.loc[name].to_dict() if name in kept.index else {}), **values}
-        for name, values in labels.items()
-    }
-    table = pd.DataFrame.from_dict(rows, orient="index")
-    table = table.reindex(
-        columns=[*old.columns, *table.columns.difference(old.columns)]
-    )
-    for column in table:
-        if column not in new and column in old:
-            continue
-        table[column] = as_column(table[column])
-    order = [*old.index, *(name for name in labels if name not in old.index)]
-    every = pd.concat([old.drop(kept.index), table]).reindex(order)
-    for column in every:
-        every[column] = as_column(every[column])
-    # Replacing rows drops their time series, which a file can have.
-    series = dict(n.groups[group].dynamic)
+    target, keys = n.groups[group], groups.keys(n, group)
+    known = groups.labels_of(n, group)
+    pointers = {*groups.BUILT_IN, *groups.custom(n), *keys}
+    new = [name for name in labels if name not in known]
     try:
-        n.groups[group].add(
-            every.index, overwrite=True, **{str(c): every[c] for c in every}
-        )
-        n.groups[group].dynamic.update(series)
+        if new:
+            columns = {
+                key: [as_text(labels[name].get(key)) for name in new] for key in keys
+            }
+            target.add(new, **columns)
+        rows = target.static.index.get_level_values("name")
+        for column in dict.fromkeys(c for given in labels.values() for c in given):
+            check_column(column)
+            old = target.static.get(column, pd.Series("", index=target.static.index))
+            values = old.astype(object).where(old.notna(), "")
+            is_text = (
+                column in pointers
+                or values.map(
+                    lambda value: isinstance(value, str) and value != ""
+                ).any()
+            )
+            for name, given in labels.items():
+                if column in given:
+                    value = given[column]
+                    values[rows == name] = (
+                        as_text(value) if is_text else as_value(value)
+                    )
+            target.static[column] = as_column(values)
+        target._check_key_cells()
     except (ValueError, TypeError) as error:
         raise ActionError(str(error)) from error
 
 
+def check_column(column: str) -> None:
+    if (
+        not column.strip()
+        or column in {"i", "name"}
+        or column.startswith(("t_", "pw_"))
+    ):
+        raise ActionError(f"A column cannot have the name '{column}'.")
+
+
+def as_text(value: Any) -> str:
+    return "" if value is None else str(value)
+
+
+NUMBER = re.compile(r"-?(0|[1-9]\d*)(\.\d+)?(e[+-]?\d+)?", re.IGNORECASE)
+
+
+def as_value(value: Any) -> Any:
+    """What a text from the form stands for. A code such as 049 stays a text."""
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        if NUMBER.fullmatch(value):
+            return float(value)
+        return {"True": True, "False": False}.get(value, value)
+    if isinstance(value, bool | int | float):
+        return value
+    raise ActionError(f"A label cannot have the value {value!r}.")
+
+
 def as_column(values: pd.Series) -> pd.Series:
-    """Numbers if all are, or else text."""
-    blank = values.isna() | values.eq("")
-    given = values[~blank]
-    if given.empty:
-        return pd.Series("", index=values.index)
-    numbers = pd.to_numeric(given, errors="coerce")
-    if numbers.notna().all():
-        return numbers.astype(float).reindex(values.index)
-    return values.where(~blank, "").astype(str)
+    """Numbers or yes and no if all are, or else text."""
+    given = values[values.map(lambda value: value != "")]
+    is_bool = given.map(lambda value: isinstance(value, bool))
+    if len(given) and is_bool.all() and len(given) == len(values):
+        return values.astype(bool)
+    is_number = given.map(lambda value: isinstance(value, int | float))
+    if len(given) and is_number.all() and not is_bool.any():
+        return values.where(values != "", math.nan).astype(float)
+    return values.map(str).astype(str)
 
 
 @action(summary=lambda s, name: f"Remove '{name}'", edits_network=True)
@@ -397,10 +435,6 @@ def assign_group(
                 raise ActionError(f"A {type_} has no carrier.")
             values = {name: {"carrier": label or ""} for name in chosen}
             grid.set_values(n, type_, values)
-            continue
-        static = grid.components(n, type_).static
-        if group not in static:
-            static[group] = pd.Series("", index=static.index, dtype=str)
-        rows = static.index.get_level_values("name").isin(chosen)
-        static.loc[rows, group] = label or ""
+    if group != "carrier":
+        groups.assign(n, group, by_type, label or "")
     return {"assigned": len(components), "group": group, "label": label}

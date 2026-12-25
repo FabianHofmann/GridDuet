@@ -79,7 +79,7 @@ export function select(refs: Ref[], add = false) {
     components = allSelected ? others : [...others, ...targets];
   }
   set({ draft: null });
-  if (components.length === 0 && current.length === 0) return;
+  if (components.length === 0 && current.length === 0 && !get().session?.selected_group) return;
   // At once, because the next click may build on it before the server answers.
   set(({ session }) => ({ session: session && { ...session, selection: components, selected_group: null } }));
   void act("select", { components });

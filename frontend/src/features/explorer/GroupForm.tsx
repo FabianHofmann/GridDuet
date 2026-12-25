@@ -2,6 +2,7 @@ import { Plus, X } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import type { GroupInfo, Groups } from "../../core/generated";
 import { act } from "../../core/store";
+import { Outdated } from "./Outdated";
 import { changesTo, toRows, type Row } from "./rows";
 
 const EMPTY: Row = { old: null, name: "", values: {} };
@@ -11,6 +12,7 @@ const USUAL = ["nice_name", "color"];
 export function GroupForm(props: { group: GroupInfo | undefined; groups: Groups; close: () => void }) {
   const { group, groups, close } = props;
   const [before] = useState(() => (group ? toRows(group) : []));
+  const isOutdated = group !== undefined && JSON.stringify(toRows(group)) !== JSON.stringify(before);
   const [name, setName] = useState(group?.name ?? "");
   const [rows, setRows] = useState<Row[]>(before.length > 0 ? before : [EMPTY]);
   const [columns, setColumns] = useState(() => [...new Set([...USUAL, ...(group?.columns ?? [])])]);
@@ -18,6 +20,7 @@ export function GroupForm(props: { group: GroupInfo | undefined; groups: Groups;
   const labels = rows.map((row) => row.name.trim()).filter(Boolean);
   const isTaken = !group && groups.groups.some((other) => other.name === name.trim());
   const isValid =
+    !isOutdated &&
     name.trim() !== "" &&
     !isTaken &&
     new Set(labels).size === labels.length &&
@@ -79,6 +82,7 @@ export function GroupForm(props: { group: GroupInfo | undefined; groups: Groups;
       {group && group.keys.length > 0 && (
         <p className="muted">Each row stands for one {group.keys.join(" and ")}.</p>
       )}
+      {isOutdated && <Outdated />}
       <div className="labels">
         <table>
           <thead>

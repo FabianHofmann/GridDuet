@@ -92,3 +92,31 @@ def test_the_human_sees_proposed_composites(call: Any, session: Session) -> None
     shown = session.proposal.info()
     assert shown["parts"] == ["New composite type battery"]
     assert shown["counts"]["added"] == 4
+
+
+@pytest.mark.usefixtures("battery")
+def test_a_type_is_replaced_only_on_purpose(call: Any, session: Session) -> None:
+    with pytest.raises(ActionError, match="already"):
+        call("define_composite", definition=BATTERY)
+    other = BATTERY.replace("components:", "components:\n  Generator: {}")
+    call("define_composite", definition=other, replace=True)
+    assert info(call)["composites"][0]["name"] == "big"
+    session.preview = True
+    values = {"bus": "Munich"}
+    call("edit_composite", actor="agent", type="battery", name="b", values=values)
+    assert session.proposal
+    assert session.proposal.info()["parts"] == []
+
+
+def test_parameters_of_further_ports(call: Any) -> None:
+    text = """
+name: chp
+parameters: {gas: null, power: null, heat: null, eta_heat: null}
+components:
+  Link:
+    plant: {bus0: $gas, bus1: $power, bus2: $heat, efficiency2: $eta_heat}
+"""
+    call("define_composite", definition=text)
+    values = {"gas": "Berlin", "power": "Munich", "heat": "Cologne", "eta_heat": 0.5}
+    call("edit_composite", type="chp", name="one", values=values)
+    assert info(call)["composites"][0]["values"]["eta_heat"] == 0.5

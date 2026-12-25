@@ -34,9 +34,11 @@ export function changesTo(name: string, before: Row[], rows: Row[]): EditGroupAr
     if (old === null || changed.length > 0) labels[label] = Object.fromEntries(changed);
   }
   const remove = before.map(({ name }) => name).filter((name) => !kept.has(name));
+  // Without any, a new group takes the labels that the components have already.
+  const isBare = before.length === 0 && given.length === 0;
   return {
     name,
-    labels,
+    ...(isBare ? {} : { labels }),
     ...(Object.keys(rename).length > 0 ? { rename } : {}),
     ...(remove.length > 0 ? { remove } : {}),
   };

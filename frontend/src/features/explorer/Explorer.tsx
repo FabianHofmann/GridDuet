@@ -330,8 +330,9 @@ function GroupList(props: {
             aria-label={label.name}
             aria-pressed={label.name === active}
             onClick={(e) => {
-              if (items && label.members === 0) select([{ type: "Carrier", name: label.name }]);
-              else selectGroup(name, label.name, e.ctrlKey || e.metaKey);
+              const add = e.ctrlKey || e.metaKey;
+              if (items && members.get(label.name) === 0) select([{ type: "Carrier", name: label.name }], add);
+              else selectGroup(name, label.name, add);
             }}
           >
             <i className="swatch" style={{ background: label.color }} />

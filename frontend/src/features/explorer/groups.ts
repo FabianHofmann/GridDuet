@@ -38,5 +38,10 @@ export type Editing =
   | { kind: "type"; name?: string }
   | { kind: "composite"; type: string; name?: string };
 
-export const useEditing = create<{ editing: Editing | null }>(() => ({ editing: null }));
-export const edit = (editing: Editing | null) => useEditing.setState({ editing });
+export const useEditing = create<{
+  editing: Editing | null;
+  /** Changes each time a form starts anew. */
+  count: number;
+}>(() => ({ editing: null, count: 0 }));
+export const edit = (editing: Editing | null) =>
+  useEditing.setState(({ count }) => ({ editing, count: count + 1 }));

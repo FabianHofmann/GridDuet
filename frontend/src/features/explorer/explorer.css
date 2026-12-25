@@ -11,9 +11,10 @@ nav button.icon svg { width: 14px; height: 14px; }
 nav .row { display: flex; align-items: center; border-radius: 6px; }
 nav .row > :first-child { flex: 1; min-width: 0; }
 /* Buttons of a line appear when it is in use, so that names have the room. */
-nav .row > .icon { display: none; }
-nav .row:hover > .icon, nav .row:focus-within > .icon, nav .icon[aria-pressed="true"] { display: inline-flex; }
-@media (hover: none) { nav .row > .icon { display: inline-flex; } }
+nav .row { position: relative; }
+nav .row > .icon { position: absolute; opacity: 0; pointer-events: none; }
+nav .row:hover > .icon, nav .row:focus-within > .icon, nav .row > .icon[aria-pressed="true"] { position: static; opacity: 1; pointer-events: auto; }
+@media (hover: none) { nav .row > .icon { position: static; opacity: 1; pointer-events: auto; } }
 nav .toggle, nav .item, .menu-list button {
   display: flex;
   justify-content: flex-start;

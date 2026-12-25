@@ -5,6 +5,7 @@ from typing import Annotated, Any, Literal, TypedDict
 import pandas as pd
 import yaml
 from pydantic import Field
+from pypsa.components import types
 
 from pypsa_gui.core import grid, groups
 from pypsa_gui.core.catalogue import CATALOGUE, ComponentType
@@ -92,7 +93,7 @@ def places(definition: Json, parameter: str) -> list[tuple[ComponentType, str, s
     if found:
         return found
     # Only the math reads it. PyPSA keeps it with the first part.
-    type_, members = next(iter(definition["components"].items()))
+    type_, members = next(x for x in definition["components"].items() if x[1])
     return [(type_, next(iter(members)), f"{definition['name']}_{parameter}")]
 
 
@@ -100,11 +101,11 @@ def parameters(definition: Json) -> list[Parameter]:
     result: list[Parameter] = []
     for name, default in definition["parameters"].items():
         type_, _, attribute = places(definition, name)[0]
-        defaults = grid.pypsa.components.types.get(type_).defaults
+        defaults = types.get(type_).defaults
         kind: Any = "text"
         if grid.is_bus(attribute):
             kind = "bus"
-        elif attribute in defaults.index:
+        elif (attribute := of_port(attribute, defaults)) in defaults.index:
             kind = grid.value_kind(defaults.at[attribute, "dtype"])
         elif isinstance(default, bool):
             kind = "boolean"
@@ -121,8 +122,17 @@ def parameters(definition: Json) -> list[Parameter]:
     return result
 
 
+def of_port(attribute: str, defaults: pd.DataFrame) -> str:
+    """A further port of a link, such as `efficiency2`, works like the first one."""
+    if attribute in defaults.index:
+        return attribute
+    return attribute.rstrip("0123456789")
+
+
 @action(
-    summary=lambda s, definition: f"Define the composite type '{read(definition)[1]}'",
+    summary=lambda s, definition, **_: (
+        f"Define the composite type '{read(definition)[1]}'"
+    ),
     edits_network=True,
 )
 def define_composite(
@@ -137,8 +147,11 @@ def define_composite(
             "`constraints`, all named `<name>_…`. get_groups shows existing ones"
         ),
     ],
+    replace: Annotated[
+        bool, Field(description="Needed to change a type that exists")
+    ] = False,
 ) -> Json:
-    """Define a type of composite, or replace one: a technology of several components.
+    """Define a type of composite, or change one: a technology of several components.
 
     For example a battery of a bus, a charger, a discharger and a store, with a
     constraint that ties them. Then add composites with edit_composite.
@@ -147,8 +160,10 @@ def define_composite(
     unknown = [t for t in content.get("components") or {} if t not in CATALOGUE]
     if unknown:
         raise ActionError(f"There is no component type '{unknown[0]}'.")
+    if name in s.network.composites and not replace:
+        raise ActionError(f"There is a composite type '{name}' already.")
     try:
-        s.network.composites.register(content, overwrite=name in s.network.composites)
+        s.network.composites.register(content, overwrite=replace)
     except (ValueError, TypeError, KeyError, AttributeError) as error:
         raise ActionError(f"The definition does not work: {error}") from error
     return {"defined": name}
@@ -202,7 +217,8 @@ def edit_composite(
     if name in existing:
         if existing[name][0] != type:
             raise ActionError(f"'{name}' is a {existing[name][0]}.")
-        change(n, definition, name, given)
+        with groups.following_buses(n):
+            change(n, definition, name, given)
     else:
         missing = [k for k, p in known.items() if p["required"] and k not in given]
         if missing:
@@ -214,7 +230,8 @@ def edit_composite(
             for key, value in given.items()
         }
         try:
-            n.add(type, name, **series)
+            with groups.following_buses(n):
+                n.add(type, name, **series)
         except (ValueError, TypeError, KeyError) as error:
             raise ActionError(str(error)) from error
     members = groups.instances(n)[name][1]

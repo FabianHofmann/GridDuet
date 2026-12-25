@@ -50,6 +50,7 @@ def select(s: Session, components: list[Ref]) -> Json:
     for c in components:
         grid.require(s.network, c.type, c.name)
     s.selection = [{"type": c.type, "name": c.name} for c in components]
+    s.selected_group = None
     return {"selection": s.selection}
 
 

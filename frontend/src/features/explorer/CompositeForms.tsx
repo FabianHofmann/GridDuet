@@ -1,6 +1,7 @@
 import { useMemo, useState, type FormEvent } from "react";
 import type { CompositeTypeInfo, Parameter } from "../../core/generated";
 import { act, useStore } from "../../core/store";
+import { Outdated } from "./Outdated";
 import { selectGroup } from "./groups";
 
 const EXAMPLE = `name: battery
@@ -40,6 +41,8 @@ math:
 
 /** Defines a type of composite as YAML, starting from an example. */
 export function TypeForm({ type, close }: { type: CompositeTypeInfo | undefined; close: () => void }) {
+  const [before] = useState(type?.definition);
+  const isOutdated = type !== undefined && type.definition !== before;
   const [definition, setDefinition] = useState(type?.definition ?? EXAMPLE);
   const run = async (done: Promise<boolean>) => {
     if (await done) close();
@@ -49,7 +52,7 @@ export function TypeForm({ type, close }: { type: CompositeTypeInfo | undefined;
       data-agent="define_composite"
       onSubmit={(event) => {
         event.preventDefault();
-        void run(act("define_composite", { definition }));
+        void run(act("define_composite", { definition, replace: type !== undefined }));
       }}
     >
       <h2>{type ? `Composite type ${type.name}` : "New composite type"}</h2>
@@ -64,8 +67,9 @@ export function TypeForm({ type, close }: { type: CompositeTypeInfo | undefined;
         value={definition}
         onChange={(e) => setDefinition(e.target.value)}
       />
+      {isOutdated && <Outdated />}
       <div className="actions">
-        <button className="primary">{type ? "Apply" : "Define"}</button>
+        <button className="primary" disabled={isOutdated}>{type ? "Apply" : "Define"}</button>
         <button data-agent="step" type="button" onClick={close}>
           Cancel
         </button>

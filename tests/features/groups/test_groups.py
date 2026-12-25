@@ -46,6 +46,8 @@ def test_components_follow_their_bus(call: Any, session: Session) -> None:
     wind = {"type": "Generator", "name": "Hamburg wind"}
     call("assign_group", group="region", label="south", components=[wind])
     assert group(call, "region")["south"]["members"] == 1
+    # The other generators stay with their bus.
+    assert group(call, "region")["north"]["members"] == 5
     call("assign_group", group="region", components=[wind])
     assert group(call, "region")["south"]["members"] == 0
     sums = session.network.statistics.installed_capacity(groupby="region")
@@ -133,3 +135,79 @@ def test_time_series_of_a_group_stay(call: Any, session: Session) -> None:
     n.groups.add("region", "north", demand=demand)
     call("edit_group", name="region", labels={"north": {"color": "red"}, "south": {}})
     assert session.network.groups.region.dynamic["demand"]["north"].sum() > 0
+
+
+def test_a_label_of_its_own_leaves_the_others_with_their_bus(
+    call: Any, session: Session
+) -> None:
+    call("edit_group", name="region", labels={"north": {}, "south": {}})
+    call("assign_group", group="region", label="north", components=NORTH)
+    assert group(call, "region")["north"]["members"] == 6
+    load = [{"type": "Load", "name": "Berlin load"}]
+    call("assign_group", group="region", components=load)
+    assert "region" not in session.network.loads
+    call("assign_group", group="region", label="south", components=load)
+
+    def loads(label: str) -> set[str]:
+        call("select_group", group="region", label=label)
+        return {ref["name"] for ref in session.selection if ref["type"] == "Load"}
+
+    assert loads("north") == {"Hamburg load", "Hannover load"}
+    munich = [{"type": "Bus", "name": "Munich"}]
+    call("assign_group", group="region", label="north", components=munich)
+    new = {"type": "Load", "name": "new", "values": {"bus": "Munich"}}
+    call("create_components", components=[new])
+    moved = {"type": "Load", "name": "Hamburg load", "values": {"bus": "Cologne"}}
+    call("update_components", components=[moved])
+    assert loads("north") == {"Hannover load", "Munich load", "new"}
+    assert loads("south") == {"Berlin load"}
+    call("assign_group", group="region", components=load)
+    assert "region" not in session.network.loads
+
+
+def test_only_the_given_values_change(call: Any, session: Session) -> None:
+    labels = {
+        "DE": {"code": "049", "eu": True, "size": "5"},
+        "FR": {"code": "033", "eu": False, "size": 4},
+    }
+    call("edit_group", name="country", labels=labels)
+    call("edit_group", name="country", labels={"DE": {"color": "red"}})
+    assert group(call, "country")["DE"]["values"] == {
+        "code": "049",
+        "eu": True,
+        "size": 5.0,
+        "color": "red",
+    }
+    call("create_components", components=[{"type": "Bus", "name": "1"}])
+    rows = {"a": {"bus": 1, "goal": 3}}
+    call("edit_group", name="target", keys=["bus"], labels=rows)
+    call("edit_group", name="target", labels={"a": {"color": "red"}})
+    assert group(call, "target")["a"]["members"] == 1
+
+    call("set_scenarios", weights={"low": 0.5, "high": 0.5})
+    static = session.network.groups.country.static
+    static.loc[("high", "DE"), "size"] = 99.0
+    call("edit_group", name="country", labels={"FR": {"color": "blue"}})
+    static = session.network.groups.country.static
+    assert static["size"]["high", "DE"] == 99
+
+
+def test_removed_labels_leave_other_groups(call: Any) -> None:
+    call("edit_group", name="tso", labels={"T": {}})
+    call("edit_group", name="region", labels={"north": {"tso": "T"}})
+    call("edit_group", name="tso", remove=["T"])
+    assert group(call, "region")["north"]["values"] == {"tso": ""}
+
+
+def test_a_selected_group_ends(call: Any, session: Session) -> None:
+    call("edit_group", name="region", labels={"north": {}, "empty": {}})
+    call("select_group", group="region", label="empty")
+    call("select", components=[])
+    assert session.selected_group is None
+    call("assign_group", group="region", label="north", components=NORTH)
+    call("select_group", group="region", label="north")
+    call("assign_group", group="region", components=NORTH[:1])
+    assert session.selected_group is None
+    call("select_group", group="region", label="north")
+    call("remove_group", name="region")
+    assert session.selected_group is None

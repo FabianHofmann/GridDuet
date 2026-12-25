@@ -32,7 +32,7 @@ export function Fold({ id, title, count, chosen = 0, startsOpen, forced, reveal,
           data-agent="page"
           className="toggle"
           aria-expanded={isOpen}
-          onClick={() => setOpen(!isOpen)}
+          onClick={() => forced === undefined && setOpen(!isOpen)}
         >
           <ChevronRight className="chevron" />
           {title}
