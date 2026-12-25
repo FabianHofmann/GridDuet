@@ -47,6 +47,9 @@ export async function arrange(
   if (buses.length > MANY && isMapped(buses)) return geographic(buses, WIDTH, height);
   if (buses.length > TOO_MANY) return geographic(inRows(buses, branches), WIDTH, height);
   const known = new Set(buses.map((bus) => bus.name));
+  // One line for each pair, or a storage with its two links would be a cycle, which puts
+  // it above everything else.
+  const pairs = Map.groupBy(branches, ({ from, to }) => [from, to].sort().join("\n"));
   const graph = await elk.layout({
     id: "root",
     layoutOptions: {
@@ -56,7 +59,8 @@ export async function arrange(
       "elk.layered.spacing.nodeNodeBetweenLayers": "70",
     },
     children: buses.map((bus) => ({ id: bus.name, width: WIDTH, height: height(bus) })),
-    edges: branches
+    edges: [...pairs.values()]
+      .map(([first]) => first!)
       .filter(({ from, to }) => known.has(from) && known.has(to))
       .map(({ id, from, to }) => ({ id, sources: [from], targets: [to] })),
   });

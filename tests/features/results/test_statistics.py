@@ -25,7 +25,8 @@ def test_the_carriers_explain_the_cost_and_the_demand(
     generated = sum(r["supplied"] for (t, _), r in rows.items() if t == "Generator")
     battery = rows["Store", "battery"]
     demand = rows["Load", "Demand"]["withdrawn"]
-    lost = battery["withdrawn"] - battery["supplied"]
+    stored = [r for (t, _), r in rows.items() if t in {"Store", "Link"}]
+    lost = sum(r["withdrawn"] - r["supplied"] for r in stored)
     assert generated == pytest.approx(demand + lost, rel=1e-4)
 
     assert battery["capacity_unit"] == "MWh"
@@ -109,7 +110,10 @@ def test_a_snapshot_has_flows_and_prices(results: Any, session: Session) -> None
     found = results("get_snapshot", index=14)
     n = session.results
     assert n is not None
-    assert {branch["name"] for branch in found["branches"]} == set(n.lines.index)
+    assert {branch["name"] for branch in found["branches"]} == {
+        *n.lines.index,
+        *n.links.index,
+    }
     loading = [branch["loading"] for branch in found["branches"]]
     assert loading == sorted(loading, reverse=True)
     flow = next(b for b in found["branches"] if b["name"] == "Berlin-Munich")

@@ -6,7 +6,7 @@ import { act, select, useStore } from "../../core/store";
 import { TypeDot } from "../../ui/TypeDot";
 import { AddButton } from "./AddButton";
 import { Fold } from "./Fold";
-import { edit, selectGroup, useInside } from "./groups";
+import { edit, selectGroup, useInside } from "../../core/groups";
 import { usePage, useReveal } from "./lists";
 
 /** Shorter lists of groups start open. */
