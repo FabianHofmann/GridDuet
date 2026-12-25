@@ -1,7 +1,7 @@
 import type { Map as MapLibre } from "maplibre-gl";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { connections, isBranch } from "../../../core/catalogue";
-import { branchColor, css } from "../../../core/colors";
+import { css, scaleColor } from "../../../core/colors";
 import type { Analysis } from "../../../core/generated";
 import { busesOf } from "../../../core/look";
 import { useRequest } from "../../../core/opened";
@@ -135,7 +135,7 @@ export default function PieMap({ data, withLines, focus, onPick, onTip }: Props)
   const largest = Math.max(14, Math.min(LARGEST, 0.35 * space));
   const plain = Math.max(5, Math.min(PLAIN, 0.2 * space));
   const shade = (value: number | null) =>
-    value === null ? "#b9aea3" : css(branchColor("Line", high > low ? (value - low) / (high - low) : 0));
+    value === null ? "#b9aea3" : css(scaleColor(high > low ? (value - low) / (high - low) : 0));
 
   const radiusOf = (size: number) =>
     isPie ? Math.max(SMALLEST, largest * Math.sqrt(size / most)) : plain;

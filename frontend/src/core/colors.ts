@@ -32,15 +32,18 @@ export const faded = (color: Rgb, isFaded: boolean, alpha = 255): [...Rgb, numbe
   Math.round(isFaded ? alpha * FADED : alpha),
 ];
 
-/** Without a loading, a branch has the colour of its type. */
-export function branchColor(type: ComponentType, loading: number | null | undefined): Rgb {
-  if (loading == null) return TYPE_COLORS[type];
-  const at = Math.min(1, Math.max(0, loading)) * (LOADING_STEPS.length - 1);
+/** The colour of the loading, or of another value, from 0 for the lowest to 1 for the highest. */
+export function scaleColor(share: number): Rgb {
+  const at = Math.min(1, Math.max(0, share)) * (LOADING_STEPS.length - 1);
   const step = Math.min(Math.floor(at), LOADING_STEPS.length - 2);
   const next = LOADING_STEPS[step + 1]!;
   return LOADING_STEPS[step]!.map((from, i) =>
     Math.round(from + (next[i]! - from) * (at - step)),
   ) as Rgb;
 }
+
+/** Without a loading, a branch has the colour of its type. */
+export const branchColor = (type: ComponentType, loading: number | null | undefined): Rgb =>
+  loading == null ? TYPE_COLORS[type] : scaleColor(loading);
 
 export const css = (color: Rgb) => `rgb(${color.join(" ")})`;
