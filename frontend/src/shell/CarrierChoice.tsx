@@ -64,7 +64,7 @@ export function CarrierChoice({ withResults = false }: { withResults?: boolean }
       >
         <ListFilter /> <span>{label}</span>
       </button>
-      <div id="drawn-carriers" ref={list} popover="auto" className="carriers" role="group" aria-label="Energy carriers to draw">
+      <div id="drawn-carriers" ref={list} popover="auto" className="drawn-carriers" role="group" aria-label="Energy carriers to draw">
         <button data-agent="look_at.carriers" aria-disabled={!drawn} onClick={() => drawCarriers(null)}>
           Draw all
         </button>
