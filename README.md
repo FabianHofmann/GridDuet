@@ -66,12 +66,13 @@ The sliders beside **Optimize** choose the solver, its method, a time limit and 
 
 The panel on the left has two blocks. A line opens to show what is in it, and **+** adds something.
 
-**Groups** divide the network. Click a label to select all that belongs to it, or hold Ctrl or ⌘ to add it to the selection. The pencil edits it.
+**Groups** divide the network. Click a label to select all that belongs to it, or hold Ctrl or ⌘ to add it to the selection. The arrow beside it opens the next level, and the pencil edits it.
 
-- **Buses and carriers** are the groups that every network has. A click on a bus selects the bus only.
-- **Your own groups**, such as countries or operators, have any labels and columns you like. If your buses have a column such as `country` already, one click makes it a group. To put components into a label, select them and press the folder beside it. What is at a bus belongs to the label of its bus, and a line belongs to a label if both of its ends do.
+- **Energy carrier** is what the buses carry, such as electricity or hydrogen. It opens to its buses, and a bus to what is attached to it. A link between two energy carriers is in both. If the buses have a `unit`, it stands beside the name.
+- **Technology** is the carrier of all else, such as wind or gas. PyPSA keeps both in one table of carriers. Loads and lines that only repeat the carrier of their bus are not listed as a technology.
+- **Your own groups**, such as countries or operators, have any labels and columns you like. If your buses have a column such as `country` already, one click makes it a group. To put components into a label, select them and press the folder beside it. What is at a bus belongs to the label of its bus, and a line belongs to a label if both of its ends do. A group can be inside another one: give the countries a column `bidding_zone`, and each zone opens to its countries.
 
-**Assets** are the components, and the composites made of them. A **composite** is a technology of several components with the constraints that tie them, such as a battery whose charger and discharger share one inverter. Define a type once, in YAML and starting from an example, and then add as many as you need. A click on one selects all of its parts. PyPSA needs it complete, so deleting a part deletes all of it.
+**Assets** are what you pick one by one: the components, buses included, and the composites made of them. Here a click on a bus selects the bus only, while in *Groups* it selects all that is attached, too. A **composite** is a technology of several components with the constraints that tie them, such as a battery whose charger and discharger share one inverter. Define a type once, in YAML and starting from an example, and then add as many as you need. A click on one selects all of its parts. PyPSA needs it complete, so deleting a part deletes all of it.
 
 Groups and composites are those of PyPSA, [`n.groups`](https://github.com/PyPSA/PyPSA/blob/v2/docs/api/components/groups.md) and [`n.composites`](https://github.com/PyPSA/PyPSA/blob/v2/docs/user-guide/optimization/composites.md), and are saved with the network.
 
@@ -96,7 +97,7 @@ The main area has two groups. **Input** is what goes into the optimization: the 
 
 - **Pick a statistic** on the left, such as the energy balance, capacities, costs, revenue or prices.
 - **Pick a chart** from the list: bars, values over time, a duration curve, a pattern by day and hour, a map with a pie for each place, or a table that you can save as CSV.
-- **Group and split** by carrier, component type, kind of bus, bus or component. If your buses have a column such as `country`, you can group by it too.
+- **Group and split** by technology, component type, energy carrier, bus or component. If your buses have a column such as `country`, you can group by it too.
 - **Filter**, or press **Only the selection** to see just the components you have selected. A bus stands for everything at it.
 - **Click a bar, a pie or an entry of the legend** to select the components behind it.
 

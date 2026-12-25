@@ -33,6 +33,128 @@ def test_carriers_and_buses_are_groups(call: Any, session: Session) -> None:
         call("select_group", group="carrier", label="coal")
 
 
+@pytest.fixture
+def two_carriers(session: Session) -> None:
+    n = session.network
+    n.add("Carrier", ["H2", "unused", "electrolysis", "DC"])
+    n.add("Bus", "Kiel H2", carrier="H2", unit="kg")
+    n.add("Link", "plant", bus0="Hamburg", bus1="Kiel H2", carrier="electrolysis")
+    n.add("Link", "cable", bus0="Hamburg", bus1="Munich", carrier="AC")
+    n.add("Load", "trucks", bus="Kiel H2", carrier="AC")
+
+
+def names(refs: list[Any]) -> set[str]:
+    return {ref["name"] for ref in refs}
+
+
+@pytest.mark.usefixtures("two_carriers")
+def test_energy_carriers_and_technologies_differ(call: Any, session: Session) -> None:
+    energy = group(call, "bus_carrier")
+    assert list(energy) == ["AC", "H2"]
+    assert energy["H2"]["unit"] == "kg"
+    assert "unit" not in energy["AC"]
+    technologies = group(call, "carrier")
+    assert technologies["electrolysis"]["members"] == 1
+    assert technologies["unused"]["members"] == 0
+    assert "H2" not in technologies
+    # Neither the buses nor the lines, which only repeat the carrier of their bus.
+    assert technologies["AC"]["members"] == 2
+
+    # What connects two energy carriers belongs to both.
+    call("select_group", group="bus_carrier", label="H2")
+    assert names(session.selection) == {"Kiel H2", "plant", "trucks"}
+    call("select_group", group="bus_carrier", label="AC")
+    assert {"plant", "Hamburg", "Hamburg wind"} <= names(session.selection)
+    assert "trucks" not in names(session.selection)
+    with pytest.raises(ActionError, match="attribute `carrier`"):
+        call("assign_group", group="bus_carrier", label="H2", components=NORTH)
+
+
+@pytest.mark.usefixtures("two_carriers")
+def test_groups_form_a_tree(call: Any) -> None:
+    def inside(group: str, label: str) -> tuple[set[str], set[str]]:
+        found = call("get_groups", group=group, label=label)["inside"]
+        return names(found["labels"]), names(found["components"])
+
+    assert inside("bus_carrier", "H2") == ({"Kiel H2"}, set())
+    assert inside("bus", "Kiel H2") == (set(), {"plant", "trucks"})
+    assert inside("carrier", "wind") == (set(), {"Hamburg wind"})
+
+    call("edit_group", name="zone", labels={"north": {}, "south": {}})
+    countries = {"DE": {"zone": "north", "color": "#112233"}, "FR": {"zone": "south"}}
+    call("edit_group", name="country", labels=countries)
+    call("assign_group", group="country", label="DE", components=NORTH)
+    assert inside("zone", "north") == ({"DE"}, set())
+    load = [{"type": "Load", "name": "Berlin load"}]
+    call("assign_group", group="country", label="DE", components=load)
+    assert inside("country", "DE") == ({"Hamburg", "Hannover"}, {"Berlin load"})
+    found = call("get_groups", group="zone", label="south")["inside"]
+    assert found["labels"] == [
+        {
+            "group": "country",
+            "name": "FR",
+            "members": 0,
+            "has_inside": False,
+            "color": "",
+        }
+    ]
+    # An empty label opens too, if another one is in it.
+    assert group(call, "zone")["south"]["has_inside"]
+    found = call("get_groups", group="bus_carrier", label="AC", limit=2)["inside"]
+    assert (len(found["labels"]), found["total_labels"]) == (2, 6)
+    with pytest.raises(ActionError, match="no label"):
+        inside("zone", "west")
+    with pytest.raises(ActionError, match="Give the group"):
+        call("get_groups", label="north")
+
+
+def test_buses_keep_the_label_of_their_country(call: Any, session: Session) -> None:
+    call("edit_group", name="zone", labels={"north": {}, "south": {}})
+    call("edit_group", name="country", labels={"DE": {"zone": "north"}})
+    call("assign_group", group="country", label="DE", components=NORTH)
+    before = group(call, "zone")["north"]["members"]
+    munich = [{"type": "Bus", "name": "Munich"}]
+    call("assign_group", group="zone", label="south", components=munich)
+    zones = group(call, "zone")
+    assert zones["north"]["members"] == before
+    assert zones["south"]["members"] > 0
+    # They follow their country when it moves.
+    call("edit_group", name="country", labels={"DE": {"zone": "south"}})
+    assert group(call, "zone")["north"]["members"] == 0
+    assert set(session.network.buses.zone[["Hamburg", "Munich"]]) == {"south"}
+
+
+def test_groups_in_a_cycle_can_be_repaired(call: Any) -> None:
+    call("edit_group", name="zone", labels={"Z": {}})
+    call("edit_group", name="country", labels={"DE": {"zone": "Z"}})
+    call("assign_group", group="country", label="DE", components=NORTH)
+    call("edit_group", name="zone", labels={"Z": {"country": "DE"}})
+    found = {g["name"]: g for g in call("get_groups")["groups"]}
+    assert "cycle" in found["zone"]["problem"]
+    assert found["carrier"]["problem"] is None
+    load = {"type": "Load", "name": "new", "values": {"bus": "Munich"}}
+    call("create_components", components=[load])
+    call("edit_group", name="zone", labels={"Z": {"country": ""}})
+    assert group(call, "zone")["Z"]["members"] > 0
+
+
+def test_technologies_without_a_carrier_or_a_table(call: Any, session: Session) -> None:
+    n = session.network
+    n.add("ShuntImpedance", "shunt", bus="Berlin")
+    n.add("Generator", "odd", bus="Berlin", carrier="foo")
+    found = group(call, "carrier")
+    assert "AC" not in found
+    assert found["foo"]["members"] == 1
+
+
+def test_a_bus_carrier_without_a_carrier(call: Any, session: Session) -> None:
+    session.network.add("Bus", "b", carrier="steam")
+    call("set_scenarios", weights={"low": 0.5, "high": 0.5})
+    assert list(group(call, "bus_carrier")) == ["AC", "steam"]
+    call("select_group", group="bus_carrier", label="steam")
+    assert names(session.selection) == {"b"}
+
+
 def test_components_follow_their_bus(call: Any, session: Session) -> None:
     call("edit_group", name="region", labels={"north": {"tso": "A"}, "south": {}})
     call("assign_group", group="region", label="north", components=NORTH)
@@ -68,7 +190,7 @@ def test_labels_change(call: Any, session: Session) -> None:
     call("undo")
     assert group(call, "region")["coast"]["members"] >= 5
     call("remove_group", name="region")
-    assert len(call("get_groups")["groups"]) == 2
+    assert len(call("get_groups")["groups"]) == 3
 
 
 def test_a_column_becomes_a_group(call: Any, session: Session) -> None:
@@ -89,6 +211,7 @@ def test_a_group_with_keys(call: Any) -> None:
         "name": "0",
         "values": {"region": "north", "carrier": "wind", "max": 9.0},
         "members": 1,
+        "has_inside": True,
     }
 
 

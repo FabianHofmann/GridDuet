@@ -193,6 +193,9 @@ class Session:
         self._proposal_ids = count(1)
         self._process: RunProcess | None = None
         self._solver_log = ""
+        self._members: tuple[pypsa.Network, int, dict[str, groups.Members]] | None = (
+            None
+        )
         self._inputs: tuple[pypsa.Network, int, str | None, pypsa.Network] | None = None
         self._results: list[tuple[pypsa.Network, Shown, pypsa.Network]] = []
 
@@ -211,6 +214,15 @@ class Session:
             part = parts.one_scenario(n, scenario)
             known = self._inputs = (n, self.state_id, scenario, part)
         return known[3]
+
+    def members(self, group: str) -> groups.Members:
+        """The components of each label in the shown scenario, only to read."""
+        n, known = self.inputs, self._members
+        if known is None or known[0] is not n or known[1] != self.state_id:
+            known = self._members = (n, self.state_id, {})
+        if group not in known[2]:
+            known[2][group] = groups.members(n, group)
+        return known[2][group]
 
     @property
     def results(self) -> pypsa.Network | None:
