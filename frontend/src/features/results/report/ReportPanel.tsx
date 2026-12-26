@@ -4,6 +4,7 @@ import {
 import { Fragment, useEffect, useRef, useState } from "react";
 import { callAction } from "../../../core/api";
 import { askAgent } from "../../../core/ask";
+import { caseChoices } from "../../../core/cases";
 import type { Block, NewBlock, Report } from "../../../core/generated";
 import { useRequest } from "../../../core/opened";
 import { act, showError, useResultsReady, useStore } from "../../../core/store";
@@ -158,6 +159,11 @@ function Page({ report }: { report: Report }) {
   useRequest("export_report", ({ format }) => save(format ?? "html"), {
     ready: report.notes_id === version && (isRead || noResults),
   });
+  /** The scenario and the period, which a reader of the file cannot see elsewhere. */
+  const shown = useStore((s) => {
+    const { scenario, period } = caseChoices(s.session!, true);
+    return [scenario && `the scenario ${scenario}`, period && `the period ${period}`].filter(Boolean).join(" and ");
+  });
   const outdated = useStore((s) => s.results?.outdated ?? false);
 
   // Go to what was added, by whomever.
@@ -240,6 +246,9 @@ function Page({ report }: { report: Report }) {
       <div className="report-scroll">
         <article className="report-page" ref={page}>
           <Title title={report.title} />
+          {shown && blocks.some(({ kind }) => kind !== "text") && (
+            <p className="muted">Shows {shown}, where nothing else is said.</p>
+          )}
           {outdated && blocks.some((block) => !isOfInputs(contentOf(block))) && (
             <p className="warning" role="note">
               The network has changed since the last run, so its results are outdated.
