@@ -1530,6 +1530,31 @@ def test_a_composite_is_one_element(server: Any, page: Page) -> None:
     assert card["y"] > bars.filter(has_text="Munich").bounding_box()["y"]
 
 
+@pytest.mark.parametrize("size", [(1500, 950), (1100, 620), (900, 950)])
+def test_no_bus_is_behind_the_buttons(
+    server: Any, page: Page, size: tuple[int, int]
+) -> None:
+    # In the smallest one, the buttons take several rows.
+    page.set_viewport_size({"width": size[0], "height": size[1]})
+    in_thread(use_tool, server, "optimize")
+    expect(page.get_by_role("status")).to_contain_text("Solved", timeout=60_000)
+    for tab in ("Input", "Output"):
+        page.get_by_role("tab", name=tab).click()
+        corner, cards = page.locator(".corner"), schematic(page).locator(".bus-card")
+        expect(cards).to_have_count(6)
+        page.wait_for_timeout(500)
+        boxes = [card.bounding_box() for card in cards.all()]
+        above = corner.bounding_box()
+        assert min(box["y"] for box in boxes) > above["y"] + above["height"]
+    legend = page.locator(".legend").bounding_box()
+    lowest = max(box["y"] + box["height"] for box in boxes)
+    # The legend is above in a wide panel, and else below.
+    if legend["y"] < boxes[0]["y"]:
+        assert min(box["y"] for box in boxes) > legend["y"] + legend["height"]
+    else:
+        assert lowest < legend["y"]
+
+
 def test_a_proposal_marks_a_folded_composite(server: Any, page: Page) -> None:
     server.session.preview = True
     tank = {"type": "Store", "name": "Hamburg storage tank", "values": {"e_nom": 7}}
