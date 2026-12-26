@@ -1,4 +1,4 @@
-# PyPSA GUI
+# GridDuet
 
 Read `README.md`, above all *How it works* and *Develop*.
 

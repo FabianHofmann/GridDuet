@@ -56,7 +56,7 @@ impl Backend {
         let mut command = Command::new(python(app)?);
         command
             // Without -B, Python writes into the app, which breaks its signature.
-            .args(["-I", "-B", "-m", "pypsa_gui.cli"])
+            .args(["-I", "-B", "-m", "gridduet.cli"])
             .args([
                 "--no-browser",
                 "--stop-with-stdin",

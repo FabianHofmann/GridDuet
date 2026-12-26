@@ -28,9 +28,9 @@ jobs:
       matrix:
         include:
           - system: ubuntu-latest
-            program: xvfb-run -a uv run --no-sync python desktop/check_app.py /usr/bin/pypsa-gui
+            program: xvfb-run -a uv run --no-sync python desktop/check_app.py /usr/bin/gridduet
           - system: macos-latest
-            program: uv run --no-sync python desktop/check_app.py "/Applications/PyPSA GUI.app/Contents/MacOS/pypsa-gui"
+            program: uv run --no-sync python desktop/check_app.py "/Applications/GridDuet.app/Contents/MacOS/gridduet"
     runs-on: ${{ matrix.system }}
     timeout-minutes: 90
     steps:
@@ -102,19 +102,19 @@ jobs:
         run: |
           if [ "$RUNNER_OS" = Linux ]; then
             sudo apt-get install --yes ./deb/*.deb
-            du -sh "/usr/lib/PyPSA GUI"
+            du -sh "/usr/lib/GridDuet"
           else
             hdiutil attach dmg/*.dmg -mountpoint "$RUNNER_TEMP/image"
-            cp -R "$RUNNER_TEMP/image/PyPSA GUI.app" /Applications
+            cp -R "$RUNNER_TEMP/image/GridDuet.app" /Applications
             hdiutil detach "$RUNNER_TEMP/image"
-            du -sh "/Applications/PyPSA GUI.app"
+            du -sh "/Applications/GridDuet.app"
           fi
       - name: Start the app
         run: ${{ matrix.program }}
       - name: Check the signature, also that the app did not change its own files
         if: runner.os == 'macOS'
         run: |
-          app="/Applications/PyPSA GUI.app"
+          app="/Applications/GridDuet.app"
           codesign --verify --deep --strict "$app"
           if [ -n "$APPLE_SIGNING_IDENTITY" ]; then
             xcrun stapler validate "$app"

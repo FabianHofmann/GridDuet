@@ -1,4 +1,4 @@
-# PyPSA GUI
+# GridDuet
 
 Edit and optimize a [PyPSA](https://pypsa.org) network together with an AI agent. You use the GUI, the agent uses MCP tools, and both work on the same network at the same time.
 
@@ -14,7 +14,7 @@ You need Python 3.12 or later, [uv](https://docs.astral.sh/uv/), Node.js 22 or l
 uv sync
 npm --prefix frontend ci
 npm --prefix frontend run build
-uv run pypsa-gui --workspace ~/my-networks
+uv run gridduet --workspace ~/my-networks
 ```
 
 The browser opens with an example network of six German cities. The GUI can open and save `.nc` files inside the workspace folder only.
@@ -31,7 +31,7 @@ The browser opens with an example network of six German cities. The GUI can open
 
 ## Desktop app
 
-The app is one installer with its own Python, so its users need neither Python nor Node.js. It opens and saves networks in `Documents/PyPSA`, or in `~/PyPSA` if there is no documents folder. To use another folder, pass it when you start the app: `pypsa-gui <folder>`. To use the agent, install Claude Code separately.
+The app is one installer with its own Python, so its users need neither Python nor Node.js. It opens and saves networks in `Documents/PyPSA`, or in `~/PyPSA` if there is no documents folder. To use another folder, pass it when you start the app: `gridduet <folder>`. To use the agent, install Claude Code separately.
 
 Build it on the system you want it for. You also need [Rust and the Tauri system packages](https://v2.tauri.app/start/prerequisites/).
 
@@ -229,7 +229,7 @@ You can talk with the agent, and it reads its answers aloud. This is optional an
 uv sync --extra voice
 ```
 
-Press **Talk** below the chat. The first time, it offers to download the speech models, 618 MB. They need 780 MB in `~/.cache/pypsa-gui/speech`, and about 1 GB of memory from then on until you stop the app.
+Press **Talk** below the chat. The first time, it offers to download the speech models, 618 MB. They need 780 MB in `~/.cache/gridduet/speech`, and about 1 GB of memory from then on until you stop the app.
 
 - **Just talk.** After a short pause, what you said appears in the chat and goes to the agent. What you say while it works waits until it is done.
 - **Interrupt it by talking.** It then stops speaking, but goes on with its work. Say *Stop* to stop that, too. If it hears itself through your loudspeaker, use headphones or turn this off in the settings beside **Talk**. The microphone then pauses while the agent speaks.
@@ -242,7 +242,7 @@ Only one window talks at a time, the last one that you started. It is made for E
 
 ### The terminal
 
-The **Terminal** is for those who know Claude Code. There it can also use files and the shell. To use an agent outside the GUI, copy the `claude --mcp-config …` command that `pypsa-gui` prints at its start. The file it names is valid until you stop `pypsa-gui`. Changes from all of these are previewed in the same way.
+The **Terminal** is for those who know Claude Code. There it can also use files and the shell. To use an agent outside the GUI, copy the `claude --mcp-config …` command that `gridduet` prints at its start. The file it names is valid until you stop `gridduet`. Changes from all of these are previewed in the same way.
 
 ## Security
 
@@ -258,7 +258,7 @@ Claude Code asks before it runs commands, unless your own settings allow them. T
 **To leave the agent only the PyPSA tools**, start with:
 
 ```bash
-uv run pypsa-gui --terminal 'claude --mcp-config {mcp} --strict-mcp-config --tools "" --allowedTools mcp__pypsa'
+uv run gridduet --terminal 'claude --mcp-config {mcp} --strict-mcp-config --tools "" --allowedTools mcp__pypsa'
 ```
 
 - `--tools ""` removes the built-in tools, such as the shell and file access.
@@ -270,7 +270,7 @@ uv run pypsa-gui --terminal 'claude --mcp-config {mcp} --strict-mcp-config --too
 
 The desktop app has no `--terminal` option yet. It always starts Claude Code with the default permissions.
 
-These options restrict Claude Code, not the terminal: hooks in your Claude Code settings still run. For a hard limit, run `pypsa-gui` in a container or as a separate user.
+These options restrict Claude Code, not the terminal: hooks in your Claude Code settings still run. For a hard limit, run `gridduet` in a container or as a separate user.
 
 ## How it works
 
@@ -306,7 +306,7 @@ The check knows a few words for controls without an equivalent, listed in `front
 
 The code has three layers in the backend and four in the frontend. Each may use only the ones below it, and a feature may not use another feature. CI checks both.
 
-| `src/pypsa_gui` | Content |
+| `src/gridduet` | Content |
 | --- | --- |
 | `cli.py`, `worker.py`, `typescript.py` | Start, the process that optimizes, and the TypeScript types |
 | `transport/` | The ways in: HTTP, WebSocket, MCP, the chat and the terminal, with the access checks |
@@ -348,7 +348,7 @@ A report is a list of blocks, see `features/results/report/report.py`. A block k
 
 ### Add a feature
 
-Write an action in `src/pypsa_gui/features/<name>/actions.py`, beside an empty `__init__.py`:
+Write an action in `src/gridduet/features/<name>/actions.py`, beside an empty `__init__.py`:
 
 ```python
 @action(summary=lambda s, factor: f"Scale loads by {factor}", edits_network=True)
@@ -358,7 +358,7 @@ def scale_loads(s: Session, factor: float) -> Json:
     return {"factor": factor}
 ```
 
-The agent can use it at once, with preview, undo and a log entry. Update the TypeScript types with `uv run python -m pypsa_gui.typescript`.
+The agent can use it at once, with preview, undo and a log entry. Update the TypeScript types with `uv run python -m gridduet.typescript`.
 
 For the GUI, add `frontend/src/features/<name>/index.ts`. The panel appears without any other change:
 
@@ -368,7 +368,7 @@ export default defineFeature({
 });
 ```
 
-In the component, `act("scale_loads", { factor: 1.1 })` calls the action. Its button gets `data-agent="scale_loads"`, see [the golden rule](#the-golden-rule). The slots are listed in `core/panels.ts`. With `keys: "Mod+L"`, keys open it. Add the id of the panel to `src/pypsa_gui/core/panels.py`, so that the agent can open it. Tests go to `tests/features/<name>/`.
+In the component, `act("scale_loads", { factor: 1.1 })` calls the action. Its button gets `data-agent="scale_loads"`, see [the golden rule](#the-golden-rule). The slots are listed in `core/panels.ts`. With `keys: "Mod+L"`, keys open it. Add the id of the panel to `src/gridduet/core/panels.py`, so that the agent can open it. Tests go to `tests/features/<name>/`.
 
 Offer a button in the command palette, too, with `useCommands([{ title: "Scale loads", section: "Network", run }])`. It can have `keys`. The line above says how the agent does the same, as for a control: `// data-agent: scale_loads`.
 
@@ -407,7 +407,7 @@ The browser tests need the built frontend. `uv run pytest -m "not e2e"` skips th
 For a frontend that reloads as you edit:
 
 ```bash
-uv run pypsa-gui --no-browser --dev-origin http://127.0.0.1:5173
+uv run gridduet --no-browser --dev-origin http://127.0.0.1:5173
 npm --prefix frontend run dev
 ```
 
@@ -434,3 +434,7 @@ Use the browser for daily work. To check the desktop window without building an 
 - The log ends when the server stops.
 - Reloading the page ends the terminal session.
 - The map background comes from [OpenFreeMap](https://openfreemap.org) and needs internet. Without it, the background is plain.
+
+## Licence
+
+[MIT](LICENSE). GridDuet is an independent project and not affiliated with Anthropic. It starts the Claude Code that you have installed, and you sign in with your own account.

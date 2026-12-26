@@ -3,8 +3,8 @@ from typing import Any
 
 import pytest
 
-from pypsa_gui.core.grid import ActionError
-from pypsa_gui.core.session import Session
+from gridduet.core.grid import ActionError
+from gridduet.core.session import Session
 
 BATTERY = (Path(__file__).with_name("battery.yaml")).read_text()
 BIG = ["big charger", "big discharger"]

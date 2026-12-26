@@ -8,14 +8,14 @@ from pathlib import Path
 
 import pytest
 
-from pypsa_gui.cli import terminal_command
+from gridduet.cli import terminal_command
 
 
 @pytest.mark.parametrize("stop", ["signal", "stdin"])
 def test_start_prints_access_and_stop_cleans_up(tmp_path: Path, stop: str) -> None:
     options = ["--no-browser", "--port", "0", "--stop-with-stdin"]
     process = subprocess.Popen(
-        [sys.executable, "-I", "-m", "pypsa_gui.cli", *options],
+        [sys.executable, "-I", "-m", "gridduet.cli", *options],
         cwd=tmp_path,
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
@@ -51,7 +51,7 @@ def test_a_used_port_is_reported(tmp_path: Path) -> None:
         command = [
             sys.executable,
             "-m",
-            "pypsa_gui.cli",
+            "gridduet.cli",
             "--no-browser",
             "--port",
             port,

@@ -7,7 +7,7 @@ export interface Settings {
   interrupt: boolean;
 }
 
-const KEY = "pypsa-gui-voice";
+const KEY = "gridduet-voice";
 const DEFAULTS: Settings = { read_aloud: true, voice: "F1", speed: 1, interrupt: true };
 
 export const VOICES: Settings["voice"][] = ["F1", "F2", "F3", "F4", "F5", "M1", "M2", "M3", "M4", "M5"];

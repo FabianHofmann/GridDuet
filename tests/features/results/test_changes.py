@@ -5,8 +5,8 @@ from typing import Any
 import pandas as pd
 import pytest
 
-from pypsa_gui.core.grid import ActionError
-from pypsa_gui.features.results.changes.changes import Side, of_periods, of_rules
+from gridduet.core.grid import ActionError
+from gridduet.features.results.changes.changes import Side, of_periods, of_rules
 
 
 @pytest.fixture

@@ -5,8 +5,8 @@ import pandas as pd
 import pypsa
 import pytest
 
-from pypsa_gui.core.grid import ActionError
-from pypsa_gui.core.session import Session
+from gridduet.core.grid import ActionError
+from gridduet.core.session import Session
 
 NORTH = [{"type": "Bus", "name": name} for name in ("Hamburg", "Hannover")]
 

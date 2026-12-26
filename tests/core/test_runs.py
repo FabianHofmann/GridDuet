@@ -4,9 +4,9 @@ from typing import Any
 
 import pytest
 
-from pypsa_gui.core.grid import ActionError
-from pypsa_gui.core.runs import RunProcess, StepPlan
-from pypsa_gui.core.session import Session
+from gridduet.core.grid import ActionError
+from gridduet.core.runs import RunProcess, StepPlan
+from gridduet.core.session import Session
 
 
 def test_steps_keep_their_own_status_and_result(call: Any, session: Session) -> None:

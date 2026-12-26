@@ -3,7 +3,7 @@ from typing import Any
 import pypsa
 import pytest
 
-from pypsa_gui.core.session import Session
+from gridduet.core.session import Session
 
 
 @pytest.fixture

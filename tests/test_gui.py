@@ -13,9 +13,9 @@ from fake_speech import FakeSpeech
 from PIL import Image
 from playwright.sync_api import Page, expect, sync_playwright
 
-from pypsa_gui.core import registry
-from pypsa_gui.core.panels import PANELS
-from pypsa_gui.transport.server import FRONTEND
+from gridduet.core import registry
+from gridduet.core.panels import PANELS
+from gridduet.transport.server import FRONTEND
 
 pytestmark = pytest.mark.e2e
 expect.set_options(timeout=20_000)
@@ -1971,7 +1971,7 @@ def test_talk_with_the_agent(monkeypatch: Any, request: Any) -> None:
     speech = FakeSpeech()
     speech.has_models = False
     speech.texts = ["Look at a wrong bus."]
-    monkeypatch.setattr("pypsa_gui.transport.server.Speech", lambda: speech)
+    monkeypatch.setattr("gridduet.transport.server.Speech", lambda: speech)
     server = request.getfixturevalue("server")
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(

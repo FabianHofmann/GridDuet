@@ -14,15 +14,15 @@ from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
 from websockets.sync.client import connect
 
-from pypsa_gui.cli import mcp_config
-from pypsa_gui.core import registry
-from pypsa_gui.core.catalogue import CATALOGUE
-from pypsa_gui.core.runs import Actor
-from pypsa_gui.core.session import Session
-from pypsa_gui.features import load_features
-from pypsa_gui.transport.chat import chat_command
-from pypsa_gui.transport.security import Access
-from pypsa_gui.transport.server import build_app
+from gridduet.cli import mcp_config
+from gridduet.core import registry
+from gridduet.core.catalogue import CATALOGUE
+from gridduet.core.runs import Actor
+from gridduet.core.session import Session
+from gridduet.features import load_features
+from gridduet.transport.chat import chat_command
+from gridduet.transport.security import Access
+from gridduet.transport.server import build_app
 
 load_features()
 FAKE_CLAUDE = Path(__file__).with_name("fake_claude.py")
@@ -90,7 +90,7 @@ class Server:
     def websocket(self, path: str, **changes: Any) -> Any:
         options: dict[str, Any] = {
             "origin": self.url,
-            "subprotocols": ["pypsa-gui", self.access.human_token],
+            "subprotocols": ["gridduet", self.access.human_token],
         }
         address = f"{self.url.replace('http', 'ws')}{path}"
         return connect(address, **(options | changes))

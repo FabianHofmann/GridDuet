@@ -20,13 +20,13 @@ export function App() {
   const unsaved = session?.network.unsaved_changes;
   const title = session?.network.name || "Unnamed network";
   useEffect(() => {
-    if (session) document.title = `${unsaved ? "● " : ""}${title} – PyPSA GUI`;
+    if (session) document.title = `${unsaved ? "● " : ""}${title} – GridDuet`;
   }, [title, unsaved, session === null]);
 
   if (!hasToken)
     return (
       <p className="notice">
-        This page needs a token. Open the address that <code>pypsa-gui</code> printed at
+        This page needs a token. Open the address that <code>gridduet</code> printed at
         its start.
       </p>
     );

@@ -4,9 +4,9 @@ from typing import Any
 
 import pytest
 
-from pypsa_gui.core import groups
-from pypsa_gui.core.session import Session
-from pypsa_gui.features.results.actions import as_shown
+from gridduet.core import groups
+from gridduet.core.session import Session
+from gridduet.features.results.actions import as_shown
 
 HEAT_PLANT = """
 name: heat_plant

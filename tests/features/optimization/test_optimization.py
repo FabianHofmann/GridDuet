@@ -8,10 +8,10 @@ import highspy
 import pypsa
 import pytest
 
-from pypsa_gui.core.grid import ActionError
-from pypsa_gui.core.runs import RunProcess, StepPlan
-from pypsa_gui.core.session import Session
-from pypsa_gui.features.optimization.options import OPTIONS
+from gridduet.core.grid import ActionError
+from gridduet.core.runs import RunProcess, StepPlan
+from gridduet.core.session import Session
+from gridduet.features.optimization.options import OPTIONS
 
 HUB = {"type": "Bus", "name": "Hub", "values": {"x": 9.0, "y": 51.0}}
 

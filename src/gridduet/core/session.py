@@ -1,0 +1,878 @@
+"""The one shared state: the open networks, what is shown of them, and the log."""
+
+import math
+import os
+import threading
+from collections import deque
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from copy import deepcopy
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from itertools import count
+from pathlib import Path
+from typing import Any, Literal, TypedDict, cast, overload
+from uuid import uuid4
+
+import pypsa
+
+from gridduet.core import grid, groups, parts
+from gridduet.core import selection as selecting
+from gridduet.core.catalogue import CATALOGUE, ComponentType
+from gridduet.core.document import UNDO_STEPS, Document, Shown, Status, UndoStep
+from gridduet.core.example import build_example
+from gridduet.core.grid import ActionError, Amount, Json
+from gridduet.core.groups import Member
+from gridduet.core.parts import Cases, Parts, ShownCases
+from gridduet.core.proposal import Decision, Proposal, ProposalInfo
+from gridduet.core.runs import Actor, Event, Run, RunProcess, Step, StepPlan
+from gridduet.core.selection import Selected, SelectedGroup, Selection
+
+REQUESTS = 10
+NOTES = "pypsa_gui"  # The old name of the app. Saved networks have it.
+"""Where a network file has the notes, in the meta data of the network."""
+RUN = "run"
+"""Among the notes in a file: the run that its results are from."""
+LOG_ENTRIES = 1000
+MOST_CASES = 60
+"""More of them would fit into no chart."""
+
+Outcome = Literal["done", "proposed", "waiting", "denied", "failed"]
+
+
+def now() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+@dataclass
+class LogEntry:
+    id: int
+    time: str
+    actor: Actor
+    action: str
+    outcome: Outcome
+    summary: str
+    network: int
+
+
+@dataclass
+class Pending:
+    id: str
+    time: str
+    actor: Actor
+    action: str
+    arguments: Json
+    reason: str
+    network: int
+    """The one that was shown when it was asked. It is about that one."""
+
+
+class Snapshots(TypedDict):
+    count: int
+    first: str
+    last: str
+
+
+class NetworkInfo(TypedDict):
+    id: int
+    """Changes when another network is opened, but not when this one is edited."""
+    name: str
+    path: str | None
+    unsaved_changes: bool
+    counts: dict[ComponentType, int]
+    other_components: dict[str, int]
+    snapshots: Snapshots
+
+
+class OpenNetwork(TypedDict):
+    id: int
+    name: str
+    """Like the name of the network, but no two are the same."""
+    path: str | None
+    state_id: int
+    """Changes with its inputs."""
+    results_id: int
+    """Changes with its results."""
+    unsaved_changes: bool
+    status: Status
+    """Whether it has results, and whether these are up to date."""
+    has_proposal: bool
+    scenarios: list[str]
+    periods: list[int]
+
+
+class ResultsInfo(TypedDict):
+    id: int
+    """Changes with each run, each opened network and each shown part, but not when
+    a network is edited."""
+    objective: Amount
+    outdated: bool
+    snapshots: Snapshots
+    scenarios: list[str]
+    periods: list[int]
+    scenario: str | None
+    """The one that all results show, like the period."""
+    period: int | None
+    cases: ShownCases
+    """What the statistics of the results compare."""
+
+
+class ViewRequest(TypedDict):
+    """What the agent wants the views of the human to show."""
+
+    id: int
+    """Rises with each request."""
+    action: str
+    """The action that asked for it. The views get all of its arguments."""
+    arguments: dict[str, Any]
+
+
+class SessionState(TypedDict):
+    state_id: int
+    network: NetworkInfo
+    """The one that is shown. All tools work on it."""
+    networks: list[OpenNetwork]
+    """All that are open, in the order in which the human sees them."""
+    workspace: str
+    parts: Parts
+    selection: list[Selected]
+    selected_groups: list[SelectedGroup]
+    """The groups and composites that were picked as a whole."""
+    selected_components: list[Selected]
+    """The components that were picked one by one."""
+    charted: Selection | None
+    """What the statistics keep showing after a click on a chart has selected something.
+    By default they show the selection."""
+    optimization: Run | None
+    results: ResultsInfo | None
+    waiting_for_confirmation: list[Pending]
+    preview: bool
+    """The changes of the agent wait as a proposal until the human applies them."""
+    proposal: ProposalInfo | None
+    notes_id: int
+    """Changes with what features keep beside the network, such as the report."""
+    view_requests: list[ViewRequest]
+    """The last ones. A page follows those that are newer than itself."""
+    view: dict[str, Any]
+    """What the human sees now, in the words of the actions that show it. Empty if the
+    GUI is closed."""
+    next_undo: str | None
+    next_redo: str | None
+    log: list[LogEntry]
+
+
+@dataclass
+class Before:
+    """What a rename changes beside the network, to go back if the action fails."""
+
+    chosen: Selection
+    charted: Selection | None
+    notes: Json
+    note_steps: dict[str, deque[Any]]
+    notes_id: int
+
+
+def same(one: float | None, other: float | None) -> bool:
+    return one is not None and other is not None and math.isclose(one, other)
+
+
+def shown_cases(cases: Cases) -> ShownCases:
+    return cast(ShownCases, cases.model_dump())
+
+
+def require_cases(networks: Sequence[pypsa.Network], cases: Cases) -> None:
+    """Each scenario and period must be in one of the networks."""
+    for name in cases.scenarios:
+        if not any(n.has_scenarios and name in n.scenarios for n in networks):
+            raise ActionError(f"There is no scenario '{name}'.")
+    for year in cases.periods:
+        if not any(n.has_periods and year in n.periods for n in networks):
+            raise ActionError(f"There is no investment period {year}.")
+    if cases.expected and not any(n.has_scenarios for n in networks):
+        raise ActionError("There are no scenarios.")
+    if cases.total and not any(n.has_periods for n in networks):
+        raise ActionError("There are no investment periods.")
+
+
+def require_few(cases: Cases) -> None:
+    count = math.prod(max(1, number) for number in parts.count(cases).values())
+    if count > MOST_CASES:
+        raise ActionError(f"Compare at most {MOST_CASES} cases at once, not {count}.")
+
+
+def snapshots(n: pypsa.Network) -> Snapshots:
+    return {
+        "count": len(n.snapshots),
+        "first": grid.snapshot_label(n.snapshots[0]),
+        "last": grid.snapshot_label(n.snapshots[-1]),
+    }
+
+
+class Of[T]:
+    """An attribute of the shown network, as if the session had it.
+
+    Most features work with one network and need not know that there are more.
+    """
+
+    def __set_name__(self, owner: type, name: str) -> None:
+        self.name = name
+
+    @overload
+    def __get__(self, session: None, owner: type) -> "Of[T]": ...
+    @overload
+    def __get__(self, session: "Session", owner: type) -> T: ...
+    def __get__(self, session: "Session | None", owner: type) -> "T | Of[T]":
+        if session is None:
+            return self
+        return cast(T, getattr(session.document, self.name))
+
+    def __set__(self, session: "Session", value: T) -> None:
+        setattr(session.document, self.name, value)
+
+
+@dataclass
+class Session:
+    workspace: Path
+    actor: Actor = "human"
+    chosen: Selection = field(default_factory=selecting.nothing)
+    charted: Selection | None = None
+    renames: list[selecting.Rename] = field(default_factory=list)
+    """Those of the action that runs now."""
+    log: deque[LogEntry] = field(default_factory=lambda: deque(maxlen=LOG_ENTRIES))
+    pending: dict[str, Pending] = field(default_factory=dict)
+    preview: bool = False
+    decision: Decision | None = None
+    """The last one about a proposal."""
+    view_requests: deque[ViewRequest] = field(
+        default_factory=lambda: deque(maxlen=REQUESTS)
+    )
+    view: dict[str, Any] = field(default_factory=dict)
+    scenario: str | None = None
+    """What the human or the agent has chosen last. It may not exist any more, or only
+    in another network."""
+    period: int | None = None
+    cases: Cases = field(default_factory=Cases)
+    """What the statistics compare. Empty lists stand for what is shown."""
+    known_to_agent: int | None = None
+    """The network that was shown when the agent looked last."""
+    lock: threading.RLock = field(default_factory=threading.RLock)
+    listeners: list[Callable[[], None]] = field(default_factory=list)
+
+    network = Of[pypsa.Network]()
+    state_id = Of[int]()
+    path = Of[str | None]()
+    undo_steps = Of[deque[UndoStep]]()
+    redo_steps = Of[list[UndoStep]]()
+    proposal = Of[Proposal | None]()
+    run = Of[Run | None]()
+    solved = Of[pypsa.Network | None]()
+    results_state_id = Of[int | None]()
+    results_id = Of[int]()
+    run_key = Of[str | None]()
+    step_results = Of[dict[str, pypsa.Network]]()
+    notes = Of[Json]()
+    note_steps = Of[dict[str, deque[Any]]]()
+    notes_id = Of[int]()
+
+    def __post_init__(self) -> None:
+        self.workspace = self.workspace.resolve()
+        self._state_ids = count(1)
+        self._log_ids = count(1)
+        self._run_ids = count(1)
+        self._request_ids = count(1)
+        self._proposal_ids = count(1)
+        self._network_ids = count(1)
+        self._results_ids = count(1)
+        self._notes_ids = count(1)
+        self.document = self._as_document(build_example(), None)
+        self.document.is_start = True
+        self.documents = [self.document]
+
+    @property
+    def inputs(self) -> pypsa.Network:
+        """The network in the shown scenario, only to read."""
+        return self.document.inputs_of(self.shown_in(self.network)[0], None)
+
+    @property
+    def period_inputs(self) -> pypsa.Network:
+        """The inputs in the shown investment period, only to read."""
+        return self.document.inputs_of(*self.shown_in(self.network))
+
+    def members(self, group: str) -> groups.Members:
+        """The components of each label in the shown scenario, only to read."""
+        return self.document.members(group, self.shown_in(self.network)[0])
+
+    @property
+    def results(self) -> pypsa.Network | None:
+        """The results of the shown scenario and period."""
+        return None if self.solved is None else self.shown_results(self.solved)
+
+    def shown_results(self, n: pypsa.Network) -> pypsa.Network:
+        return self.document.results_of(n, *self.shown_in(n))
+
+    def compared_in(
+        self, networks: Mapping[int, pypsa.Network], cases: Cases | None = None
+    ) -> Cases:
+        """What to compare, by default what the statistics show.
+
+        `networks` are those that can be compared, by their id. The shown one counts if
+        no others are chosen.
+        """
+        wanted = cases or self.cases
+        ids = [i for i in dict.fromkeys(wanted.networks) if i in networks]
+        if not ids:
+            shown = self.document.id
+            ids = [shown] if shown in networks else list(networks)[:1]
+        chosen = [networks[i] for i in ids]
+        found = parts.fit(chosen, wanted, [self.shown_in(n) for n in chosen])
+        found.networks = ids
+        if wanted.difference == "network" and len(ids) > 1:
+            found.difference = "network"
+        return found
+
+    def shown_in(self, n: pypsa.Network) -> Shown:
+        """The chosen scenario and period, or the first ones if they do not exist."""
+        scenario = period = None
+        # What is left of the comparison goes first, so that its reference is shown.
+        if n.has_scenarios:
+            names = [self.scenario, *self.cases.scenarios, str(n.scenarios[0])]
+            scenario = next(name for name in names if name in n.scenarios)
+        if n.has_periods:
+            years = [self.period, *self.cases.periods, int(n.periods[0])]
+            period = next(year for year in years if year in n.periods)
+        return scenario, period
+
+    @property
+    def dirty(self) -> bool:
+        return self.document.dirty
+
+    @property
+    def results_outdated(self) -> bool:
+        return self.document.results_outdated
+
+    def names(self) -> dict[int, str]:
+        """What to call the open networks, so that no two have the same name."""
+        plain = {
+            d.id: d.name or (Path(d.path).stem if d.path else "Unnamed network")
+            for d in self.documents
+        }
+        found: dict[int, str] = {}
+        for d in self.documents:
+            name = plain[d.id]
+            if list(plain.values()).count(name) > 1 and d.path:
+                name = f"{name} ({d.path})"
+            unique, number = name, 1
+            while unique in found.values():
+                number += 1
+                unique = f"{name} ({number})"
+            found[d.id] = unique
+        return found
+
+    def require_network(self, id_: int) -> Document:
+        for document in self.documents:
+            if document.id == id_:
+                return document
+        known = ", ".join(f"{k} ('{name}')" for k, name in self.names().items())
+        raise ActionError(f"There is no open network {id_}. Choose from {known}.")
+
+    def forget_shown_results(self) -> None:
+        """The views read the results again, because they show another part of them."""
+        for document in self.documents:
+            document.results_id = next(self._results_ids)
+
+    def record(self, action: str, outcome: Outcome, summary: str) -> None:
+        entry = LogEntry(
+            next(self._log_ids),
+            now(),
+            self.actor,
+            action,
+            outcome,
+            summary,
+            self.document.id,
+        )
+        self.log.append(entry)
+
+    def show(self, action: str, **arguments: Any) -> ViewRequest:
+        """Ask the views of the human to show something."""
+        request: ViewRequest = {
+            "id": next(self._request_ids),
+            "action": action,
+            "arguments": arguments,
+        }
+        self.view_requests.append(request)
+        return request
+
+    def publish(self) -> None:
+        for listener in list(self.listeners):
+            listener()
+
+    def note(self, name: str, value: Any) -> None:
+        """Keep something beside the network. It has to fit into JSON."""
+        steps = self.note_steps.setdefault(name, deque(maxlen=UNDO_STEPS))
+        steps.append(self.notes.get(name))
+        self.notes = {**self.notes, name: value}
+        self.notes_id = next(self._notes_ids)
+
+    def undo_note(self, name: str) -> None:
+        """Take back the last change of a note. Undo of the network leaves it alone."""
+        steps = self.note_steps.get(name)
+        if not steps:
+            raise ActionError(f"There is nothing to undo in the {name}.")
+        self.notes = {**self.notes, name: steps.pop()}
+        self.notes_id = next(self._notes_ids)
+
+    def save(self, file: Path) -> None:
+        """Write the network with its notes, and its results if they are up to date."""
+        current = self.solved if not self.results_outdated else None
+        n = self.network if current is None else current
+        n.name = self.document.name
+        partial = file.with_name(f".{file.stem}.partial.nc")
+        meta = n.meta
+        try:
+            if self.notes:
+                run = {} if current is None else {RUN: self.run_key}
+                n.meta = {**meta, NOTES: self.notes | run}
+            n.export_to_netcdf(partial)
+            os.replace(partial, file)
+        finally:
+            n.meta = meta
+            partial.unlink(missing_ok=True)
+        self.path = str(file.relative_to(self.workspace))
+        self.document.saved = self.document.version
+        self.document.saved_run = None if current is None else self.run_key
+
+    def mark_changed(self) -> None:
+        self.state_id = next(self._state_ids)
+
+    @property
+    def selection(self) -> list[Selected]:
+        """All selected components."""
+        return self.chosen["selection"]
+
+    def choose(
+        self,
+        components: Iterable[Member] = (),
+        labels: Iterable[selecting.Label] = (),
+        mode: selecting.Mode = "replace",
+        keep_charts: bool = False,
+    ) -> None:
+        """Select components and groups. Statistics follow, unless they shall stay."""
+        if not keep_charts:
+            self.charted = None
+        elif self.charted is None:
+            self.charted = deepcopy(self.chosen)
+            if mode == "toggle":
+                # What a chart shows is no part of what is picked in it.
+                mode = "replace"
+        self.chosen = selecting.change(
+            self.network, self.chosen, labels, components, mode
+        )
+
+    def shown_in_charts(self) -> Selection:
+        """What the statistics show."""
+        return self.charted or self.chosen
+
+    def before_renames(self) -> Before:
+        """Keep it safe from an action that may rename what is selected."""
+        return Before(
+            deepcopy(self.chosen),
+            deepcopy(self.charted),
+            self.notes,
+            self.note_steps,
+            self.notes_id,
+        )
+
+    def go_back(self, to: Before) -> None:
+        self.chosen, self.charted = to.chosen, to.charted
+        self.notes, self.note_steps = to.notes, to.note_steps
+        self.notes_id = to.notes_id
+
+    def follow_renames(self, renames: list[selecting.Rename]) -> None:
+        """Keep selected what an action has renamed, and mentioned in the notes."""
+        self.renames = [*self.renames, *renames]
+        for change in renames:
+            for chosen in (self.chosen, self.charted):
+                if chosen is not None:
+                    selecting.rename(chosen, change)
+            renamed = selecting.rename_in(self.notes, change)
+            if renamed != self.notes:
+                self.notes = renamed
+                self.notes_id = next(self._notes_ids)
+            self.note_steps = {
+                name: deque(selecting.rename_in(list(steps), change), steps.maxlen)
+                for name, steps in self.note_steps.items()
+            }
+
+    def prune_selection(self) -> None:
+        self.chosen = selecting.follow(self.network, self.chosen)
+        if self.charted is not None:
+            self.charted = selecting.follow(self.network, self.charted)
+
+    def start_proposal(self) -> Proposal:
+        self.proposal = Proposal(
+            next(self._proposal_ids),
+            self.state_id,
+            parts.copy_network(self.network),
+            self.state_id,
+        )
+        return self.proposal
+
+    def decide(self, applied: bool) -> Proposal:
+        """End the proposal. The caller puts its network in place."""
+        proposal = self.proposal
+        if proposal is None:
+            raise ActionError("The agent proposes no changes.")
+        self.decision = Decision(
+            proposal.id, applied, proposal.then, proposal.dropped, self.actor
+        )
+        self.proposal = None
+        self.forget_apply()
+        return proposal
+
+    def forget_apply(self) -> None:
+        """Drop the question to apply a proposal, because that has changed or ended."""
+        self.pending = {
+            id_: pending
+            for id_, pending in self.pending.items()
+            if pending.action != "apply_proposal" or pending.network != self.document.id
+        }
+
+    @contextmanager
+    def on_draft(self, proposal: Proposal) -> Iterator[None]:
+        """Let actions work on the network of a proposal. Needs the lock."""
+        real = self.network, self.state_id
+        self.network, self.state_id = proposal.network, proposal.state_id
+        try:
+            yield
+        finally:
+            proposal.network, proposal.state_id = self.network, self.state_id
+            self.network, self.state_id = real
+
+    def _as_document(self, network: pypsa.Network, path: str | None) -> Document:
+        """A network with the notes and results that it brings."""
+        notes = network.meta.get(NOTES)
+        notes = dict(notes) if isinstance(notes, dict) else {}
+        run = notes.pop(RUN, None)
+        network.meta = {k: v for k, v in network.meta.items() if k != NOTES}
+        solved = network if network.is_solved else None
+        document = Document(
+            next(self._network_ids),
+            network if solved is None else parts.copy_network(network),
+            next(self._state_ids),
+            name=network.name,
+            path=path,
+            solved=solved,
+            results_id=next(self._results_ids),
+            run_key=run if isinstance(run, str) else uuid4().hex[:12],
+            notes=notes,
+            notes_id=next(self._notes_ids),
+        )
+        if solved is not None:
+            grid.drop_results(document.network)
+            document.results_state_id = document.state_id
+            document.saved_run = document.run_key
+        document.saved = document.version
+        return document
+
+    def add_network(self, network: pypsa.Network, path: str | None) -> Document:
+        """Open a network beside the others and show it.
+
+        The example of the start goes, unless someone has done something with it.
+        """
+        if self.document.is_untouched:
+            return self.replace_network(network, path)
+        document = self._as_document(network, path)
+        self.documents.append(document)
+        self._start_with(document)
+        return document
+
+    def replace_network(self, network: pypsa.Network, path: str | None) -> Document:
+        """Open a network in the place of the shown one."""
+        old, document = self.document, self._as_document(network, path)
+        self.documents[self.documents.index(old)] = document
+        self._end(old)
+        self._start_with(document)
+        return document
+
+    def _start_with(self, document: Document) -> None:
+        """Show a network that was just opened, with no choices from another one."""
+        self.chosen, self.charted = selecting.nothing(), None
+        self.cases = Cases()
+        self.show_network(document)
+
+    def copy_shown(self, name: str, as_solved: bool = False) -> Document:
+        """Another network like the shown one, or like it was in its last run."""
+        old = self.document
+        n = old.solved if as_solved and old.solved is not None else old.network
+        document = Document(
+            next(self._network_ids),
+            parts.copy_network(n),
+            next(self._state_ids),
+            name=name,
+            solved=old.solved,
+            results_id=next(self._results_ids),
+            run_key=old.run_key,
+            step_results=dict(old.step_results),
+            notes=old.notes,
+            notes_id=next(self._notes_ids),
+        )
+        if as_solved:
+            grid.drop_results(document.network)
+        document.network.name = name
+        if old.solved is not None and (as_solved or not old.results_outdated):
+            document.results_state_id = document.state_id
+        self.documents.insert(self.documents.index(old) + 1, document)
+        return document
+
+    def show_network(self, document: Document) -> None:
+        """All views and tools work on this one from now on."""
+        if document is self.document:
+            return
+        self.document = document
+        if document.id not in self.cases.networks:
+            self.cases = self.cases.model_copy(
+                update={"networks": [], "difference": self._other_difference()}
+            )
+        self.prune_selection()
+
+    def _other_difference(self) -> parts.Dimension | None:
+        difference = self.cases.difference
+        return None if difference == "network" else difference
+
+    def close_network(self, document: Document) -> None:
+        if len(self.documents) == 1:
+            raise ActionError("This is the only open network. Open another one first.")
+        at = self.documents.index(document)
+        # The next one that it was compared with, which is the reference from now on.
+        compared = [i for i in self.cases.networks if i != document.id]
+        self.documents.remove(document)
+        self._end(document)
+        if document is self.document:
+            beside = self.documents[max(0, at - 1)]
+            self.show_network(self.require_network(compared[0]) if compared else beside)
+
+    def _end(self, document: Document) -> None:
+        """Leave nothing behind of a network that is closed."""
+        if document.proposal is not None:
+            self.decision = Decision(
+                document.proposal.id,
+                False,
+                document.proposal.then,
+                document.proposal.dropped,
+                self.actor,
+            )
+            document.proposal = None
+        self.pending = {
+            id_: pending
+            for id_, pending in self.pending.items()
+            if pending.network != document.id
+        }
+        document.stop_run()
+        document.run = None
+        left = [i for i in self.cases.networks if i != document.id]
+        is_gone = self.cases.difference == "network" and len(left) < 2
+        self.cases = self.cases.model_copy(
+            update={
+                "networks": left if len(left) > 1 else [],
+                "difference": None if is_gone else self.cases.difference,
+            }
+        )
+
+    @contextmanager
+    def at(self, id_: int) -> Iterator[None]:
+        """Work on another network without showing it. Needs the lock."""
+        shown = self.document
+        # A rename there changes them in place.
+        chosen = deepcopy((self.chosen, self.charted))
+        document = self.require_network(id_)
+        self.document = document
+        try:
+            yield
+        finally:
+            if document is not shown and self.document is document:
+                self.document = shown
+                self.chosen, self.charted = chosen
+
+    def file(self, path: str, suffix: str = ".nc") -> Path:
+        target = (self.workspace / path).resolve()
+        if not target.is_relative_to(self.workspace):
+            raise ActionError("The file must be inside the workspace folder.")
+        if target.suffix != suffix:
+            raise ActionError(f"The file name must end in '{suffix}'.")
+        return target
+
+    def start_run(self, plan: list[StepPlan]) -> Run:
+        for each in self.documents:
+            if each.is_running:
+                where = (
+                    "" if each is self.document else f" of '{self.names()[each.id]}'"
+                )
+                raise ActionError(f"An optimization{where} is running already.")
+        document = self.document
+        document.process = RunProcess(document.network, plan)
+        steps = [Step(planned.name) for planned in plan]
+        run = Run(next(self._run_ids), self.actor, document.state_id, now(), steps)
+        document.run, document.step_results = run, {}
+        threading.Thread(
+            target=self._follow_run,
+            args=(document, run, document.process),
+            daemon=True,
+        ).start()
+        return run
+
+    def cancel_run(self) -> None:
+        if self.run is None or self.run.status != "running":
+            raise ActionError("No optimization is running.")
+        for step in self.run.steps:
+            if step.status == "running":
+                step.status, step.message = "cancelled", "Cancelled."
+        self.run.status, self.run.message = "cancelled", "Optimization cancelled."
+        self.run.finished = now()
+        self.document.stop_run()
+
+    def solver_log(self) -> str:
+        """What the solver has printed in the last run, also while it runs."""
+        process = self.document.process
+        return process.output() if process else self.document.solver_log
+
+    def stop_runs(self) -> None:
+        for document in self.documents:
+            document.stop_run()
+
+    def _follow_run(self, document: Document, run: Run, process: RunProcess) -> None:
+        def is_running() -> bool:
+            """False once the run was cancelled, or its network was closed."""
+            return document.run is run and run.status == "running"
+
+        problem = None
+        try:
+            try:
+                for event in process.events():
+                    with self.lock:
+                        if not is_running():
+                            return
+                        self._apply(event, document, run, process.folder)
+                    self.publish()
+            except Exception as error:
+                process.kill()
+                problem = f"{type(error).__name__}: {error}"
+            with self.lock:
+                if not is_running():
+                    return
+                document.solver_log = process.output()
+                document.process = None
+                with self.at(document.id):
+                    self._end_run(run, problem or process.last_output())
+            self.publish()
+        finally:
+            process.clean_up()
+
+    def _apply(self, event: Event, document: Document, run: Run, folder: Path) -> None:
+        step = run.steps[event.step]
+        step.status, step.message = event.status, event.message
+        if event.file is None:
+            return
+        try:
+            result = parts.load(folder / event.file)
+        except Exception as error:
+            step.status, step.message = "failed", f"Cannot read the results: {error}"
+            return
+        # The same inputs and costs are the same results.
+        if document.solved is None or not (
+            document.results_state_id == run.state_id
+            and same(document.solved.objective, result.objective)
+        ):
+            document.run_key = uuid4().hex[:12]
+        document.step_results[step.name] = document.solved = result
+        document.forget_results()
+        document.results_state_id = run.state_id
+        document.results_id = next(self._results_ids)
+
+    def _end_run(self, run: Run, last_output: str) -> None:
+        unfinished = [step for step in run.steps if step.status != "solved"]
+        if not unfinished:
+            run.status, run.message = "solved", run.steps[-1].message
+        else:
+            step = unfinished[0]
+            if step.status != "failed":
+                step.status = "failed"
+                step.message = f"The solver process failed: {last_output}"
+            run.status, run.message = "failed", step.message
+        run.finished = now()
+        self.actor = run.actor
+        self.record("optimize", "done" if not unfinished else "failed", run.message)
+
+    def summary(self, log_limit: int) -> SessionState:
+        n = self.network
+        results = self.results
+        known = self.names()
+        networks = {d.id: d.network for d in self.documents}
+        solved = {d.id: d.solved for d in self.documents if d.solved is not None}
+        scenario, period = self.shown_in(n)
+        others = {
+            c.name: len(c.names)
+            for c in n.components
+            if len(c.static)
+            and c.name not in CATALOGUE
+            and c.name not in {"LineType", "TransformerType", "SubNetwork"}
+        }
+        return {
+            "state_id": self.state_id,
+            "network": {
+                "id": self.document.id,
+                "name": self.document.name,
+                "path": self.path,
+                "unsaved_changes": self.dirty,
+                "counts": {t: len(grid.names(n, t)) for t in CATALOGUE},
+                "other_components": others,
+                "snapshots": snapshots(self.network),
+            },
+            "networks": [
+                {
+                    "id": d.id,
+                    "name": known[d.id],
+                    "path": d.path,
+                    "state_id": d.state_id,
+                    "results_id": d.results_id,
+                    "unsaved_changes": d.dirty,
+                    "status": d.status,
+                    "has_proposal": d.proposal is not None,
+                    "scenarios": [each["name"] for each in parts.scenarios(d.network)],
+                    "periods": [each["year"] for each in parts.periods(d.network)],
+                }
+                for d in self.documents
+            ],
+            "workspace": str(self.workspace),
+            "parts": {
+                "scenarios": parts.scenarios(n),
+                "periods": parts.periods(n),
+                "scenario": scenario,
+                "period": period,
+                "cases": shown_cases(self.compared_in(networks)),
+            },
+            **self.chosen,
+            "charted": self.charted,
+            "optimization": self.run,
+            "results": None
+            if self.solved is None or results is None
+            else {
+                "id": self.results_id,
+                "objective": grid.to_json(self.solved.objective),
+                "outdated": self.results_outdated,
+                "snapshots": snapshots(results),
+                "scenarios": [s["name"] for s in parts.scenarios(self.solved)],
+                "periods": [p["year"] for p in parts.periods(self.solved)],
+                "scenario": self.shown_in(self.solved)[0],
+                "period": self.shown_in(self.solved)[1],
+                "cases": shown_cases(self.compared_in(solved)),
+            },
+            "waiting_for_confirmation": list(self.pending.values()),
+            "preview": self.preview,
+            "proposal": self.proposal.info() if self.proposal else None,
+            "notes_id": self.notes_id,
+            "view_requests": list(self.view_requests),
+            "view": self.view,
+            "next_undo": self.undo_steps[-1].summary if self.undo_steps else None,
+            "next_redo": self.redo_steps[-1].summary if self.redo_steps else None,
+            "log": list(self.log)[-log_limit:] if log_limit else [],
+        }

@@ -5,8 +5,8 @@ from typing import Any
 import pypsa
 import pytest
 
-from pypsa_gui.core.session import Session
-from pypsa_gui.features.results import units
+from gridduet.core.session import Session
+from gridduet.features.results import units
 
 ALL = {"metric": "energy_balance", "group_by": "bus_carrier"}
 

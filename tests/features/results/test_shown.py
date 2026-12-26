@@ -3,8 +3,8 @@ from typing import Any
 import pypsa
 import pytest
 
-from pypsa_gui.core.grid import ActionError
-from pypsa_gui.features.results.analysis import METRICS
+from gridduet.core.grid import ActionError
+from gridduet.features.results.analysis import METRICS
 
 
 def test_show_overview(call: Any, session: Any) -> None:

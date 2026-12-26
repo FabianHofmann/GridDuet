@@ -13,14 +13,14 @@ import pytest
 from fake_speech import LOUD, QUIET, FakeSpeech
 from websockets.exceptions import ConnectionClosed
 
-from pypsa_gui.transport.voice.speech import Incoming, Model, Speech, save
-from pypsa_gui.transport.voice.spoken import Reader, guess_language
+from gridduet.transport.voice.speech import Incoming, Model, Speech, save
+from gridduet.transport.voice.spoken import Reader, guess_language
 
 
 @pytest.fixture
 def speech(monkeypatch: Any) -> FakeSpeech:
     speech = FakeSpeech()
-    monkeypatch.setattr("pypsa_gui.transport.server.Speech", lambda: speech)
+    monkeypatch.setattr("gridduet.transport.server.Speech", lambda: speech)
     return speech
 
 

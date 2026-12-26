@@ -22,7 +22,7 @@ export class Sound {
     onEnd: (problem: string) => void;
   }): Promise<Sound> {
     if (!navigator.mediaDevices?.getUserMedia)
-      throw new Error("This window cannot use the microphone. Open PyPSA GUI in a browser instead.");
+      throw new Error("This window cannot use the microphone. Open GridDuet in a browser instead.");
     const stream = await navigator.mediaDevices
       .getUserMedia({
         // The browser takes out what the loudspeaker says, so that the agent does not hear itself.

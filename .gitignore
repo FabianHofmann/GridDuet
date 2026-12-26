@@ -5,7 +5,7 @@ __pycache__/
 .ruff_cache/
 .mypy_cache/
 node_modules/
-src/pypsa_gui/static/
+src/gridduet/static/
 desktop/src-tauri/gen/
 desktop/src-tauri/runtime/
 desktop/src-tauri/target/
