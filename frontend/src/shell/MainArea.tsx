@@ -114,7 +114,7 @@ export function MainArea() {
                 withResults={open.hasDrawing}
               />
               {open.hasDrawing && <Slot name="main-status" />}
-              <div className="corner">
+              <div className="corner" data-floats>
               <CarrierChoice withResults={open.hasDrawing} />
               <CompositeChoice withResults={open.hasDrawing} />
               <div className="switch" role="group" aria-label="Draw the network as">

@@ -10,6 +10,7 @@ import {
   useReactFlow,
   useViewportStore,
   type Edge,
+  type FitViewOptions,
   type Node,
   type NodeProps,
   type Viewport,
@@ -44,6 +45,7 @@ import { openComposite, useDrawn } from "../../core/drawn";
 import { refKey, type Kinds } from "../../core/preview";
 import { compositeId, kindOf, type Frame, type Sketch, type Spot } from "../../core/sketch";
 import { sameRef, useStore } from "../../core/store";
+import { useRoom } from "../../ui/room";
 import { inWords, signed, together } from "../../ui/exchange";
 import { TypeDot } from "../../ui/TypeDot";
 import { arrange, WIDTH, type Arranged, type Positions } from "./layout";
@@ -350,11 +352,6 @@ export default function Schematic({ withResults = false }: PanelProps) {
   );
 }
 
-/** What is fitted stays clear of what floats over it: the buttons, and with results the legend. */
-const FIT = { padding: { top: "60px", right: "24px", bottom: "24px", left: "24px" } } as const;
-const FIT_ABOVE_LEGEND = { padding: { ...FIT.padding, bottom: "46px" } } as const;
-type Fit = typeof FIT | typeof FIT_ABOVE_LEGEND;
-
 const NOWHERE: Arranged = { positions: {}, sizes: {} };
 
 /** Where the buses are, for one network and one choice of energy carriers. */
@@ -479,13 +476,17 @@ function Canvas({ of, choice, isArranged, network, arranged, withResults }: Canv
   const start = useRef<string>(null);
   /** The buses and composites inside the box that the user draws. */
   const boxed = useRef<Element[]>([]);
-  const fit = withResults ? FIT_ABOVE_LEGEND : FIT;
+  const canvas = useRef<HTMLDivElement>(null);
+  const room = useRoom(canvas);
+  /** What is fitted stays clear of what floats over it. */
+  const fit = useMemo<FitViewOptions>(() => ({ padding: room }), [room]);
   useSteadyView(drawing, arranged, nodes, moved, fit);
   return (
     <Exchanges value={exchanges}>
     <Together value={withResults}>
     <Fading value={isFading}>
       <ReactFlow
+        ref={canvas}
         data-agent="select select_group look_at.open_composites place_in_schematic create_components"
         nodes={nodes}
         edges={edges}
@@ -562,7 +563,7 @@ function placesOf({ spots, frames, spotOf }: Sketch, { name, items }: Element): 
  * Opening or folding a composite makes room for it or closes the gap. It stays where it is on
  * the screen, unless the user has not moved the view, which then shows all again.
  */
-function useSteadyView(drawing: Sketch, arranged: Arranged, nodes: CardNode[], moved: RefObject<boolean>, fit: Fit) {
+function useSteadyView(drawing: Sketch, arranged: Arranged, nodes: CardNode[], moved: RefObject<boolean>, fit: FitViewOptions) {
   const { getInternalNode, getViewport, setViewport, fitView } = useReactFlow<CardNode>();
   const before = useRef({ drawing, arranged });
   /** Where something was before the layout changed. */
@@ -603,12 +604,12 @@ function drawnType() {
 }
 
 /** Show the whole network in a panel of another size, unless the user has moved it. */
-function KeepFitted({ moved, fit }: { moved: RefObject<boolean>; fit: Fit }) {
+function KeepFitted({ moved, fit }: { moved: RefObject<boolean>; fit: FitViewOptions }) {
   const area = useViewportStore((s) => `${s.width} ${s.height}`);
   const { fitView } = useReactFlow();
   useEffect(() => {
     if (!moved.current) void fitView(fit);
-  }, [area]);
+  }, [area, fit]);
   return null;
 }
 
@@ -616,7 +617,7 @@ function KeepFitted({ moved, fit }: { moved: RefObject<boolean>; fit: Fit }) {
 function FollowAgent(props: {
   network: Network;
   moved: RefObject<boolean>;
-  fit: Fit;
+  fit: FitViewOptions;
   placed: RefObject<Positions>;
   onPlace: (name: string, position: { x: number; y: number }) => void;
 }) {
