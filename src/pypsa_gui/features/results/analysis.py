@@ -909,6 +909,8 @@ def day_pattern(
         clock = n.snapshots.strftime("%H:%M")
         # Some days stand for more days than others.
         hours = hours_of(n, is_price=metric == "price")
+        # Unknown prices count neither in the sum nor in the hours.
+        hours = hours.where(found[part].notna())
         cells = [np.asarray(clock), column]
         sums = (found[part] * hours).groupby(cells).sum(min_count=1)
         grid = (sums / hours.groupby(cells).sum()).unstack()

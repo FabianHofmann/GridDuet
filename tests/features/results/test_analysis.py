@@ -408,6 +408,7 @@ def uneven(call: Any, session: Session) -> Any:
     random = np.random.default_rng(1)
     for column in n.snapshot_weightings:
         n.snapshot_weightings[column] = random.uniform(0.5, 6, 72)
+    n.snapshot_weightings["objective"] *= 2
     n.loads.p_set = 500.0
     load = random.uniform(300, 900, 72)
     n.loads_t.p_set = pd.DataFrame({n.loads.index[0]: load}, index=n.snapshots)
@@ -450,6 +451,16 @@ def test_a_day_pattern_counts_the_hours(uneven: Any, session: Session) -> None:
     noon = n.snapshots.hour == 12
     expected = np.average(load[noon], weights=hours[noon])
     assert found["values"][12][0] == pytest.approx(expected)
+
+
+def test_a_day_pattern_leaves_out_unknown_prices(uneven: Any, session: Session) -> None:
+    n = session.results
+    assert n is not None
+    n.buses_t.marginal_price[:] = 50.0
+    # The price of one bus is unknown for a day.
+    n.buses_t.marginal_price.iloc[:24, 0] = np.nan
+    found = uneven("get_day_pattern", metric="price", split_by="bus", columns=1)
+    assert found["values"][12][0] == pytest.approx(50)
 
 
 def test_prices_and_market_values_are_those_of_pypsa(
