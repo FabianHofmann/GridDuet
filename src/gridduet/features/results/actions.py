@@ -285,7 +285,8 @@ def get_statistics(
     Input: how many components there are of each type, installed capacity, storage and
     demand, and capacities and costs by technology. Components that are not active or
     not built in the shown period count there, but have no capacity. A composite counts
-    with all of its parts.
+    with all of its parts. `demand` is what loads take, as in the results, while the
+    metric `demand` of get_analysis subtracts what loads give, such as emissions.
     """
     if source == "inputs":
         if step is not None:

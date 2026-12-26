@@ -114,8 +114,8 @@ function membersOf(refs: Shown[] | null, items: Item[]) {
     );
 }
 
-const COLUMNS: { title: string; value: (row: Row) => unknown; text: (value: number, row: Row) => string }[] = [
-  { title: "Number", value: (row) => row.count, text: (v) => format(v) },
+const COLUMNS: { title: string; hint?: string; value: (row: Row) => unknown; text: (value: number, row: Row) => string }[] = [
+  { title: "Number", hint: "Also those that are not active, which have no capacity here", value: (row) => row.count, text: (v) => format(v) },
   { title: "Installed", value: (row) => row.capacity, text: (v, row) => `${formatShort(v)} ${row.capacity_unit}` },
   {
     title: "Can expand to",
@@ -143,8 +143,8 @@ function Technologies({ rows, refs }: { rows: Row[]; refs: Shown[] | null }) {
       <thead>
         <tr>
           <th>Technology</th>
-          {shown.map(({ title }) => (
-            <th key={title} className="number">
+          {shown.map(({ title, hint }) => (
+            <th key={title} className="number" title={hint}>
               {title}
             </th>
           ))}

@@ -116,7 +116,7 @@ These are the overrides of PyPSA, [`n.optimize.overrides`](https://github.com/Py
 
 ## Look at the inputs
 
-The tab **Overview** in *Input* has key numbers below the drawing: how many components there are, what is installed, the demand and its peak, and the capacities and costs of each technology. Like the overview of the results, it follows the selection. Click a type of component to see all of it in the tab *Components*, or a technology to select it. The agent reads the same numbers with `get_statistics`.
+The tab **Overview** in *Input* has key numbers below the drawing: how many components there are, what is installed, the demand and its peak, and the capacities and costs of each technology. Like the overview of the results, it follows the selection. Click a type of component to see all of it in the tab *Components*, or a technology to select it. Components that are not active, or not built yet in the shown period, count in the numbers of components but have no capacity. The demand is what loads take, as in the results, while *Statistics* subtracts what loads give. The agent reads the same numbers with `get_statistics` and the source `inputs`.
 
 The tab **Statistics** in *Input* draws the inputs with the same charts as the results, see [Explore the results](#explore-the-results). It needs no optimization, and follows each edit.
 
