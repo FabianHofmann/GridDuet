@@ -171,8 +171,20 @@ class Chat:
         return self._streamed is entry
 
     def _start(self, prompt: str, note: str = "") -> None:
-        selection = json.dumps(self.session.selection, ensure_ascii=False)
-        context = f"<gui>{self._news}{note}Selected in the GUI: {selection}</gui>"
+        chosen = self.session.chosen
+        # The items, because a group can have thousands of components.
+        picked = json.dumps(
+            {
+                "groups": chosen["selected_groups"],
+                "components": chosen["selected_components"],
+            },
+            ensure_ascii=False,
+        )
+        total = len(chosen["selection"])
+        context = (
+            f"<gui>{self._news}{note}Selected in the GUI: {picked}, "
+            f"in all {total} components</gui>"
+        )
         self._news = ""
         self.stopping = False
         self.task = asyncio.create_task(self._turn(f"{context}\n\n{prompt}"))

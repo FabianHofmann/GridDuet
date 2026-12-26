@@ -14,10 +14,14 @@ def test_the_human_confirms_the_microphone(call: Any, session: Any) -> None:
     call("set_voice", actor="agent", listening=False, voice="M2", speed=1.2)
     assert session.view_requests[-1]["arguments"] == {
         "listening": False,
+        "download": None,
         "read_aloud": None,
         "voice": "M2",
         "speed": 1.2,
         "interrupt": None,
     }
+    waiting = call("set_voice", actor="agent", download=True)
+    assert "618 MB" in waiting["reason"]
+    assert call.confirm(waiting)["arguments"]["download"] is True
     with pytest.raises(ActionError):
         call("set_voice", speed=9)

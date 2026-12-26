@@ -1,7 +1,7 @@
 import { Boxes } from "lucide-react";
 import { useState } from "react";
 import { isOpen, openComposite, useOpenComposites } from "../../core/drawn";
-import { selectGroup, useGroups } from "../../core/groups";
+import { onlyGroup, selectGroup, useGroups } from "../../core/groups";
 import { openPanel } from "../../core/opened";
 import { sameRef, useStore } from "../../core/store";
 import { CompositeForm } from "./CompositeForms";
@@ -10,7 +10,7 @@ import "./composites.css";
 /** Above the properties: the composite that is selected, or that a component is part of. */
 export function SelectedComposite() {
   const groups = useGroups();
-  const chosen = useStore((s) => s.session!.selected_group);
+  const chosen = useStore((s) => onlyGroup(s.session!));
   const selection = useStore((s) => s.session!.selection);
   const scenario = useStore((s) => s.session!.parts.scenario);
   const isDrafting = useStore((s) => s.draft !== null);
@@ -63,7 +63,7 @@ export function SelectedComposite() {
     <p className="part-of">
       The {members.find((member) => sameRef(member, only))!.part} of{" "}
       <button
-        data-agent="select_group"
+        data-agent="select.groups"
         className="link"
         title={`Select all ${members.length} parts`}
         onClick={() => selectGroup("composite", name)}

@@ -158,17 +158,19 @@ def test_the_filter_counts_like_the_selection(results: Any) -> None:
 
 
 def test_views_follow_a_whole_composite(results: Any, session: Session) -> None:
-    results("select_group", group="composite", label="Plant")
+    results("select", groups=[{"group": "composite", "label": "Plant"}])
     results("show_overview", bus_carrier="AC")
     results("show_statistics", metric="energy_balance", bus_carrier="AC")
     # The members of a group are no composite, also if they are all of its parts.
-    results("select_group", group="bus_carrier", label="hydrogen")
+    results("select", groups=[{"group": "bus_carrier", "label": "hydrogen"}])
     with pytest.raises(Exception, match="AC"):
         results("show_overview", bus_carrier="AC")
 
     results("select", components=[])
     results("show_overview", components=PLANT)
-    assert session.selected_group == {"group": "composite", "label": "Plant"}
+    assert session.chosen["selected_groups"] == [
+        {"group": "composite", "label": "Plant"}
+    ]
     assert len(session.selection) == 4
     with pytest.raises(Exception, match="no composite 'Nope'"):
         results("show_overview", components=[{"type": "Composite", "name": "Nope"}])

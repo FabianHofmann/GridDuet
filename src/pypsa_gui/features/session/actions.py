@@ -1,15 +1,17 @@
 """Look at the shared session, select in it and undo changes."""
 
 import time
-from typing import Annotated, Any
+from typing import Annotated, Any, NotRequired, TypedDict
 
 from pydantic import Field
 
 from pypsa_gui.core import grid
 from pypsa_gui.core.grid import ActionError, Json
-from pypsa_gui.core.refs import Ref, label
+from pypsa_gui.core.groups import require_label
+from pypsa_gui.core.refs import GroupRef, Ref, label
 from pypsa_gui.core.registry import action
-from pypsa_gui.core.session import Selected, Session, SessionState, UndoStep
+from pypsa_gui.core.selection import Mode, Selected, reverse
+from pypsa_gui.core.session import Session, SessionState, UndoStep
 
 
 def wait_for_run(s: Session, wait: int, **_: Any) -> None:
@@ -37,14 +39,49 @@ def get_state(
     return s.summary(log_entries)
 
 
-@action(
-    summary=lambda s, components, keep_charts=False: (
-        f"Select {label(components)}" if components else "Clear the selection"
-    )
-)
+def name_select(
+    s: Session,
+    components: list[Ref] | None = None,
+    groups: list[GroupRef] | None = None,
+    mode: Mode = "replace",
+    **_: object,
+) -> str:
+    parts = [f"all of the {one.group} '{one.label}'" for one in (groups or [])[:5]]
+    if groups and len(groups) > 5:
+        parts.append(f"{len(groups) - 5} more groups")
+    if components:
+        parts.append(label(components))
+    if not parts:
+        return "Clear the selection" if mode == "replace" else "Keep the selection"
+    what = " and ".join(parts)
+    return {
+        "replace": f"Select {what}",
+        "add": f"Also select {what}",
+        "remove": f"Take {what} out of the selection",
+        "toggle": f"Select {what}, or take it out",
+    }[mode]
+
+
+class SelectResult(TypedDict):
+    selection: list[Selected]
+    note: NotRequired[str]
+
+
+@action(summary=name_select)
 def select(
     s: Session,
-    components: list[Ref],
+    components: list[Ref] | None = None,
+    groups: Annotated[
+        list[GroupRef] | None,
+        Field(description="Groups and composites, with all that belongs to them"),
+    ] = None,
+    mode: Annotated[
+        Mode,
+        Field(
+            description="add and remove change what is selected. toggle removes the "
+            "items if all of them are selected, and else adds them, as Ctrl+click does"
+        ),
+    ] = "replace",
     keep_charts: Annotated[
         bool,
         Field(
@@ -52,16 +89,31 @@ def select(
             "one of their marks does. By default they show only the selection"
         ),
     ] = False,
-) -> Json:
+) -> SelectResult:
     """Set the shared selection, which the human sees in every view.
 
-    An empty list clears it. Components that you only propose cannot be selected.
+    It can mix groups, composites and components, and then means everything in any of
+    them. Without items, it is cleared. A group stays one item that can be taken out
+    again. Without one of its members, the others stay as single components.
+    Components that you only propose cannot be selected.
     """
-    for c in components:
+    for c in components or []:
         grid.require(s.network, c.type, c.name)
-    selection: list[Selected] = [{"type": c.type, "name": c.name} for c in components]
-    s.choose(selection, keep_charts=keep_charts)
-    return {"selection": s.selection}
+    names: dict[str, list[str]] = {}
+    for one in groups or []:
+        names.setdefault(one.group, []).append(one.label)
+    for group, labels in names.items():
+        require_label(s.network, group, *labels)
+    s.choose(
+        [(c.type, c.name) for c in components or []],
+        [(one.group, one.label) for one in groups or []],
+        mode,
+        keep_charts,
+    )
+    result: SelectResult = {"selection": s.selection}
+    if groups and not s.selection:
+        result["note"] = "Nothing belongs to it."
+    return result
 
 
 def confirm_undo(s: Session) -> str | None:
@@ -132,7 +184,14 @@ def redo(s: Session) -> Json:
 
 def go_to(s: Session, step: UndoStep) -> UndoStep:
     """Restore the network of a step, and return the step that leads back."""
-    back = UndoStep(step.summary, s.state_id, s.network, step.needs_confirmation)
+    back = UndoStep(
+        step.summary,
+        s.state_id,
+        s.network,
+        step.needs_confirmation,
+        reverse(step.renames),
+    )
     s.network, s.state_id = step.network, step.state_id
+    s.follow_renames(step.renames)
     s.prune_selection()
     return back

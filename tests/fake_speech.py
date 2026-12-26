@@ -30,6 +30,8 @@ class FakeSpeech(Speech):
         self.texts: list[str] = []
         self.spoken: list[tuple[str, str, str, float]] = []
         self.has_models = True
+        self.failures = 0
+        """How many of the next sentences it cannot say."""
 
     def installed(self) -> bool:
         return True
@@ -50,6 +52,9 @@ class FakeSpeech(Speech):
         return self.texts.pop(0) if self.texts else ""
 
     def say(self, text: str, language: str, voice: str, speed: float) -> bytes:
+        if self.failures:
+            self.failures -= 1
+            raise RuntimeError("Cannot say this")
         self.spoken.append((text, language, voice, speed))
         return b"\1\0" * 4410
 

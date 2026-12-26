@@ -30,7 +30,7 @@ def ask_for_microphone(
     **_: object,
 ) -> str | None:
     if download and s.actor == "agent":
-        return "Download the speech models (617 MB), then turn on your microphone."
+        return "Download the speech models (618 MB), then turn on your microphone."
     if listening and s.actor == "agent":
         return "Turn on your microphone, to talk with the agent by voice."
     return None

@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { create } from "zustand";
 import { callAction } from "./api";
-import type { Groups, Inside } from "./generated";
-import { EVERYTHING, act, inputsVersion, showError, useStore } from "./store";
+import { refKey } from "./catalogue";
+import type { Groups, Inside, SelectedGroup, Selection } from "./generated";
+import { EVERYTHING, choose, inputsVersion, showError, useStore } from "./store";
 
 const useLoaded = create<{ found: Groups | null; network: number | null }>(() => ({
   found: null,
@@ -54,11 +55,31 @@ export function useInside(group: string, label: string): Inside | null {
   return inside;
 }
 
-/** Select all that belongs to a label, or add it to the selection. */
-export function selectGroup(group: string, label: string, add = false) {
-  useStore.setState({ draft: null });
-  void act("select_group", { group, label, add });
+/** Select all that belongs to a label. With `add`, add it to the selection, or take it out. */
+export const selectGroup = (group: string, label: string, add = false) =>
+  choose({ groups: [{ group, label }], mode: add ? "toggle" : "replace" });
+
+/** Tells which labels of a group were picked. The group `composite` has the composites. */
+export function usePicked(group: string): Set<string> {
+  const picked = useStore((s) => s.session!.selected_groups);
+  return useMemo(
+    () => new Set(picked.filter((one) => one.group === group).map(({ label }) => label)),
+    [picked, group],
+  );
 }
+
+/** Tells if a composite is selected: it is one element, however its parts were selected. */
+export function useIsWhole(): (parts: { type: string; name: string }[]) => boolean {
+  const selection = useStore((s) => s.session!.selection);
+  return useMemo(() => {
+    const selected = new Set(selection.map(refKey));
+    return (parts) => parts.length > 0 && parts.every((part) => selected.has(refKey(part)));
+  }, [selection]);
+}
+
+/** The only item that is selected, if it is a group or a composite. */
+export const onlyGroup = ({ selected_groups, selected_components }: Selection): SelectedGroup | null =>
+  selected_groups.length === 1 && selected_components.length === 0 ? selected_groups[0]! : null;
 
 /** What a dialog for groups and composites is about. Without a name, it is something new. */
 export type Editing =

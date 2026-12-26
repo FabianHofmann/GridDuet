@@ -2,7 +2,7 @@
 
 import threading
 from collections import deque
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass, field
@@ -14,12 +14,15 @@ from typing import Any, Literal, TypedDict
 import pypsa
 
 from pypsa_gui.core import grid, groups, parts
+from pypsa_gui.core import selection as selecting
 from pypsa_gui.core.catalogue import CATALOGUE, ComponentType
 from pypsa_gui.core.example import build_example
 from pypsa_gui.core.grid import ActionError, Amount, Json
+from pypsa_gui.core.groups import Member
 from pypsa_gui.core.parts import Parts
 from pypsa_gui.core.proposal import Decision, Proposal, ProposalInfo
 from pypsa_gui.core.runs import Actor, Event, Run, RunProcess, Step, StepPlan
+from pypsa_gui.core.selection import Selected, SelectedGroup, Selection
 
 UNDO_STEPS = 50
 REQUESTS = 10
@@ -50,22 +53,6 @@ class Pending:
     action: str
     arguments: Json
     reason: str
-
-
-class Selected(TypedDict):
-    type: ComponentType
-    name: str
-
-
-class SelectedGroup(TypedDict):
-    group: str
-    label: str
-
-
-class Charted(TypedDict):
-    selection: list[Selected]
-    """Empty for the whole network."""
-    selected_group: SelectedGroup | None
 
 
 class Snapshots(TypedDict):
@@ -115,9 +102,11 @@ class SessionState(TypedDict):
     workspace: str
     parts: Parts
     selection: list[Selected]
-    selected_group: SelectedGroup | None
-    """Set if the selection is all of a group, such as a carrier or a country."""
-    charted: Charted | None
+    selected_groups: list[SelectedGroup]
+    """The groups and composites that were picked as a whole."""
+    selected_components: list[Selected]
+    """The components that were picked one by one."""
+    charted: Selection | None
     """What the statistics keep showing after a click on a chart has selected something.
     By default they show the selection."""
     optimization: Run | None
@@ -143,6 +132,8 @@ class UndoStep:
     network: pypsa.Network
     needs_confirmation: bool = False
     """An agent may not repeat it without the human either."""
+    renames: list[selecting.Rename] = field(default_factory=list)
+    """What gets another name on the way to this network."""
 
 
 Shown = tuple[str | None, int | None]
@@ -163,9 +154,10 @@ class Session:
     network: pypsa.Network = field(default_factory=build_example)
     actor: Actor = "human"
     path: str | None = None
-    selection: list[Selected] = field(default_factory=list)
-    selected_group: SelectedGroup | None = None
-    charted: Charted | None = None
+    chosen: Selection = field(default_factory=selecting.nothing)
+    charted: Selection | None = None
+    renames: list[selecting.Rename] = field(default_factory=list)
+    """Those of the action that runs now."""
     undo_steps: deque[UndoStep] = field(
         default_factory=lambda: deque(maxlen=UNDO_STEPS)
     )
@@ -306,52 +298,50 @@ class Session:
     def mark_changed(self) -> None:
         self.state_id = next(self._state_ids)
 
+    @property
+    def selection(self) -> list[Selected]:
+        """All selected components."""
+        return self.chosen["selection"]
+
     def choose(
         self,
-        selection: list[Selected],
-        group: SelectedGroup | None = None,
+        components: Iterable[Member] = (),
+        labels: Iterable[selecting.Label] = (),
+        mode: selecting.Mode = "replace",
         keep_charts: bool = False,
     ) -> None:
-        """Select components. The statistics follow, unless they shall stay."""
+        """Select components and groups. Statistics follow, unless they shall stay."""
         if not keep_charts:
             self.charted = None
         elif self.charted is None:
-            self.charted = self.shown_in_charts()
-        self.selection, self.selected_group = selection, group
+            self.charted = deepcopy(self.chosen)
+            if mode == "toggle":
+                # What a chart shows is no part of what is picked in it.
+                mode = "replace"
+        self.chosen = selecting.change(
+            self.network, self.chosen, labels, components, mode
+        )
 
-    def shown_in_charts(self) -> Charted:
+    def shown_in_charts(self) -> Selection:
         """What the statistics show."""
-        return self.charted or {
-            "selection": [ref.copy() for ref in self.selection],
-            "selected_group": self.selected_group,
-        }
+        return self.charted or self.chosen
 
-    def copy_selection(self) -> tuple[list[Selected], Charted | None]:
+    def copy_selection(self) -> tuple[Selection, Selection | None]:
         """Keep it safe from an action that may rename what is selected."""
-        return deepcopy((self.selection, self.charted))
+        return deepcopy((self.chosen, self.charted))
+
+    def follow_renames(self, renames: list[selecting.Rename]) -> None:
+        """Keep selected what an action has renamed."""
+        self.renames = [*self.renames, *renames]
+        for change in renames:
+            for chosen in (self.chosen, self.charted):
+                if chosen is not None:
+                    selecting.rename(chosen, change)
 
     def prune_selection(self) -> None:
-        self.selection, self.selected_group = self.pruned(
-            self.selection, self.selected_group
-        )
+        self.chosen = selecting.follow(self.network, self.chosen)
         if self.charted is not None:
-            selection, group = self.pruned(**self.charted)
-            self.charted = {"selection": selection, "selected_group": group}
-
-    def pruned(
-        self, selection: list[Selected], selected_group: SelectedGroup | None
-    ) -> tuple[list[Selected], SelectedGroup | None]:
-        """What is left of a selection after the network has changed."""
-        left = [
-            ref
-            for ref in selection
-            if ref["name"] in grid.names(self.network, ref["type"])
-        ]
-        if selected_group is not None:
-            found = groups.selected(self.network, **selected_group)
-            if set(found) != {(ref["type"], ref["name"]) for ref in left}:
-                selected_group = None
-        return left, selected_group
+            self.charted = selecting.follow(self.network, self.charted)
 
     def start_proposal(self) -> Proposal:
         self.proposal = Proposal(
@@ -402,7 +392,7 @@ class Session:
         self.saved_state_id = self.state_id
         self.results_state_id = self.state_id if self.solved is not None else None
         self.path = path
-        self.choose([])
+        self.chosen, self.charted = selecting.nothing(), None
         if self.proposal is not None:
             self.decide(False)
         self.undo_steps.clear()
@@ -537,8 +527,7 @@ class Session:
                 "scenario": scenario,
                 "period": period,
             },
-            "selection": self.selection,
-            "selected_group": self.selected_group,
+            **self.chosen,
             "charted": self.charted,
             "optimization": self.run,
             "results": None

@@ -404,11 +404,6 @@ export type ChangeManyArgs = {
   scenario?: string | null;
 };
 
-export type Charted = {
-  selection: Array<Selected>;
-  selected_group: SelectedGroup | null;
-};
-
 export type ChatUpdate = {
   conversation: number;
   working: boolean;
@@ -708,9 +703,9 @@ export type GroupKey = {
   color: string;
 };
 
-export type GroupSelection = {
-  selection: Array<Selected>;
-  note?: string;
+export type GroupRef = {
+  group: string;
+  label: string;
 };
 
 export type Grouping = {
@@ -1013,14 +1008,15 @@ export type Scenario = {
 };
 
 export type SelectArgs = {
-  components: Array<Ref>;
+  components?: Array<Ref> | null;
+  groups?: Array<GroupRef> | null;
+  mode?: "replace" | "add" | "remove" | "toggle";
   keep_charts?: boolean;
 };
 
-export type SelectGroupArgs = {
-  group: string;
-  label: string;
-  add?: boolean;
+export type SelectResult = {
+  selection: Array<Selected>;
+  note?: string;
 };
 
 export type Selected = {
@@ -1031,6 +1027,12 @@ export type Selected = {
 export type SelectedGroup = {
   group: string;
   label: string;
+};
+
+export type Selection = {
+  selection: Array<Selected>;
+  selected_groups: Array<SelectedGroup>;
+  selected_components: Array<Selected>;
 };
 
 export type Series = {
@@ -1044,8 +1046,9 @@ export type SessionState = {
   workspace: string;
   parts: Parts;
   selection: Array<Selected>;
-  selected_group: SelectedGroup | null;
-  charted: Charted | null;
+  selected_groups: Array<SelectedGroup>;
+  selected_components: Array<Selected>;
+  charted: Selection | null;
   optimization: Run | null;
   results: ResultsInfo | null;
   waiting_for_confirmation: Array<Pending>;
@@ -1087,6 +1090,7 @@ export type SetSolverSettingsArgs = {
 
 export type SetVoiceArgs = {
   listening?: boolean | null;
+  download?: boolean | null;
   read_aloud?: boolean | null;
   voice?: "F1" | "F2" | "F3" | "F4" | "F5" | "M1" | "M2" | "M3" | "M4" | "M5" | null;
   speed?: number | null;
@@ -1234,6 +1238,7 @@ export type VoiceUpdate = {
   megabytes: number;
   sample_rate: number;
   hearing: boolean;
+  hushed: number;
   recognizing: boolean;
   held: string | null;
 };
@@ -1302,8 +1307,7 @@ export interface Actions {
   remove_group: { arguments: RemoveGroupArgs; result: Record<string, unknown> };
   remove_override: { arguments: RemoveOverrideArgs; result: Record<string, unknown> };
   save_network: { arguments: SaveNetworkArgs; result: Record<string, unknown> | Waiting };
-  select: { arguments: SelectArgs; result: Record<string, unknown> };
-  select_group: { arguments: SelectGroupArgs; result: GroupSelection };
+  select: { arguments: SelectArgs; result: SelectResult };
   set_investment_periods: { arguments: SetInvestmentPeriodsArgs; result: Parts };
   set_override: { arguments: SetOverrideArgs; result: OverrideInfo };
   set_preview: { arguments: SetPreviewArgs; result: Record<string, unknown> | Waiting };

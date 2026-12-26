@@ -19,18 +19,21 @@ def group(call: Any, name: str) -> dict[str, Any]:
 def test_carriers_and_buses_are_groups(call: Any, session: Session) -> None:
     assert group(call, "carrier")["lignite"]["members"] == 2
     assert group(call, "bus")["Munich"]["members"] == 7
-    call("select_group", group="carrier", label="lignite")
+    call("select", groups=[{"group": "carrier", "label": "lignite"}])
     assert [ref["name"] for ref in session.selection] == [
         "Berlin lignite",
         "Cologne lignite",
     ]
     state = call("get_state")
-    assert state["selected_group"] == {"group": "carrier", "label": "lignite"}
-    call("select_group", group="carrier", label="solar", add=True)
+    lignite = {"group": "carrier", "label": "lignite"}
+    assert state["selected_groups"] == [lignite]
+    assert state["selected_components"] == []
+    call("select", groups=[{"group": "carrier", "label": "solar"}], mode="add")
     assert len(session.selection) == 3
-    assert call("get_state")["selected_group"] is None
+    solar = {"group": "carrier", "label": "solar"}
+    assert call("get_state")["selected_groups"] == [lignite, solar]
     with pytest.raises(ActionError, match="no label"):
-        call("select_group", group="carrier", label="coal")
+        call("select", groups=[{"group": "carrier", "label": "coal"}])
 
 
 @pytest.fixture
@@ -61,9 +64,9 @@ def test_energy_carriers_and_technologies_differ(call: Any, session: Session) ->
     assert technologies["AC"]["members"] == 2
 
     # What connects two energy carriers belongs to both.
-    call("select_group", group="bus_carrier", label="H2")
+    call("select", groups=[{"group": "bus_carrier", "label": "H2"}])
     assert names(session.selection) == {"Kiel H2", "plant", "trucks"}
-    call("select_group", group="bus_carrier", label="AC")
+    call("select", groups=[{"group": "bus_carrier", "label": "AC"}])
     assert {"plant", "Hamburg", "Hamburg wind"} <= names(session.selection)
     assert "trucks" not in names(session.selection)
     with pytest.raises(ActionError, match="attribute `carrier`"):
@@ -151,14 +154,14 @@ def test_a_bus_carrier_without_a_carrier(call: Any, session: Session) -> None:
     session.network.add("Bus", "b", carrier="steam")
     call("set_scenarios", weights={"low": 0.5, "high": 0.5})
     assert list(group(call, "bus_carrier")) == ["AC", "hydrogen", "steam"]
-    call("select_group", group="bus_carrier", label="steam")
+    call("select", groups=[{"group": "bus_carrier", "label": "steam"}])
     assert names(session.selection) == {"b"}
 
 
 def test_components_follow_their_bus(call: Any, session: Session) -> None:
     call("edit_group", name="region", labels={"north": {"tso": "A"}, "south": {}})
     call("assign_group", group="region", label="north", components=NORTH)
-    call("select_group", group="region", label="north")
+    call("select", groups=[{"group": "region", "label": "north"}])
     chosen = {ref["name"] for ref in session.selection}
     # Both ends of this line are in the north, but not those of the others.
     assert {"Hamburg", "Hamburg wind", "Hannover load", "Hamburg-Hannover"} <= chosen
@@ -227,7 +230,7 @@ def test_groups_with_scenarios(call: Any, session: Session) -> None:
     call("assign_group", group="region", label="north", components=NORTH)
     call("edit_group", name="region", labels={"south": {"goal": 1}})
     assert group(call, "region")["north"]["members"] >= 5
-    call("select_group", group="region", label="north")
+    call("select", groups=[{"group": "region", "label": "north"}])
     assert len(session.selection) == len({r["name"] for r in session.selection})
 
 
@@ -272,7 +275,7 @@ def test_a_label_of_its_own_leaves_the_others_with_their_bus(
     call("assign_group", group="region", label="south", components=load)
 
     def loads(label: str) -> set[str]:
-        call("select_group", group="region", label=label)
+        call("select", groups=[{"group": "region", "label": label}])
         return {ref["name"] for ref in session.selection if ref["type"] == "Load"}
 
     assert loads("north") == {"Hamburg load", "Hannover load"}
@@ -322,15 +325,22 @@ def test_removed_labels_leave_other_groups(call: Any) -> None:
     assert group(call, "region")["north"]["values"] == {"tso": ""}
 
 
-def test_a_selected_group_ends(call: Any, session: Session) -> None:
+def test_a_selected_group_follows_the_network(call: Any, session: Session) -> None:
+    north = {"group": "region", "label": "north"}
     call("edit_group", name="region", labels={"north": {}, "empty": {}})
-    call("select_group", group="region", label="empty")
-    call("select", components=[])
-    assert session.selected_group is None
+    found = call("select", groups=[{"group": "region", "label": "empty"}])
+    assert found["note"]
+    call("select")
+    assert session.chosen["selected_groups"] == []
     call("assign_group", group="region", label="north", components=NORTH)
-    call("select_group", group="region", label="north")
+    call("select", groups=[north])
+    before = names(session.selection)
     call("assign_group", group="region", components=NORTH[:1])
-    assert session.selected_group is None
-    call("select_group", group="region", label="north")
+    assert session.chosen["selected_groups"] == [north]
+    assert names(session.selection) < before
+    call("undo")
+    assert names(session.selection) == before
+    # Without the group, its members stay selected.
     call("remove_group", name="region")
-    assert session.selected_group is None
+    assert session.chosen["selected_groups"] == []
+    assert names(session.selection) == before

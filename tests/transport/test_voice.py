@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 from fake_speech import LOUD, QUIET, FakeSpeech
+from websockets.exceptions import ConnectionClosed
 
 from pypsa_gui.transport.voice.speech import Incoming, Model, Speech, save
 from pypsa_gui.transport.voice.spoken import Reader, guess_language
@@ -109,6 +110,7 @@ def test_only_the_agent_gets_the_note_about_speech(
         [(_, question), (_, answer)] = read()[1]
         assert question == "Hello there."
         assert "by voice" in answer
+        assert "hears your answer" not in answer
         assert speech.spoken == []
 
 
@@ -141,6 +143,77 @@ def test_talking_silences_the_agent(talking_server: Any, speech: FakeSpeech) -> 
         w.talk()
         w.until(lambda: not speech.texts)
         assert read()[0], "Only the voice stops, not the work."
+
+
+def test_the_agent_is_silent_while_someone_talks(
+    talking_server: Any, speech: FakeSpeech
+) -> None:
+    speech.texts = ["Look at a wrong bus.", ""]
+    with window(talking_server) as w, chat(talking_server) as read:
+        w.until(lambda: w.state.get("status") == "ready")
+        w.talk()
+        w.until(lambda: not w.state["hearing"])
+        w.socket.send(LOUD)
+        w.until(lambda: w.state["hearing"])
+        sounds = w.sounds
+        w.until(lambda: len(read()[1]) > 1 and not read()[0])
+        assert w.sounds == sounds
+        w.socket.send(QUIET)
+        w.until(lambda: not w.state["hearing"] and not speech.texts)
+
+
+def test_stop_and_a_new_conversation_silence_the_agent(
+    talking_server: Any, speech: FakeSpeech
+) -> None:
+    speech.texts = ["Do it slowly.", "Hello."]
+    with (
+        window(talking_server) as w,
+        talking_server.websocket("/ws/chat") as buttons,
+        chat(talking_server) as read,
+    ):
+        w.until(lambda: w.state.get("status") == "ready")
+        w.talk()
+        w.until(lambda: w.sounds == 1)
+        w.talk()
+        w.until(lambda: w.state["held"] == "Hello.")
+        before = w.state["hushed"]
+        buttons.send(json.dumps({"restart": True}))
+        w.until(lambda: w.state["hushed"] > before and w.state["held"] is None)
+        w.until(lambda: not read()[0])
+        assert ("human", "Hello.") not in read()[1]
+        speech.texts = ["Do it slowly."]
+        w.talk()
+        w.until(lambda: w.sounds == 2)
+        before = w.state["hushed"]
+        buttons.send(json.dumps({"stop": True}))
+        w.until(lambda: w.state["hushed"] > before)
+
+
+def test_a_sentence_that_fails_does_not_end_the_conversation(
+    talking_server: Any, speech: FakeSpeech
+) -> None:
+    speech.failures = 1
+    speech.texts = ["Look at a wrong bus.", "Look at a wrong bus."]
+    with window(talking_server) as w, chat(talking_server) as read:
+        w.until(lambda: w.state.get("status") == "ready")
+        w.talk()
+        w.until(lambda: not speech.failures and not read()[0])
+        w.talk()
+        w.until(lambda: w.sounds == 1)
+
+
+def test_only_one_window_talks(talking_server: Any, speech: FakeSpeech) -> None:
+    with window(talking_server) as first:
+        first.until(lambda: first.state.get("status") == "ready")
+        with window(talking_server) as second:
+            with pytest.raises(ConnectionClosed) as closed:
+                first.until(lambda: False)
+            assert closed.value.rcvd is not None
+            assert closed.value.rcvd.code == 4001
+            speech.texts = ["Look at a wrong bus."]
+            second.until(lambda: second.state.get("status") == "ready")
+            second.talk()
+            second.until(lambda: second.sounds == 1)
 
 
 def test_an_old_conversation_is_not_read_out(
@@ -234,9 +307,13 @@ def read(text: str, language: str = "na") -> list[str]:
     """Read it as it is being written, which must not change what is said."""
     reader = Reader(language)
     spoken = []
-    for end in range(0, len(text), 7):
-        spoken += [s for s, _ in reader.sentences(text[:end], ended=False)]
-    return spoken + [s for s, _ in reader.sentences(text, ended=True)]
+    for end in [*range(0, len(text), 7), len(text)]:
+        # One sentence at a time, because more may be written while it is spoken.
+        while found := next(reader.sentences(text[:end], ended=False), None):
+            spoken.append(found[0])
+    while found := next(reader.sentences(text, ended=True), None):
+        spoken.append(found[0])
+    return spoken
 
 
 @pytest.mark.parametrize(
@@ -267,6 +344,35 @@ def read(text: str, language: str = "na") -> list[str]:
 )
 def test_numbers_are_spoken_in_words(text: str, spoken: str) -> None:
     assert read(text, guess_language(text)) == [spoken]
+
+
+@pytest.mark.parametrize(
+    ("language", "text", "spoken"),
+    [
+        (
+            "de",
+            "0.125 und 1.250",
+            "null Komma eins zwei fünf und eintausendzweihundertfünfzig",
+        ),
+        ("de", "Am 24.12.2030.", "Am vierundzwanzigsten Dezember zweitausenddreißig."),
+        ("de", "Am 15. Januar.", "Am fünfzehnten Januar."),
+        ("de", "1 250 MW", "eintausendzweihundertfünfzig Megawatt"),
+        ("de", "1 MWh für 1 Mio. €", "eine Megawattstunde für eine Million Euro"),
+        ("en", "€1.2 billion", "one point two billion euros"),
+        ("en", "The 3rd of 1,2,3", "The third of one, two, three"),
+        ("en", "1e6 at 50 Hz", "one million at fifty hertz"),
+        (
+            "en",
+            "2030-01-05T18:00",
+            "January fifth two thousand and thirty eighteen o'clock",
+        ),
+        ("en", "PyPSA 1.35.2", "PyPSA one point thirty-five point two"),
+    ],
+)
+def test_numbers_that_are_easy_to_misread(
+    language: str, text: str, spoken: str
+) -> None:
+    assert read(text, language) == [spoken]
 
 
 def test_only_what_can_be_heard_is_spoken() -> None:
