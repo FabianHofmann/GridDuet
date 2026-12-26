@@ -63,7 +63,7 @@ function show(panel: Panel) {
 export function isNetworkDrawn() {
   const { group, open } = useArea.getState();
   const chosen = find(open[group]) ?? panelsOf(group)[0];
-  if (group === "output" && !useStore.getState().results) return false;
+  if (group === "output" && !useStore.getState().results && !chosen?.worksWithoutResults) return false;
   return Boolean(chosen?.isDrawing || chosen?.hasDrawing);
 }
 

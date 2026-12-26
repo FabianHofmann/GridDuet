@@ -255,8 +255,8 @@ def show_changes(
 ) -> ViewRequest:
     """Choose which two cases the human compares, and colour the network by the change.
 
-    It opens the overview with the map or the schematic. To open the panel with the
-    explanation as well, which covers the chat, call open_panel with `changes`.
+    It opens the panel `changes`, with the map or the schematic above the explanation.
+    All other panels keep the colours of the results.
     """
     if not (draw or before or after):
         return s.show("show_changes", before=None, after=None, draw=False)

@@ -59,8 +59,22 @@ header > button:not(.quiet) { margin-left: 8px; padding: 7px 16px; }
   box-shadow: var(--shadow);
 }
 .left, main, .right { grid-row: 3; min-height: 0; }
-.right { display: flex; flex-direction: column; overflow: hidden; }
-.beside { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.right { display: flex; flex-direction: column; overflow: hidden auto; }
+/* The agent is on top, and has at least half of the side unless the user wants it smaller. */
+.talk { flex: 1 0 auto; display: flex; flex-direction: column; }
+.talk > h2 { display: flex; align-items: center; gap: 8px; margin: 0; padding: 14px 14px 8px; }
+.talk > h2 svg { width: 18px; height: 18px; color: var(--accent); }
+/* Always of the same height for a selection, so that the message field above does not jump. */
+.selection { flex: 0 1 45%; min-height: 48px; display: flex; flex-direction: column; border-top: 1px solid var(--line); }
+.selection[data-size="tall"] { flex-basis: 100%; }
+.selection[data-size="folded"], .selection[data-empty="true"]:not([data-size="tall"]) { flex: none; }
+.selection > .tabs { flex: none; padding-bottom: 6px; }
+.beside { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: auto; scrollbar-width: thin; scrollbar-color: #dccfc0 transparent; }
+/* All of it scrolls together, and the buttons stay in view. */
+.beside > * { flex: none; max-height: none; overflow: visible; }
+.beside .actions { position: sticky; bottom: 0; flex-wrap: wrap; margin: 8px -14px 0; padding: 8px 14px 10px; background: var(--surface); }
+.beside > aside, .beside > .explain { padding: 4px 14px 0; }
+.beside > .muted { padding-bottom: 14px; }
 .beside[hidden] { display: none; }
 aside { flex: 1; min-height: 0; }
 .left, aside { overflow: auto; padding: 14px; scrollbar-width: thin; scrollbar-color: #dccfc0 transparent; }

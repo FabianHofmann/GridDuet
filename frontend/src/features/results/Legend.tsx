@@ -1,20 +1,22 @@
 import { X } from "lucide-react";
-import { drawChanges, largest, nameOf, useChanges } from "../../core/changes";
+import { drawChanges, useIsDrawing, largest, nameOf, useChanges } from "../../core/changes";
 import { CHANGE_GRADIENT } from "../../core/colors";
 import type { ExplainedChanges } from "../../core/generated";
 import { useStore } from "../../core/store";
 import { Ramp } from "../../ui/Ramp";
+import { shortTime } from "../../ui/scale";
 import "./results.css";
 
 export function Legend() {
   const results = useStore((s) => s.results);
   const moment = useStore((s) => s.moment);
-  const { data, isDrawn } = useChanges();
+  const data = useChanges((s) => s.data);
+  const isChange = useIsDrawing();
   if (!results) return null;
-  if (isDrawn && data?.has_results) return <OfChanges data={data} />;
+  if (isChange && data) return <OfChanges data={data} />;
   return (
     <span className="legend" data-floats>
-      {moment ? "Loading" : "Highest loading"}: 0 % <Ramp /> 100 %
+      {moment ? `Loading at ${shortTime(moment.snapshot)}` : "Highest loading"}: 0 % <Ramp /> 100 %
     </span>
   );
 }

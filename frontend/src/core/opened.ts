@@ -19,7 +19,7 @@ const PANEL_OF: Partial<Record<ViewAction, PanelName>> = {
   show_statistics: "statistics",
   show_constraints: "constraints",
   export_report: "report",
-  show_changes: "overview",
+  show_changes: "changes",
 };
 
 /** Each request of these counts. Of the others, only the last one does. */

@@ -1,4 +1,4 @@
-import { MousePointerClick, Table2, Tag, X } from "lucide-react";
+import { Table2, Tag, X } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { callAction } from "../../core/api";
 import { onlyGroup, selectGroup } from "../../core/groups";
@@ -60,10 +60,9 @@ export function Inspector({ visible }: { visible: boolean }) {
   return (
     <aside aria-label="Inspector">
       {selection.length === 0 ? (
-        <div className="empty muted">
-          <MousePointerClick />
-          <p>Select a component to edit it. Hold Ctrl or ⌘ to select several components or groups.</p>
-        </div>
+        <p className="empty muted">
+          Select a component to edit it. Hold Ctrl or ⌘ to select several components or groups.
+        </p>
       ) : (
         <>
           {isComposite ? (
@@ -78,7 +77,9 @@ export function Inspector({ visible }: { visible: boolean }) {
               <Extend />
             </>
           )}
-          <DeleteButton components={selection} />
+          <div className="actions">
+            <DeleteButton components={selection} />
+          </div>
         </>
       )}
     </aside>

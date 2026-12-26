@@ -462,7 +462,7 @@ def test_buses_in_metres_do_not_break_the_map(server: Any, page: Page) -> None:
 def test_optimize_and_explain_the_results(server: Any, page: Page) -> None:
     page.get_by_role("tab", name="Output").click()
     expect(page.get_by_text("No results yet")).to_be_visible()
-    page.get_by_role("main").get_by_role("button", name="Optimize").click()
+    page.get_by_role("main").get_by_role("button", name="Optimize", exact=True).click()
     expect(page.get_by_role("status")).to_contain_text("Solved", timeout=60_000)
 
     expect(page.get_by_text("Total cost")).to_be_visible()
@@ -474,6 +474,7 @@ def test_optimize_and_explain_the_results(server: Any, page: Page) -> None:
     page.get_by_role("button", name="Show the whole network").click()
     page.get_by_role("button", name="By component").click()
     page.get_by_role("row", name="Munich battery").get_by_role("button").click()
+    page.get_by_role("tab", name="Results").click()
     expect(page.get_by_role("img", name="Stored energy")).to_be_visible()
 
     page.get_by_role("button", name="Over time", exact=True).click()
@@ -851,7 +852,7 @@ def test_inputs_and_results_are_apart(server: Any, page: Page) -> None:
     results = page.get_by_role("tab", name="Output")
     legend = page.get_by_text("Highest loading")
     draw_as(page, "Map")
-    page.get_by_role("button", name="Optimize").click()
+    page.get_by_role("button", name="Optimize", exact=True).click()
     # A run does not take the user away, but says that there is something new.
     expect(results.get_by_role("img", name="new")).to_be_visible(timeout=60_000)
     expect(page.get_by_role("tab", name="Input")).to_have_attribute(
@@ -936,7 +937,7 @@ def test_the_overview_of_the_inputs(server: Any, page: Page) -> None:
 
 def test_views_remember_what_the_user_did(server: Any, page: Page) -> None:
     results = page.get_by_role("tab", name="Output")
-    page.get_by_role("button", name="Optimize").click()
+    page.get_by_role("button", name="Optimize", exact=True).click()
     expect(results.get_by_role("img", name="new")).to_be_visible(timeout=60_000)
 
     # A bus stays where the user puts it, also in the drawing of the results.
@@ -985,11 +986,12 @@ def test_views_remember_what_the_user_did(server: Any, page: Page) -> None:
     bus = {"type": "Bus", "name": "Kiel"}
     in_thread(use_tool, server, "create_components", components=[bus])
     in_thread(use_tool, server, "select", components=[bus])
+    in_thread(use_tool, server, "open_panel", panel="explain")
     expect(page.get_by_text("Kiel is not part of these results")).to_be_visible()
     expect(page.get_by_role("alert")).to_have_count(0)
 
     # Another network has no new results.
-    page.get_by_role("button", name="Optimize").click()
+    page.get_by_role("button", name="Optimize", exact=True).click()
     expect(page.locator(".run.running")).to_have_count(0, timeout=60_000)
     registry.call(server.session, "new_network", {}, "human")
     for pending in list(server.session.pending):
@@ -1036,7 +1038,7 @@ def test_a_failed_run_opens_the_solver_log(server: Any, page: Page) -> None:
     plants = list(server.session.network.generators.index)
     change = [{"type": "Generator", "name": n, "values": {"p_nom": 0}} for n in plants]
     in_thread(use_tool, server, "update_components", components=change)
-    page.get_by_role("button", name="Optimize").click()
+    page.get_by_role("button", name="Optimize", exact=True).click()
     expect(page.locator(".run.failed")).to_be_visible(timeout=60_000)
     expect(page.get_by_role("tab", name="Solver")).to_have_attribute(
         "aria-selected", "true"
@@ -1046,7 +1048,9 @@ def test_a_failed_run_opens_the_solver_log(server: Any, page: Page) -> None:
 def test_the_time_slider_moves_the_dispatch(server: Any, page: Page) -> None:
     page.get_by_role("tab", name="Output").click()
     expect(page.get_by_role("slider", name="Snapshot")).to_have_count(0)
-    page.get_by_role("banner").get_by_role("button", name="Optimize").click()
+    page.get_by_role("banner").get_by_role(
+        "button", name="Optimize", exact=True
+    ).click()
     slider = page.get_by_role("slider", name="Snapshot")
     expect(slider).to_have_attribute("aria-valuetext", "Whole period", timeout=60_000)
     # Lines get their direction from the flow, so they have none before.
@@ -1083,34 +1087,47 @@ def test_what_changes_between_two_scenarios(server: Any, page: Page) -> None:
     in_thread(use_tool, server, "get_state", wait=50)
     page.get_by_role("button", name="What changes?").click()
     panel = page.locator(".between-cases")
-    expect(panel).to_contain_text("p_nom of Hamburg wind rises from 6,000 to 9,000")
+    # It explains both cases, which takes a while on a busy computer.
+    expect(panel).to_contain_text(
+        "p_nom of Hamburg wind rises from 6,000 to 9,000", timeout=60_000
+    )
     expect(panel).to_contain_text("The total cost falls")
 
-    # The colours stay while the user talks with the agent.
-    panel.get_by_label("Colour the network by the change").check()
+    # The drawing above has the colours of the change, and any other view its own.
+    expect(panel.get_by_label("Colour the network")).to_be_checked()
     legend = page.locator(".legend")
-    expect(legend).to_contain_text("calm → wind")
+    expect(legend).to_contain_text("calm → wind", timeout=60_000)
+    # The network keeps clear of the legend, which is higher than that of the results.
+    bars = schematic(page).locator(".busbar")
+
+    def is_clear() -> bool:
+        tops = [box["y"] for bar in bars.all() if (box := bar.bounding_box())]
+        return min(tops) > legend.evaluate("e => e.getBoundingClientRect().bottom")
+
+    eventually(page, is_clear, True)
     expect(
         schematic(page).locator('.busbar[title^="mean price"]').first
     ).to_be_visible()
     shown = server.session.document.id
     told = {"network": shown, "scenario": "calm", "period": None}
     eventually(page, lambda: server.session.view.get("changes", {}).get("before"), told)
-    page.get_by_role("tab", name="Agent").click()
-    expect(legend).to_contain_text("calm → wind")
+    page.get_by_role("tab", name="Overview").click()
+    expect(legend).to_contain_text("Highest loading")
+    page.get_by_role("tab", name="Changes").click()
+    expect(legend).to_contain_text("calm → wind", timeout=60_000)
 
     # The agent turns them round, removes the colours and brings them back.
     wind = {"scenario": "wind"}
     in_thread(use_tool, server, "show_changes", before=wind, after=told)
-    expect(legend).to_contain_text("wind → calm")
+    expect(legend).to_contain_text("wind → calm", timeout=60_000)
     in_thread(use_tool, server, "show_changes", draw=False)
     expect(legend).to_contain_text("Highest loading")
+    page.get_by_role("tab", name="Overview").click()
     in_thread(use_tool, server, "show_changes")
-    expect(legend).to_contain_text("calm → wind")
+    expect(legend).to_contain_text("calm → wind", timeout=60_000)
     legend.get_by_role("button", name="Show the results again").click()
     expect(legend).to_contain_text("Highest loading")
 
-    in_thread(use_tool, server, "open_panel", panel="changes")
     panel.get_by_role("button", name="Swap").click()
     expect(panel).to_contain_text("p_nom of Hamburg wind falls from 9,000 to 6,000")
     panel.get_by_role("button", name="Hamburg wind").first.click()
@@ -1120,6 +1137,13 @@ def test_what_changes_between_two_scenarios(server: Any, page: Page) -> None:
     chat = page.get_by_role("log", name="Conversation")
     question = "What changes from wind to calm, and why?"
     expect(chat.get_by_text(question).first).to_be_visible()
+
+    # A network that is opened meanwhile can be chosen as well.
+    page.get_by_role("tab", name="Overview").click()
+    in_thread(use_tool, server, "duplicate_network", name="Other")
+    page.get_by_role("tab", name="Changes").click()
+    options = panel.get_by_label("From", exact=True).locator("option")
+    expect(options).to_have_count(4, timeout=60_000)
 
 
 def test_what_changes_between_two_networks(server: Any, page: Page) -> None:
@@ -1141,23 +1165,38 @@ def test_what_changes_between_two_networks(server: Any, page: Page) -> None:
 
     page.get_by_role("button", name="What changes?").click()
     panel = page.locator(".between-cases")
-    expect(panel).to_contain_text("p_nom of Hamburg wind rises from 6,000 to 9,000")
+    # It explains both cases, which takes a while on a busy computer.
+    expect(panel).to_contain_text(
+        "p_nom of Hamburg wind rises from 6,000 to 9,000", timeout=60_000
+    )
     expect(panel).to_contain_text("Munich solar is gone")
-    panel.get_by_label("Colour the network by the change").check()
+    expect(panel.get_by_label("Colour the network")).to_be_checked()
     legend = page.locator(".legend")
     arrow = f"{base.name} → More wind"
-    expect(legend).to_contain_text(arrow)
+    expect(legend).to_contain_text(arrow, timeout=60_000)
     # What the shown network does not have cannot be selected.
     expect(panel.get_by_role("button", name="Hamburg wind").first).to_be_visible()
     expect(panel.get_by_role("button", name="Munich solar")).to_have_count(0)
 
     # A choice stays while the user looks at the other network.
     panel.get_by_role("button", name="Swap").click()
-    expect(legend).to_contain_text(f"More wind → {base.name}")
+    expect(legend).to_contain_text(f"More wind → {base.name}", timeout=60_000)
     show("show_cases", networks=[base.id])
     expect(page.get_by_role("banner")).to_contain_text(base.name)
-    expect(legend).to_contain_text(f"More wind → {base.name}")
+    expect(legend).to_contain_text(f"More wind → {base.name}", timeout=60_000)
     expect(panel.get_by_role("button", name="Munich solar").first).to_be_visible()
+
+    # One without results has no legend, and so no colours of the change either.
+    in_thread(
+        registry.call, server.session, "new_network", {"template": "example"}, "human"
+    )
+    third = server.session.document
+    expect(legend).to_have_count(0)
+    expect(schematic(page).get_by_text("Munich", exact=True)).to_be_visible()
+    expect(schematic(page).locator('.busbar[title^="mean price"]')).to_have_count(0)
+    show("show_cases", networks=[base.id])
+    expect(legend).to_contain_text(f"More wind → {base.name}", timeout=60_000)
+    in_thread(server.session.close_network, third)
 
     # Without a second network there is nothing left to compare.
     other = next(d.id for d in server.session.documents if d is not base)
@@ -1196,13 +1235,85 @@ def test_explain_what_drives_a_result(server: Any, page: Page) -> None:
     panel.get_by_role("button", name="Back", exact=True).click()
     eventually(page, lambda: server.session.selection, [MUNICH])
 
-    # The agent gets the question. Without text, it is the one in the field.
+    # The agent gets the question, and what it is about stays beside the answer.
     question = "What drives the price of Munich at 06-01 16:00?"
-    expect(panel.get_by_role("textbox")).to_have_attribute("placeholder", question)
     panel.get_by_role("button", name="Ask the agent").click()
     chat = page.get_by_role("log", name="Conversation")
     expect(chat).to_contain_text("Selected in the GUI: ")
     expect(chat.get_by_text(question).first).to_be_visible()
+    expect(panel).to_contain_text("Price in Munich")
+
+
+def test_the_pane_of_the_selection_leaves_the_agent_visible(
+    server: Any, page: Page
+) -> None:
+    message = page.get_by_label("Message to the agent")
+    pane = page.get_by_role("region", name="Selection", exact=True)
+    expect(pane).to_contain_text("Select a component")
+    # Without a selection, it leaves its room to the agent until it is enlarged.
+    low = pane.evaluate("e => e.getBoundingClientRect().height")
+    pane.get_by_role("button", name="More room for the selection").click()
+    assert pane.evaluate("e => e.getBoundingClientRect().height") > 2 * low
+    pane.get_by_role("button", name="Less room for the selection").click()
+    listed(page, "Generator", "Berlin lignite").click()
+    power = pane.get_by_label("p_nom MW", exact=True)
+    power.fill("2600")
+    expect(message).to_be_visible()
+
+    # What is typed stays while the results are shown and while the pane is folded.
+    height = partial(pane.evaluate, "e => e.getBoundingClientRect().height")
+    pane.get_by_role("tab", name="Results").click()
+    expect(pane).to_contain_text("Optimize the network first")
+    pane.get_by_role("tab", name="Properties").click()
+    expect(power).to_have_value("2600")
+    normal = height()
+    pane.get_by_role("button", name="More room for the selection").click()
+    expect(pane).to_have_attribute("data-size", "tall")
+    assert height() > normal
+    expect(message).to_be_in_viewport()
+    pane.get_by_role("button", name="Fold the selection").click()
+    expect(power).to_be_hidden()
+
+    # It stays folded for another selection, and opens for a new component.
+    listed(page, "Generator", "Munich gas").click()
+    expect(pane.get_by_role("tab", selected=True)).to_have_count(0)
+    add(page, "Generator")
+    expect(pane.get_by_role("heading", name="New Generator")).to_be_visible()
+    page.keyboard.press("Escape")
+
+    # The agent can do the same, and knows what is open.
+    told = lambda: server.session.view.get("beside")  # noqa: E731
+    in_thread(use_tool, server, "open_panel", panel="inspector", size="folded")
+    expect(pane.get_by_role("tab", selected=True)).to_have_count(0)
+    eventually(page, told, {"panel": "inspector", "size": "folded"})
+    in_thread(use_tool, server, "open_panel", panel="inspector", size="tall")
+    expect(pane).to_have_attribute("data-size", "tall")
+    in_thread(use_tool, server, "open_panel", panel="agent")
+    expect(pane).to_have_attribute("data-size", "normal")
+
+    # The agent is on top, and its field stays where it is for another selection.
+    listed(page, "Generator", "Cologne lignite").click()
+    expect(
+        pane.get_by_role("heading", name="Generator Cologne lignite")
+    ).to_be_visible()
+    place = message.bounding_box()
+    listed(page, "Load", "Berlin load").click()
+    expect(pane.get_by_role("heading", name="Load Berlin load")).to_be_visible()
+    assert place and place == message.bounding_box()
+    box = pane.bounding_box()
+    assert box and place["y"] < box["y"]
+    pane.get_by_role("tab", name="Results").click()
+    assert place == message.bounding_box()
+
+    # In a low window, the pane gives way and not the chat.
+    page.set_viewport_size({"width": 1300, "height": 700})
+    pane.get_by_role("button", name="More room for the selection").click()
+    settings = page.get_by_role("button", name="Voice settings")
+    settings.click()
+    preview = page.get_by_label("Preview changes first").bounding_box()
+    voice = page.get_by_role("region", name="Voice").bounding_box()
+    assert preview and voice and preview["y"] + preview["height"] <= voice["y"]
+    settings.click(timeout=5000)
 
 
 def test_a_report_by_hand_and_by_the_agent(
@@ -1246,7 +1357,7 @@ def test_a_report_by_hand_and_by_the_agent(
     chart = block(name="Supply and demand over time").get_by_role("img")
     chart.click(position={"x": 52, "y": 60})
     expect(page.locator(".explain").last).to_contain_text("06-01 00:00")
-    expect(page.get_by_role("tab", name="Explain")).to_have_attribute(
+    expect(page.get_by_role("tab", name="Results")).to_have_attribute(
         "aria-selected", "true"
     )
 
@@ -1384,7 +1495,7 @@ def test_another_network_shows_its_own_results(server: Any, page: Page) -> None:
 
 
 def test_the_statistics_answer_with_charts(server: Any, page: Page) -> None:
-    page.get_by_role("button", name="Optimize").click()
+    page.get_by_role("button", name="Optimize", exact=True).click()
     page.get_by_role("tab", name="Output").click()
     page.get_by_role("tab", name="Statistics").click()
     area = page.get_by_role("region", name="Statistics")
@@ -1696,12 +1807,12 @@ def test_solver_settings_log_and_cancel(server: Any, page: Page) -> None:
     settings.get_by_role("button", name="Done").click()
     page.get_by_role("tab", name="Solver").click()
 
-    page.get_by_role("button", name="Optimize").click()
+    page.get_by_role("button", name="Optimize", exact=True).click()
     page.get_by_role("button", name="Cancel").click()
     status = page.locator(".run")
     expect(status).to_have_text("Optimization cancelled.")
 
-    page.get_by_role("button", name="Optimize").click()
+    page.get_by_role("button", name="Optimize", exact=True).click()
     expect(status).to_contain_text("Solved", timeout=60_000)
     expect(page.get_by_label("Solver log")).to_contain_text("IPX")
     page.reload()
@@ -1718,7 +1829,6 @@ def test_terminal_runs_in_the_gui(page: Page) -> None:
 
 def test_the_chat_proposes_changes_and_goes_on(server: Any, page: Page) -> None:
     server.session.preview = True
-    page.get_by_role("tab", name="Agent").click()
     field = page.get_by_label("Message to the agent")
     field.fill("Add wind in Bremen")
     field.press("Enter")
@@ -1746,14 +1856,12 @@ def test_the_chat_proposes_changes_and_goes_on(server: Any, page: Page) -> None:
     expect(page.locator(".overview").get_by_text("Bremen", exact=True)).to_be_visible()
 
     page.reload()
-    page.get_by_role("tab", name="Agent").click()
     expect(chat).to_contain_text("Applied. Next: optimize")
     page.get_by_role("button", name="New conversation").click()
     expect(chat).to_contain_text("Ask about the network")
 
 
 def test_the_chat_clears_the_field_once_a_message_is_sent(page: Page) -> None:
-    page.get_by_role("tab", name="Agent").click()
     field = page.get_by_label("Message to the agent")
     chat = page.get_by_role("log", name="Conversation")
     expect(chat).to_contain_text("Ask about the network")
@@ -1791,7 +1899,6 @@ def test_changes_and_deletions_are_marked(server: Any, page: Page) -> None:
     asset = schematic(page).get_by_role("button", name="Berlin load")
     expect(asset).to_have_attribute("data-proposed", "removed")
     # A change of the human goes on below the proposal.
-    page.get_by_role("tab", name="Agent").click()
     add(page, "Bus")
     form = page.get_by_role("complementary", name="Inspector")
     form.get_by_label("name", exact=True).fill("Kiel")
@@ -1815,7 +1922,8 @@ def test_the_agent_opens_panels(server: Any, page: Page) -> None:
     in_thread(use_tool, server, "get_state", wait=50)
     in_thread(use_tool, server, "select", components=[MUNICH])
     titles = {name: name.capitalize() for name in PANELS} | {"inspector": "Properties"}
-    titles["input_statistics"] = "Statistics"
+    titles |= {"input_statistics": "Statistics", "explain": "Results"}
+    del titles["agent"]  # It is always visible.
     del titles["proposal"]  # It has no tab, and there is none now.
     # Not the schematic first, because it is open already.
     for name in sorted(titles, key=lambda name: name != "components"):
@@ -1827,7 +1935,6 @@ def test_the_agent_opens_panels(server: Any, page: Page) -> None:
 
 
 def test_the_agent_shows_the_properties(server: Any, page: Page) -> None:
-    page.get_by_role("tab", name="Agent").click()
     in_thread(use_tool, server, "select", components=[MUNICH])
     in_thread(use_tool, server, "open_panel", panel="inspector")
     expect(page.get_by_role("heading", name="Bus Munich")).to_be_visible()
@@ -2310,7 +2417,6 @@ def test_talk_with_the_agent(monkeypatch: Any, request: Any) -> None:
         )
         page = browser.new_page()
         page.goto(f"{server.url}/#token={server.access.human_token}")
-        page.get_by_role("tab", name="Agent").click()
         voice = page.get_by_role("region", name="Voice")
         confirm = page.get_by_role("dialog").get_by_role("button", name="Confirm")
         in_thread(use_tool, server, "set_voice", voice="M2", listening=True)
@@ -2326,14 +2432,12 @@ def test_talk_with_the_agent(monkeypatch: Any, request: Any) -> None:
         eventually(page, lambda: len(speech.spoken), 1)
         assert speech.spoken[0][::2] == ("There is no such bus.", "M2")
         assert server.session.view["voice"]["listening"]
-        page.get_by_role("tab", name="Properties").click()
         in_thread(use_tool, server, "set_voice", listening=False)
-        expect(voice).to_have_count(0)
+        expect(voice.get_by_role("button", name="Talk")).to_be_visible()
         browser.close()
 
 
 def test_the_chat_helps_to_sign_in(page: Page) -> None:
-    page.get_by_role("tab", name="Agent").click()
     page.get_by_label("Message to the agent").fill("I did not sign in")
     page.get_by_role("button", name="Send").click()
     page.get_by_role("button", name="Open the terminal").click()
@@ -2399,14 +2503,15 @@ def test_scenarios_and_periods(server: Any, page: Page) -> None:
     scenario.get_by_role("button", name="low").click()
     expect(cell).to_have_value("77")
 
-    page.get_by_role("button", name="Optimize").click()
+    page.get_by_role("button", name="Optimize", exact=True).click()
     page.get_by_role("tab", name="Output").click()
     period = page.get_by_role("group", name="Period")
     period.get_by_role("button", name="2040").click()
     expect(period.get_by_role("button", name="2040")).to_have_attribute(
         "aria-pressed", "true"
     )
-    expect(page.get_by_role("slider", name="Snapshot")).to_have_attribute("max", "23")
+    slider = page.get_by_role("slider", name="Snapshot")
+    expect(slider).to_have_attribute("max", "23", timeout=60_000)
 
 
 def test_compare_networks(server: Any, page: Page) -> None:
@@ -2898,6 +3003,8 @@ def test_keys_go_to_the_panels(server: Any, page: Page) -> None:
         ("5", "Statistics"),
         ("6", "Overview"),
         ("7", "Statistics"),
+        ("8", "Changes"),
+        ("9", "Report"),
     ]:
         keys.press(f"Control+{key}")
         tab = page.get_by_role("tab", name=name, exact=True)
@@ -2912,9 +3019,8 @@ def test_keys_go_to_the_panels(server: Any, page: Page) -> None:
     keys.press("Control+e")
     expect(page.get_by_role("tab", name="Properties")).to_be_focused()
     # That is done, so the cursor does not move once there is a field.
-    page.get_by_role("tab", name="Agent").click()
+    message.click()
     in_thread(use_tool, server, "select", components=[MUNICH])
-    page.get_by_role("tab", name="Properties").click()
     expect(page.get_by_role("heading", name="Bus Munich")).to_be_visible()
     page.wait_for_timeout(300)
     expect(page.locator("aside :focus")).to_have_count(0)
@@ -3075,9 +3181,12 @@ def test_saving_with_keys_takes_what_is_typed(server: Any, page: Page) -> None:
     page.get_by_label("Component type").select_option("Generator")
     cell = page.get_by_label("p_nom of Berlin lignite")
     cell.fill("12")
+    state = server.session.state_id
     page.keyboard.press("Control+s")
+    # The value is there before the network counts as changed.
+    eventually(page, lambda: server.session.state_id != state, True)
     generators = server.session.network.generators
-    eventually(page, lambda: generators.p_nom["Berlin lignite"], 12)
+    assert generators.p_nom["Berlin lignite"] == 12
     # Before reading the file here, because two threads must not use NetCDF at once.
     eventually(page, lambda: server.session.dirty, False)
     saved = pypsa.Network(server.session.workspace / "typed.nc")

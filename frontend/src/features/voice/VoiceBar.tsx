@@ -2,14 +2,13 @@ import { AudioLines, LoaderCircle, Mic, MicOff, SlidersHorizontal } from "lucide
 import { useState } from "react";
 import type { VoiceUpdate } from "../../core/generated";
 import { useRequest } from "../../core/opened";
-import type { PanelProps } from "../../core/panels";
 import { useTold } from "../../core/view";
 import { change, load, store, VOICES, type Settings } from "./settings";
 import { useVoice } from "./useVoice";
 import "./voice.css";
 
-/** Below the chat. While the microphone is on, it is visible beside other panels as well. */
-export function VoiceBar({ visible }: PanelProps) {
+/** Below the chat. */
+export function VoiceBar() {
   const [settings, setSettings] = useState(load);
   const [isOpen, setIsOpen] = useState(false);
   const { isOn, setIsOn, state, isListening, isSpeaking, download } = useVoice(settings);
@@ -28,7 +27,6 @@ export function VoiceBar({ visible }: PanelProps) {
   });
   useTold("voice", { listening: isListening, status: state?.status, problem: state?.problem, ...settings });
 
-  if (!visible && !isOn) return null;
   return (
     <section className="voice" aria-label="Voice">
       {isOn && !isListening && <Preparing state={state} download={download} />}

@@ -3,7 +3,6 @@ import { callAction } from "../../core/api";
 import type { ComponentType, Ref, ResultSeries, ResultTables } from "../../core/generated";
 import { useStore } from "../../core/store";
 import { LineChart } from "../../ui/LineChart";
-import { ExplainButton } from "./explain/ExplainButton";
 import { formatter, type Table } from "./numbers";
 import "./results.css";
 
@@ -22,26 +21,33 @@ function title(type: ComponentType, output: string) {
   return `Power taken from bus${port}`;
 }
 
-/** Below the properties of a component: what the optimization found for it. */
-export function SelectedResults() {
-  const results = useStore((s) => s.results);
-  const period = useStore((s) => s.session!.results?.period ?? null);
+/** The only selected component, which has results of its own. */
+export function useOnly(): Ref | null {
   const selection = useStore((s) => s.session!.selection);
-  const isDrafting = useStore((s) => s.draft !== null);
-  const only = selection.length === 1 ? selection[0]! : null;
-  if (!results || !only || isDrafting) return null;
-  const table = results.tables.find(({ type }) => type === only.type);
-  const row = table?.rows.find(({ name }) => name === only.name);
+  return selection.length === 1 ? selection[0]! : null;
+}
+
+/** What a component does over the whole period, in a few numbers. */
+export function SelectedNumbers({ item, title }: { item: Ref; title?: string }) {
+  const table = useStore((s) => s.results?.tables.find(({ type }) => type === item.type));
+  const row = table?.rows.find(({ name }) => name === item.name);
+  if (!table || !row) return null;
   return (
-    <details className="selected-results" open>
-      <summary>
-        Results{period !== null && ` of ${period}`}
-        {results.outdated && <span className="warning"> outdated</span>}
-      </summary>
-      <ExplainButton text="What drives this?" />
-      {table && row && <Numbers table={table} row={row} />}
-      <Series item={only} results={results} hasNumbers={row !== undefined} />
-    </details>
+    <section className="selected-results">
+      {title && <h3>{title}</h3>}
+      <Numbers table={table} row={row} />
+    </section>
+  );
+}
+
+/** The same over time. */
+export function SelectedSeries({ item }: { item: Ref }) {
+  const results = useStore((s) => s.results);
+  if (!results) return null;
+  return (
+    <section className="selected-results">
+      <Series item={item} results={results} />
+    </section>
   );
 }
 
@@ -61,8 +67,7 @@ const Numbers = ({ table, row }: { table: Table; row: Table["rows"][number] }) =
   </dl>
 );
 
-function Series(props: { item: Ref; results: ResultTables; hasNumbers: boolean }) {
-  const { item, results, hasNumbers } = props;
+function Series({ item, results }: { item: Ref; results: ResultTables }) {
   const [data, setData] = useState<ResultSeries | null>(null);
   const [missing, setMissing] = useState(false);
 
@@ -81,8 +86,6 @@ function Series(props: { item: Ref; results: ResultTables; hasNumbers: boolean }
 
   if (missing) return <p className="muted">{item.name} is not part of these results.</p>;
   if (!data) return null;
-  if (Object.keys(data.series).length === 0)
-    return hasNumbers ? null : <p className="muted">{item.name} has no results.</p>;
   return Object.entries(data.series).map(([key, { unit, values }]) => (
     <LineChart
       key={key}

@@ -35,6 +35,16 @@ export default function ChatPanel({ visible }: { visible: boolean }) {
   useLayoutEffect(() => {
     if (isAtEnd.current && list.current) list.current.scrollTop = list.current.scrollHeight;
   }, [conversation, visible]);
+  // The pane below takes and gives room.
+  useEffect(() => {
+    const { current } = list;
+    if (!current) return;
+    const observer = new ResizeObserver(() => {
+      if (isAtEnd.current) current.scrollTop = current.scrollHeight;
+    });
+    observer.observe(current);
+    return () => observer.disconnect();
+  }, []);
   // The field grows with its text.
   useLayoutEffect(() => {
     if (!field.current) return;

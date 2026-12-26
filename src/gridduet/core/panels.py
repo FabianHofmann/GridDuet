@@ -19,14 +19,15 @@ PANELS: dict[str, str] = {
     "left it. See show_overview",
     "statistics": "charts and maps of the results, as the human left them. See "
     "show_statistics",
-    "report": "the report about the network and its results. See get_report",
-    "inspector": "Properties: inputs and results of the selected component. It covers "
-    "the chat",
-    "explain": "what drives the results of the selection, at the time that the "
-    "overview shows. See explain_result. It covers the chat",
     "changes": "what differs between two networks, scenarios or periods, from the "
-    "inputs to their effects. See explain_changes, show_changes. It covers the chat",
-    "agent": "the chat with you",
+    "inputs to their effects, below the network in the colours of the change. See "
+    "explain_changes, show_changes",
+    "report": "the report about the network and its results. See get_report",
+    "inspector": "Properties: inputs of what is selected, below the chat",
+    "explain": "Results: those of the selection and what drives them, at the time "
+    "that the overview shows, below the chat. See explain_result",
+    "agent": "the chat with you, which is always visible. This gives it more room if "
+    "the pane below is tall",
     "log": "what the human and the agent did",
     "solver": "log of the solver",
     "terminal": "Claude Code in a terminal, for the human only",
@@ -34,8 +35,8 @@ PANELS: dict[str, str] = {
 }
 #: They are empty until there are results.
 RESULTS = {"overview", "statistics", "explain"}
-#: Panels at the bottom, which have a size.
-BOTTOM = {"log", "solver", "terminal"}
+#: Panels at the bottom, and in the pane below the chat. Both places have a size.
+SIZED = {"log", "solver", "terminal", "inspector", "explain"}
 
 Drawing = Literal["map", "schematic"]
 
