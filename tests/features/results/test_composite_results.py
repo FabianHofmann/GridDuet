@@ -160,7 +160,7 @@ def test_the_filter_counts_like_the_selection(results: Any) -> None:
 def test_views_follow_a_whole_composite(results: Any, session: Session) -> None:
     results("select_group", group="composite", label="Plant")
     results("show_overview", bus_carrier="AC")
-    results("show_statistics", metric="energy_balance", bus_carrier="AC")
+    results("show_statistics", metric="energy_balance")
     # The members of a group are no composite, also if they are all of its parts.
     results("select_group", group="bus_carrier", label="hydrogen")
     with pytest.raises(Exception, match="AC"):

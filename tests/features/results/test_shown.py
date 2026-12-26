@@ -3,6 +3,7 @@ from typing import Any
 import pytest
 
 from pypsa_gui.core.grid import ActionError
+from pypsa_gui.features.results.analysis import METRICS
 
 
 def test_show_overview(call: Any, session: Any) -> None:
@@ -43,7 +44,7 @@ def test_show_statistics(call: Any, session: Any) -> None:
     call.wait_for_run()
     call("show_statistics", metric="total_cost", chart="map")
     assert session.view_requests[-1]["arguments"]["group_by"] == "bus"
-    call("show_statistics", metric="supply", split_by="type", bus_carrier="*")
+    call("show_statistics", metric="supply", split_by="type")
     call("show_statistics", metric="price", chart="time", snapshot=3)
     for wrong, reason in (
         ({"chart": "time"}, "over time"),
@@ -52,9 +53,8 @@ def test_show_statistics(call: Any, session: Any) -> None:
         ({"chart": "map", "split_by": "type"}, "split_by"),
         ({"where": {"carrier": ["tea"]}}, "tea"),
         ({"where": {"bus": ["Berlin"]}}, "components"),
-        ({"where": {"bus_carrier": ["AC"]}}, "on its own"),
+        ({"where": {"bus_carrier": ["AC"]}}, "select_group"),
         ({"where": {"colour": ["red"]}}, "Cannot group"),
-        ({"bus_carrier": "tea"}, "tea"),
         ({"save_csv": True}, "only for table"),
         ({"snapshot": 1}, "only for time"),
         ({"components": [{"type": "Bus", "name": "Atlantis"}]}, "Atlantis"),
@@ -78,17 +78,43 @@ def test_show_statistics(call: Any, session: Any) -> None:
     assert session.selection == []
 
 
-def test_the_main_energy_carrier_of_a_selection(call: Any, session: Any) -> None:
-    call("new_network", template="example")
+def test_a_selected_energy_carrier_has_its_own_numbers(call: Any, session: Any) -> None:
+    """They are those of `n.statistics` with a `bus_carrier`, see test_analysis."""
+
+    def totals(metric: str, **about: Any) -> dict[str, Any]:
+        found = call("get_analysis", metric=metric, limit=99, **about)
+        return {
+            g["key"]: pytest.approx(g["total"], nan_ok=True) for g in found["groups"]
+        }
+
+    heat = {"type": "Bus", "name": "warmth", "values": {"carrier": "heat"}}
+    pump = {"bus0": "Berlin", "bus1": "warmth", "carrier": "heat pump"}
+    pump |= {"efficiency": 3, "p_nom": 50}
+    homes = {"bus": "warmth", "p_set": 30}
+    call(
+        "create_components",
+        components=[
+            heat,
+            {"type": "Link", "name": "pump", "values": pump},
+            {"type": "Load", "name": "homes", "values": homes},
+        ],
+    )
     call("optimize")
     call.wait_for_run()
-    buses = session.network.buses
-    for source in ("results", "inputs"):
-        assert call("get_analysis_choices", source=source)["main_bus_carrier"] == "AC"
-        for bus in ("Berlin", buses.index[buses.carrier != "AC"][0]):
-            chosen = [{"type": "Bus", "name": bus}]
-            found = call("get_analysis_choices", source=source, components=chosen)
-            assert found["main_bus_carrier"] == buses.carrier[bus]
+    for kind in ("AC", "heat", "hydrogen"):
+        call("select_group", group="bus_carrier", label=kind)
+        buses = [ref for ref in session.selection if ref["type"] == "Bus"]
+        for metric in METRICS:
+            wanted = totals(metric, where={"bus_carrier": [kind]})
+            assert totals(metric, components=session.selection) == wanted, metric
+            assert totals(metric, components=buses) == wanted, metric
+    # What a heat pump gives, and not the power that it takes.
+    assert totals("capacity", components=[buses[0] | {"name": "warmth"}]) == {
+        "heat pump": 150
+    }
+    # A line that is selected on its own counts as before.
+    line = [{"type": "Line", "name": "Berlin-Munich"}]
+    assert list(totals("capacity", components=line)) == ["Line"]
 
 
 def test_solver_settings_are_checked(call: Any, session: Any) -> None:

@@ -24,8 +24,6 @@ from pypsa_gui.features.results.facts import (
     covered,
     first_port,
 )
-from pypsa_gui.features.results.inputs import InputFacts
-from pypsa_gui.features.results.statistics import main_kind
 from pypsa_gui.features.results.tables import Head
 
 MOST_PARTS = 8
@@ -308,7 +306,6 @@ class MetricChoice(TypedDict):
 class AnalysisChoices(TypedDict):
     metrics: list[MetricChoice]
     groupings: list[Grouping]
-    main_bus_carrier: str
     has_prices: bool
     snapshots: Snapshots
 
@@ -453,7 +450,7 @@ def pick(
     else:
         named = where.get("type", [])
         hidden = rows.type.isin([t for t in info.without if t not in named])
-        hidden &= ~component_of(rows).isin(refs)
+        hidden &= ~(component_of(rows).isin(refs) & ~at_chosen_bus(rows, chosen))
         hidden &= ~rows.composite.isin(composites)
         if as_one:
             hidden &= ~rows.crosses
@@ -484,7 +481,31 @@ def with_input(known: Rows, info: MetricInfo, rows: pd.DataFrame) -> pd.DataFram
     return rows[getattr(known, info.values).reindex(rows.index).notna()]
 
 
-def resolve(metric: str, where: Where | None) -> MetricInfo:
+def at_chosen_bus(rows: pd.DataFrame, chosen: list[Shown] | None) -> pd.Series:
+    """Which components came with a bus, as all of an energy carrier does.
+
+    The bus alone and the bus with all that is attached to it must show the same.
+    """
+    names = component_of(rows)
+    buses = [ref.name for ref in chosen or [] if ref.type == "Bus"]
+    return pd.Series(names.isin(names[rows.bus.isin(buses)]), index=rows.index)
+
+
+def only_bus_carrier(
+    known: Rows, where: Where | None, chosen: list[Shown] | None
+) -> bool:
+    """Whether all that is shown is at one kind of bus, by filter or by selection."""
+    if where and "bus_carrier" in where:
+        return len(where["bus_carrier"]) == 1
+    if not any(ref.type == "Bus" for ref in chosen or []):
+        return False
+    rows = known.rows
+    return bool(rows[covered(rows, chosen or [])].bus_carrier.nunique() == 1)
+
+
+def resolve(
+    known: Rows, metric: str, where: Where | None, chosen: list[Shown] | None
+) -> MetricInfo:
     """The metric as the filter needs it.
 
     For one kind of bus, capacities are those that reach it: for hydrogen, what an
@@ -496,7 +517,7 @@ def resolve(metric: str, where: Where | None) -> MetricInfo:
         "installed_capacity": "installed_at_ports",
         "expansion_limit": "limit_at_ports",
     }
-    if metric in at_ports and len((where or {}).get("bus_carrier", [])) == 1:
+    if metric in at_ports and only_bus_carrier(known, where, chosen):
         return replace(info, values=at_ports[metric], at_buses=True)
     return info
 
@@ -573,7 +594,6 @@ def choices(
     known: Rows,
     colors: pypsa.Network,
     source: Source = "results",
-    chosen: list[Shown] | None = None,
 ) -> AnalysisChoices:
     rows = table(known)
     found: list[Grouping] = []
@@ -613,32 +633,9 @@ def choices(
             if info.source == source
         ],
         "groupings": found,
-        "main_bus_carrier": main_bus_carrier(known, chosen),
         "has_prices": known.has_prices,
         "snapshots": snapshots(known.n),
     }
-
-
-def main_bus_carrier(known: Rows, chosen: list[Shown] | None) -> str:
-    """The kind of bus with the highest demand, of all components or of some."""
-    among = None if chosen is None else known.rows[covered(known.rows, chosen)]
-    if isinstance(known, InputFacts):
-        return main_demand(known, among)
-    return main_kind(known.n, among)
-
-
-def main_demand(known: InputFacts, among: pd.DataFrame | None) -> str:
-    """Does for the inputs what `main_kind` does for the results."""
-    rows = known.rows if among is None else among
-    demand = known.demand.reindex(rows.index).dropna()
-    if len(demand):
-        kinds = rows.bus_carrier.reindex(demand.index)
-        return str(demand.groupby(kinds).sum().idxmax())
-    if among is None:
-        kinds = known.n.buses.carrier
-        return str(kinds.iloc[0]) if len(kinds) else ""
-    found, main = list(rows.bus_carrier), main_demand(known, None)
-    return main if main in found or not found else str(found[0])
 
 
 def is_sum(info: MetricInfo) -> bool:
@@ -667,7 +664,7 @@ def analyze(
     chosen: list[Shown] | None,
     limit: int,
 ) -> Json:
-    info = resolve(metric, where)
+    info = resolve(known, metric, where, chosen)
     check(known, group_by, split_by)
     picked = pick(known, info, where, chosen, group_by, split_by)
     picked = by_composite(metric, picked, group_by, split_by)
@@ -940,7 +937,7 @@ def members(
     where the chart counted it.
     """
     info = (
-        resolve(metric, where)
+        resolve(known, metric, where, chosen)
         if metric
         else MetricInfo("", "Energy", "", "", at_buses=True)
     )

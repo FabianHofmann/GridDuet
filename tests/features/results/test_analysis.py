@@ -237,7 +237,6 @@ def test_choices_know_the_columns_of_the_buses(solved: Any) -> None:
     groupings = {grouping["key"]: grouping for grouping in found["groupings"]}
     assert [v["key"] for v in groupings["country"]["values"]] == ["DE", "FR"]
     assert groupings["country"]["is_place"] and not groupings["carrier"]["is_place"]
-    assert found["main_bus_carrier"] == "AC"
     assert found["has_prices"]
 
 
@@ -327,7 +326,7 @@ def test_columns_of_the_buses_can_have_any_name(small: Any, column: str) -> None
         n.buses[column] = ["r1", "r1", "r2"]
 
     call = small(change)
-    assert call("get_analysis_choices")["main_bus_carrier"] == "AC"
+    call("get_analysis_choices")
     assert totals(call("get_analysis", metric="supply"))["gas"] == pytest.approx(370)
     call("get_dispatch")
 

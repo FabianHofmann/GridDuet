@@ -287,7 +287,6 @@ export type Analysis = {
 export type AnalysisChoices = {
   metrics: Array<MetricChoice>;
   groupings: Array<Grouping>;
-  main_bus_carrier: string;
   has_prices: boolean;
   snapshots: Snapshots;
 };
@@ -602,7 +601,6 @@ export type GetAnalysisArgs = {
 
 export type GetAnalysisChoicesArgs = {
   source?: "results" | "inputs";
-  components?: Array<Shown> | null;
   step?: string | null;
 };
 
@@ -1111,7 +1109,6 @@ export type ShowStatisticsArgs = {
   chart?: "bars" | "time" | "duration" | "days" | "map" | "table";
   group_by?: string | null;
   split_by?: string | null;
-  bus_carrier?: string | null;
   where?: Record<string, Array<string>> | null;
   components?: Array<Shown> | null;
   part?: string | null;
