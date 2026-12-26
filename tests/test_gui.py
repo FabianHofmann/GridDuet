@@ -805,6 +805,44 @@ def test_the_time_slider_moves_the_dispatch(server: Any, page: Page) -> None:
     expect(ends).to_have_count(0)
 
 
+def test_explain_what_drives_a_result(server: Any, page: Page) -> None:
+    in_thread(use_tool, server, "optimize")
+    in_thread(use_tool, server, "get_state", wait=50)
+    page.get_by_role("tab", name="Output").click()
+    chart = page.get_by_role("img", name="Price, per MWh")
+    chart.click(position={"x": 60, "y": 20})
+    page.get_by_role("button", name="Explain", exact=True).click()
+    panel = page.locator(".explain")
+    expect(panel).to_contain_text("06-01 00:00")
+    expect(panel.get_by_role("heading", name="Whole network")).to_be_visible()
+
+    # It follows what the user selects and the time.
+    in_thread(use_tool, server, "select", components=[MUNICH])
+    expect(panel).to_contain_text("Price in Munich")
+    page.get_by_role("slider", name="Snapshot").fill("16")
+    expect(panel).to_contain_text("06-01 16:00")
+
+    # The parts add up to the price that the overview shows.
+    row = panel.get_by_role("row", name="Berlin lignite")
+    expect(row).to_contain_text("45.00")
+
+    # A name leads to the component, and Back returns.
+    row.get_by_role("button", name="Berlin lignite").click()
+    lignite = {"type": "Generator", "name": "Berlin lignite"}
+    eventually(page, lambda: server.session.selection, [lignite])
+    expect(panel.get_by_role("heading", name="Berlin lignite")).to_be_visible()
+    panel.get_by_role("button", name="Back", exact=True).click()
+    eventually(page, lambda: server.session.selection, [MUNICH])
+
+    # The agent gets the question. Without text, it is the one in the field.
+    question = "What drives the price of Munich at 06-01 16:00?"
+    expect(panel.get_by_role("textbox")).to_have_attribute("placeholder", question)
+    panel.get_by_role("button", name="Ask the agent").click()
+    chat = page.get_by_role("log", name="Conversation")
+    expect(chat).to_contain_text("Selected in the GUI: ")
+    expect(chat.get_by_text(question).first).to_be_visible()
+
+
 def test_another_network_shows_its_own_results(server: Any, page: Page) -> None:
     heat = pypsa.Network(snapshots=["now"])
     heat.add("Bus", ["power", "warmth"], carrier=["AC", "heat"])

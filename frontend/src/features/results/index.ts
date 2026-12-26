@@ -1,5 +1,6 @@
 import { lazy } from "react";
 import { defineFeature } from "../../core/panels";
+import { ExplainPanel } from "./explain/ExplainPanel";
 import { Legend } from "./Legend";
 import { SelectedResults } from "./SelectedResults";
 
@@ -30,6 +31,7 @@ export default defineFeature({
       order: 30,
       component: lazy(() => import("./analysis/AnalysisPanel")),
     },
+    { id: "explain", title: "Explain", slot: "right", order: 30, component: ExplainPanel },
     { id: "legend", title: "Legend", slot: "main-status", order: 10, component: Legend },
     {
       id: "selected-results",

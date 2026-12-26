@@ -3,6 +3,7 @@ import { callAction } from "../../core/api";
 import type { ComponentType, Ref, ResultSeries, ResultTables } from "../../core/generated";
 import { useStore } from "../../core/store";
 import { LineChart } from "../../ui/LineChart";
+import { ExplainButton } from "./explain/ExplainButton";
 import { formatter, type Table } from "./numbers";
 import "./results.css";
 
@@ -37,6 +38,7 @@ export function SelectedResults() {
         Results{period !== null && ` of ${period}`}
         {results.outdated && <span className="warning"> outdated</span>}
       </summary>
+      <ExplainButton text="What drives this?" />
       {table && row && <Numbers table={table} row={row} />}
       <Series item={only} results={results} hasNumbers={row !== undefined} />
     </details>
