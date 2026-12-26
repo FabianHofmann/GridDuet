@@ -424,7 +424,8 @@ def show_overview(
     The overview always follows the selection. Its totals, chart and tables are those
     of the selected components, where a bus stands for everything at it, or of the whole
     network if nothing is selected. The chart over time has one energy carrier, the one
-    with the highest demand. For another one, select it on its own first.
+    with the highest demand. For another one, select it on its own first, or use
+    show_statistics.
     """
     results, _ = solved(s, None)
     require_all(s, components)

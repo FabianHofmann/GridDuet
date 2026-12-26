@@ -20,13 +20,10 @@ interface Props {
   chosen: Chosen;
   span: Span;
   onSpan: (span: Span) => void;
-  /** Hears which energy carrier the chart has. */
-  onShown: (busCarrier: string | null) => void;
 }
 
 /** Supply, demand and price over time, of the selection or the whole network. */
-export function DispatchChart(props: Props) {
-  const { chosen, span, onSpan, onShown } = props;
+export function DispatchChart({ chosen, span, onSpan }: Props) {
   const snapshots = useResultSnapshots();
   const moment = useStore((s) => s.moment);
   const choices = useMemo(() => spans(snapshots), [snapshots.count, snapshots.first, snapshots.last]);
@@ -39,8 +36,6 @@ export function DispatchChart(props: Props) {
     count: length,
     points: POINTS,
   });
-  const shown = data?.bus_carriers.length ? data.bus_carrier : null;
-  useEffect(() => onShown(shown), [shown]);
   if (!data) return null;
   if (data.bus_carriers.length === 0)
     return data.missing.length === chosen.refs?.length ? null : (
@@ -62,7 +57,7 @@ export function DispatchChart(props: Props) {
             ))}
           </span>
         )}
-        <OnlyOne data={data} />
+        <OnlyOne data={data} isWhole={chosen.refs === null} />
       </div>
       <Charts data={data} />
     </div>
@@ -70,13 +65,19 @@ export function DispatchChart(props: Props) {
 }
 
 /** Says that other energies are left out, because one chart has one balance and one price. */
-function OnlyOne({ data }: { data: Dispatch }) {
+function OnlyOne({ data, isWhole }: { data: Dispatch; isWhole: boolean }) {
   const others = data.bus_carriers.filter((carrier) => carrier !== data.bus_carrier);
   if (others.length === 0) return null;
-  const other = others.length === 1 && others[0] ? others[0] : "another energy carrier";
+  // The panel on the left has no buses without an energy carrier.
+  const named = others.filter((carrier) => carrier !== "");
+  const [first] = named;
   return (
     <span className="muted">
-      Shows only {data.bus_carrier || "what has no energy carrier"}. To see {other}, select it alone on the left
+      Shows only {data.bus_carrier || "buses without an energy carrier"}.{" "}
+      {isWhole && first
+        ? `To see ${named.length === 1 ? first : "another energy carrier"}, select it on the left`
+        : // A click on the left would replace the selection.
+          `Statistics has ${others.length === 1 && first ? first : "the others"}, too`}
     </span>
   );
 }

@@ -51,8 +51,6 @@ function Overview() {
     const keys = new Set([...chosen.refs, ...(behind ?? [])].map(refKey));
     return (ref: Ref) => keys.has(refKey(ref));
   }, [chosen.refs, behind]);
-  /** The energy carrier in the chart: the main one of the selection. */
-  const [shownKind, setShownKind] = useState<string | null>(null);
 
   const take = (request: ShowOverviewArgs) => {
     setView(request.view ?? "time");
@@ -64,7 +62,6 @@ function Overview() {
   useRequest("show_overview", take, { ready: useResultsReady() });
   useTold("overview", {
     view,
-    bus_carrier: view === "time" ? shownKind : null,
     span: view === "time" ? span : "All",
   });
 
@@ -97,7 +94,6 @@ function Overview() {
           chosen={chosen}
           span={span}
           onSpan={setSpan}
-          onShown={setShownKind}
         />
       ) : view === "technologies" ? (
         <CarrierTable rows={data.carriers} isChosen={isChosen} />
