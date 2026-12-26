@@ -17,8 +17,11 @@ import "./palette.css";
 const MOST = 30;
 const KEYS = ["Mod+K", "Mod+P", "Mod+Shift+P"];
 
-const usePalette = create<{ isOpen: boolean }>(() => ({ isOpen: false }));
-const setOpen = (isOpen: boolean) => usePalette.setState({ isOpen });
+/** Each opening has its own number, because the last one may still be closing. */
+const usePalette = create<{ open: number | null; count: number }>(() => ({ open: null, count: 0 }));
+const openPalette = () => usePalette.setState(({ count }) => ({ open: count + 1, count: count + 1 }));
+const closePalette = (mine: number) =>
+  usePalette.setState(({ open }) => ({ open: open === mine ? null : open }));
 
 interface Entry {
   key: string;
@@ -130,13 +133,13 @@ function useSections(query: string): Section[] {
 
 /** Finds commands and components by what is typed. */
 export function CommandPalette() {
-  const isOpen = usePalette((s) => s.isOpen);
+  const open = usePalette((s) => s.open);
   // data-agent: step
-  useCommands([{ title: "Show all commands", section: "Go to", keys: KEYS, run: () => setOpen(true) }]);
-  return isOpen && <Palette />;
+  useCommands([{ title: "Show all commands", section: "Go to", keys: KEYS, run: openPalette }]);
+  return open !== null && <Palette key={open} id={open} />;
 }
 
-function Palette() {
+function Palette({ id }: { id: number }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState("");
@@ -147,8 +150,12 @@ function Palette() {
 
   useEffect(() => {
     dialog.current?.showModal();
-    return () => setOpen(false);
   }, []);
+  /** At once, because the event `close` comes later, when the keys may have opened it again. */
+  const close = () => {
+    dialog.current?.close();
+    closePalette(id);
+  };
   useEffect(() => {
     // The title of a section comes into view with its first entry.
     if (active <= 0) list.current?.scrollTo({ top: 0 });
@@ -158,7 +165,7 @@ function Palette() {
   const run = (entry: Entry | undefined, add: boolean) => {
     if (!entry) return;
     // The cursor goes back to where it was, before the command may move it.
-    dialog.current?.close();
+    close();
     entry.run(add);
   };
   const onKeyDown = (event: KeyboardEvent) => {
@@ -174,7 +181,7 @@ function Palette() {
     } else if (key === "Enter") run(entries[active], event.ctrlKey || event.metaKey);
     else if (KEYS.some((keys) => isPressed(keys, event.nativeEvent))) {
       // Whoever holds the keys a little longer has just opened it.
-      if (!event.repeat) dialog.current?.close();
+      if (!event.repeat) close();
     }
     else return;
     event.preventDefault();
@@ -187,10 +194,11 @@ function Palette() {
       className="palette"
       aria-label="Commands"
       data-agent="step"
-      onClose={() => setOpen(false)}
+      onCancel={close}
+      onClose={() => closePalette(id)}
       onKeyDown={onKeyDown}
       // Only what is behind the window is the dialog itself.
-      onClick={(e) => e.target === e.currentTarget && dialog.current?.close()}
+      onClick={(e) => e.target === e.currentTarget && close()}
     >
       <div className="palette-field">
         <Search />
@@ -246,7 +254,7 @@ function Palette() {
 
 /** For those who do not know the keys. */
 export const PaletteButton = () => (
-  <button data-agent="step" className="quiet palette-button" title="Find a command or a component" onClick={() => setOpen(true)}>
+  <button data-agent="step" className="quiet palette-button" title="Find a command or a component" onClick={openPalette}>
     <Search /> <span>Find</span> <kbd>{keyLabel(KEYS[0]!)}</kbd>
   </button>
 );

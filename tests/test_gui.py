@@ -2355,6 +2355,21 @@ def test_the_palette_runs_commands(server: Any, page: Page) -> None:
     assert server.session.results is not None
 
 
+def test_the_palette_opens_again_at_once(page: Page) -> None:
+    page.keyboard.press("Control+k")
+    expect(palette(page)).to_be_visible()
+    # Escape and the keys, with nothing between them, as in a page that is busy.
+    page.evaluate(
+        """() => {
+            document.querySelector("dialog.palette").requestClose();
+            const keys = { key: "k", ctrlKey: true, bubbles: true, cancelable: true };
+            document.body.dispatchEvent(new KeyboardEvent("keydown", keys));
+        }"""
+    )
+    page.wait_for_timeout(300)
+    expect(palette(page)).to_be_visible()
+
+
 def test_the_palette_finds_components(server: Any, page: Page) -> None:
     keys = page.keyboard
     keys.press("Control+k")
