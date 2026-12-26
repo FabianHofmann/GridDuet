@@ -18,6 +18,7 @@ from pypsa.statistics.expressions import get_operation
 
 from gridduet.core.catalogue import CATALOGUE
 from gridduet.core.grid import components, is_bus
+from gridduet.core.groups import COMPOSITE, KIND, TAGS
 from gridduet.core.refs import Shown
 from gridduet.features.results import units
 from gridduet.features.results.tables import hours_of, output, time_mean
@@ -28,7 +29,7 @@ KEY = ["type", "name", "port"]
 KNOWN_ELSEWHERE = {"carrier", "type", "unit", "control", "generator", "sub_network"}
 """Texts of a bus that say nothing about where it is."""
 
-OWN = {*KEY, "bus", "bus_carrier", "carrier", "unit", "composite", "crosses"}
+OWN = {*KEY, "bus", "bus_carrier", "carrier", "unit", "crosses", *TAGS}
 """Columns of the rows, which a column of the buses must not replace."""
 
 Quantity = Literal[
@@ -128,12 +129,16 @@ def crosses(rows: pd.DataFrame) -> pd.Series:
     return (rows.composite != "") & ~is_bus_row & (~own | rows.bus.isin(foreign))
 
 
-def composites_of(c: Any) -> np.ndarray:
-    """The composite that each component is part of, or an empty text."""
-    if "composite" not in c.static or "composite_type" not in c.static:
-        return np.full(len(c.static), "", dtype=object)
-    is_part = c.static.composite_type.fillna("") != ""
-    return c.static.composite.where(is_part, "").to_numpy(object)
+def composites_of(c: Any) -> dict[str, np.ndarray]:
+    """The composite that each component is part of and its type, or empty texts."""
+    if COMPOSITE not in c.static or KIND not in c.static:
+        nothing = np.full(len(c.static), "", dtype=object)
+        return {COMPOSITE: nothing, KIND: nothing}
+    is_part = c.static[KIND].fillna("") != ""
+    return {
+        column: c.static[column].where(is_part, "").to_numpy(object)
+        for column in (COMPOSITE, KIND)
+    }
 
 
 def active(c: Any) -> pd.Index:
@@ -183,7 +188,7 @@ class Rows:
             if c.static.empty:
                 continue
             names = c.static.index
-            composite = composites_of(c)
+            composites = composites_of(c)
             if type_ == "Bus":
                 parts.append(
                     pd.DataFrame(
@@ -193,7 +198,7 @@ class Rows:
                             "port": "",
                             "bus": names,
                             "carrier": c.static.carrier.to_numpy(),
-                            "composite": composite,
+                            **composites,
                         }
                     )
                 )
@@ -205,12 +210,12 @@ class Rows:
                         "name": names,
                         "port": attr[3:],
                         "bus": c.static[attr].to_numpy(),
-                        "composite": composite,
+                        **composites,
                     }
                 )
                 part["carrier"] = np.asarray(carrier) if len(names) else ""
                 parts.append(part[part.bus.isin(n.buses.index)])
-        columns = [*KEY, "bus", "carrier", "composite"]
+        columns = [*KEY, "bus", "carrier", COMPOSITE, KIND]
         table = (
             pd.concat(parts, ignore_index=True)
             if parts

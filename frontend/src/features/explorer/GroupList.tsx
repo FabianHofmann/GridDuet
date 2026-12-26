@@ -1,4 +1,4 @@
-import { ChevronRight, FolderInput, FolderOutput, Pencil, Tag } from "lucide-react";
+import { Boxes, ChevronRight, FolderInput, FolderOutput, Pencil, Tag } from "lucide-react";
 import { useMemo, type CSSProperties, type ReactNode, type Ref as ElementRef } from "react";
 import { refKey } from "../../core/catalogue";
 import { partsByComposite } from "../../core/composites";
@@ -26,6 +26,7 @@ export function GroupList(props: {
   const { group, matches, isSearching } = props;
   const { name } = group;
   const builtIn = BUILT_IN[name];
+  const isComposites = name === "composite_type";
   const items = useStore((s) => s.items);
   const selection = useStore((s) => s.session!.selection);
   const picked = usePicked(name);
@@ -35,12 +36,12 @@ export function GroupList(props: {
     [items],
   );
   const all = group.labels.map((label) => {
-    const values: Item["values"] = builtIn ? (carriers.get(label.name)?.values ?? {}) : label.values;
+    const values: Item["values"] = group.type === "Carrier" ? (carriers.get(label.name)?.values ?? {}) : label.values;
     return { ...label, color: text(values.color), title: text(values.nice_name) || label.name };
   });
   const found = all.filter((label) => matches(label.name) || matches(label.title));
   // Its table of properties belongs to a carrier that is selected as a component.
-  const own = new Set(builtIn ? selection.filter(({ type }) => type === "Carrier").map((ref) => ref.name) : []);
+  const own = new Set(group.type === "Carrier" ? selection.filter(({ type }) => type === "Carrier").map((ref) => ref.name) : []);
   const isActive = (label: { name: string }) => picked.has(label.name) || own.has(label.name);
   const active = only && isActive({ name: only }) && all.some((label) => label.name === only) ? only : null;
   const current = useReveal(active);
@@ -58,7 +59,13 @@ export function GroupList(props: {
       id={builtIn?.title ?? name}
       title={
         <>
-          {builtIn ? <TypeDot type="Carrier" /> : <Tag className="mark" />}{" "}
+          {isComposites ? (
+            <Boxes className="mark" />
+          ) : builtIn ? (
+            <TypeDot type="Carrier" />
+          ) : (
+            <Tag className="mark" />
+          )}{" "}
           <span className="name" title={builtIn?.hint}>
             {builtIn?.title ?? name}
           </span>
@@ -96,7 +103,7 @@ export function GroupList(props: {
           isActive={isActive(label)}
           current={label.name === active ? current : undefined}
         >
-          {builtIn && carriers.has(label.name) && (
+          {group.type === "Carrier" && carriers.has(label.name) && (
             <button
               data-agent="select"
               className="quiet icon"
@@ -185,6 +192,8 @@ function Branch(props: {
         >
           {group === "bus" ? (
             <TypeDot type="Bus" />
+          ) : group === "composite_type" ? (
+            <TypeDot type="Composite" />
           ) : (
             <i className="swatch" style={{ background: label.color || undefined }} />
           )}
@@ -233,16 +242,26 @@ function InsideOf(props: {
   const components = usePage(entries, () => false);
   return (
     <>
-      {labels.shown.map((child) => (
-        <Branch
-          key={`${child.group}/${child.name}`}
-          group={child.group}
-          label={child}
-          path={path}
-          depth={depth}
-          isActive={isChosen || picked.some((one) => one.group === child.group && one.label === child.name)}
-        />
-      ))}
+      {labels.shown.map((child) =>
+        child.group === "composite" ? (
+          <Composite
+            key={child.name}
+            parts={partsByComposite(items).get(child.name) ?? []}
+            path={path}
+            depth={depth}
+            selected={selected}
+          />
+        ) : (
+          <Branch
+            key={`${child.group}/${child.name}`}
+            group={child.group}
+            label={child}
+            path={path}
+            depth={depth}
+            isActive={isChosen || picked.some((one) => one.group === child.group && one.label === child.name)}
+          />
+        ),
+      )}
       {labels.more}
       {components.shown.map((entry) =>
         Array.isArray(entry) ? (
@@ -277,11 +296,12 @@ function Leaf({ item: { type, name }, depth, selected }: LeafProps & { item: Ref
   );
 }
 
-/** A composite at one of its buses, which opens to all of its parts. */
+/** A composite at one of its buses or in its type, which opens to all of its parts. */
 function Composite({ parts, path, depth, selected }: LeafProps & { parts: Item[]; path: string }) {
-  const { composite, composite_type: kind } = parts[0]!;
-  const name = composite!;
+  const { composite: name = "", composite_type: kind } = parts[0] ?? {};
   const [isOpen, setOpen] = useKept(`explorer ${path}/composite ${name}`, false);
+  // The list of its type can be newer than that of the components.
+  if (parts.length === 0) return null;
   return (
     <>
       <div className="row branch" style={indent(depth)}>

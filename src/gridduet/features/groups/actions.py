@@ -27,7 +27,7 @@ GroupName = Annotated[
     str,
     Field(
         description="`bus_carrier` for energy carriers, `carrier` for technologies, "
-        "`bus`, or the name of an added group"
+        "`bus`, `composite_type`, or the name of an added group"
     ),
 ]
 
@@ -47,7 +47,8 @@ class Label(TypedDict):
 class GroupInfo(TypedDict):
     name: str
     type: ComponentType | None
-    """Set for a group that is a component type as well."""
+    """Set for a group that is a component type as well. That of the composite types
+    has none."""
     keys: list[str]
     """Other groups that together name a row, such as country and carrier."""
     columns: list[str]
@@ -115,7 +116,8 @@ def get_groups(
     """Get groups of components, such as energy carriers or countries, and their labels.
 
     They form a tree: with a `label`, `inside` has the next level. An energy carrier has
-    buses, a bus has what is attached to it, and an added group can be inside another.
+    buses, a bus has what is attached to it, a composite type has its composites, and an
+    added group can be inside another.
 
     Also returns the composite types: technologies made of several components, such as a
     battery with a charger, a discharger and a store. Each has its parts, its math and
@@ -124,8 +126,14 @@ def get_groups(
     `possible` lists columns that could become a group with edit_group.
     """
     n = s.inputs
-    names = [*groups.BUILT_IN, *groups.custom(n)]
-    if group is not None and group not in names:
+    names = [
+        *groups.BUILT_IN,
+        *([groups.KIND] if len(groups.labels_of(n, groups.KIND)) else []),
+        *groups.custom(n),
+    ]
+    # A composite is a label as well, but the types have the list of them.
+    is_composite = group == groups.COMPOSITE and label is not None
+    if group is not None and group not in names and not is_composite:
         raise ActionError(f"There is no group '{group}'. There are {names}.")
     if label is not None:
         if group is None:
@@ -168,7 +176,7 @@ def inside(s: Session, group: str, label: str, limit: int) -> Inside:
     colors = {
         name: groups.table(n, name).get("color")
         for name in members
-        if name not in groups.BUILT_IN
+        if name in groups.custom(n)
     }
 
     def color(name: str, child: str) -> str:
@@ -211,7 +219,7 @@ def units(n: Any, group: str) -> dict[str, str]:
 
 def read(s: Session, group: str, limit: int) -> GroupInfo:
     n = s.inputs
-    is_custom = group not in groups.BUILT_IN
+    is_custom = group in groups.custom(n)
     labels = groups.labels_of(n, group)
     data = groups.table(n, group) if is_custom else pd.DataFrame(index=labels)
     members, problem, unit = {}, None, units(n, group)
@@ -261,9 +269,7 @@ def possible(n: Any) -> list[Column]:
     taken = {
         *groups.BUILT_IN,
         *groups.custom(n),
-        groups.COMPOSITE,
-        "composite_type",
-        "composite_member",
+        *groups.TAGS,
     }
     own = tuple(f"{name}_" for name in n.composites)
     found: dict[str, Column] = {}

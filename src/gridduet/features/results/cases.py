@@ -60,7 +60,10 @@ def members_of(n: pypsa.Network, chosen: Sequence[GroupRef]) -> set[tuple[str, s
     for one in chosen:
         if one.group == groups.COMPOSITE:
             found.add((groups.COMPOSITE_TYPE, one.label))
-        elif one.group in groups.BUILT_IN or one.group in groups.custom(n):
+        elif one.group == groups.KIND:
+            names = groups.of_kind(n, one.label)
+            found |= {(groups.COMPOSITE_TYPE, name) for name in names}
+        elif groups.exists(n, one.group):
             found |= set(groups.members(n, one.group).get(one.label, []))
     return found
 

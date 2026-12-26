@@ -3,7 +3,7 @@ import { caseChoices } from "../../../core/cases";
 import type { AnalysisChoices } from "../../../core/generated";
 import { useStore } from "../../../core/store";
 import { shortTime } from "../../../ui/scale";
-import { groupingsOf, VIEWS, type Metric } from "../analysis/state";
+import { comparesComposites, groupingsOf, VIEWS, type Metric } from "../analysis/state";
 import { usualGroups } from "../analysis/usual";
 import { isCompared, namesOf, ofOneNetwork } from "../analysis/compared";
 import { nameOf } from "../chosen";
@@ -100,7 +100,8 @@ function Fields({ block, change, all }: FieldsProps & { all: AnalysisChoices[] }
   const choices = all.find(({ metrics }) => metrics.some(({ key }) => key === block.metric)) ?? all[0]!;
   const metric = choices.metrics.find(({ key }) => key === block.metric) ?? choices.metrics[0]!;
   const groups = groupingsOf(metric, choices);
-  const { groupBy: group, splitBy } = usualGroups(metric, block.chart, block.group_by, block.split_by);
+  const areComposites = comparesComposites(metric, choices, block.components);
+  const { groupBy: group, splitBy } = usualGroups(metric, block.chart, block.group_by, block.split_by, areComposites);
   const kinds = choices.groupings.find(({ key }) => key === "bus_carrier")?.values ?? [];
   const { bus_carrier: kind, ...others } = block.where ?? {};
   const canSplit = metric.is_sum && (block.chart === "bars" || block.chart === "table");

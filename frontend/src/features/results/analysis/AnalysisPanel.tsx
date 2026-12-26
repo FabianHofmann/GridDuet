@@ -73,7 +73,7 @@ function Panel() {
       void showMoment(request.snapshot ?? null);
     }
     if (!request.save_csv) return;
-    const resolved = resolve(setup, await callAction("get_analysis_choices", { source }));
+    const resolved = resolve(setup, await callAction("get_analysis_choices", { source }), only);
     const { cases } = caseChoices(useStore.getState().session!, !isInput);
     const question = questionOf(resolved, only, casesOf(cases, "table", resolved.metric).cases);
     const in_groups = groupsIn(useStore.getState().session!, only, cases);
@@ -102,7 +102,7 @@ function Loaded() {
 function Analysis({ choices, only }: { choices: AnalysisChoices; only: Shown[] | null }) {
   const isInput = useSource() === "inputs";
   const chosen = useSetup();
-  const setup = resolve(chosen, choices);
+  const setup = resolve(chosen, choices, only);
   const session = useStore((s) => s.session!);
   const wanted = caseChoices(session, !isInput).cases;
   const networks = useStore((s) => s.session!.networks);

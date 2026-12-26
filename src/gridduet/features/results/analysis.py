@@ -14,6 +14,7 @@ import pypsa
 
 from gridduet.core.catalogue import CATALOGUE, ComponentType
 from gridduet.core.grid import ActionError, Amount, Json, snapshot_label, to_json
+from gridduet.core.groups import COMPOSITE, COMPOSITE_TYPE, KIND
 from gridduet.core.parts import Dimension
 from gridduet.core.refs import Shown
 from gridduet.core.session import Selected, Snapshots, snapshots
@@ -450,6 +451,10 @@ BY_COMPOSITE = {
 """The metrics of a composite as a whole. The capacities of its parts do not add up."""
 
 
+COMPOSITES = {COMPOSITE: "Composite", KIND: "Composite type"}
+"""Groups in which each composite is one element."""
+
+
 def groupings(networks: Sequence[Rows]) -> dict[str, str]:
     """What rows can be grouped by, with a label. All networks must know the region."""
     regions = [
@@ -465,7 +470,7 @@ def groupings(networks: Sequence[Rows]) -> dict[str, str]:
         **{region: region.replace("_", " ").capitalize() for region in regions},
         "bus": "Bus",
         "name": "Component",
-        **({"composite": "Composite"} if has_composites else {}),
+        **(COMPOSITES if has_composites else {}),
     }
 
 
@@ -483,7 +488,7 @@ def check(networks: Sequence[Rows], *keys: str | None) -> None:
 
 def by_composite(metric: str, rows: pd.DataFrame, *keys: str | None) -> pd.DataFrame:
     """Only composites, each as one element, if the rows are grouped by them."""
-    if "composite" not in keys:
+    if not COMPOSITES.keys() & set(keys):
         return rows
     if metric not in BY_COMPOSITE:
         raise ActionError(
@@ -502,14 +507,15 @@ def pick(
     """The rows of a metric that pass the filters.
 
     A component with one value only, such as a cost, counts once, at the first of its
-    buses that passes. With the group or filter `composite`, each is one element here,
-    too. So a line that connects it to the network brings what the composite supplies.
+    buses that passes. With `composite` or `composite_type` as a group or filter, each
+    composite is one element here, too. So a line that connects it to the network brings
+    what the composite supplies.
     """
     where = where or {}
     rows = table(known)
     refs = [(ref.type, ref.name) for ref in chosen or []]
     composites = [ref.name for ref in chosen or [] if ref.type == "Composite"]
-    as_one = "composite" in {*keys, *where} and info.values in CROSSING
+    as_one = bool(COMPOSITES.keys() & {*keys, *where}) and info.values in CROSSING
     if info.types is not None:
         rows = rows[rows.type.isin(info.types)]
     else:
@@ -564,15 +570,34 @@ def between_chosen_buses(
     return cast(pd.MultiIndex, names.difference(names[is_outside]))
 
 
+def compares_composites(
+    networks: Sequence[Rows], metric: str, chosen: Sequence[Shown] | None
+) -> bool:
+    """Several composites are compared with each other, if the results know any."""
+    refs = chosen or []
+    are_composites = all(ref.type == COMPOSITE_TYPE for ref in refs)
+    is_known = metric in BY_COMPOSITE and COMPOSITE in groupings(networks)
+    return len(refs) > 1 and are_composites and is_known
+
+
 def usual_groups(
-    metric: str, chart: str, group_by: str | None, split_by: str | None
+    metric: str,
+    chart: str,
+    group_by: str | None,
+    split_by: str | None,
+    are_composites: bool = False,
 ) -> tuple[str, str | None]:
-    """How a chart is grouped and split, as far as nothing is chosen."""
+    """How a chart is grouped and split, as far as nothing is chosen.
+
+    The GUI does the same in `usual.ts`.
+    """
     info = METRICS[metric]
     if group_by is not None:
         return group_by, split_by
     if chart == "map":
         return "bus", split_by
+    if are_composites and split_by != COMPOSITE:
+        return COMPOSITE, split_by
     if chart == "bars" and split_by is None:
         return info.group_by, info.split_by
     if split_by is not None and split_by == info.split_by:
@@ -719,6 +744,8 @@ def choices(
         counts = counted.drop_duplicates(["type", "name", key])[key].value_counts()
         values: list[Choice] = []
         if key not in {"bus", "name", "composite"}:
+            if key == KIND:
+                counts = counts.drop("", errors="ignore")
             names = [str(name) for name in counts.index]
             values = [
                 cast(Choice, {**group, "components": int(count)})
@@ -1429,7 +1456,7 @@ def members(
     for known, rows in zip(sources, counted(info, picked).rows, strict=True):
         for key, values in marks.items():
             rows = rows[rows[key].isin(values)]
-        if "composite" in marks:
+        if COMPOSITES.keys() & marks.keys():
             # All of its parts, because it is one element.
             rows = known.rows[known.rows.composite.isin(rows.composite)]
         tables.append(rows[["type", "name"]])

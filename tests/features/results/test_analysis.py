@@ -259,19 +259,26 @@ def test_a_pattern_of_the_balance_is_net(solved: Any) -> None:
     assert found == solved("get_day_pattern", metric="net_balance", **ask)
 
 
-def test_charts_of_a_balance_have_usual_groups(solved: Any, session: Session) -> None:
-    def shown(**about: Any) -> tuple[str, str | None]:
-        args = solved("show_statistics", metric="energy_balance", **about)["arguments"]
-        return args["group_by"], args["split_by"]
+def test_charts_of_a_balance_have_usual_groups(solved: Any) -> None:
+    def usual(
+        chart: str = "bars", are_composites: bool = False, **about: Any
+    ) -> tuple[str, str | None]:
+        # The GUI gets what the agent asks for, and has the same defaults.
+        solved("show_statistics", metric="energy_balance", chart=chart, **about)
+        group, split = about.get("group_by"), about.get("split_by")
+        return analysis.usual_groups(
+            "energy_balance", chart, group, split, are_composites
+        )
 
-    assert shown() == ("bus_carrier", "carrier")
-    assert shown(chart="time") == ("carrier", None)
-    assert shown(chart="table") == ("carrier", None)
-    assert shown(chart="map") == ("bus", None)
+    assert usual() == ("bus_carrier", "carrier")
+    assert usual("time") == ("carrier", None)
+    assert usual("table") == ("carrier", None)
+    assert usual("map") == ("bus", None)
+    assert usual(are_composites=True) == ("composite", None)
     # A choice stays as it is.
-    assert shown(group_by="bus_carrier") == ("bus_carrier", None)
-    assert shown(split_by="carrier") == ("bus_carrier", "carrier")
-    assert shown(split_by="country") == ("carrier", "country")
+    assert usual(group_by="bus_carrier") == ("bus_carrier", None)
+    assert usual(split_by="carrier") == ("bus_carrier", "carrier")
+    assert usual(split_by="country") == ("carrier", "country")
 
 
 def test_groups_can_be_split_and_filtered(solved: Any) -> None:

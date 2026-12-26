@@ -16,7 +16,6 @@ from pypsa.components.types import all_components
 from gridduet.core import groups
 from gridduet.core.grid import Json, Value, to_json
 
-TAGS = ("composite", "composite_type", "composite_member")
 LIST = re.compile(r"\[?'?\w+'?(?:, '?\w+'?){9,}\]?")
 """A list of names in a message of PyPSA, which can have hundreds."""
 
@@ -123,7 +122,7 @@ def columns(n: pypsa.Network) -> dict[str, tuple[str, str]]:
     """
     found = {}
     # These say where a component belongs, and have actions of their own.
-    managed = {*TAGS, *groups.custom(n)}
+    managed = {*groups.TAGS, *groups.custom(n)}
     for patch in patches(n).values():
         for name, entry in (patch.get("parameters") or {}).items():
             if not isinstance(entry, dict):

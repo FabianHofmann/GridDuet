@@ -387,8 +387,8 @@ GroupBy = Annotated[
     Field(
         description="carrier, type, bus_carrier, bus, name, or a column of the "
         "buses that groups them, such as country. For energy and money also "
-        "composite, which leaves out all else. network, scenario or period "
-        "compares these"
+        "composite or composite_type, which leave out all else. network, scenario or "
+        "period compares these"
     ),
 ]
 
@@ -716,15 +716,19 @@ def check_chart(
     part: str | None = None,
     snapshot: int | None = None,
     span: str = "All",
-) -> tuple[str, str | None]:
-    """Say what is wrong with a chart before the human sees it.
-
-    Gives what it is grouped and split by, also if nothing was chosen.
-    """
+) -> None:
+    """Say what is wrong with a chart before the human sees it."""
     info = METRICS[metric]
-    group, split_by = analysis.usual_groups(metric, chart, group_by, split_by)
     single = chart in {"map", "days"}
-    rows, _ = compared(s, info.source, None, cases, by=[group], single=single)
+    by = [group_by] if group_by else []
+    rows, _ = compared(s, info.source, None, cases, by=by, single=single)
+    group, split_by = analysis.usual_groups(
+        metric,
+        chart,
+        group_by,
+        split_by,
+        analysis.compares_composites(rows.each_network, metric, shown),
+    )
     is_over_time = chart in {"time", "duration", "days"}
     if is_over_time and info.over_time is None:
         raise ActionError(f"'{metric}' has no values over time.")
@@ -771,7 +775,6 @@ def check_chart(
         )
         if len(pattern["days"]) < 2:
             raise ActionError("A pattern needs at least two days. Use time.")
-    return group, split_by
 
 
 @action(
@@ -786,9 +789,10 @@ def show_statistics(
     group_by: Annotated[
         str | None,
         Field(
-            description="As in get_analysis, by default carrier, or bus for "
-            "demand. The map needs a place, by default bus. Bars of energy_balance "
-            "are by default grouped by bus_carrier and split by carrier"
+            description="As in get_analysis, by default carrier, bus for "
+            "demand, or composite if only several of them are shown. The map needs a "
+            "place, by default bus. Bars of energy_balance are by default grouped by "
+            "bus_carrier and split by carrier"
         ),
     ] = None,
     split_by: Annotated[
@@ -831,7 +835,7 @@ def show_statistics(
     shown = components
     if shown is None:
         shown = as_shown(s, s.shown_in_charts())
-    group, split = check_chart(
+    check_chart(
         s,
         shown,
         metric,
@@ -849,8 +853,9 @@ def show_statistics(
         "show_statistics",
         metric=metric,
         chart=chart,
-        group_by=group,
-        split_by=split,
+        # The GUI has the same defaults, and they go on to follow what is selected.
+        group_by=group_by,
+        split_by=split_by,
         where=where or {},
         components=[{"type": c.type, "name": c.name} for c in shown],
         part=part,
