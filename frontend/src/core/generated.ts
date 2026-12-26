@@ -266,7 +266,7 @@ export const CATALOGUE = {
 
 export type ComponentType = keyof typeof CATALOGUE;
 
-export type PanelName = "schematic" | "map" | "table" | "input_statistics" | "composites" | "constraints" | "overview" | "statistics" | "report" | "inspector" | "explain" | "changes" | "agent" | "log" | "solver" | "terminal" | "proposal";
+export type PanelName = "schematic" | "map" | "components" | "composites" | "constraints" | "input_statistics" | "overview" | "statistics" | "report" | "inspector" | "explain" | "changes" | "agent" | "log" | "solver" | "terminal" | "proposal";
 
 export const INPUT_METRICS: readonly string[] = ["demand", "available_energy", "installed_capacity", "installed_storage", "expansion_limit", "availability", "marginal_cost", "investment_cost", "installed_cost"];
 
@@ -558,6 +558,13 @@ export type DeleteComponentsArgs = {
   components: Array<Ref>;
 };
 
+export type Demand = {
+  unit: string;
+  amount: number | "inf" | "-inf" | null;
+  peak: number | "inf" | "-inf" | null;
+  peak_unit: string;
+};
+
 export type DescribeTypeArgs = {
   type: ComponentType;
 };
@@ -827,6 +834,7 @@ export type GetStateArgs = {
 export type GetStatisticsArgs = {
   components?: Array<Shown> | null;
   step?: string | null;
+  source?: "results" | "inputs";
 };
 
 export type GroupInfo = {
@@ -879,6 +887,31 @@ export type Imported = {
   imported: Array<string>;
   ignored: Array<string>;
   matched_by: "time" | "order";
+};
+
+export type InputRow = {
+  type: ComponentType;
+  carrier: string;
+  label: string;
+  color: string;
+  count: number;
+  capacity: number | "inf" | "-inf" | null;
+  expansion_limit: number | "inf" | "-inf" | null;
+  capacity_unit: string | null;
+  availability: number | "inf" | "-inf" | null;
+  marginal_cost: number | "inf" | "-inf" | null;
+  investment_cost: number | "inf" | "-inf" | null;
+  unit: string;
+};
+
+export type InputSummary = {
+  counts: Array<TypeCount>;
+  generation: Array<Size>;
+  storage: Array<Size>;
+  demand: Array<Demand>;
+  snapshots: number;
+  hours: number | "inf" | "-inf" | null;
+  technologies: Array<InputRow>;
 };
 
 export type Inside = {
@@ -1426,6 +1459,11 @@ export type ShownCases = {
   difference: "network" | "scenario" | "period" | null;
 };
 
+export type Size = {
+  unit: string;
+  amount: number | "inf" | "-inf" | null;
+};
+
 export type SnapshotState = {
   outdated: boolean;
   objective: number | "inf" | "-inf" | null;
@@ -1487,6 +1525,11 @@ export type TopicChanges = {
   topic: "inputs" | "costs" | "supply" | "capacity" | "prices" | "grid";
   findings: Array<Finding>;
   left_out: number;
+};
+
+export type TypeCount = {
+  type: ComponentType;
+  count: number;
 };
 
 export type UndoArgs = {
@@ -1590,7 +1633,7 @@ export interface Actions {
   get_snapshot: { arguments: GetSnapshotArgs; result: SnapshotState };
   get_solver_log: { arguments: GetSolverLogArgs; result: SolverLog };
   get_state: { arguments: GetStateArgs; result: SessionState };
-  get_statistics: { arguments: GetStatisticsArgs; result: Statistics };
+  get_statistics: { arguments: GetStatisticsArgs; result: Statistics | InputSummary };
   import_time_series: { arguments: ImportTimeSeriesArgs; result: Imported };
   list_files: { arguments: ListFilesArgs; result: Array<string> };
   list_solvers: { arguments: ListSolversArgs; result: Array<string> };

@@ -3,7 +3,7 @@ import type { ComponentType as ReactComponent } from "react";
 /**
  * Where the shell shows a panel. Panels in `main`, `bottom` and `right` get a tab each.
  * The others are visible, side by side: `main-status` where the network is drawn with
- * its results, `no-results` instead of the results while there are none, `above-selected` and
+ * its results, `below-inputs` under the drawing in *Input*, `no-results` instead of the results while there are none, `above-selected` and
  * `selected` around the properties, `conversation` below the chat, and the rest always.
  */
 export type Slot =
@@ -12,6 +12,7 @@ export type Slot =
   | "main"
   | "main-status"
   | "main-header"
+  | "below-inputs"
   | "no-results"
   | "right"
   | "above-selected"

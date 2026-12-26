@@ -54,9 +54,9 @@ To sign the macOS app, add these secrets to the repository: `APPLE_CERTIFICATE` 
 
 ## Edit a network
 
-- **Draw a line**: press **+** in *Components*, choose *Line* and click two buses, on the map or in the schematic. Or drag from the dot below a bus to another bus. Links and other branches work the same way. A new bus goes where you click on the map.
+- **Draw a line**: press **+** beside *Components* in the panel on the left, choose *Line* and click two buses, on the map or in the schematic. Or drag from the dot below a bus to another bus. Links and other branches work the same way. A new bus goes where you click on the map.
 - **Click what is at a bus on the map**: rest the pointer on the bus or on the symbols beside it. A list opens with all buses at this place and everything attached to them. Click a line to select it, or hold Ctrl or ⌘ to select several.
-- **Table** edits all components of a type like a spreadsheet. You can paste a block of cells. The bar above it changes many components at once, for example to multiply all loads by 1.1: those you have selected, or else all that the filter shows.
+- The tab **Components** in *Input* edits all components of a type in a table, like a spreadsheet. You can paste a block of cells. The bar above it changes many components at once, for example to multiply all loads by 1.1: those you have selected, or else all that the filter shows.
 - **∿** opens a time series, with a chart. Paste values, or import a CSV file. In the table, one CSV file can set the series of many components: one column for each, with its name in the first row.
 - **Select many**: hold Ctrl or ⌘ and click, in the panel on the left, in the network or in a row of the table. This mixes groups, composites and components, and means everything in any of them. The same click takes an item out again, and so does its × in **Properties**. Esc or a click on an empty spot clears the selection, and so does a second click on the only item that is selected in the panel on the left. In the table, the narrow column on the left selects rows, with Shift for a range. Or hold Shift and draw a box on the map or in the schematic to select its buses. In the inspector, a selection can grow to the same carrier, the same bus or the whole type. What is not selected fades.
 - **Energy carriers**: a network with many sectors is easier to read one at a time. The list above the drawing chooses which energy carriers the map, the schematic and the overview draw, with what is at them and the links between them. The numbers stay those of the whole network. Or ask the agent: *Draw only hydrogen and electricity*.
@@ -71,7 +71,7 @@ Press **Ctrl+K** for the command palette, a small window that finds all commands
 | Keys | |
 | --- | --- |
 | Ctrl+K, Ctrl+P or Ctrl+Shift+P | Command palette |
-| Ctrl+1 to Ctrl+5 | *Input*: Topology, Table, Statistics, Composites, Constraints |
+| Ctrl+1 to Ctrl+5 | *Input*: Overview, Components, Composites, Constraints, Statistics |
 | Ctrl+6 to Ctrl+8 | *Output*: Overview, Statistics, Report |
 | Ctrl+F | Groups and components. The arrows move in the lists, → opens a line and ← folds it. Enter selects, and Ctrl+Enter adds to the selection |
 | Ctrl+E | Properties |
@@ -118,6 +118,8 @@ These are the overrides of PyPSA, [`n.optimize.overrides`](https://github.com/Py
 
 ## Look at the inputs
 
+The tab **Overview** in *Input* has key numbers below the drawing: how many components there are, what is installed, the demand and its peak, and the capacities and costs of each technology. Like the overview of the results, it follows the selection. Click a type of component to see all of it in the tab *Components*, or a technology to select it. Components that are not active, or not built yet in the shown period, count in the numbers of components but have no capacity. The demand is what loads take, as in the results, while *Statistics* subtracts what loads give. The agent reads the same numbers with `get_statistics` and the source `inputs`.
+
 The tab **Statistics** in *Input* draws the inputs with the same charts as the results, see [Explore the results](#explore-the-results). It needs no optimization, and follows each edit.
 
 | | |
@@ -162,7 +164,7 @@ Networks are compared by name:
 
 ## Explore the results
 
-The main area has two groups. **Input** is what goes into the optimization: the topology, as a schematic or a map, the table, the composites and your own constraints. **Output** is what comes out. A dot appears there when a run is done, and it says *outdated* once you change the network.
+The main area has two groups. **Input** is what goes into the optimization: an overview with the network as a schematic or a map, the components in a table, the composites, your own constraints and statistics of the inputs. **Output** is what comes out. A dot appears there when a run is done, and it says *outdated* once you change the network.
 
 - **Overview** draws the network with its flows, as a map or a schematic, above the numbers. Colours show the loading, arrows the direction of flow. *Over time* has supply, demand and price of the main energy carrier. To see another one, select it in the panel on the left. Move the slider or click the chart to go to a moment. *By technology* and *By component* have energy, capacities, costs and what was earned.
 - **The overview follows the selection.** Select a bus, a group or any components, on the left or in the drawing, and all of its numbers are those of the selection. A bus stands for everything at it. With nothing selected, it shows the whole network.

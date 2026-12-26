@@ -39,6 +39,7 @@ from gridduet.features.results.explain.explain import Explained, explain
 from gridduet.features.results.facts import Rows, covered, facts
 from gridduet.features.results.inputs import input_facts
 from gridduet.features.results.statistics import Dispatch, SnapshotState, Statistics
+from gridduet.features.results.summary import InputSummary, summary
 from gridduet.features.results.tables import (
     Head,
     ResultSeries,
@@ -267,14 +268,32 @@ def select_shown(s: Session, components: list[Shown]) -> None:
 
 @action()
 def get_statistics(
-    s: Session, components: Chosen = None, step: Step = None
-) -> Statistics:
-    """Sum up the last optimization by carrier: start here to explain a result.
+    s: Session,
+    components: Chosen = None,
+    step: Step = None,
+    source: Annotated[
+        Source, Field(description="`inputs` needs no optimization")
+    ] = "results",
+) -> Statistics | InputSummary:
+    """Sum up the network by technology: start here to describe it or explain a result.
 
-    Gives capacities, energy, curtailment, costs and market values of each carrier,
-    and the mean price for each kind of bus. `total_cost` includes the capital cost of
-    existing capacity, which the objective leaves out.
+    For the last optimization, it gives capacities, energy, curtailment, costs and
+    market values of each carrier, and the mean price for each kind of bus. `total_cost`
+    includes the capital cost of existing capacity, which the objective leaves out.
+
+    With the source `inputs`, it gives the numbers below the drawing in the Overview of
+    Input: how many components there are of each type, installed capacity, storage and
+    demand, and capacities and costs by technology. Components that are not active or
+    not built in the shown period count there, but have no capacity. A composite counts
+    with all of its parts. `demand` is what loads take, as in the results, while the
+    metric `demand` of get_analysis subtracts what loads give, such as emissions.
     """
+    if source == "inputs":
+        if step is not None:
+            raise ActionError("Inputs have no `step`.")
+        require_all(s, components)
+        known = input_facts(s.period_inputs, s.state_id)
+        return cast(InputSummary, summary(known, s.inputs, components))
     results, head = solved(s, step)
     require_known(s, results, components)
     found = statistics.statistics(results, s.inputs, components)
