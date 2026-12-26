@@ -241,6 +241,112 @@ def test_the_map_says_what_is_under_the_pointer(server: Any, page: Page) -> None
     expect(tip).to_have_count(0)
 
 
+def test_everything_at_a_bus_on_the_map_is_easy_to_click(
+    server: Any, page: Page
+) -> None:
+    in_thread(use_tool, server, "new_network")
+    values = {"bus": "Bremen", "p_nom": 1}
+    names = [f"Bremen {i}" for i in range(6)]
+    units = [{"type": "Generator", "name": name, "values": values} for name in names]
+    in_thread(use_tool, server, "create_components", components=[BREMEN, *units])
+    expect(listed(page, "Bus", "Bremen")).to_be_visible()
+    draw_as(page, "Map")
+    page.wait_for_timeout(1000)
+    box = map_view(page).bounding_box()
+    assert box
+    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    card = page.get_by_role("group", name="At Bremen")
+    chosen = lambda: sorted(ref["name"] for ref in server.session.selection)  # noqa: E731
+
+    # The pointer only crosses the bus.
+    page.mouse.move(x, y)
+    page.mouse.move(x - 200, y - 100)
+    page.wait_for_timeout(500)
+    expect(card).to_have_count(0)
+
+    # It stays beside the bus, and the card stays open on the way to it.
+    page.mouse.move(x + 11, y)
+    expect(card.get_by_role("button")).to_have_count(7)
+    row = card.get_by_role("button", name="Bremen 3")
+    place = row.bounding_box()
+    assert place and place["height"] >= 30
+    page.mouse.move(place["x"] + 40, place["y"] + 10, steps=8)
+    page.wait_for_timeout(600)
+    page.mouse.down()
+    page.mouse.up()
+    expect(row).to_have_attribute("aria-pressed", "true")
+    eventually(page, chosen, ["Bremen 3"])
+    card.get_by_role("button", name="Bremen 5").click(modifiers=["ControlOrMeta"])
+    eventually(page, chosen, ["Bremen 3", "Bremen 5"])
+
+    # What the agent selects shows there, too.
+    generator = {"type": "Generator", "name": "Bremen 1"}
+    in_thread(use_tool, server, "select", components=[generator])
+    first = card.get_by_role("button", name="Bremen 1")
+    expect(first).to_have_attribute("aria-pressed", "true")
+    expect(row).to_have_attribute("aria-pressed", "false")
+
+    # It closes, and opens again.
+    page.mouse.move(x - 200, y - 100)
+    expect(card).to_have_count(0)
+    page.mouse.move(x, y)
+    expect(card).to_be_visible()
+    # Escape closes only the list, which stays away until the pointer has left.
+    page.keyboard.press("Escape")
+    expect(card).to_have_count(0)
+    page.mouse.move(x + 1, y)
+    page.wait_for_timeout(500)
+    expect(card).to_have_count(0)
+    eventually(page, chosen, ["Bremen 1"])
+    page.mouse.move(x - 200, y - 100)
+
+    # A new line needs the bus itself.
+    add(page, "Line")
+    page.mouse.move(x, y)
+    page.wait_for_timeout(600)
+    expect(card).to_have_count(0)
+    page.mouse.click(x, y)
+    form = page.get_by_role("complementary", name="Inspector")
+    expect(form.get_by_label("bus0")).to_have_value("Bremen")
+
+
+def test_clicks_between_close_buses_on_the_map(server: Any, page: Page) -> None:
+    # The map zooms in at most to 9, where these are about 29 pixels apart.
+    places = {"west": 10.0, "east": 10.04}
+    buses = [
+        {"type": "Bus", "name": name, "values": {"x": x, "y": 50}}
+        for name, x in places.items()
+    ]
+    ends = {"bus0": "west", "bus1": "east", "x": 1}
+    line = {"type": "Line", "name": "short", "values": ends}
+    in_thread(use_tool, server, "new_network")
+    in_thread(use_tool, server, "create_components", components=[*buses, line])
+    expect(listed(page, "Bus", "west")).to_be_visible()
+    draw_as(page, "Map")
+    page.wait_for_timeout(1000)
+    box = map_view(page).bounding_box()
+    assert box
+    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    chosen = lambda: sorted(ref["name"] for ref in server.session.selection)  # noqa: E731
+    page.mouse.click(x, y)
+    eventually(page, chosen, ["short"])
+    # Beside the line, close to a bus.
+    page.mouse.click(x - 14.5, y - 11)
+    eventually(page, chosen, ["west"])
+    page.keyboard.down("Control")
+    page.mouse.click(x + 14.5, y)
+    page.keyboard.up("Control")
+    eventually(page, chosen, ["east", "west"])
+    page.mouse.click(x, y - 100)
+    eventually(page, chosen, [])
+
+    # A new bus can be close to another one.
+    add(page, "Bus")
+    page.mouse.click(x - 14.5, y - 13)
+    form = page.get_by_role("complementary", name="Inspector")
+    expect(form.get_by_label("x", exact=True)).to_have_value(re.compile("^9.99|^10.0"))
+
+
 def test_what_is_not_selected_fades(server: Any, page: Page) -> None:
     faded = schematic(page).locator('[data-faded="true"]')
     line = schematic(page).get_by_role("group", name="Line Berlin-Munich")
