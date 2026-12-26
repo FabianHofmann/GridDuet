@@ -28,7 +28,7 @@ const keysOf = (panel: Panel) => {
 const titleOf = (panel: Panel) => (panel.isDrawing ? "Topology" : panel.title);
 const find = (id: string | null | undefined) => PANELS.find((panel) => panel.id === id);
 
-// Other features ask for it before any panel was opened.
+// The first one is the default. Other features ask for it before any panel was opened.
 useArea.setState({ drawing: DRAWINGS[0]?.id ?? null });
 
 function show(panel: Panel) {

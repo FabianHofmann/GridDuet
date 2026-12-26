@@ -36,6 +36,8 @@ def page(server: Any) -> Iterator[Page]:
         problems: list[str] = []
         page.on("pageerror", lambda error: problems.append(str(error)))
         page.goto(f"{server.url}/#token={server.access.human_token}")
+        # The app starts with the map. The schematic has elements that tests can find.
+        draw_as(page, "Schematic")
         expect(schematic(page).get_by_text("Berlin", exact=True)).to_be_visible()
         yield page
         browser.close()
@@ -637,6 +639,29 @@ def test_an_energy_carrier_is_selected_on_the_left(server: Any, page: Page) -> N
     area.get_by_label("Group by").select_option("bus_carrier")
     expect(bars).to_have_count(2)
     expect(mixed).to_have_count(0)
+
+
+def test_the_map_is_the_default(server: Any, page: Page) -> None:
+    page.reload()
+    expect(map_view(page)).to_be_visible()
+    expect(switch(page, "Map")).to_have_attribute("aria-pressed", "true")
+    eventually(page, lambda: server.session.view.get("panel"), "map")
+
+    # The agent gets the same when it does not choose.
+    in_thread(use_tool, server, "optimize")
+    in_thread(use_tool, server, "get_state", wait=50)
+    in_thread(use_tool, server, "show_overview")
+    tab = page.get_by_role("tab", name="Overview")
+    expect(tab).to_have_attribute("aria-selected", "true")
+    expect(map_view(page)).to_be_visible()
+    expect(schematic(page)).to_have_count(0)
+    eventually(page, lambda: server.session.view.get("drawing"), "map")
+
+    # Both can still choose the schematic.
+    in_thread(use_tool, server, "show_overview", drawing="schematic")
+    expect(schematic(page)).to_be_visible()
+    draw_as(page, "Map")
+    expect(map_view(page)).to_be_visible()
 
 
 def test_inputs_and_results_are_apart(server: Any, page: Page) -> None:
@@ -1934,10 +1959,10 @@ def test_the_agent_catches_up_after_a_lost_connection(server: Any, page: Page) -
 
     page.route_web_socket(re.compile("/ws/events"), pass_on)
     page.reload()
-    expect(schematic(page).get_by_text("Berlin", exact=True)).to_be_visible()
-    sockets[-1].close()
-    registry.call(server.session, "open_panel", {"panel": "map"}, "agent")
     expect(map_view(page)).to_be_visible()
+    sockets[-1].close()
+    registry.call(server.session, "open_panel", {"panel": "schematic"}, "agent")
+    expect(schematic(page).get_by_text("Berlin", exact=True)).to_be_visible()
 
 
 def test_the_agent_changes_the_solver_settings(server: Any, page: Page) -> None:
@@ -2039,6 +2064,7 @@ def test_marks_go_away_with_the_proposal_while_offline(server: Any, page: Page) 
 
     page.route_web_socket(re.compile("/ws/events"), pass_on)
     page.reload()
+    draw_as(page, "Schematic")
     card = schematic(page).locator(".busbar", has_text="Bremen")
     in_thread(use_tool, server, "create_components", components=[BREMEN])
     expect(card).to_be_visible()

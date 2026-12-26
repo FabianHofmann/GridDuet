@@ -9,7 +9,7 @@ export default defineFeature({
       slot: "main",
       group: "input",
       isDrawing: true,
-      order: 20,
+      order: 10,
       component: lazy(() => import("./MapView")),
     },
   ],

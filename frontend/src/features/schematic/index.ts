@@ -9,7 +9,7 @@ export default defineFeature({
       slot: "main",
       group: "input",
       isDrawing: true,
-      order: 10,
+      order: 20,
       component: lazy(() => import("./Schematic")),
     },
   ],
