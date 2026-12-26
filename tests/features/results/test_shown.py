@@ -54,7 +54,7 @@ def test_show_statistics(call: Any, session: Any) -> None:
         ({"chart": "map", "split_by": "type"}, "split_by"),
         ({"where": {"carrier": ["tea"]}}, "tea"),
         ({"where": {"bus": ["Berlin"]}}, "components"),
-        ({"where": {"bus_carrier": ["AC"]}}, "select_group"),
+        ({"where": {"bus_carrier": ["AC"]}}, "Use select with"),
         ({"where": {"colour": ["red"]}}, "Cannot group"),
         ({"save_csv": True}, "only for table"),
         ({"snapshot": 1}, "only for time"),
@@ -103,7 +103,7 @@ def test_a_selected_energy_carrier_has_its_own_numbers(call: Any, session: Any) 
     call("optimize")
     call.wait_for_run()
     for kind in ("AC", "heat", "hydrogen"):
-        call("select_group", group="bus_carrier", label=kind)
+        call("select", groups=[{"group": "bus_carrier", "label": kind}])
         buses = [ref for ref in session.selection if ref["type"] == "Bus"]
         # PyPSA counts capacities as negative where a link takes power, see below.
         capacities = {"capacity", "installed_capacity", "expansion_limit"}
@@ -188,6 +188,6 @@ def test_a_selection_can_leave_the_charts_as_they_are(call: Any, session: Any) -
     assert shown() == []
 
     call("select", components=solar[:0], keep_charts=True)
-    call("select_group", group="carrier", label="lignite")
+    call("select", groups=[{"group": "carrier", "label": "lignite"}])
     assert session.charted is None
     assert len(shown()) == 2

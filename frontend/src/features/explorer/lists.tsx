@@ -1,3 +1,4 @@
+import { useStore } from "../../core/store";
 import { useEffect, useRef, useState } from "react";
 
 /** A list shows this many entries at a time. */
@@ -14,6 +15,14 @@ export function usePage<T>(all: T[], isKept: (entry: T) => boolean) {
   );
   return { shown, more };
 }
+
+/** The name of the only item that is selected, to bring it into view. */
+export const useOnly = (): string | null =>
+  useStore(({ session }) => {
+    const { selected_groups: groups, selected_components: components } = session!;
+    if (groups.length + components.length !== 1) return null;
+    return groups[0]?.label ?? components[0]!.name;
+  });
 
 /** Brings an entry into view when it is the only one that is selected. */
 export function useReveal(only: string | null) {
