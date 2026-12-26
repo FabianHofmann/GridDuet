@@ -4,11 +4,17 @@ const LINES = "input[type=search], .toggle, .item";
 
 /**
  * Up and Down go from line to line. Right opens what is below a line, and Left folds it.
- * Enter does what a click does.
+ * Enter does what a click does, also with Ctrl.
  */
 export function moveInList(event: KeyboardEvent<HTMLElement>) {
   const { target, currentTarget, key } = event;
   if (!(target instanceof HTMLElement) || !target.matches(LINES)) return;
+  if (key === "Enter" && (event.ctrlKey || event.metaKey) && !target.matches("input")) {
+    // Browsers do not click for these keys.
+    event.preventDefault();
+    if (!event.repeat) target.dispatchEvent(new MouseEvent("click", { bubbles: true, ctrlKey: true }));
+    return;
+  }
   if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
   if (key === "ArrowDown" || key === "ArrowUp") {
     const lines = [...currentTarget.querySelectorAll<HTMLElement>(LINES)];

@@ -72,12 +72,12 @@ Press **Ctrl+K** for the command palette, a small window that finds all commands
 | Ctrl+K, Ctrl+P or Ctrl+Shift+P | Command palette |
 | Ctrl+1 to Ctrl+5 | *Input*: Topology, Table, Statistics, Composites, Constraints |
 | Ctrl+6, Ctrl+7 | *Output*: Overview, Statistics |
-| Ctrl+F | Groups and components. The arrows move in the lists, → opens a line and ← folds it |
+| Ctrl+F | Groups and components. The arrows move in the lists, → opens a line and ← folds it. Enter selects, and Ctrl+Enter adds to the selection |
 | Ctrl+E | Properties |
 | Ctrl+I | Agent |
 | Ctrl+J | Open or fold the panel at the bottom |
 | F | Zoom to the selection, or to the whole network |
-| Ctrl+Enter | Optimize |
+| Ctrl+Shift+Enter | Optimize |
 | Ctrl+O, Ctrl+S, Ctrl+Shift+S | Open, Save, Save as |
 | Ctrl+Z, Ctrl+Shift+Z | Undo, Redo |
 

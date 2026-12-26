@@ -2162,6 +2162,13 @@ def test_keys_go_to_the_panels(server: Any, page: Page) -> None:
     # Without a selection, the properties have no field.
     keys.press("Control+e")
     expect(page.get_by_role("tab", name="Properties")).to_be_focused()
+    # That is done, so the cursor does not move once there is a field.
+    page.get_by_role("tab", name="Agent").click()
+    in_thread(use_tool, server, "select", components=[MUNICH])
+    page.get_by_role("tab", name="Properties").click()
+    expect(page.get_by_role("heading", name="Bus Munich")).to_be_visible()
+    page.wait_for_timeout(300)
+    expect(page.locator("aside :focus")).to_have_count(0)
     in_thread(use_tool, server, "select", components=[MUNICH])
     expect(page.get_by_role("heading", name="Bus Munich")).to_be_visible()
     keys.press("Control+e")
@@ -2202,10 +2209,19 @@ def test_arrows_move_in_the_panel_on_the_left(server: Any, page: Page) -> None:
     keys.press("Enter")
     eventually(page, lambda: server.session.selection, [MUNICH])
 
+    # Like a click with Ctrl, and without a run.
+    berlin = listed(page, "Bus", "Berlin")
+    field.fill("Berlin")
+    berlin.focus()
+    keys.press("Control+Enter")
+    both = [MUNICH, {"type": "Bus", "name": "Berlin"}]
+    eventually(page, lambda: server.session.selection, both)
+    assert server.session.run is None
+
     keys.press("Control+f")
     keys.press("Delete")
     expect(field).to_have_value("")
-    assert server.session.selection == [MUNICH]
+    assert server.session.selection == both
     fold = explorer(page).get_by_role("region", name="Line", exact=True)
     toggle = fold.locator(".toggle")
     toggle.focus()
@@ -2247,7 +2263,16 @@ def test_the_palette_runs_commands(server: Any, page: Page) -> None:
     expect(palette(page)).to_be_visible()
     keys.press("Escape")
 
-    keys.press("Control+Enter")
+    # Held a little longer, the keys do not close it again.
+    keys.down("Control")
+    keys.down("k")
+    keys.down("k")
+    keys.up("k")
+    keys.up("Control")
+    expect(palette(page)).to_be_visible()
+    keys.press("Escape")
+
+    keys.press("Control+Shift+Enter")
     expect(page.locator(".groups .new")).to_be_visible(timeout=60_000)
     assert server.session.results is not None
 
@@ -2293,7 +2318,31 @@ def test_saving_with_keys_takes_what_is_typed(server: Any, page: Page) -> None:
     eventually(page, lambda: server.session.dirty, False)
     saved = pypsa.Network(server.session.workspace / "typed.nc")
     assert saved.generators.p_nom["Berlin lignite"] == 12
-    expect(cell).to_be_focused()
+
+
+def test_keys_save_a_cell_once(server: Any, page: Page) -> None:
+    page.keyboard.press("Control+2")
+    page.get_by_label("Component type").select_option("Generator")
+    page.get_by_label("name of Berlin lignite").fill("Berlin coal")
+    page.keyboard.press("Control+k")
+    expect(palette(page)).to_be_visible()
+    renamed = page.get_by_label("name of Berlin coal")
+    expect(renamed).to_have_count(1)
+    page.wait_for_timeout(500)
+    expect(page.get_by_role("alert")).to_have_count(0)
+
+
+def test_a_command_to_add_goes_to_the_form(page: Page) -> None:
+    page.keyboard.press("Control+2")
+    page.get_by_label("Component type").select_option("Generator")
+    cell = page.get_by_label("p_nom of Berlin lignite")
+    value = cell.input_value()
+    cell.focus()
+    page.keyboard.press("Control+k")
+    page.keyboard.type("add bus")
+    page.keyboard.press("Enter")
+    expect(page.locator("aside :focus")).to_have_count(1)
+    expect(cell).to_have_value(value)
 
 
 def test_the_terminal_keeps_its_keys(page: Page) -> None:

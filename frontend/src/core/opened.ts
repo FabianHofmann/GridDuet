@@ -45,7 +45,10 @@ export const openPanel = (panel: string, size?: Opening["size"]) =>
 export function goTo(panel: string) {
   openPanel(panel);
   // A new object, because the same keys may be pressed again.
-  useOpened.setState({ focus: { panel } });
+  const focus = { panel };
+  useOpened.setState({ focus });
+  // Whatever could not be loaded until then must not take the cursor away later.
+  setTimeout(() => useOpened.getState().focus === focus && useOpened.setState({ focus: null }), 3000);
 }
 
 /**

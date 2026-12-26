@@ -26,7 +26,8 @@ export function OptimizeButtons() {
       title: "Optimize",
       section: "Network",
       words: "solve run",
-      keys: ["Mod+Enter"],
+      // Without Shift, it adds the entry of a list that has the cursor to the selection.
+      keys: ["Mod+Shift+Enter"],
       notInFields: true,
       isDisabled: running,
       run: optimize,
@@ -63,7 +64,7 @@ export function OptimizeButtons() {
           <CircleStop /> Cancel
         </button>
       ) : (
-        <button data-agent="optimize" className="primary" title={withKeys("Optimize", "Mod+Enter")} onClick={optimize}>
+        <button data-agent="optimize" className="primary" title={withKeys("Optimize", "Mod+Shift+Enter")} onClick={optimize}>
           <Zap /> Optimize
         </button>
       )}

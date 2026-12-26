@@ -35,11 +35,16 @@ export function FileButtons() {
   };
 
   const save = () => (network.path ? run("save_network") : show("save"));
+  const saveWithKeys = () => {
+    // Fields take what is typed when the cursor leaves them, as it does for a click on a button.
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    return save();
+  };
   // data-agent: new_network load_network save_network
   useCommands([
     { title: "New network …", section: "Network", words: "create example", run: () => show("new") },
     { title: "Open a network …", section: "Network", words: "file load", keys: ["Mod+O"], run: () => show("open") },
-    { title: "Save", section: "Network", words: "file", keys: ["Mod+S"], run: save },
+    { title: "Save", section: "Network", words: "file", keys: ["Mod+S"], run: saveWithKeys },
     { title: "Save as …", section: "Network", words: "file", keys: ["Mod+Shift+S"], run: () => show("save") },
   ]);
 

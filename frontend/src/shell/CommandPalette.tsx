@@ -172,7 +172,10 @@ function Palette() {
         isPage ? Math.max(0, Math.min(next, entries.length - 1)) : (next + entries.length) % entries.length,
       );
     } else if (key === "Enter") run(entries[active], event.ctrlKey || event.metaKey);
-    else if (KEYS.some((keys) => isPressed(keys, event.nativeEvent))) dialog.current?.close();
+    else if (KEYS.some((keys) => isPressed(keys, event.nativeEvent))) {
+      // Whoever holds the keys a little longer has just opened it.
+      if (!event.repeat) dialog.current?.close();
+    }
     else return;
     event.preventDefault();
   };

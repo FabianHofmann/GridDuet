@@ -18,11 +18,7 @@ function onKeyDown(event: KeyboardEvent) {
   event.preventDefault();
   event.stopPropagation();
   if (command.isDisabled || (event.repeat && !command.repeats)) return;
-  const field = !inTerminal && isTyping(event) && target instanceof HTMLElement ? target : null;
-  // Fields save what is typed when the cursor leaves them, as it does for a click on a button.
-  field?.blur();
   command.run();
-  if (document.activeElement === document.body) field?.focus();
 }
 
 export function useKeys() {
