@@ -1,6 +1,7 @@
 """Say in words what differs between two cases, from the inputs to the results.
 
-Both are simple networks, each with one scenario and one period. The sentences go from
+Both are simple networks, each with one scenario and one period. They can also be
+parts of different networks. The sentences go from
 the cause to its effects: inputs, costs, supply, capacities, prices and the grid. Before
 the first run, there are only the inputs.
 """
@@ -8,15 +9,15 @@ the first run, there are only the inputs.
 from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import cached_property
-from typing import Any, Literal, TypedDict
+from typing import Any, Literal, TypedDict, cast
 
 import numpy as np
 import pandas as pd
 import pypsa
 
-from pypsa_gui.core import proposal
+from pypsa_gui.core import overrides, proposal
 from pypsa_gui.core.catalogue import CATALOGUE, ComponentType
-from pypsa_gui.core.grid import Amount, components, to_json
+from pypsa_gui.core.grid import Amount, components, snapshot_label, to_json
 from pypsa_gui.features.results import units
 from pypsa_gui.features.results.explain.explain import (
     SAME,
@@ -118,30 +119,35 @@ def paired(before: pd.Series, after: pd.Series, fill: float | None = 0.0) -> Any
     return table.reindex(table.change.abs().sort_values(ascending=False).index)
 
 
-def explain_changes(
-    old: Side, new: Side, colors: pypsa.Network, is_solved: bool, limit: int
-) -> Changes:
+def explain_changes(old: Side, new: Side, is_solved: bool, limit: int) -> Changes:
     topics: list[tuple[Topic, list[Finding], int]] = [("inputs", *of_inputs(old, new))]
     if is_solved:
         kind = main_kind(new.n)
+        old_kind = kind if kind in set(old.n.buses.carrier) else main_kind(old.n)
         topics += [
             ("costs", *of_costs(old, new)),
-            ("supply", *of_supply(old, new, kind)),
+            ("supply", *of_supply(old, new, (old_kind, kind))),
             ("capacity", *of_capacity(old, new)),
-            ("prices", *of_prices(old, new, kind, colors)),
+            ("prices", *of_prices(old, new, kind)),
             ("grid", *of_grid(old, new)),
         ]
+    drawn = elements(old, new, limit) if is_solved else []
+    note = ""
+    if is_solved and not (old.known.has_prices and new.known.has_prices):
+        note = (
+            "There are no prices to compare, because units are on or off, or built as "
+            "a whole."
+        )
+    elif is_solved and not drawn:
+        note = "The two have no buses and no branches in common."
     return {
         "topics": [
             {"topic": topic, "findings": found, "left_out": left}
             for topic, found, left in topics
             if found
         ],
-        "elements": elements(old, new, limit) if is_solved else [],
-        "note": "There are no prices to compare, because units are on or off, or built "
-        "as a whole."
-        if is_solved and not (old.known.has_prices and new.known.has_prices)
-        else "",
+        "elements": drawn,
+        "note": note,
     }
 
 
@@ -161,7 +167,8 @@ def of_inputs(before: Side, after: Side) -> tuple[list[Finding], int]:
             groups.setdefault(
                 ("changed", type_, carrier, value["attribute"]), []
             ).append((name, value["before"], value["after"]))
-    found = [(np.inf, each) for each in of_periods(before, after)]
+    causes = [*of_rules(before, after), *of_periods(before, after)]
+    found = [(np.inf, each) for each in causes]
     for (kind, type_, carrier, *attribute), given in groups.items():
         what = about(type_, carrier, [name for name, *_ in given])
         refs = [(type_, name) for name, *_ in given[:3]]
@@ -175,16 +182,37 @@ def of_inputs(before: Side, after: Side) -> tuple[list[Finding], int]:
     return [each for _, each in found[:MOST_INPUTS]], max(0, len(found) - MOST_INPUTS)
 
 
+def of_rules(before: Side, after: Side) -> list[Finding]:
+    """Custom constraints, and the values that they read."""
+    old, new = before.n, after.n
+    words = {"added": "is new", "changed": "changes", "removed": "is gone"}
+    found = [
+        f"The custom constraint {each['name']} {words[each['kind']]}."
+        for each in overrides.compare(old, new)
+    ]
+    # Values of a constraint that is new say nothing more.
+    known = overrides.columns(old)
+    values = [each["parameter"] for each in overrides.compare_values(old, new)]
+    names = [name for name in dict.fromkeys(values) if name in known]
+    found += [f"The values of {name} change." for name in names]
+    return [finding(text) for text in found]
+
+
 def of_periods(before: Side, after: Side) -> list[Finding]:
-    """What belongs to a period, and not to a component."""
+    """What belongs to a period or to all of a network, and not to a component."""
     found = []
     old, new = before.n.snapshot_weightings, after.n.snapshot_weightings
+    if not old.index.equals(new.index):
+        a, b = span(before.n), span(after.n)
+        found.append(finding(f"The snapshots are others: {b}, instead of {a}."))
     if not np.isclose(old.generators.sum(), new.generators.sum()):
         a, b = distinct(old.generators.sum(), new.generators.sum())
         found.append(finding(f"The snapshots stand for {b} hours, instead of {a}."))
     if not np.isclose(old.objective.sum(), new.objective.sum()):
         a, b = distinct(old.objective.sum(), new.objective.sum())
-        found.append(finding(f"They count for {b} hours in the costs, instead of {a}."))
+        found.append(
+            finding(f"In the costs, the snapshots count for {b} hours, instead of {a}.")
+        )
     if before.period == after.period:
         return found
     for side in (before, after):
@@ -196,6 +224,13 @@ def of_periods(before: Side, after: Side) -> list[Finding]:
             refs = [("GlobalConstraint", str(name))]
             found.append(finding(f"{text} {side.period}.", refs))
     return found
+
+
+def span(n: pypsa.Network) -> str:
+    """The time that the snapshots of a network cover."""
+    count, ends = len(n.snapshots), (n.snapshots[0], n.snapshots[-1])
+    first, last = (snapshot_label(end) for end in ends)
+    return f"{count:,} from {first} to {last}" if count > 1 else first
 
 
 def distinct(before: float, after: float) -> tuple[str, str]:
@@ -293,14 +328,26 @@ def signed(value: float) -> str:
     return f"{'+' if value > 0 else '-'}{size(abs(value))}"
 
 
-def of_supply(before: Side, after: Side, kind: str) -> tuple[list[Finding], int]:
-    """What gives more or less energy, and what takes it."""
-    rows = after.known.rows
-    unit = units.common(rows.unit[rows.bus_carrier == kind])
+def unit_at(side: Side, kind: str) -> str:
+    rows = side.known.rows
+    return units.common(rows.unit[rows.bus_carrier == kind])
+
+
+def of_supply(
+    before: Side, after: Side, kinds: tuple[str, str]
+) -> tuple[list[Finding], int]:
+    """What gives more or less energy, and what takes it.
+
+    What two networks call their main energy carrier can differ, and so can its unit.
+    """
+    unit = unit_at(after, kinds[1])
+    factor = units.factor(unit_at(before, kinds[0]), unit)
+    if factor is None:
+        return [], 0
     tables = {
         word: paired(
-            before.by_technology(getattr(before.known, name), kind),
-            after.by_technology(getattr(after.known, name), kind),
+            before.by_technology(getattr(before.known, name), kinds[0]) * factor,
+            after.by_technology(getattr(after.known, name), kinds[1]),
         )
         for word, name in (("gives", "supply"), ("takes", "withdrawal"))
     }
@@ -320,10 +367,11 @@ def of_supply(before: Side, after: Side, kind: str) -> tuple[list[Finding], int]
 
 def of_capacity(before: Side, after: Side) -> tuple[list[Finding], int]:
     old, new = before.known, after.known
-    table = paired(sized(old), sized(new))
+    now = sized(new)
+    table = paired(converted(sized(old), now), now)
     near = table[["before", "after"]].abs().max(axis=1).map(tolerance)
     table = table[table.change.abs() > near + 1e-3 * table.before.abs()]
-    stored = set(new.rows.unit)
+    stored = {*old.rows.unit, *new.rows.unit}
     found = [
         finding(
             f"The {'storage' if unit in stored else 'capacity'} of "
@@ -334,6 +382,33 @@ def of_capacity(before: Side, after: Side) -> tuple[list[Finding], int]:
         for (name, unit), row in table.head(MOST).iterrows()
     ]
     return found, max(0, len(table) - MOST)
+
+
+def converted(old: pd.Series, new: pd.Series) -> pd.Series:
+    """The capacities in the units of another network, as far as they convert."""
+
+    def target(name: str, unit: str) -> tuple[str, float]:
+        """Another network can also have the technology in several units."""
+        known = [cast(tuple[str, str], key) for key in new.index]
+        others = [other for n, other in known if n == name]
+        others += [other for _, other in known]
+        for other in [unit, *others] if unit in others else others:
+            ends = [
+                each if each.endswith("h") else f"{each}h" for each in (unit, other)
+            ]
+            factor = None if "/" in unit + other else units.factor(ends[0], ends[1])
+            if factor is not None and unit.endswith("h") == other.endswith("h"):
+                return other, factor
+        return unit, 1.0
+
+    found: dict[tuple[str, str], float] = {}
+    for key, value in old.items():
+        name, unit = cast(tuple[str, str], key)
+        other, factor = target(name, unit)
+        found[name, other] = found.get((name, other), 0.0) + value * factor
+    if not found:
+        return old
+    return pd.Series(found.values(), index=pd.MultiIndex.from_tuples(found))
 
 
 def sized(known: Facts) -> pd.Series:
@@ -356,13 +431,27 @@ def mean_prices(side: Side) -> pd.Series:
     return prices[side.known.rows.type == "Bus"].droplevel([0, 2]).dropna()
 
 
-def of_prices(
-    before: Side, after: Side, kind: str, colors: pypsa.Network
-) -> tuple[list[Finding], int]:
+def both_prices(before: Side, after: Side) -> Any:
+    """The mean price of each bus in both, for the same unit."""
+    old, new = mean_prices(before), mean_prices(after)
+    names = old.index.intersection(new.index)
+    amounts = [
+        units.of_buses(side.n, side.n.buses.index.to_series())[names]
+        for side in (before, after)
+    ]
+    factors = pd.Series(
+        [units.factor(a, b) for a, b in zip(*amounts, strict=True)],
+        index=names,
+        dtype=float,
+    )
+    return paired(old[names] / factors, new[names], None)
+
+
+def of_prices(before: Side, after: Side, kind: str) -> tuple[list[Finding], int]:
     if not (before.known.has_prices and after.known.has_prices):
         return [], 0
     is_kind = after.n.buses.carrier == kind
-    table = paired(mean_prices(before), mean_prices(after), None)
+    table = both_prices(before, after)
     table = table[is_kind.reindex(table.index, fill_value=False)]
     if table.empty:
         return [], 0
@@ -387,7 +476,7 @@ def of_prices(
         )
         found.append(finding(text, refs))
     if found:
-        found += of_setters(before, after, colors)
+        found += of_setters(before, after)
     return found, 0
 
 
@@ -395,11 +484,11 @@ def with_sign(value: float) -> str:
     return f"{'+' if value > 0 else '-' if value < 0 else ''}{money(abs(value))}"
 
 
-def of_setters(before: Side, after: Side, colors: pypsa.Network) -> list[Finding]:
+def of_setters(before: Side, after: Side) -> list[Finding]:
     """What sets the price more or less often, which is why it changes."""
     shares = []
     for side in (before, after):
-        price = explain(side.n, colors, None, None, None)["price"]
+        price = explain(side.n, side.n, None, None, None)["price"]
         setters = price["setters"] if price else []
         keys = pd.MultiIndex.from_tuples(
             [(x["type"], x["name"]) for x in setters] or [("", "")]
@@ -476,7 +565,7 @@ def elements(before: Side, after: Side, limit: int) -> list[ElementChange]:
         for (type_, name), row in use.head(limit).iterrows()
     ]
     if before.known.has_prices and after.known.has_prices:
-        prices = paired(mean_prices(before), mean_prices(after), None)
+        prices = both_prices(before, after)
         amounts = units.of_buses(after.n, after.n.buses.index.to_series())
         found += [
             {

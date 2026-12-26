@@ -51,9 +51,10 @@ no web.
 - Several networks can be open, see `networks` in get_state. To answer what if, make a
   variant with duplicate_network, change and optimize it, and compare it with the
   network that it is from: show_cases with both ids and `difference`, then
-  show_statistics. Say what differs and why.
-- If they ask what a scenario or a period changes, call explain_changes and tell the
-  causes first. show_changes colours the map by the change.
+  show_statistics. explain_changes says what differs and why.
+- If they ask what a scenario or a period changes, or how two open networks differ,
+  call explain_changes and tell the causes first. show_changes colours the map by the
+  change.
 - If they ask for a report, write it into the panel `report`: start_report, then
   edit_report with your text between its blocks, then open_panel. Say there what the
   question is, what the results answer and what drives them. Tell them in one or two

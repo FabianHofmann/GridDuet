@@ -2,10 +2,11 @@
 
 from typing import Any
 
+import pandas as pd
 import pytest
 
 from pypsa_gui.core.grid import ActionError
-from pypsa_gui.features.results.changes.changes import Side, of_periods
+from pypsa_gui.features.results.changes.changes import Side, of_periods, of_rules
 
 
 @pytest.fixture
@@ -131,6 +132,7 @@ def test_before_a_run_there_are_only_the_inputs(two: Any) -> None:
     found = two("explain_changes", **FROM_TO)
     assert list(texts(found)) == ["inputs"]
     assert not found["has_results"]
+    assert found["note"].startswith("There are no results yet.")
     assert found["elements"] == []
     with pytest.raises(ActionError, match="no results"):
         two("show_changes", **FROM_TO)
@@ -249,3 +251,215 @@ def test_the_views_get_both_cases(solved: Any) -> None:
     assert asked["arguments"]["before"]["scenario"] == "today"
     assert asked["arguments"]["draw"]
     assert solved("show_changes", draw=False)["arguments"]["draw"] is False
+
+
+@pytest.fixture
+def networks(call: Any) -> Any:
+    """In "Exit", gas for 50 serves the 5 MW that coal serves for 20 in "Base"."""
+    base = call("new_network", hours=3)["id"]
+    call("rename_network", network=base, name="Base")
+    values = {"bus": "b", "p_nom": 10}
+    call(
+        "create_components",
+        components=[
+            {"type": "Carrier", "name": "coal"},
+            {"type": "Carrier", "name": "gas"},
+            {"type": "Bus", "name": "b"},
+            {"type": "Load", "name": "l", "values": {"bus": "b", "p_set": 5}},
+            {
+                "type": "Generator",
+                "name": "old",
+                "values": {**values, "carrier": "coal", "marginal_cost": 20},
+            },
+            {
+                "type": "Generator",
+                "name": "new",
+                "values": {**values, "carrier": "gas", "marginal_cost": 50},
+            },
+        ],
+    )
+    call("optimize")
+    call.wait_for_run()
+    exit_ = call("duplicate_network", name="Exit")["id"]
+    call.confirm(
+        call("delete_components", components=[{"type": "Generator", "name": "old"}])
+    )
+    return call, base, exit_
+
+
+def test_two_networks(networks: Any) -> None:
+    call, base, exit_ = networks
+    call("optimize")
+    call.wait_for_run()
+    found = call("explain_changes")
+    assert [found["before"]["network"], found["after"]["network"]] == [base, exit_]
+    said = texts(found)
+    assert said["inputs"] == ["old is gone."]
+    assert said["costs"][0] == "The total cost rises by 450 to 750 (+150 %)."
+    assert "The mean price in b rises by 30.00 to 50.00 (+150 %)." in said["prices"]
+    asked = call("show_changes", before={"network": exit_}, after={"network": base})
+    assert asked["arguments"]["before"]["network"] == exit_
+
+
+def test_a_network_without_results_has_only_its_inputs(networks: Any) -> None:
+    call, base, _ = networks
+    call("new_network", hours=3)
+    empty = call.session.document.id
+    found = call("explain_changes", before={"network": base}, after={"network": empty})
+    assert not found["has_results"]
+    assert "has no results yet" in found["note"]
+    assert list(texts(found)) == ["inputs"]
+    with pytest.raises(ActionError, match="no results"):
+        call("show_changes", before={"network": base}, after={"network": empty})
+
+
+def test_networks_go_before_scenarios(networks: Any) -> None:
+    """The first two cases differ in one way only."""
+    call, base, exit_ = networks
+    for id_ in (exit_, base):
+        call("show_cases", networks=[id_])
+        call("set_scenarios", weights={"calm": 0.5, "windy": 0.5})
+    call("show_cases", networks=[base, exit_], scenarios=["calm", "windy"])
+
+    def pair(**asked: Any) -> list[tuple[int, str]]:
+        found = call("explain_changes", **asked)
+        cases = found["before"], found["after"]
+        return [(case["network"], case["scenario"]) for case in cases]
+
+    # The results of these runs know no scenarios.
+    assert pair() == [(base, None), (exit_, None)]
+    for id_ in (base, exit_):
+        call("show_cases", networks=[id_])
+        call("optimize")
+        call.wait_for_run()
+    call("show_cases", networks=[base, exit_], scenarios=["calm", "windy"])
+    assert pair() == [(base, "calm"), (exit_, "calm")]
+    call(
+        "show_cases",
+        networks=[base, exit_],
+        scenarios=["calm", "windy"],
+        difference="scenario",
+    )
+    assert pair() == [(base, "calm"), (base, "windy")]
+
+
+def one_bus(call: Any, name: str, unit: str, scale: float, carrier: str) -> int:
+    """5 MW for 20 per MWh, written in any unit."""
+    id_ = call("new_network", hours=4)["id"]
+    call("rename_network", network=id_, name=name)
+    call(
+        "create_components",
+        components=[
+            {"type": "Carrier", "name": "coal"},
+            {"type": "Carrier", "name": carrier},
+            {"type": "Bus", "name": "b", "values": {"unit": unit, "carrier": carrier}},
+            {
+                "type": "Load",
+                "name": "l",
+                "values": {"bus": "b", "carrier": "demand", "p_set": 5 * scale},
+            },
+            {
+                "type": "Generator",
+                "name": "g",
+                "values": {
+                    "bus": "b",
+                    "carrier": "coal",
+                    "p_nom": 10 * scale,
+                    "marginal_cost": 20 / scale,
+                },
+            },
+        ],
+    )
+    call("optimize")
+    call.wait_for_run()
+    return int(id_)
+
+
+@pytest.mark.parametrize(
+    ("unit", "scale", "carrier"), [("kWh", 1000, "AC"), ("MWh", 1, "electricity")]
+)
+def test_the_same_in_other_words_has_no_effects(
+    call: Any, unit: str, scale: float, carrier: str
+) -> None:
+    first = one_bus(call, "A", "MWh", 1, "AC")
+    second = one_bus(call, "B", unit, scale, carrier)
+    pair = {"before": {"network": first}, "after": {"network": second}}
+    found = call("explain_changes", **pair)
+    assert set(texts(found)) == {"inputs"}
+    (bus,) = found["elements"]
+    assert bus["before"] == pytest.approx(bus["after"])
+
+
+def test_other_snapshots_are_a_cause(networks: Any) -> None:
+    call = networks[0]
+    n = call.session.document.network
+    n.snapshots = n.snapshots + pd.DateOffset(years=1)
+    call("optimize")
+    call.wait_for_run()
+    said = texts(call("explain_changes"))["inputs"]
+    assert any(text.startswith("The snapshots are others: 3 from") for text in said)
+
+
+def test_one_network_is_compared_in_the_same_scenario(networks: Any) -> None:
+    call, base, exit_ = networks
+    for id_ in (exit_, base):
+        call("show_cases", networks=[id_])
+        call("set_scenarios", weights={"calm": 0.5, "windy": 0.5})
+        call("optimize")
+        call.wait_for_run()
+    call("show_cases", networks=[base], scenarios=["windy"])
+
+    def pair(**asked: Any) -> list[tuple[int, str]]:
+        found = call("explain_changes", **asked)
+        cases = found["before"], found["after"]
+        return [(case["network"], case["scenario"]) for case in cases]
+
+    assert pair(after={"network": exit_}) == [(base, "windy"), (exit_, "windy")]
+    assert pair(before={"network": exit_}) == [(exit_, "windy"), (base, "windy")]
+    # A mean of all scenarios is no case, but the networks still are.
+    call("show_cases", networks=[base, exit_], scenarios=[], expected=True)
+    networks_only = pair()
+    assert [id_ for id_, _ in networks_only] == [base, exit_]
+    assert networks_only[0][1] == networks_only[1][1]
+
+
+BUDGET = """
+parameters:
+  generators_budget:
+    description: most energy
+    dims: [generator]
+    missing: absent
+constraints:
+  within:
+    description: keep the budget
+    dims: [scenario, generator]
+    expression: sum(generators_p, over=snapshot) <= generators_budget
+"""
+
+
+def test_a_custom_constraint_is_a_cause(networks: Any) -> None:
+    call, base, exit_ = networks
+    pair = {"before": {"network": base}, "after": {"network": exit_}}
+    call("set_override", name="budget", definition=BUDGET)
+    call("set_override", name="budget", values={"generators_budget": {"new": 90}})
+    found = call("explain_changes", **pair)
+    assert found["outdated"]
+    assert "Optimize again" in found["note"]
+    call("optimize")
+    call.wait_for_run()
+    said = texts(call("explain_changes", **pair))["inputs"]
+    assert "The custom constraint budget is new." in said
+    assert not any("generators_budget" in text for text in said)
+    # The same values, also if only one of both has scenarios.
+    copy = call("duplicate_network", name="Copy")["id"]
+    call("set_scenarios", weights={"calm": 0.5, "windy": 0.5})
+    n = call.session.document.inputs_of("calm", None)
+    other = call.session.require_network(exit_).network
+    assert of_rules(Side(n), Side(other)) == []
+    assert of_rules(Side(other), Side(n)) == []
+    # Another value is one.
+    call("show_cases", networks=[copy])
+    call("set_override", name="budget", values={"generators_budget": {"new": 3}})
+    n = call.session.document.inputs_of("calm", None)
+    said = [each["text"] for each in of_rules(Side(other), Side(n))]
+    assert said == ["The values of generators_budget change."]

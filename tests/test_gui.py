@@ -840,7 +840,8 @@ def test_what_changes_between_two_scenarios(server: Any, page: Page) -> None:
     expect(
         schematic(page).locator('.busbar[title^="mean price"]').first
     ).to_be_visible()
-    told = {"scenario": "calm", "period": None}
+    shown = server.session.document.id
+    told = {"network": shown, "scenario": "calm", "period": None}
     eventually(page, lambda: server.session.view.get("changes", {}).get("before"), told)
     page.get_by_role("tab", name="Agent").click()
     expect(legend).to_contain_text("calm → wind")
@@ -866,6 +867,48 @@ def test_what_changes_between_two_scenarios(server: Any, page: Page) -> None:
     chat = page.get_by_role("log", name="Conversation")
     question = "What changes from wind to calm, and why?"
     expect(chat.get_by_text(question).first).to_be_visible()
+
+
+def test_what_changes_between_two_networks(server: Any, page: Page) -> None:
+    show = partial(in_thread, use_tool, server)
+    show("optimize")
+    show("get_state", wait=50)
+    base = server.session.document
+    show("duplicate_network", name="More wind")
+    wind = {"type": "Generator", "name": "Hamburg wind"}
+    solar = {"type": "Generator", "name": "Munich solar"}
+    more = {**wind, "values": {"p_nom": 9000}}
+    show("update_components", components=[more])
+    in_thread(server.session.document.network.remove, "Generator", solar["name"])
+    show("optimize")
+    show("get_state", wait=50)
+
+    page.get_by_role("button", name="What changes?").click()
+    panel = page.locator(".between-cases")
+    expect(panel).to_contain_text("p_nom of Hamburg wind rises from 6,000 to 9,000")
+    expect(panel).to_contain_text("Munich solar is gone")
+    panel.get_by_label("Colour the network by the change").check()
+    legend = page.locator(".legend")
+    arrow = f"{base.name} → More wind"
+    expect(legend).to_contain_text(arrow)
+    # What the shown network does not have cannot be selected.
+    expect(panel.get_by_role("button", name="Hamburg wind").first).to_be_visible()
+    expect(panel.get_by_role("button", name="Munich solar")).to_have_count(0)
+
+    # A choice stays while the user looks at the other network.
+    panel.get_by_role("button", name="Swap").click()
+    expect(legend).to_contain_text(f"More wind → {base.name}")
+    show("show_cases", networks=[base.id])
+    expect(page.get_by_role("banner")).to_contain_text(base.name)
+    expect(legend).to_contain_text(f"More wind → {base.name}")
+    expect(panel.get_by_role("button", name="Munich solar").first).to_be_visible()
+
+    # Without a second network there is nothing left to compare.
+    other = next(d.id for d in server.session.documents if d is not base)
+    in_thread(server.session.close_network, server.session.require_network(other))
+    show("select", components=[wind])
+    expect(legend).to_contain_text("Highest loading")
+    expect(panel).to_have_count(0)
 
 
 def test_explain_what_drives_a_result(server: Any, page: Page) -> None:

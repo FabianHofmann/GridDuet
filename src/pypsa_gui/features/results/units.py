@@ -10,6 +10,7 @@ import pandas as pd
 import pypsa
 
 ENERGY = "MWh"
+ENERGIES = ("kWh", "MWh", "GWh", "TWh")
 
 
 def amount(unit: object) -> str:
@@ -23,6 +24,15 @@ def amount(unit: object) -> str:
         prefix = energy[1].lower()
         return f"{prefix if prefix == 'k' else prefix.upper()}Wh"
     return text
+
+
+def factor(old: str, new: str) -> float | None:
+    """How much of one unit is one of another, such as 1000 kWh for a MWh."""
+    if old == new:
+        return 1.0
+    if old not in ENERGIES or new not in ENERGIES:
+        return None
+    return float(1000.0 ** (ENERGIES.index(old) - ENERGIES.index(new)))
 
 
 def rate(amount: str) -> str:

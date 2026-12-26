@@ -242,6 +242,10 @@ def changed_values(
         both = a_series.columns.intersection(b_series.columns)
         if a_series.index.equals(b_series.index):
             moved = ~same(a_series[both], b_series[both]).all(axis=0)
+        elif len(a_series) == len(b_series):
+            # Another network can have the same hours of another year.
+            moved_there = b_series[both].set_axis(a_series.index)
+            moved = ~same(a_series[both], moved_there).all(axis=0)
         else:
             # New investment periods repeat the series, which does not change them.
             moved = ~np.isclose(a_series[both].mean(), b_series[both].mean())

@@ -38,7 +38,7 @@ from pypsa_gui.features.results.explain.marginal import (
 )
 from pypsa_gui.features.results.facts import facts, first_port
 from pypsa_gui.features.results.statistics import main_kind
-from pypsa_gui.features.results.tables import output
+from pypsa_gui.features.results.tables import hours_of, output
 
 SAMPLES = 24
 FEWER_SAMPLES = 12
@@ -159,9 +159,9 @@ class Explainer:
         self.n, self.colors = n, colors
         self.facts = facts(n)
         self.units: Units = units_of(n)
-        self.hours = n.snapshot_weightings.objective.to_numpy(float)
+        self.hours = hours_of(n, True).to_numpy(float)
         """For prices and money. Power and energy have their own, as in PyPSA."""
-        self.energy_hours = n.snapshot_weightings.generators.to_numpy(float)
+        self.energy_hours = hours_of(n).to_numpy(float)
         self.has_prices = self.facts.has_prices
         self.amounts = units.of_buses(n, n.buses.index.to_series())
         self.limits = self._global_limits()
