@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError, create
 from pypsa_gui.core.grid import ActionError, Json
 from pypsa_gui.core.proposal import Proposal, ProposedStep
 from pypsa_gui.core.runs import Actor
+from pypsa_gui.core.selection import reverse
 from pypsa_gui.core.session import Pending, Session, UndoStep, now
 
 Confirm = Callable[..., str | None]
@@ -179,7 +180,13 @@ def execute(session: Session, act: Action, kwargs: Json) -> Any:
     result, summary = attempt(session, act, kwargs, before)
     if before is not None:
         session.undo_steps.append(
-            UndoStep(summary, session.state_id, before, act.confirm is not None)
+            UndoStep(
+                summary,
+                session.state_id,
+                before,
+                act.confirm is not None,
+                reverse(session.renames),
+            )
         )
         session.redo_steps.clear()
         session.mark_changed()
@@ -194,6 +201,7 @@ def attempt(
 ) -> tuple[Any, str]:
     """Run an action. If it fails, restore the network and log it."""
     selection = session.copy_selection()
+    session.renames = []
     summary = act.name
     try:
         summary = act.summary(session, **kwargs) if act.summary else ""
@@ -201,7 +209,7 @@ def attempt(
     except Exception as error:
         if before is not None:
             session.network = before
-            session.selection, session.charted = selection
+            session.chosen, session.charted = selection
         session.record(act.name, "failed", f"{summary}: {error}")
         if isinstance(error, ActionError):
             raise
@@ -223,8 +231,10 @@ def propose(session: Session, act: Action, kwargs: Json) -> Any:
             session.proposal = None
         raise
     finally:
-        session.selection, session.charted = selection
-    proposal.steps.append(ProposedStep(act.name, kwargs, summary, before))
+        session.chosen, session.charted = selection
+    proposal.steps.append(
+        ProposedStep(act.name, kwargs, summary, before, renames=session.renames)
+    )
     proposal.follow(session.network)
     session.forget_apply()
     session.record(act.name, "proposed", summary)
@@ -249,15 +259,19 @@ def follow_network(session: Session) -> None:
         for step in old.steps:
             before = session.network.copy()
             problem = None
+            session.renames = []
             try:
                 ACTIONS[step.action].run(session, **step.arguments)
             except Exception as error:
                 session.network = before
                 problem = str(error) or type(error).__name__
+                session.renames = []
             # It stays in the list, because it may fit again after the next change.
-            new.steps.append(replace(step, before=before, problem=problem))
+            new.steps.append(
+                replace(step, before=before, problem=problem, renames=session.renames)
+            )
         session.mark_changed()
-    session.selection, session.charted = selection
+    session.chosen, session.charted = selection
     new.follow(session.network)
     session.proposal = new
     session.forget_apply()

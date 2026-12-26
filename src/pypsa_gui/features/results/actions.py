@@ -6,13 +6,14 @@ import pandas as pd
 import pypsa
 from pydantic import Field
 
-from pypsa_gui.core import grid, groups
+from pypsa_gui.core import grid, groups, selection
 from pypsa_gui.core.catalogue import CATALOGUE, ComponentType
 from pypsa_gui.core.grid import ActionError
 from pypsa_gui.core.panels import Drawing
 from pypsa_gui.core.refs import Shown, label
 from pypsa_gui.core.registry import action
-from pypsa_gui.core.session import Selected, SelectedGroup, Session, ViewRequest
+from pypsa_gui.core.selection import Selected, Selection
+from pypsa_gui.core.session import Session, ViewRequest
 from pypsa_gui.features.results import analysis, statistics
 from pypsa_gui.features.results.analysis import (
     METRICS,
@@ -120,40 +121,23 @@ def require_all(s: Session, components: list[Shown] | None) -> None:
             grid.require(s.network, c.type, c.name)
 
 
-def with_composites(
-    s: Session, selection: list[Selected], selected_group: SelectedGroup | None
-) -> list[Shown]:
-    """A selection in the way that the views show its results.
-
-    With all of its parts, a composite is one element, unless they were selected as
-    members of a group. The selection of all hydrogen shows what hydrogen does.
-    """
-    refs = dict.fromkeys((ref["type"], ref["name"]) for ref in selection)
-    found: dict[tuple[str, str], None] = {}
-    composites: dict[tuple[str, str], str] = {}
-    if selected_group is None or selected_group["group"] == groups.COMPOSITE:
-        for name, (_, members) in groups.instances(s.network).items():
-            if all(ref in refs for ref in members):
-                composites |= dict.fromkeys(members, name)
-    for ref in refs:
-        of = composites.get(ref)
-        # A constraint has no results of its own.
-        if ref[0] != "GlobalConstraint":
-            found[ref if of is None else (groups.COMPOSITE_TYPE, of)] = None
-    return [Shown.model_validate({"type": t, "name": name}) for t, name in found]
+def as_shown(s: Session, chosen: Selection) -> list[Shown]:
+    """A selection in the way that the views show its results."""
+    composites, others = selection.loose(s.network, chosen)
+    found = [Shown(type=groups.COMPOSITE_TYPE, name=name) for name in composites]
+    return [*found, *(Shown(**ref) for ref in others)]
 
 
 def select_shown(s: Session, components: list[Shown]) -> None:
     """Select these components, and all parts of the composites among them."""
-    known = groups.instances(s.network)
-    found: dict[tuple[str, str], None] = {}
-    for c in components:
-        refs = known[c.name][1] if c.type == "Composite" else [(c.type, c.name)]
-        found.update(dict.fromkeys(refs))
-    group: SelectedGroup | None = None
-    if len(components) == 1 and components[0].type == "Composite":
-        group = {"group": groups.COMPOSITE, "label": components[0].name}
-    s.choose([{"type": cast(ComponentType, t), "name": n} for t, n in found], group)
+    s.choose(
+        [(c.type, c.name) for c in components if c.type != groups.COMPOSITE_TYPE],
+        [
+            (groups.COMPOSITE, c.name)
+            for c in components
+            if c.type == groups.COMPOSITE_TYPE
+        ],
+    )
 
 
 @action()
@@ -465,7 +449,7 @@ def show_overview(
     require_span(results, span)
     chosen = components
     if chosen is None:
-        chosen = with_composites(s, s.selection, s.selected_group)
+        chosen = as_shown(s, s.chosen)
     # A constraint has no results of its own, so the overview does not follow it.
     chosen = [ref for ref in chosen if ref.type != "GlobalConstraint"]
     if type is not None and chosen:
@@ -614,7 +598,7 @@ def show_statistics(
     # Says what else is wrong with the arguments before the human sees it.
     shown = components
     if shown is None:
-        shown = with_composites(s, **s.shown_in_charts())
+        shown = as_shown(s, s.shown_in_charts())
     chosen = [ref for ref in shown if ref.type != "GlobalConstraint"] or None
     analysis.analyze(rows, s.inputs, metric, group, split_by, where, chosen, 1)
     if chart == "days":

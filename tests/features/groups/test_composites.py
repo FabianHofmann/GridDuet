@@ -38,7 +38,7 @@ def test_a_composite_is_added_changed_and_selected(call: Any, session: Session) 
     assert (big["values"]["efficiency"], big["values"]["max_hours"]) == (0.8, 2)
     # The parameter goes to both links.
     assert list(session.network.links.efficiency[BIG]) == [0.8, 0.8]
-    call("select_group", group="composite", label="big")
+    call("select", groups=[{"group": "composite", "label": "big"}])
     assert len(session.selection) == 4
 
 

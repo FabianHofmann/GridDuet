@@ -10,6 +10,7 @@ from pypsa_gui.core.grid import ActionError, Item, Json
 from pypsa_gui.core.overrides import ProposedOverride, ProposedValue
 from pypsa_gui.core.proposal import Change, Proposal, ProposalInfo
 from pypsa_gui.core.registry import action
+from pypsa_gui.core.selection import reverse
 from pypsa_gui.core.session import Session, UndoStep
 
 MOST_NAMES = 10
@@ -138,11 +139,19 @@ def apply_proposal(
     check_proposal(s, version)
     proposal = s.decide(True)
     needs_confirmation = any(c["kind"] == "removed" for c in proposal.changes)
+    renames = [rename for step in proposal.steps for rename in step.renames]
     s.undo_steps.append(
-        UndoStep(proposal.headline, s.state_id, s.network, needs_confirmation)
+        UndoStep(
+            proposal.headline,
+            s.state_id,
+            s.network,
+            needs_confirmation,
+            reverse(renames),
+        )
     )
     s.redo_steps.clear()
     s.network, s.state_id = proposal.network, proposal.state_id
+    s.follow_renames(renames)
     s.prune_selection()
     return {"applied": len(proposal.changes)}
 

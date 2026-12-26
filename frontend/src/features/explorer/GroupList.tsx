@@ -8,8 +8,8 @@ import { act, select, useStore } from "../../core/store";
 import { TypeDot } from "../../ui/TypeDot";
 import { AddButton } from "./AddButton";
 import { Fold } from "./Fold";
-import { edit, selectGroup, useInside } from "../../core/groups";
-import { usePage, useReveal } from "./lists";
+import { edit, selectGroup, useInside, usePicked } from "../../core/groups";
+import { useOnly, usePage, useReveal } from "./lists";
 
 /** Shorter lists of groups start open. */
 const SHORT = 12;
@@ -33,7 +33,8 @@ export function GroupList(props: {
   const builtIn = BUILT_IN[name];
   const items = useStore((s) => s.items);
   const selection = useStore((s) => s.session!.selection);
-  const chosen = useStore((s) => s.session!.selected_group);
+  const picked = usePicked(name);
+  const only = useOnly();
   const carriers = useMemo(
     () => new Map(items.filter(({ type }) => type === "Carrier").map((item) => [item.name, item])),
     [items],
@@ -43,11 +44,12 @@ export function GroupList(props: {
     return { ...label, color: text(values.color), title: text(values.nice_name) || label.name };
   });
   const found = all.filter((label) => matches(label.name) || matches(label.title));
-  const only = builtIn && selection.length === 1 && selection[0]!.type === "Carrier" ? selection[0]!.name : null;
-  const own = all.some((label) => label.name === only) ? only : null;
-  const active = chosen?.group === name ? chosen.label : own;
+  // Its table of properties belongs to a carrier that is selected as a component.
+  const own = new Set(builtIn ? selection.filter(({ type }) => type === "Carrier").map((ref) => ref.name) : []);
+  const isActive = (label: { name: string }) => picked.has(label.name) || own.has(label.name);
+  const active = only && isActive({ name: only }) && all.some((label) => label.name === only) ? only : null;
   const current = useReveal(active);
-  const { shown, more } = usePage(found, (label) => label.name === active);
+  const { shown, more } = usePage(found, isActive);
   if (isSearching && found.length === 0) return null;
 
   // Carriers and constraints do not belong to a group.
@@ -96,7 +98,7 @@ export function GroupList(props: {
           label={label}
           path={name}
           depth={0}
-          isActive={label.name === active}
+          isActive={isActive(label)}
           current={label.name === active ? current : undefined}
         >
           {builtIn && carriers.has(label.name) && (
@@ -172,7 +174,7 @@ function Branch(props: {
           <ChevronRight className="chevron" />
         </button>
         <button
-          data-agent="select_group"
+          data-agent="select.groups"
           ref={current}
           className="item"
           title={`${label.title ?? name}: select ${members.toLocaleString()}`}
@@ -211,7 +213,7 @@ function InsideOf(props: {
   const { group, label, path, depth, isChosen } = props;
   const inside = useInside(group, label);
   const selection = useStore((s) => s.session!.selection);
-  const chosen = useStore((s) => s.session!.selected_group);
+  const picked = useStore((s) => s.session!.selected_groups);
   const selected = useMemo(() => new Set(selection.map(refKey)), [selection]);
   const labels = usePage(inside?.labels ?? [], () => false);
   const items = useStore((s) => s.items);
@@ -241,7 +243,7 @@ function InsideOf(props: {
           label={child}
           path={path}
           depth={depth}
-          isActive={isChosen || (chosen?.group === child.group && chosen.label === child.name)}
+          isActive={isChosen || picked.some((one) => one.group === child.group && one.label === child.name)}
         />
       ))}
       {labels.more}
@@ -296,7 +298,7 @@ function Composite({ parts, path, depth, selected }: LeafProps & { parts: Item[]
           <ChevronRight className="chevron" />
         </button>
         <button
-          data-agent="select_group"
+          data-agent="select.groups"
           className="item"
           title={`${kind} ${name}: select ${parts.length} parts`}
           aria-label={name}

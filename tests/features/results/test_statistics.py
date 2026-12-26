@@ -69,7 +69,7 @@ def test_the_overview_counts_only_the_selection(results: Any, session: Session) 
 
     # A bus stands for everything at it, also if that is selected as well.
     munich = {"type": "Bus", "name": "Munich"}
-    results("select_group", group="bus", label="Munich")
+    results("select", groups=[{"group": "bus", "label": "Munich"}])
     assert len(session.selection) > 2
     for action in ("get_dispatch", "get_statistics"):
         alone = results(action, components=[munich])

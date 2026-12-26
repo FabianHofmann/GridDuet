@@ -40,6 +40,7 @@ import { keep, recall } from "../../core/kept";
 import { useFlows } from "../../core/moment";
 import type { PanelProps } from "../../core/panels";
 import { busesAround } from "../../core/composites";
+import { onlyGroup } from "../../core/groups";
 import { draftBuses, pick, pickDrawn, startDraft } from "../../core/draft";
 import { openComposite, useDrawn } from "../../core/drawn";
 import { refKey, type Kinds } from "../../core/preview";
@@ -149,7 +150,7 @@ function BusCard({ data: { spot, assets, kinds } }: NodeProps<BusNode>) {
           </div>
           {shown(assets).map(({ type, items, elements, text }) => (
             <button
-              data-agent="select select_group look_at.open_composites"
+              data-agent="select look_at.open_composites"
               key={type + elements[0]!.name}
               title={
                 onlyComposite(elements)
@@ -487,7 +488,7 @@ function Canvas({ of, choice, isArranged, network, arranged, withResults }: Canv
     <Fading value={isFading}>
       <ReactFlow
         ref={canvas}
-        data-agent="select select_group look_at.open_composites place_in_schematic create_components"
+        data-agent="select look_at.open_composites place_in_schematic create_components"
         nodes={nodes}
         edges={edges}
         nodeTypes={nodeTypes}
@@ -499,7 +500,7 @@ function Canvas({ of, choice, isArranged, network, arranged, withResults }: Canv
         onNodeDoubleClick={(_, node) => open([elementOf(node)])}
         onEdgeClick={(e, edge) => pickDrawn([edge.data!.element], e.ctrlKey || e.metaKey)}
         onEdgeDoubleClick={(_, edge) => open([edge.data!.element])}
-        onPaneClick={() => pick([], false)}
+        onPaneClick={(e) => pick([], e.ctrlKey || e.metaKey)}
         onMoveStart={(event) => {
           if (event) moved.current = true;
         }}
@@ -664,11 +665,11 @@ function FollowAgent(props: {
 /** Bring a component or a composite into view that was selected elsewhere. */
 function FollowSelection({ network }: { network: Network }) {
   const selection = useStore((s) => s.session!.selection);
-  const group = useStore((s) => s.session!.selected_group);
+  const isComposite = useStore((s) => onlyGroup(s.session!)?.group === "composite");
   const { drawing } = network;
   const { getInternalNode, getViewport, setCenter } = useReactFlow<CardNode>();
   const area = useViewportStore((s) => `${s.width} ${s.height}`);
-  const isOne = selection.length === 1 || group?.group === "composite";
+  const isOne = selection.length === 1 || isComposite;
   const only = isOne ? (selection[0] ?? null) : null;
 
   useEffect(() => {

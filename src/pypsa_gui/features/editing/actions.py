@@ -152,10 +152,7 @@ def update_components(
     for c in components:
         if c.new_name is not None and c.new_name != c.name:
             grid.rename(s.network, c.type, c.name, c.new_name)
-            charted = s.charted["selection"] if s.charted else []
-            for ref in (*s.selection, *charted):
-                if (ref["type"], ref["name"]) == (c.type, c.name):
-                    ref["name"] = c.new_name
+            s.follow_renames([(c.type, c.name, c.new_name)])
     return {"updated": [c.new_name or c.name for c in components]}
 
 
@@ -276,11 +273,12 @@ def deletions(s: Session, components: list[Ref]) -> list[tuple[str, str]]:
 
 def confirm_delete(s: Session, components: list[Ref]) -> str:
     extra = deletions(s, components)[len({(c.type, c.name) for c in components}) :]
-    names = ", ".join(f"{c.type} '{c.name}'" for c in components)
-    text = f"Delete {names}."
+    many = f"{len(components)} components: " if len(components) > 5 else ""
+    text = f"Delete {many}{label(components)}."
     if extra:
-        attached = ", ".join(f"{t} '{name}'" for t, name in extra)
-        text += f" This also deletes what belongs to it: {attached}."
+        attached = ", ".join(f"{t} '{name}'" for t, name in extra[:10])
+        more = f" and {len(extra) - 10} more" if len(extra) > 10 else ""
+        text += f" This also deletes what belongs to it: {attached}{more}."
     carriers = [c.name for c in components if c.type == "Carrier"]
     users = grid.count_users(s.inputs, carriers) if carriers else 0
     if users:
