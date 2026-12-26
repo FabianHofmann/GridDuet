@@ -21,7 +21,7 @@ from pypsa_gui.core.groups import instances
 from pypsa_gui.core.refs import Shown
 from pypsa_gui.features.results import carriers, units
 from pypsa_gui.features.results.facts import GRID, component_of, covered, facts
-from pypsa_gui.features.results.tables import Exchange, Head, output
+from pypsa_gui.features.results.tables import Exchange, Head, hours_of, output
 
 SEPARATOR = "\n"
 MOST_SERIES = 9
@@ -281,15 +281,17 @@ def dispatch(
     prices = output(n, "Bus", "marginal_price")[buses].mean(axis=1)
 
     window = slice(start, None if count is None else start + count)
-    weights = n.snapshot_weightings.objective.iloc[window]
-    total = weights.sum()
+    weights = hours_of(n).iloc[window]
     size = max(1, -(-len(weights) // points))
     bins = np.arange(len(weights)) // size
 
-    def mean(series: pd.Series) -> Amount:
-        return to_json(float((series.iloc[window] * weights).sum(skipna=False) / total))
+    price_weights = hours_of(n, is_price=True).iloc[window]
 
-    def values(series: pd.Series) -> list[Amount]:
+    def mean(series: pd.Series, weights: pd.Series = weights) -> Amount:
+        total = (series.iloc[window] * weights).sum(skipna=False)
+        return to_json(float(total / weights.sum()))
+
+    def values(series: pd.Series, weights: pd.Series = weights) -> list[Amount]:
         """Mean of the snapshots that share a point."""
         part = series.iloc[window]
         if size > 1:
@@ -329,8 +331,8 @@ def dispatch(
         "supply": areas,
         "demand": values(demand),
         "mean_demand": mean(demand),
-        "price": values(prices),
-        "mean_price": mean(prices),
+        "price": values(prices, price_weights),
+        "mean_price": mean(prices, price_weights),
         "missing": missing(n, chosen),
     }
 

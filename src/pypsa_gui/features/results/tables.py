@@ -112,9 +112,21 @@ def has_whole_units(n: pypsa.Network) -> bool:
     return False
 
 
-def time_mean(n: pypsa.Network, values: pd.DataFrame) -> pd.Series:
+def hours_of(n: pypsa.Network, is_price: bool = False) -> pd.Series:
+    """How many hours each snapshot stands for, which can differ between statistics.
+
+    As in PyPSA, energy counts with the weighting of the generators, and money with that
+    of the objective. So a mean power times all hours is the energy.
+    """
+    weights = n.snapshot_weightings
+    return weights.objective if is_price else weights.generators
+
+
+def time_mean(
+    n: pypsa.Network, values: pd.DataFrame, is_price: bool = False
+) -> pd.Series:
     """The mean over time. Some snapshots stand for more hours than others."""
-    hours = n.snapshot_weightings.objective
+    hours = hours_of(n, is_price)
     return values.mul(hours, axis=0).sum(skipna=False) / hours.sum()
 
 
@@ -175,14 +187,14 @@ def result_table(n: pypsa.Network, type_: ComponentType, limit: int) -> Table | 
     capacity = c.static[f"{info.capacity}_opt"] if info.capacity else None
 
     if measure == "price":
-        key, values = "mean_price", time_mean(n, series)
+        key, values = "mean_price", time_mean(n, series, is_price=True)
     elif measure == "loading":
         assert capacity is not None
         key, values = "max_loading", series.abs().max() / capacity.where(capacity > 0)
     elif measure == "level":
         key, values = "max_energy", series.max()
     else:
-        hours = n.snapshot_weightings.generators
+        hours = hours_of(n)
         key, values = "energy", series.mul(hours, axis=0).sum()
 
     label, unit, kind = LABELS[measure]

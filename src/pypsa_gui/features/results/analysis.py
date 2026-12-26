@@ -26,6 +26,7 @@ from pypsa_gui.features.results.cases import (
 )
 from pypsa_gui.features.results.facts import (
     GRID,
+    MONEY,
     Direction,
     Quantity,
     Rows,
@@ -33,7 +34,7 @@ from pypsa_gui.features.results.facts import (
     covered,
     first_port,
 )
-from pypsa_gui.features.results.tables import Head
+from pypsa_gui.features.results.tables import Head, hours_of
 
 MOST_PARTS = 8
 """More colours than this are hard to tell apart, so the smallest are summed up."""
@@ -1102,13 +1103,11 @@ def over_time(
     ]
     window = slice(start, None if count is None else start + count)
     tables = [table[window] * scale_of(info) for table in tables]
-    # The totals of the inputs count the hours like this, too.
-    weighting = "generators" if info.source == "inputs" else "objective"
-    hours_of = [
-        compared.cases[i].known.n.snapshot_weightings[weighting].to_numpy()[window]
+    lengths = [
+        hours_of(compared.cases[i].known.n, is_price=metric in MONEY).to_numpy()[window]
         for i in shown
     ]
-    if not all(map(len, hours_of)):
+    if not all(map(len, lengths)):
         raise ActionError("Some of the cases have no snapshot there.")
 
     def side_by_side(tables: list[np.ndarray]) -> np.ndarray:
@@ -1117,19 +1116,19 @@ def over_time(
     means = side_by_side(
         [
             (hours @ table / hours.sum())[None, :]
-            for table, hours in zip(tables, hours_of, strict=True)
+            for table, hours in zip(tables, lengths, strict=True)
         ]
     )[0]
-    hours = hours_of[0]
+    hours = lengths[0]
     first_of = np.arange(len(hours))
     shares: list[float] = []
     if is_sorted:
-        fewest = min(points, *map(len, hours_of))
+        fewest = min(points, *map(len, lengths))
         shares = np.linspace(0, 1, fewest).tolist()
         values = side_by_side(
             [
                 duration(table, hours, shares)
-                for table, hours in zip(tables, hours_of, strict=True)
+                for table, hours in zip(tables, lengths, strict=True)
             ]
         )
         first_of = first_of[:0]
@@ -1225,7 +1224,13 @@ def day_pattern(
     times: list[str] = []
     if part is not None:
         clock = n.snapshots.strftime("%H:%M")
-        grid = found[part].groupby([np.asarray(clock), column]).mean().unstack()
+        # Some days stand for more days than others.
+        hours = hours_of(n, is_price=metric in MONEY)
+        # Unknown prices count neither in the sum nor in the hours.
+        hours = hours.where(found[part].notna())
+        cells = [np.asarray(clock), column]
+        sums = (found[part] * hours).groupby(cells).sum(min_count=1)
+        grid = (sums / hours.groupby(cells).sum()).unstack()
         grid *= scale_of(info)
         times = [str(time) for time in grid.index]
         rows = [[to_json(v) for v in row] for row in grid.to_numpy().tolist()]
