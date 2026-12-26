@@ -169,7 +169,8 @@ export default function MapView({ withResults = false }: PanelProps) {
       onClick: (info: PickingInfo<Bus | Badge | Branch>, event) => {
         const { ctrlKey, metaKey } = mouseOf(event);
         const { object, coordinate } = info;
-        if (!object && coordinate && useStore.getState().draft?.type === "Bus") {
+        // Also on top of something else, because buses can be close together or share a place.
+        if (coordinate && useStore.getState().draft?.type === "Bus") {
           const [x, y] = coordinate.map((value) => value.toFixed(4)) as [string, string];
           return editDraft({ x, y });
         }
@@ -318,7 +319,6 @@ export default function MapView({ withResults = false }: PanelProps) {
     const newBus: Point[] = x && y ? [[Number(x), Number(y)]] : [];
 
     overlay.current?.setProps({
-      pickingRadius: draft?.type === "Bus" ? 0 : TOLERANCE,
       layers: [
         // Below all else, so that it hides nothing. A proposal has its own halo.
         new ScatterplotLayer<Bus>({
@@ -348,10 +348,10 @@ export default function MapView({ withResults = false }: PanelProps) {
           updateTriggers: { getFillColor: [kinds], getRadius: [selection, draft, radius] },
         }),
         // Not visible. Makes small dots easier to click, below all that can be seen, such as a
-        // short line. A new bus can be close to another one.
+        // short line.
         new ScatterplotLayer<Bus>({
           id: "around-buses",
-          data: draft?.type === "Bus" ? [] : buses.filter(({ rank }) => rank === 0),
+          data: buses.filter(({ rank }) => rank === 0),
           pickable: true,
           radiusUnits: "pixels",
           getPosition: (b) => b.position,
