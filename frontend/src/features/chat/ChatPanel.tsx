@@ -48,11 +48,15 @@ export default function ChatPanel({ visible }: { visible: boolean }) {
     tell({ send: message });
   };
   // Keep the text until the server has it, which does not take one while the agent works.
-  const lastHuman = entries.findLast(({ kind }) => kind === "human")?.id;
+  const lastHuman = entries.findLast(({ kind }) => kind === "human");
   useEffect(() => {
-    if (sent.current !== null) setText((now) => (now === sent.current ? "" : now));
+    // React may call the function below later, when the ref is empty already.
+    const message = sent.current;
     sent.current = null;
-  }, [lastHuman]);
+    // The new message can also come from another window, and then this one was not taken.
+    if (message === null || lastHuman?.text !== message.trim()) return;
+    setText((now) => (now === message ? "" : now));
+  }, [lastHuman?.id]);
   const onKeyDown = (event: KeyboardEvent) => {
     // With some keyboards, Enter first ends the word that is being composed.
     if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
