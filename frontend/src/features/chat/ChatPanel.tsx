@@ -2,6 +2,7 @@ import { ArrowUp, Check, LoaderCircle, SquarePen, Square, X } from "lucide-react
 import { memo, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { useQuestion } from "../../core/ask";
 import type { Entry } from "../../core/generated";
 import { openPanel } from "../../core/opened";
 import { act, useStore } from "../../core/store";
@@ -57,6 +58,15 @@ export default function ChatPanel({ visible }: { visible: boolean }) {
     if (message === null || lastHuman?.text !== message.trim()) return;
     setText((now) => (now === message ? "" : now));
   }, [lastHuman?.id]);
+  // A question from another panel. If the agent cannot take it now, it waits in the field.
+  const question = useQuestion((s) => s.question);
+  const isLoaded = conversation !== null;
+  useEffect(() => {
+    if (question === null || !isLoaded) return;
+    useQuestion.setState({ question: null });
+    if (working || !conversation.connected) setText((now) => (now.trim() ? `${now}\n${question}` : question));
+    else send(question);
+  }, [question, isLoaded]);
   const onKeyDown = (event: KeyboardEvent) => {
     // With some keyboards, Enter first ends the word that is being composed.
     if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;

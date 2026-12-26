@@ -266,9 +266,16 @@ export const CATALOGUE = {
 
 export type ComponentType = keyof typeof CATALOGUE;
 
-export type PanelName = "schematic" | "map" | "table" | "input_statistics" | "composites" | "constraints" | "overview" | "statistics" | "inspector" | "agent" | "log" | "solver" | "terminal" | "proposal";
+export type PanelName = "schematic" | "map" | "table" | "input_statistics" | "composites" | "constraints" | "overview" | "statistics" | "inspector" | "explain" | "agent" | "log" | "solver" | "terminal" | "proposal";
 
 export const INPUT_METRICS: readonly string[] = ["demand", "available_energy", "installed_capacity", "installed_storage", "expansion_limit", "availability", "marginal_cost", "investment_cost", "installed_cost"];
+
+export type About = {
+  type: ComponentType;
+  name: string;
+  topic: "price" | "operation" | "capacity";
+  findings: Array<Finding>;
+};
 
 export type Analysis = {
   outdated: boolean;
@@ -563,12 +570,35 @@ export type Exchange = {
   unit: string;
 };
 
+export type ExplainResultArgs = {
+  components?: Array<Shown> | null;
+  snapshot?: number | null;
+  bus_carrier?: string | null;
+  step?: string | null;
+};
+
+export type Explanation = {
+  outdated: boolean;
+  objective: number | "inf" | "-inf" | null;
+  snapshot: string | null;
+  title: string;
+  price: PriceDrivers | null;
+  components: Array<About>;
+  left_out: number;
+  note: string;
+};
+
 export type FindResultComponentsArgs = {
   where?: Record<string, Array<string>> | null;
   metric?: "energy_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "total_cost" | "capital_cost" | "fixed_cost" | "operating_cost" | "revenue" | "market_value" | "price" | "demand" | "available_energy" | "installed_capacity" | "installed_storage" | "expansion_limit" | "availability" | "marginal_cost" | "investment_cost" | "installed_cost" | null;
   components?: Array<Shown> | null;
   groups?: Record<string, Array<string>> | null;
   step?: string | null;
+};
+
+export type Finding = {
+  text: string;
+  components: Array<Selected>;
 };
 
 export type Formulation = {
@@ -916,6 +946,16 @@ export type Price = {
   price: number | "inf" | "-inf" | null;
 };
 
+export type PriceDrivers = {
+  place: string;
+  price: number | "inf" | "-inf" | null;
+  unit: string;
+  setters: Array<Setter>;
+  others: number;
+  rest: number | "inf" | "-inf" | null;
+  findings: Array<Finding>;
+};
+
 export type ProposalInfo = {
   id: number;
   version: number;
@@ -1097,6 +1137,17 @@ export type SetVoiceArgs = {
   interrupt?: boolean | null;
 };
 
+export type Setter = {
+  type: ComponentType;
+  name: string;
+  label: string;
+  color: string;
+  change: number | "inf" | "-inf" | null;
+  cost: number | "inf" | "-inf" | null;
+  amount: number | "inf" | "-inf" | null;
+  share: number | "inf" | "-inf" | null;
+};
+
 export type ShowConstraintsArgs = {
   override?: string | null;
   search?: string;
@@ -1276,6 +1327,7 @@ export interface Actions {
   discard_proposal: { arguments: DiscardProposalArgs; result: Record<string, unknown> };
   edit_composite: { arguments: EditCompositeArgs; result: Record<string, unknown> };
   edit_group: { arguments: EditGroupArgs; result: Record<string, unknown> };
+  explain_result: { arguments: ExplainResultArgs; result: Explanation };
   find_result_components: { arguments: FindResultComponentsArgs; result: Array<Selected> };
   get_analysis: { arguments: GetAnalysisArgs; result: Analysis };
   get_analysis_choices: { arguments: GetAnalysisChoicesArgs; result: AnalysisChoices };
