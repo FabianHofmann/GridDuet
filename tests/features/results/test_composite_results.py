@@ -6,6 +6,7 @@ import pytest
 
 from pypsa_gui.core import groups
 from pypsa_gui.core.session import Session
+from pypsa_gui.features.results.actions import as_shown
 
 HEAT_PLANT = """
 name: heat_plant
@@ -145,7 +146,7 @@ def test_a_transformer_brings_what_the_composite_supplies(call: Any) -> None:
     found = call("get_dispatch", components=farm)
     assert found["bus_carriers"] == ["AC"]
     assert [round(a["mean"]) for a in found["supply"]] == [50]
-    call("show_overview", components=farm, bus_carrier="AC")
+    call("show_overview", components=farm, view="components", type="Transformer")
     # On their own, transformers only pass on what others supply.
     assert "Transformer" not in total(metric="supply", group_by="type")
 
@@ -159,12 +160,16 @@ def test_the_filter_counts_like_the_selection(results: Any) -> None:
 
 def test_views_follow_a_whole_composite(results: Any, session: Session) -> None:
     results("select", groups=[{"group": "composite", "label": "Plant"}])
-    results("show_overview", bus_carrier="AC")
+    results("show_overview", view="components", type="Store")
+    shown = as_shown(session, session.chosen)
+    assert results("get_dispatch", components=shown)["bus_carriers"] == ["AC", "heat"]
     results("show_statistics", metric="energy_balance")
     # The members of a group are no composite, also if they are all of its parts.
     results("select", groups=[{"group": "bus_carrier", "label": "hydrogen"}])
-    with pytest.raises(Exception, match="AC"):
-        results("show_overview", bus_carrier="AC")
+    shown = as_shown(session, session.chosen)
+    assert results("get_dispatch", components=shown)["bus_carriers"] == ["hydrogen"]
+    with pytest.raises(Exception, match="Nothing selected is of the type Generator"):
+        results("show_overview", view="components", type="Generator")
 
     results("select", components=[])
     results("show_overview", components=PLANT)

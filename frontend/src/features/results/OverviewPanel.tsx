@@ -41,7 +41,6 @@ function Overview() {
   const chosen = useChosen();
   const [view, setView] = useKept<View>("overview view", "time");
   const [span, setSpan] = useKept<Span>("overview span", "All");
-  const [busCarrier, setBusCarrier] = useKept<string | undefined>("overview energy carrier", undefined);
   /** The type of component that the agent talks about. */
   const [wanted, setWanted] = useState<{ type: ComponentType } | null>(null);
   const { data } = useResult("get_statistics", { components: chosen.refs });
@@ -52,13 +51,12 @@ function Overview() {
     const keys = new Set([...chosen.refs, ...(behind ?? [])].map(refKey));
     return (ref: Ref) => keys.has(refKey(ref));
   }, [chosen.refs, behind]);
-  /** The energy carrier in the chart. The selection may have nothing at the wanted one. */
+  /** The energy carrier in the chart: the main one of the selection. */
   const [shownKind, setShownKind] = useState<string | null>(null);
 
   const take = (request: ShowOverviewArgs) => {
     setView(request.view ?? "time");
     setWanted(request.type ? { type: request.type } : null);
-    setBusCarrier(request.bus_carrier ?? undefined);
     setSpan(request.span ?? "All");
     setPlaying(false);
     void showMoment(request.snapshot ?? null);
@@ -99,8 +97,6 @@ function Overview() {
           chosen={chosen}
           span={span}
           onSpan={setSpan}
-          busCarrier={busCarrier}
-          onBusCarrier={setBusCarrier}
           onShown={setShownKind}
         />
       ) : view === "technologies" ? (
