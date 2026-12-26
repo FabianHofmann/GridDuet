@@ -17,12 +17,17 @@ export function CompareCases() {
     [cases?.networks, cases?.scenarios, cases?.periods, cases?.difference].map((one) => (one && one.length > 1 ? one : null)),
   );
   const networks = session?.networks ?? [];
-  /** Changes with what the answer depends on. */
-  const read = JSON.stringify(
-    before && after
-      ? networks.filter(({ id }) => id === before.network || id === after.network).map(({ id, state_id, results_id }) => [id, state_id, results_id])
-      : [networks.map(({ id, state_id, results_id }) => [id, state_id, results_id]), compared, session?.network.id],
-  );
+  const chosen = before && after ? [before.network, after.network] : null;
+  /** Changes with what the answer depends on. Of the networks that are not chosen, it only lists the cases. */
+  const read = JSON.stringify([
+    networks.map(({ id, state_id, results_id, scenarios, periods }) => [
+      id,
+      scenarios,
+      periods,
+      ...(!chosen || chosen.includes(id) ? [state_id, results_id] : []),
+    ]),
+    chosen ? null : [compared, session?.network.id],
+  ]);
   const isPossible = session !== null && hasCases(session);
   const isWanted = isPossible && isOpen;
 

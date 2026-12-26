@@ -1028,6 +1028,13 @@ def test_what_changes_between_two_scenarios(server: Any, page: Page) -> None:
     question = "What changes from wind to calm, and why?"
     expect(chat.get_by_text(question).first).to_be_visible()
 
+    # A network that is opened meanwhile can be chosen as well.
+    page.get_by_role("tab", name="Overview").click()
+    in_thread(use_tool, server, "duplicate_network", name="Other")
+    page.get_by_role("tab", name="Changes").click()
+    options = panel.get_by_label("From", exact=True).locator("option")
+    expect(options).to_have_count(4, timeout=60_000)
+
 
 def test_what_changes_between_two_networks(server: Any, page: Page) -> None:
     show = partial(in_thread, use_tool, server)
@@ -1131,6 +1138,11 @@ def test_the_pane_of_the_selection_leaves_the_agent_visible(
     message = page.get_by_label("Message to the agent")
     pane = page.get_by_role("region", name="Selection", exact=True)
     expect(pane).to_contain_text("Select a component")
+    # Without a selection, it leaves its room to the agent until it is enlarged.
+    low = pane.evaluate("e => e.getBoundingClientRect().height")
+    pane.get_by_role("button", name="More room for the selection").click()
+    assert pane.evaluate("e => e.getBoundingClientRect().height") > 2 * low
+    pane.get_by_role("button", name="Less room for the selection").click()
     listed(page, "Generator", "Berlin lignite").click()
     power = pane.get_by_label("p_nom MW", exact=True)
     power.fill("2600")
@@ -2808,6 +2820,8 @@ def test_keys_go_to_the_panels(server: Any, page: Page) -> None:
         ("5", "Statistics"),
         ("6", "Overview"),
         ("7", "Statistics"),
+        ("8", "Changes"),
+        ("9", "Report"),
     ]:
         keys.press(f"Control+{key}")
         tab = page.get_by_role("tab", name=name, exact=True)
@@ -2984,9 +2998,12 @@ def test_saving_with_keys_takes_what_is_typed(server: Any, page: Page) -> None:
     page.get_by_label("Component type").select_option("Generator")
     cell = page.get_by_label("p_nom of Berlin lignite")
     cell.fill("12")
+    state = server.session.state_id
     page.keyboard.press("Control+s")
+    # The value is there before the network counts as changed.
+    eventually(page, lambda: server.session.state_id != state, True)
     generators = server.session.network.generators
-    eventually(page, lambda: generators.p_nom["Berlin lignite"], 12)
+    assert generators.p_nom["Berlin lignite"] == 12
     # Before reading the file here, because two threads must not use NetCDF at once.
     eventually(page, lambda: server.session.dirty, False)
     saved = pypsa.Network(server.session.workspace / "typed.nc")
