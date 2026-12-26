@@ -406,8 +406,8 @@ GroupBy = Annotated[
     Field(
         description="carrier, type, bus_carrier, bus, name, or a column of the "
         "buses that groups them, such as country. For energy and money also "
-        "composite, which leaves out all else. network, scenario or period "
-        "compares these"
+        "composite or composite_type, which leave out all else. network, scenario or "
+        "period compares these"
     ),
 ]
 
@@ -732,9 +732,15 @@ def check_chart(
 ) -> str:
     """Say what is wrong with a chart before the human sees it, and give its groups."""
     info = METRICS[metric]
-    group = group_by or ("bus" if chart == "map" else info.group_by)
     single = chart in {"map", "days"}
-    rows, _ = compared(s, info.source, None, cases, by=[group], single=single)
+    by = [group_by] if group_by else []
+    rows, _ = compared(s, info.source, None, cases, by=by, single=single)
+    networks = rows.each_network
+    group = group_by or (
+        "bus"
+        if chart == "map"
+        else analysis.default_group(networks, metric, shown, split_by)
+    )
     is_over_time = chart in {"time", "duration", "days"}
     if is_over_time and info.over_time is None:
         raise ActionError(f"'{metric}' has no values over time.")
@@ -796,8 +802,9 @@ def show_statistics(
     group_by: Annotated[
         str | None,
         Field(
-            description="As in get_analysis, by default carrier, or bus for "
-            "demand. The map needs a place, by default bus"
+            description="As in get_analysis, by default carrier, bus for "
+            "demand, or composite if only several of them are shown. The map needs a "
+            "place, by default bus"
         ),
     ] = None,
     split_by: Annotated[
@@ -840,7 +847,7 @@ def show_statistics(
     shown = components
     if shown is None:
         shown = as_shown(s, s.shown_in_charts())
-    group = check_chart(
+    check_chart(
         s,
         shown,
         metric,
@@ -858,7 +865,8 @@ def show_statistics(
         "show_statistics",
         metric=metric,
         chart=chart,
-        group_by=group,
+        # The GUI has the same defaults, and they go on to follow what is selected.
+        group_by=group_by,
         split_by=split_by,
         where=where or {},
         components=[{"type": c.type, "name": c.name} for c in shown],

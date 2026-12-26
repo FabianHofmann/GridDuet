@@ -34,19 +34,21 @@ interface Picked {
 
 /**
  * A selection in the way that the views show its results, called by the items that were
- * picked. A composite is one element if it was picked, or all of its parts one by one, and
- * only what it exchanges with the network counts. But the members of another group, such
- * as hydrogen, show what these do. The server does the same in `selection.loose`.
+ * picked. A composite is one element if it was picked, alone or with all of its type, or
+ * if all of its parts were, one by one. Then only what it exchanges with the network counts.
+ * But the members of another group, such as hydrogen, show what these do. The server does
+ * the same in `selection.loose`.
  */
 export function chosenOf(picked: Picked, items: Item[]): Chosen {
   const groups = picked.selected_groups.filter(({ group }) => group !== "composite");
-  const composites = new Set(
-    picked.selected_groups.filter(({ group }) => group === "composite").map(({ label }) => label),
-  );
+  const labelsOf = (wanted: string) =>
+    new Set(picked.selected_groups.filter(({ group }) => group === wanted).map(({ label }) => label));
+  const composites = labelsOf("composite");
+  const kinds = labelsOf("composite_type");
   const alone = new Set(picked.selected_components.map(refKey));
   const wholes = new Map<string, string>();
   for (const [name, parts] of partsByComposite(items)) {
-    if (composites.has(name) || parts.every((part) => alone.has(refKey(part))))
+    if (composites.has(name) || kinds.has(parts[0]!.composite_type!) || parts.every((part) => alone.has(refKey(part))))
       for (const part of parts) wholes.set(refKey(part), name);
   }
   const elements = (refs: Shown[]) => {

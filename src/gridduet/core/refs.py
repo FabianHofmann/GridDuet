@@ -20,8 +20,8 @@ class GroupRef(BaseModel):
     model_config = ConfigDict(extra="forbid")
     group: str = Field(
         description="`bus_carrier` for an energy carrier with its buses and all at "
-        "them, `carrier` for a technology, `bus` for all at a bus, an added group, or "
-        "`composite`"
+        "them, `carrier` for a technology, `bus` for all at a bus, an added group, "
+        "`composite`, or `composite_type` for all composites of a type"
     )
     label: str = Field(description="For example the name of a carrier")
 

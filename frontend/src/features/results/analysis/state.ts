@@ -4,7 +4,8 @@ import type { Actions, AnalysisChoices, Shown, ShownCases, ShowStatisticsArgs } 
 import { useSource, type Source } from "../source";
 import type { Span } from "../spans";
 
-export type Metric = AnalysisChoices["metrics"][number]["key"];
+type MetricChoice = AnalysisChoices["metrics"][number];
+export type Metric = MetricChoice["key"];
 export const VIEWS = {
   bars: "Bars",
   time: "Over time",
@@ -116,17 +117,33 @@ export function setupOf(network: number, request: ShowStatisticsArgs, shown: Sho
 }
 
 /** A composite has no capacity of its own, only energy and money that it exchanges. */
-export const groupingsOf = (metric: AnalysisChoices["metrics"][number], choices: AnalysisChoices) =>
-  choices.groupings.filter(({ key }) => key !== "composite" || metric.by_composite);
+export const groupingsOf = (metric: MetricChoice, choices: AnalysisChoices) =>
+  choices.groupings.filter(({ key }) => !["composite", "composite_type"].includes(key) || metric.by_composite);
+
+/**
+ * What to group by if nothing else was chosen. Several composites are compared with each
+ * other, if the results know any. The server does the same in `default_group`.
+ */
+export function defaultGroup(
+  metric: MetricChoice,
+  choices: AnalysisChoices,
+  only: Shown[] | null,
+  splitBy: string | null = null,
+) {
+  const areComposites = only !== null && only.length > 1 && only.every(({ type }) => type === "Composite");
+  const isKnown = groupingsOf(metric, choices).some(({ key }) => key === "composite");
+  return areComposites && isKnown && splitBy !== "composite" ? "composite" : metric.group_by;
+}
 
 /** The choices that fit the network, which may have changed since they were made. */
-export function resolve(setup: Setup, choices: AnalysisChoices) {
+export function resolve(setup: Setup, choices: AnalysisChoices, only: Shown[] | null) {
   const metric = choices.metrics.find(({ key }) => key === setup.metric)!;
   const grouping = (key: string | null | undefined) =>
     groupingsOf(metric, choices).find((g) => g.key === key);
   const where: Where = {};
   for (const [key, values] of Object.entries(setup.where)) {
-    const known = new Set(grouping(key)?.values.map((value) => value.key));
+    // Also a statistic that cannot be grouped by composites can show only some of them.
+    const known = new Set(choices.groupings.find((g) => g.key === key)?.values.map((value) => value.key));
     const left = values.filter((value) => known.has(value));
     if (left.length > 0) where[key] = left;
   }
@@ -134,13 +151,15 @@ export function resolve(setup: Setup, choices: AnalysisChoices) {
   const needsTime = ["time", "duration", "days"].includes(setup.view);
   const view = needsTime && !metric.over_time ? ("bars" as const) : setup.view;
   const by = grouping(setup.groupBy);
-  const splitBy = grouping(setup.splitBy);
+  const split = grouping(setup.splitBy);
+  const splitBy = metric.is_sum && split && !split.is_case ? split.key : null;
+  const isSplit = view === "bars" || view === "table";
   return {
     metric,
     view,
     // A day pattern shows a part of one case.
-    groupBy: by && !(by.is_case && view === "days") ? by.key : metric.group_by,
-    splitBy: metric.is_sum && splitBy && !splitBy.is_case ? setup.splitBy : null,
+    groupBy: by && !(by.is_case && view === "days") ? by.key : defaultGroup(metric, choices, only, isSplit ? splitBy : null),
+    splitBy,
     place: grouping(setup.place)?.is_place ? setup.place : "bus",
     where,
     filters,
