@@ -3,16 +3,12 @@ import { showSelection, useScope } from "./scope";
 import type { Resolved } from "./state";
 
 /** Says which part of the network the chart shows, with the way back to all of it. */
-export function SelectionNote(props: {
-  setup: Resolved;
-  isEmpty: boolean;
-  /** The energy carrier of the chart, if it is not the one that suits the selection. */
-  otherCarrier: string | null;
-}) {
-  const { setup, isEmpty, otherCarrier } = props;
+export function SelectionNote({ setup, isEmpty }: { setup: Resolved; isEmpty: boolean }) {
   const { shown, picked } = useScope();
   const { metric, filters } = setup;
   const label = metric.label[0]!.toLowerCase() + metric.label.slice(1);
+  // What is stored and used again cancels out, which does not mean that there is nothing.
+  const isZero = metric.key === "energy_balance";
   return (
     <p className="selection-note" role="note" aria-label="Selection">
       {shown.refs === null ? (
@@ -20,9 +16,8 @@ export function SelectionNote(props: {
       ) : (
         <span className={isEmpty ? "scope-chip warning" : "scope-chip"}>
           <span>
-            {isEmpty ? `No ${label} for ` : "Only "}
+            {!isEmpty ? "Only " : isZero ? "By these groups, the energy balance is zero for " : `No ${label} for `}
             <strong>{shown.name}</strong>
-            {isEmpty && otherCarrier && ` at ${otherCarrier}`}
             {isEmpty && filters > 0 && " with this filter"}
           </span>
           <button data-agent="show_statistics.components select" onClick={() => select([])}>

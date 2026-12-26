@@ -75,6 +75,14 @@ def first_port(n: pypsa.Network, type_: str) -> str:
     return "0" if type_ in n.branch_components else ""
 
 
+def by_end(whole: pd.Series, at_ports: pd.Series) -> pd.Series:
+    """The size of a component as seen from each of its buses.
+
+    That is its capacity at the first one, and elsewhere what it gives or takes there.
+    """
+    return whole.combine_first(at_ports.abs())
+
+
 def component_of(rows: pd.DataFrame) -> pd.MultiIndex:
     return cast(pd.MultiIndex, cast(pd.MultiIndex, rows.index).droplevel(["_port"]))
 
@@ -287,6 +295,10 @@ class Facts(Rows):
     def capacity_at_ports(self) -> pd.Series:
         """What reaches each bus: negative where a component takes power."""
         return self._statistic("optimal_capacity", at_port="all")
+
+    @cached_property
+    def capacity_by_end(self) -> pd.Series:
+        return by_end(self.capacity, self.capacity_at_ports)
 
     @cached_property
     def capacity_added(self) -> pd.Series:
