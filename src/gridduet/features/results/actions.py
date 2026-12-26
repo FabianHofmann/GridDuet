@@ -713,10 +713,15 @@ def check_chart(
 ) -> str:
     """Say what is wrong with a chart before the human sees it, and give its groups."""
     info = METRICS[metric]
-    default = "bus" if chart == "map" else analysis.default_group(metric, shown)
-    group = group_by or default
     single = chart in {"map", "days"}
-    rows, _ = compared(s, info.source, None, cases, by=[group], single=single)
+    by = [group_by] if group_by else []
+    rows, _ = compared(s, info.source, None, cases, by=by, single=single)
+    networks = rows.each_network
+    group = group_by or (
+        "bus"
+        if chart == "map"
+        else analysis.default_group(networks, metric, shown, split_by)
+    )
     is_over_time = chart in {"time", "duration", "days"}
     if is_over_time and info.over_time is None:
         raise ActionError(f"'{metric}' has no values over time.")
@@ -823,7 +828,7 @@ def show_statistics(
     shown = components
     if shown is None:
         shown = as_shown(s, s.shown_in_charts())
-    group = check_chart(
+    check_chart(
         s,
         shown,
         metric,
@@ -841,8 +846,8 @@ def show_statistics(
         "show_statistics",
         metric=metric,
         chart=chart,
-        # As a default, it holds only while composites are selected, so the GUI sets it.
-        group_by=group_by if group == groups.COMPOSITE else group,
+        # The GUI has the same defaults, and they go on to follow what is selected.
+        group_by=group_by,
         split_by=split_by,
         where=where or {},
         components=[{"type": c.type, "name": c.name} for c in shown],

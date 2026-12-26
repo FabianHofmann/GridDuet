@@ -540,14 +540,21 @@ def between_chosen_buses(
     return cast(pd.MultiIndex, names.difference(names[is_outside]))
 
 
-def default_group(metric: str, chosen: Sequence[Shown] | None) -> str:
+def default_group(
+    networks: Sequence[Rows],
+    metric: str,
+    chosen: Sequence[Shown] | None,
+    split_by: str | None = None,
+) -> str:
     """What to group by if nothing else was asked for.
 
-    Several composites are compared. The GUI does the same in `state.ts`.
+    Several composites are compared with each other, if the results know any. The GUI
+    does the same in `state.ts`.
     """
     refs = chosen or []
     are_composites = all(ref.type == COMPOSITE_TYPE for ref in refs)
-    if len(refs) > 1 and are_composites and metric in BY_COMPOSITE:
+    is_known = metric in BY_COMPOSITE and COMPOSITE in groupings(networks)
+    if len(refs) > 1 and are_composites and is_known and split_by != COMPOSITE:
         return COMPOSITE
     return METRICS[metric].group_by
 

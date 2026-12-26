@@ -305,6 +305,13 @@ def test_statistics_follow_a_composite_type(server: Any, page: Page) -> None:
     expect(kind).to_have_attribute("aria-pressed", "true")
     expect(by).to_have_value("composite")
 
+    # What it shows goes on to follow the selection.
+    show = partial(in_thread, use_tool, server, "show_statistics")
+    show(metric="installed_cost", components=[])
+    expect(by).to_have_value("carrier")
+    kind.click()
+    expect(by).to_have_value("composite")
+
     # A filter keeps the type, also where composites have no common value.
     page.keyboard.press("Escape")
     area.get_by_role("button", name="Filter").click()

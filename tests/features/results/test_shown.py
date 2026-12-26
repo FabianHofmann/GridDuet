@@ -46,7 +46,8 @@ def test_show_statistics(call: Any, session: Any) -> None:
     call("optimize")
     call.wait_for_run()
     call("show_statistics", metric="total_cost", chart="map")
-    assert session.view_requests[-1]["arguments"]["group_by"] == "bus"
+    # The GUI has the same default, and can change it with the selection.
+    assert session.view_requests[-1]["arguments"]["group_by"] is None
     call("show_statistics", metric="supply", split_by="type")
     call("show_statistics", metric="price", chart="time", snapshot=3)
     for wrong, reason in (

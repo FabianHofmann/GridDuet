@@ -120,11 +120,20 @@ export function setupOf(network: number, request: ShowStatisticsArgs, shown: Sho
 export const groupingsOf = (metric: MetricChoice, choices: AnalysisChoices) =>
   choices.groupings.filter(({ key }) => !["composite", "composite_type"].includes(key) || metric.by_composite);
 
-/** Several composites are compared with each other. The server does the same in `default_group`. */
-const defaultGroup = (metric: MetricChoice, only: Shown[] | null) =>
-  metric.by_composite && only && only.length > 1 && only.every(({ type }) => type === "Composite")
-    ? "composite"
-    : metric.group_by;
+/**
+ * What to group by if nothing else was chosen. Several composites are compared with each
+ * other, if the results know any. The server does the same in `default_group`.
+ */
+export function defaultGroup(
+  metric: MetricChoice,
+  choices: AnalysisChoices,
+  only: Shown[] | null,
+  splitBy: string | null = null,
+) {
+  const areComposites = only !== null && only.length > 1 && only.every(({ type }) => type === "Composite");
+  const isKnown = groupingsOf(metric, choices).some(({ key }) => key === "composite");
+  return areComposites && isKnown && splitBy !== "composite" ? "composite" : metric.group_by;
+}
 
 /** The choices that fit the network, which may have changed since they were made. */
 export function resolve(setup: Setup, choices: AnalysisChoices, only: Shown[] | null) {
@@ -142,13 +151,15 @@ export function resolve(setup: Setup, choices: AnalysisChoices, only: Shown[] | 
   const needsTime = ["time", "duration", "days"].includes(setup.view);
   const view = needsTime && !metric.over_time ? ("bars" as const) : setup.view;
   const by = grouping(setup.groupBy);
-  const splitBy = grouping(setup.splitBy);
+  const split = grouping(setup.splitBy);
+  const splitBy = metric.is_sum && split && !split.is_case ? split.key : null;
+  const isSplit = view === "bars" || view === "table";
   return {
     metric,
     view,
     // A day pattern shows a part of one case.
-    groupBy: by && !(by.is_case && view === "days") ? by.key : defaultGroup(metric, only),
-    splitBy: metric.is_sum && splitBy && !splitBy.is_case ? setup.splitBy : null,
+    groupBy: by && !(by.is_case && view === "days") ? by.key : defaultGroup(metric, choices, only, isSplit ? splitBy : null),
+    splitBy,
     place: grouping(setup.place)?.is_place ? setup.place : "bus",
     where,
     filters,
