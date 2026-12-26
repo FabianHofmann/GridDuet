@@ -418,9 +418,7 @@ def check(known: Rows, *keys: str | None) -> None:
             raise ActionError(f"Cannot group by '{key}'. Choose from {list(names)}.")
 
 
-def by_composite(
-    metric: str, info: MetricInfo, rows: pd.DataFrame, *keys: str | None
-) -> pd.DataFrame:
+def by_composite(metric: str, rows: pd.DataFrame, *keys: str | None) -> pd.DataFrame:
     """Only composites, each as one element, if the rows are grouped by them."""
     if "composite" not in keys:
         return rows
@@ -428,8 +426,7 @@ def by_composite(
         raise ActionError(
             f"The parts of a composite have no common '{metric}'. Group by name."
         )
-    rows = rows[rows.composite != ""]
-    return rows[rows.crosses] if info.values in CROSSING else rows
+    return rows[rows.composite != ""]
 
 
 def pick(
@@ -437,26 +434,35 @@ def pick(
     info: MetricInfo,
     where: Where | None,
     chosen: list[Shown] | None,
+    *keys: str | None,
 ) -> pd.DataFrame:
     """The rows of a metric that pass the filters.
 
     A component with one value only, such as a cost, counts once, at the first of its
-    buses that passes.
+    buses that passes. With the group or filter `composite`, each is one element here,
+    too. So a line that connects it to the network brings what the composite supplies.
     """
     where = where or {}
     check(known, *where)
     rows = table(known)
     refs = [(ref.type, ref.name) for ref in chosen or []]
+    composites = [ref.name for ref in chosen or [] if ref.type == "Composite"]
+    as_one = "composite" in {*keys, *where} and info.values in CROSSING
     if info.types is not None:
         rows = rows[rows.type.isin(info.types)]
     else:
         named = where.get("type", [])
         hidden = rows.type.isin([t for t in info.without if t not in named])
         hidden &= ~component_of(rows).isin(refs)
+        hidden &= ~rows.composite.isin(composites)
+        if as_one:
+            hidden &= ~rows.crosses
         rows = rows[~hidden & ~rows.type.isin(("Bus", *info.never))]
     mask = pd.Series(True, index=rows.index)
     for key, values in where.items():
         mask &= rows[key].isin(values)
+    if as_one:
+        mask &= rows.crosses | (rows.composite == "")
     if chosen is not None:
         mask &= covered(rows, chosen, whole=info.values not in CROSSING)
     rows = rows[mask]
@@ -663,8 +669,8 @@ def analyze(
 ) -> Json:
     info = resolve(metric, where)
     check(known, group_by, split_by)
-    picked = pick(known, info, where, chosen)
-    picked = by_composite(metric, info, picked, group_by, split_by)
+    picked = pick(known, info, where, chosen, group_by, split_by)
+    picked = by_composite(metric, picked, group_by, split_by)
     found = counted(known, info, picked)
     rows = found.rows
     data = pd.DataFrame(
@@ -771,7 +777,8 @@ def series_of(
         available = [key for key, each in METRICS.items() if each.over_time]
         raise ActionError(f"'{metric}' has no values over time. Only {available} do.")
     check(known, split_by)
-    picked = by_composite(metric, info, pick(known, info, where, chosen), split_by)
+    picked = pick(known, info, where, chosen, split_by)
+    picked = by_composite(metric, picked, split_by)
     measured = counted(known, info, picked)
     rows = measured.rows
     parts = rows[split_by].fillna("").astype(str)
@@ -937,7 +944,7 @@ def members(
         if metric
         else MetricInfo("", "Energy", "", "", at_buses=True)
     )
-    rows = counted(known, info, pick(known, info, where, chosen)).rows
+    rows = counted(known, info, pick(known, info, where, chosen, *(groups or {}))).rows
     check(known, *(groups or {}))
     for key, values in (groups or {}).items():
         rows = rows[rows[key].isin(values)]

@@ -53,7 +53,7 @@ test("what is connected to a bus inside stays, and is connected to the composite
 
 test("an open composite has a frame, and everything is drawn as without composites", () => {
   const drawing = draw(network, ["plant"]);
-  assert.deepEqual(drawing.frames.map(({ id, inside }) => [id, inside]), [["Composite/plant", ["water"]]]);
+  assert.deepEqual(drawing.frames, [{ ...drawing.frames[0]!, id: "Composite/plant", inside: ["water"], canFold: true }]);
   assert.deepEqual(links(drawing), ["city > water", "water > heat"]);
   assert.deepEqual([...drawing.folded], ["A", "B", "C"]);
 });
@@ -64,6 +64,7 @@ test("energy carriers count where a composite is connected to the network", () =
   assert.deepEqual(spots(draw(network, [], ["AC", "heat"])), ["city", "heat", "Composite/plant"]);
   // Only what is inside is wanted, so it cannot be hidden.
   assert.deepEqual(spots(draw(network, [], ["water"])), ["water"]);
+  assert.deepEqual(draw(network, [], ["water"]).frames.map(({ canFold }) => canFold), [false]);
 });
 
 test("composites that are connected to each other are both drawn", () => {

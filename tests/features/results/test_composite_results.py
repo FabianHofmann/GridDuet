@@ -108,6 +108,55 @@ def test_what_is_connected_to_the_inside_counts(call: Any, session: Session) -> 
     assert balance(found)["hydrogen"] == 240
 
 
+WIND_FARM = """
+name: wind_farm
+description: wind turbines with their own transformer
+parameters: {grid: null}
+components:
+  Bus:
+    low: {carrier: AC}
+  Generator:
+    turbines: {bus: "@low", carrier: wind, p_nom: 50}
+  Transformer:
+    trafo: {bus0: "@low", bus1: $grid, s_nom: 100, x: 0.1}
+"""
+
+
+def test_a_transformer_brings_what_the_composite_supplies(call: Any) -> None:
+    call("define_composite", definition=WIND_FARM)
+    call("edit_composite", type="wind_farm", name="Farm", values={"grid": "Berlin"})
+    call("optimize")
+    call.wait_for_run()
+    farm = [{"type": "Composite", "name": "Farm"}]
+
+    def total(**about: Any) -> dict[str, float]:
+        return balance(call("get_analysis", **about))
+
+    for metric in ("energy_balance", "supply"):
+        by_bus = total(metric=metric, group_by="bus", components=farm)
+        assert by_bus == {"Berlin": 1200}
+        assert total(metric=metric, group_by="composite")["Farm"] == 1200
+        where = {"composite": ["Farm"]}
+        assert total(metric=metric, group_by="bus", where=where) == by_bus
+    supplied = call("get_statistics", components=farm)["carriers"]
+    assert {r["type"]: r["supplied"] for r in supplied}["Transformer"] == (
+        pytest.approx(1200, abs=0.1)
+    )
+    found = call("get_dispatch", components=farm)
+    assert found["bus_carriers"] == ["AC"]
+    assert [round(a["mean"]) for a in found["supply"]] == [50]
+    call("show_overview", components=farm, bus_carrier="AC")
+    # On their own, transformers only pass on what others supply.
+    assert "Transformer" not in total(metric="supply", group_by="type")
+
+
+def test_the_filter_counts_like_the_selection(results: Any) -> None:
+    about = {"metric": "energy_balance", "group_by": "carrier"}
+    chosen = results("get_analysis", components=PLANT, **about)
+    filtered = results("get_analysis", where={"composite": ["Plant"]}, **about)
+    assert balance(filtered) == balance(chosen) and len(balance(chosen)) == 2
+
+
 def test_views_follow_a_whole_composite(results: Any, session: Session) -> None:
     results("select_group", group="composite", label="Plant")
     results("show_overview", bus_carrier="AC")

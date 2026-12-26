@@ -4,7 +4,7 @@ import { MapboxOverlay } from "@deck.gl/mapbox";
 import type { Map as MapLibre } from "maplibre-gl";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ACCENT, KIND_COLORS, TYPE_COLORS, branchColor, faded, type Rgb } from "../../core/colors";
-import { grouped, isBranch, markOf, parallel, type Connection, type Element, type Group } from "../../core/catalogue";
+import { isBranch, type Connection, type Element } from "../../core/catalogue";
 import type { Exchange, Item } from "../../core/generated";
 import { busesOf, covers } from "../../core/look";
 import { useRequest } from "../../core/opened";
@@ -14,7 +14,8 @@ import type { PanelProps } from "../../core/panels";
 import { draftBuses, editDraft, pick, pickDrawn } from "../../core/draft";
 import { openComposite, useDrawn } from "../../core/drawn";
 import { SIGNS, refKey as key } from "../../core/preview";
-import { kindOf as sharedKind, type Sketch } from "../../core/sketch";
+import { kindOf as sharedKind } from "../../core/sketch";
+import type { Point } from "../../core/places";
 import { useStore } from "../../core/store";
 import { createMap, lookAt } from "../../ui/basemap";
 import { inWords } from "../../ui/exchange";
@@ -23,13 +24,11 @@ import {
   badgeOffset,
   declutter,
   dotRadius,
-  project,
   ringRadius,
   unproject,
-  usualDistance,
   worldSize,
-  type Place,
 } from "./declutter";
+import { arrange, badgeWidth, type Badge, type Branch, type Bus, type Drawn } from "./arrange";
 import { amountOf, rateOf } from "../../core/units";
 import { fading, layered } from "./fading";
 import "./map.css";
@@ -37,152 +36,10 @@ import "./map.css";
 const INK: Rgb = [44, 37, 33];
 const WHITE: Rgb = [255, 255, 255];
 const FONT = "Figtree Variable, system-ui, sans-serif";
-const MOST_BADGES = 4;
-const MOST_RINGS = 3;
 /** What is visible is decided anew when the zoom has changed this much. */
 const ZOOM_STEP = 0.25;
 /** In pixels. */
 const SHORTEST_ARROW = 36;
-
-type Point = [number, number];
-/**
- * One bus, or all buses of a place if there are too many to draw. A composite between two
- * places has a dot like a bus, too, half way between them.
- */
-interface Bus extends Place {
-  type: Element["type"];
-  elements: Element[];
-  items: Item[];
-  label: string;
-  position: Point;
-}
-interface Badge extends Group {
-  bus: Bus;
-  shift: number;
-  text: string;
-}
-interface Branch extends Connection {
-  /** This one, and others that it covers. */
-  elements: Element[];
-  items: Item[];
-}
-interface Drawn {
-  buses: Bus[];
-  /** The drawn bus of each bus. */
-  byName: Map<string, Bus>;
-  badges: Badge[];
-  branches: Branch[];
-  distance: number;
-  unplaced: number;
-}
-
-const badgeText = ({ type, elements }: Group) =>
-  elements.length > 1 ? `${markOf(type).symbol} ${elements.length}` : markOf(type).symbol;
-const badgeWidth = (text: string) => 14 + text.length * 8;
-
-/** A map needs degrees. Some networks have metres, or nothing. */
-const isLocated = ({ values: { x, y } }: Item) =>
-  (x !== undefined || y !== undefined) &&
-  [x ?? 0, y ?? 0].every((value) => typeof value === "number") &&
-  x !== null &&
-  y !== null &&
-  Math.abs(Number(x ?? 0)) <= 180 &&
-  Math.abs(Number(y ?? 0)) <= 90;
-const pointOf = ({ values }: Item): Point => [Number(values.x ?? 0), Number(values.y ?? 0)];
-const mean = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length;
-
-/** Where the composites are that have a spot of their own, and those that share one place with a bus. */
-function locate({ spots }: Sketch, points: Map<string, Point>) {
-  const between = new Map<string, Point>();
-  const beside = new Map<string, string>();
-  const composites = spots.filter(({ element }) => element.type === "Composite");
-  for (const { id, around, element } of composites) {
-    const known = around.filter((other) => points.has(other));
-    const places = [...new Map(known.map((other) => [points.get(other)!.join(), points.get(other)!])).values()];
-    const inside = element.items.find((item) => item.type === "Bus" && isLocated(item));
-    if (places.length === 1) beside.set(id, known[0]!);
-    else if (places.length > 1) between.set(id, [mean(places.map(([x]) => x)), mean(places.map(([, y]) => y))]);
-    else if (inside) between.set(id, pointOf(inside));
-  }
-  return { between, beside };
-}
-
-function arrange(drawing: Sketch): Drawn {
-  const { spots, at, links } = drawing;
-  const all = spots.filter(({ element }) => element.type === "Bus");
-  const located = all.filter(({ element }) => isLocated(element.items[0]!));
-  const points = new Map(located.map(({ id, element }) => [id, pointOf(element.items[0]!)]));
-  const { between, beside } = locate(drawing, points);
-  const byName = new Map<string, Bus>();
-  const buses: Bus[] = [];
-  const add = (members: Sketch["spots"], rank: number, position: Point) => {
-    const [first] = members as [Sketch["spots"][number]];
-    const { name, type } = first.element;
-    const label = members.length > 1 ? `${name} +${members.length - 1}` : name;
-    const bus: Bus = {
-      name: first.id,
-      type,
-      label,
-      ...project(...position),
-      rank,
-      labelWidth: 8 + label.length * 7,
-      badgesWidth: 0,
-      elements: members.map(({ element }) => element),
-      items: members.flatMap(({ element }) => element.items),
-      position,
-    };
-    buses.push(bus);
-    for (const { id } of members) byName.set(id, bus);
-  };
-  const placed = [...located, ...spots.filter(({ id }) => between.has(id))];
-  const pointAt = (id: string) => points.get(id) ?? between.get(id)!;
-  for (const members of Map.groupBy(placed, ({ id }) => pointAt(id).join()).values()) {
-    const position = pointAt(members[0]!.id);
-    if (members.length > MOST_RINGS) add(members, 0, position);
-    else members.forEach((spot, rank) => add([spot], rank, position));
-  }
-
-  const atBus = new Map<Bus, Set<Element>>(buses.map((bus) => [bus, new Set()]));
-  for (const [id, host] of beside) byName.set(id, byName.get(host)!);
-  for (const [id, elements] of at)
-    for (const element of elements) atBus.get(byName.get(id)!)?.add(element);
-  for (const { id, element } of spots)
-    if (beside.has(id)) atBus.get(byName.get(id)!)!.add(element);
-  // A branch between two buses at the same place, like a transformer, has no length.
-  const branches: Connection[] = [];
-  const degree = new Map<string, number>();
-  for (const branch of links) {
-    const [from, to] = [byName.get(branch.from), byName.get(branch.to)];
-    const isBeside =
-      branch.element.type === "Composite" && (beside.has(branch.from) || beside.has(branch.to));
-    if (!from || !to || isBeside) continue;
-    for (const { name } of [from, to]) degree.set(name, (degree.get(name) ?? 0) + 1);
-    if (from.position.join() !== to.position.join()) branches.push(branch);
-    else atBus.get(from)!.add(branch.element);
-  }
-
-  const badges: Badge[] = [];
-  for (const [bus, attached] of atBus)
-    for (const group of grouped([...attached], MOST_BADGES)) {
-      const text = badgeText(group);
-      badges.push({ ...group, bus, text, shift: bus.badgesWidth });
-      bus.badgesWidth += badgeWidth(text);
-    }
-  const siblings = parallel(branches);
-  const importance = (bus: Bus) => degree.get(bus.name) ?? 0;
-  buses.sort((a, b) => importance(b) - importance(a));
-  return {
-    buses,
-    byName,
-    badges,
-    branches: branches.map((b) => {
-      const elements = siblings(b).map(({ element }) => element);
-      return { ...b, elements, items: elements.flatMap(({ items }) => items) };
-    }),
-    distance: usualDistance(buses),
-    unplaced: all.length - located.length,
-  };
-}
 
 const whole = (value: number) => value.toLocaleString(undefined, { maximumFractionDigits: 0 });
 
@@ -211,6 +68,10 @@ function describe(
   return lines;
 }
 
+/** What flows through a branch. A composite can have the name of one, but is none. */
+const flowOf = ({ type, name }: Element, flows: Map<string, Flow>) =>
+  type === "Composite" ? undefined : flows.get(name);
+
 interface Arrow {
   element: Element;
   position: Point;
@@ -220,7 +81,7 @@ interface Arrow {
 /** One arrow in the middle of each branch that is long enough, in the direction of flow. */
 function arrows({ branches, byName }: Drawn, flows: Map<string, Flow>, zoom: number): Arrow[] {
   return branches.flatMap(({ element, from, to }) => {
-    const power = flows.get(element.name)?.power;
+    const power = flowOf(element, flows)?.power;
     if (!power) return [];
     const ends = [byName.get(from)!, byName.get(to)!] as const;
     const [a, b] = power > 0 ? ends : [ends[1], ends[0]];
@@ -418,7 +279,7 @@ export default function MapView({ withResults = false }: PanelProps) {
           pickable: true,
           ...ends,
           getColor: (b) =>
-            faded(branchColor(b.element.type, flows.get(b.element.name)?.loading), isFaded(b.element.items)),
+            faded(branchColor(b.element.type, flowOf(b.element, flows)?.loading), isFaded(b.element.items)),
           getWidth: (b) => lineWidth * (anySelected(b.element) ? 1.75 : 1),
           // In a list, because deck.gl sees no difference between two maps.
           updateTriggers: { getColor: [flows, ...stands], getWidth: [selection, draft, lineWidth] },
@@ -598,7 +459,7 @@ export default function MapView({ withResults = false }: PanelProps) {
         <p className="unplaced">
           {drawn.buses.length === 0
             ? "The buses have no coordinates in degrees. Set x and y to see them here."
-            : `Not shown, because x and y are not in degrees: ${drawn.unplaced} of the buses.`}
+            : `Not shown, because x and y are not in degrees: ${drawn.unplaced} of the buses and composites.`}
         </p>
       )}
     </section>

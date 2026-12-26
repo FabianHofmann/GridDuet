@@ -94,7 +94,8 @@ Chosen = Annotated[
     Field(
         description="Only these components. A bus stands for everything at it, and a "
         "carrier for all that has it. With the type `Composite`, a composite is one "
-        "element, and only what it exchanges with the network counts"
+        "element, and only what it exchanges with the network counts, at a bus inside "
+        "of it only if something else is connected there, and then for each part"
     ),
 ]
 
@@ -127,21 +128,18 @@ def with_composites(
     With all of its parts, a composite is one element, unless they were selected as
     members of a group. The selection of all hydrogen shows what hydrogen does.
     """
-    refs = [(ref["type"], ref["name"]) for ref in selection]
+    refs = dict.fromkeys((ref["type"], ref["name"]) for ref in selection)
     found: dict[tuple[str, str], None] = {}
-    composites = {
-        ref: name
-        for name, (_, members) in groups.instances(s.network).items()
-        if set(members) <= set(refs)
-        for ref in members
-    }
-    if selected_group is not None and selected_group["group"] != groups.COMPOSITE:
-        composites = {}
+    composites: dict[tuple[str, str], str] = {}
+    if selected_group is None or selected_group["group"] == groups.COMPOSITE:
+        for name, (_, members) in groups.instances(s.network).items():
+            if all(ref in refs for ref in members):
+                composites |= dict.fromkeys(members, name)
     for ref in refs:
-        name = composites.get(ref)
+        of = composites.get(ref)
         # A constraint has no results of its own.
         if ref[0] != "GlobalConstraint":
-            found[ref if name is None else (groups.COMPOSITE_TYPE, name)] = None
+            found[ref if of is None else (groups.COMPOSITE_TYPE, of)] = None
     return [Shown.model_validate({"type": t, "name": name}) for t, name in found]
 
 

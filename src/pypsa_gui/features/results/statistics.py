@@ -247,8 +247,12 @@ def dispatch(
     if start >= len(n.snapshots):
         raise ActionError(f"There are only {len(n.snapshots)} snapshots.")
     known = facts(n)
-    # Lines and transformers only pass on what others supply.
-    rows = known.rows[~known.rows.type.isin(GRID)]
+    # Lines and transformers only pass on what others supply. But as the connection of a
+    # composite, they bring what the composite supplies.
+    rows = known.rows
+    composites = [ref.name for ref in chosen or [] if ref.type == "Composite"]
+    connects = rows.crosses & rows.composite.isin(composites)
+    rows = rows[~rows.type.isin(GRID) | connects]
     if chosen is not None:
         rows = rows[covered(rows, chosen)]
     kinds = [k for k in dict.fromkeys(n.buses.carrier) if k in set(rows.bus_carrier)]

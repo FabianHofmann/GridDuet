@@ -9,8 +9,10 @@ import { useTold } from "../core/view";
 export function CompositeChoice({ withResults = false }: { withResults?: boolean }) {
   const { items } = useShown(!withResults);
   const open = useOpenComposites();
-  useTold("open_composites", open);
   const names = useMemo(() => [...partsByComposite(items).keys()], [items]);
+  // One that was deleted stays open, in case that is undone. But the agent cannot open it.
+  const told = useMemo(() => (open === "all" ? open : open.filter((name) => names.includes(name))), [open, names]);
+  useTold("open_composites", told);
   if (names.length === 0) return null;
   const folded = names.filter((name) => !isOpen(open, name)).length;
   const isFolded = folded === names.length;
