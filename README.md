@@ -124,16 +124,20 @@ The tab **Statistics** in *Input* draws the inputs with the same charts as the r
 | **Capacity** | Installed capacity and storage, the limit of the expansion, and the availability, for example of wind and sun |
 | **Money** | Marginal cost, investment cost for 1 MW, and the cost of what is installed |
 
-*Over time*, *Duration* and *Day pattern* work for the demand, the available energy, the availability and the marginal cost. With investment periods, it shows what exists in the period that you choose above the chart.
+*Over time*, *Duration* and *Day pattern* work for the demand, the available energy, the availability and the marginal cost. With investment periods, it shows what exists in the period that you choose under *Cases*.
 
 ## Plan for several futures or years
 
-The layers button beside **Save as** opens *Scenarios and periods*:
+The layers button of *Cases*, at the top left, opens *Scenarios and periods*:
 
 - **Scenarios** are possible futures with a probability, such as a calm and a windy year. The optimization finds the capacities that are best on average.
 - **Investment periods** plan several years at once. Give components a `build_year` and a `lifetime` to say when they exist. A CSV file with time series can have the rows of one period, which all get, or a column `period` before the times.
 
-A bar above the views then chooses the scenario, and in *Output* the period, that everything shows. It also says if your edits change all scenarios or only this one.
+*Cases* then chooses the scenario and the period that everything shows. It also says if your edits change all scenarios or only this one.
+
+To compare, hold Ctrl or ⌘ and click more of them, or choose **Compare all**. *Statistics* then shows each pair of a scenario and a period as a case of its own: side by side in bars and tables, and on the same scale over time. The first one is the reference. **Compare** in *Statistics* shows how much the others differ from it, and **By** can also group by scenario or period.
+
+Cases are never added up without saying so. *Expected* is the mean of all scenarios, weighted by their probability. *All* is the sum over all periods: energy times their years, and money with their weights in the objective. So costs add up like in the objective of the optimization. Capacities have no sum over the periods, and those that the optimization chose are the same in all scenarios. The map, the day pattern and all other views show the first case.
 
 ## Explore the results
 
@@ -368,7 +372,7 @@ Use the browser for daily work. To check the desktop window without building an 
 - The GUI does not offer new storage units, because PyPSA is going to replace them with stores. Existing ones can be edited.
 - A link or process gets a third bus only through the agent, with `bus2`. After that, the inspector shows it too.
 - Scenarios and investment periods cannot be added or removed one by one. Only undo takes them all away again.
-- Results show one investment period at a time, and one scenario.
+- Only *Statistics* compares scenarios and investment periods. All other views show one of each.
 - Custom constraints lose comments in their YAML. Python code for linopy (`extra_functionality`) is not supported.
 - A number that a custom constraint reads from a component is the same in all scenarios.
 - The results do not show the shadow price of a custom constraint yet. An explanation counts its effect as part of the cost of a unit.

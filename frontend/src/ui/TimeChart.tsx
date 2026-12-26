@@ -20,6 +20,8 @@ interface Props {
   /** Stacked. Negative values stack below zero. */
   areas?: Area[];
   line?: number[];
+  /** The lowest and highest value of all charts beside this one, to share an axis. */
+  range?: [number, number];
   /** The area to point out. */
   focus?: string | null;
   hover: number | null;
@@ -55,9 +57,15 @@ function stack(areas: Area[], length: number) {
   return { bands, above, below };
 }
 
+/** The lowest and highest value of stacked areas. */
+export function rangeOf(areas: Area[], length: number): [number, number] {
+  const { above, below } = stack(areas, length);
+  return [below.reduce((a, b) => Math.min(a, b), 0), above.reduce((a, b) => Math.max(a, b), 0)];
+}
+
 /** Stacked areas and a line over time, as wide as the space allows. */
 export function TimeChart(props: Props) {
-  const { title, height, labels, areas = [], line, focus, hover, cursor } = props;
+  const { title, height, labels, areas = [], line, range, focus, hover, cursor } = props;
   const box = useRef<SVGSVGElement>(null);
   const [width, setWidth] = useState(600);
   useEffect(() => {
@@ -69,11 +77,11 @@ export function TimeChart(props: Props) {
   const count = labels.length;
   const { bands, marks } = useMemo(() => {
     const { bands, above, below } = stack(areas, count);
-    const all = [...above, ...below, ...(line ?? [])];
+    const all = [...above, ...below, ...(line ?? []), ...(range ?? [])];
     const low = all.reduce((a, b) => Math.min(a, b), 0);
     const high = all.reduce((a, b) => Math.max(a, b), 0);
     return { bands, marks: ticks(low, high - low < 1e-6 ? low + 1 : high, height < 90 ? 1 : height < 300 ? 3 : 5) };
-  }, [areas, line, count, height]);
+  }, [areas, line, count, height, range?.[0], range?.[1]]);
 
   const [bottom, top] = [marks[0]!, marks.at(-1)!];
   const x = (i: number) => LEFT + (i / Math.max(1, count - 1)) * (width - LEFT - RIGHT);

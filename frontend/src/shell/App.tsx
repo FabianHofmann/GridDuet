@@ -42,7 +42,9 @@ export function App() {
           <button data-agent="page" onClick={() => useStore.setState({ error: null })}>Close</button>
         </div>
       )}
-      <Slot name="left" />
+      <div className="left">
+        <Slot name="left" />
+      </div>
       <MainArea />
       <RightArea />
       <BottomPanel />

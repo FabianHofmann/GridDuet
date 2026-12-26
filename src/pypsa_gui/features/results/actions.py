@@ -1,19 +1,21 @@
 """Read the results of the last run, and sum up the inputs."""
 
+from collections.abc import Iterable
 from typing import Annotated, Literal, cast
 
 import pandas as pd
 import pypsa
 from pydantic import Field
 
-from pypsa_gui.core import grid, groups, selection
+from pypsa_gui.core import grid, groups, parts, selection
 from pypsa_gui.core.catalogue import CATALOGUE, ComponentType
 from pypsa_gui.core.grid import ActionError
 from pypsa_gui.core.panels import Drawing
+from pypsa_gui.core.parts import Cases, Dimension
 from pypsa_gui.core.refs import Shown, label
 from pypsa_gui.core.registry import action
 from pypsa_gui.core.selection import Selected, Selection
-from pypsa_gui.core.session import Session, ViewRequest
+from pypsa_gui.core.session import Session, ViewRequest, require_cases
 from pypsa_gui.features.results import analysis, statistics
 from pypsa_gui.features.results.analysis import (
     METRICS,
@@ -24,6 +26,7 @@ from pypsa_gui.features.results.analysis import (
     Metric,
     Source,
 )
+from pypsa_gui.features.results.cases import Comparison, compare
 from pypsa_gui.features.results.explain.explain import Explained, explain
 from pypsa_gui.features.results.facts import Rows, covered, facts
 from pypsa_gui.features.results.inputs import input_facts
@@ -41,7 +44,8 @@ Step = Annotated[
 ]
 
 
-def solved(s: Session, step: str | None) -> tuple[pypsa.Network, Head]:
+def solved_in_all(s: Session, step: str | None) -> tuple[pypsa.Network, Head]:
+    """The results with all scenarios and periods."""
     results = s.solved if step is None else s.step_results.get(step)
     if results is None and step is not None:
         raise ActionError(f"There are no results of a step '{step}'.")
@@ -51,18 +55,70 @@ def solved(s: Session, step: str | None) -> tuple[pypsa.Network, Head]:
         "outdated": s.results_outdated,
         "objective": grid.to_json(results.objective),
     }
+    return results, head
+
+
+def solved(s: Session, step: str | None) -> tuple[pypsa.Network, Head]:
+    results, head = solved_in_all(s, step)
     return s.shown_results(results), head
 
 
-def known(s: Session, source: Source, step: str | None) -> tuple[Rows, Head]:
-    """What the charts sum up. The inputs are there before any run."""
+def compared(
+    s: Session,
+    source: Source,
+    step: str | None,
+    cases: Cases | None = None,
+    *,
+    by: Iterable[str | None] = (),
+    single: bool = False,
+) -> tuple[Comparison, Head]:
+    """What the charts sum up, for each case. The inputs are there before any run.
+
+    `by` is what the chart is grouped by. Grouped by scenarios or periods, it compares
+    all of them if no others were chosen. `single` is for what shows one case.
+    """
+    head: Head = {"outdated": False, "objective": None}
     if source == "results":
-        results, head = solved(s, step)
-        return facts(results), head
-    if step is not None:
+        n, head = solved_in_all(s, step)
+    elif step is not None:
         raise ActionError("Inputs have no `step`.")
-    head = {"outdated": False, "objective": None}
-    return input_facts(s.period_inputs, s.state_id), head
+    else:
+        n = s.network
+    if cases is not None:
+        # The views may show what is gone. What someone asks for must be there.
+        require_cases([n], cases)
+    wanted = s.compared_in(n, cases)
+    difference = (cases or s.cases).difference
+    count = parts.count(wanted)
+    scenario, period = s.shown_in(n)
+    if "scenario" in by and count["scenario"] == 1:
+        names = [each["name"] for each in parts.scenarios(n)]
+        # The reference is the first one.
+        reference = [*wanted.scenarios, scenario or ""][:1]
+        first = reference if difference == "scenario" else []
+        wanted.scenarios = list(dict.fromkeys([*first, *names]))
+    if "period" in by and count["period"] == 1:
+        years = [each["year"] for each in parts.periods(n)]
+        start = [*wanted.periods, period or 0][:1] if difference == "period" else []
+        wanted.periods = list(dict.fromkeys([*start, *years]))
+    if difference is not None and parts.count(wanted)[difference] > 1:
+        wanted.difference = difference
+    if single:
+        wanted = parts.first(wanted)
+
+    def read(scenario: str | None, period: int | None) -> tuple[Rows, pypsa.Network]:
+        if source == "results":
+            part = s.results_of(n, scenario, period)
+            return facts(part), part
+        part = s.inputs_of(scenario, period)
+        return input_facts(part, s.state_id), part
+
+    return compare(wanted, parts.scenarios(n), parts.periods(n), read), head
+
+
+def dimensions(n: pypsa.Network) -> list[Dimension]:
+    found: list[Dimension] = ["scenario"] if n.has_scenarios else []
+    return [*found, "period"] if n.has_periods else found
 
 
 @action()
@@ -244,12 +300,19 @@ Where = Annotated[
         "that `group_by` takes. Group by one of them to see its values"
     ),
 ]
+Compared = Annotated[
+    Cases | None,
+    Field(
+        description="Scenarios and periods to compare, by default those of the human, "
+        "see show_cases"
+    ),
+]
 GroupBy = Annotated[
     str,
     Field(
         description="carrier, type, bus_carrier, bus, name, or a column of the "
         "buses that groups them, such as country. For energy and money also "
-        "composite, which leaves out all else"
+        "composite, which leaves out all else. scenario or period compares these"
     ),
 ]
 
@@ -263,8 +326,9 @@ def get_analysis_choices(
     step: Step = None,
 ) -> AnalysisChoices:
     """List what get_analysis can show: metrics, groupings and values to filter by."""
-    rows, _ = known(s, source, step)
-    return analysis.choices(rows, s.inputs, source)
+    found, _ = compared(s, source, step, single=True)
+    n = s.network if source == "inputs" else solved_in_all(s, step)[0]
+    return analysis.choices(found.known, s.inputs, source, dimensions(n))
 
 
 @action()
@@ -280,6 +344,7 @@ def get_analysis(
     limit: Annotated[
         int, Field(ge=1, description="Sum up all but the largest groups")
     ] = 20,
+    cases: Compared = None,
     step: Step = None,
 ) -> Analysis:
     """Compare a statistic between groups, such as costs by country and carrier.
@@ -298,8 +363,13 @@ def get_analysis(
     the components. availability leaves out what is always available, and
     expansion_limit and investment_cost what cannot expand, and stores. The cost of a
     link is for 1 MW that it takes.
+
+    With several scenarios or periods, each group has one entry for each `case`. They
+    are never added up, except as `expected` and `total` of `cases`. Capacities have no
+    `total`, and those that an optimization chose are the same in all scenarios. A
+    missing value is null.
     """
-    rows, head = known(s, METRICS[metric].source, step)
+    rows, head = compared(s, METRICS[metric].source, step, cases, by=[group_by])
     found = analysis.analyze(
         rows, s.inputs, metric, group_by, split_by, where, components, limit
     )
@@ -321,14 +391,16 @@ def get_analysis_over_time(
     sort: Annotated[
         bool, Field(description="Duration curves: each part from high to low")
     ] = False,
+    cases: Compared = None,
     step: Step = None,
 ) -> AnalysisOverTime:
     """Follow energy_balance, supply, withdrawal, stored_energy or price over time.
 
     Or of the inputs, without a run: demand, available_energy, availability or
-    marginal_cost.
+    marginal_cost. With several scenarios or periods, each part has one entry for each
+    `case`. `split_by` scenario or period gives one line for each.
     """
-    rows, head = known(s, METRICS[metric].source, step)
+    rows, head = compared(s, METRICS[metric].source, step, cases, by=[split_by])
     found = analysis.over_time(
         rows,
         s.inputs,
@@ -357,12 +429,24 @@ def get_day_pattern(
     columns: Annotated[
         int, Field(ge=1, le=400, description="Average more days to this many")
     ] = 12,
+    cases: Compared = None,
     step: Step = None,
 ) -> DayPattern:
-    """Show how one part changes over the day and the year: rows are times of day."""
-    rows, head = known(s, METRICS[metric].source, step)
+    """Show how one part changes over the day and the year: rows are times of day.
+
+    It has one scenario and period, by default the first that the human compares.
+    """
+    source = METRICS[metric].source
+    rows, head = compared(s, source, step, cases, single=cases is None)
     found = analysis.day_pattern(
-        rows, s.inputs, metric, split_by, part, where, components, columns
+        rows,
+        s.inputs,
+        metric,
+        split_by,
+        part,
+        where,
+        components,
+        columns,
     )
     return cast(DayPattern, head | found)
 
@@ -379,13 +463,20 @@ def find_result_components(
         dict[str, list[str]] | None,
         Field(description="The groups of the chart, by what it is grouped by"),
     ] = None,
+    cases: Compared = None,
     step: Step = None,
 ) -> list[Selected]:
     """Find the components behind a group of an analysis, for example to select them.
 
     `groups` is for example {"carrier": ["wind"]}, with the keys of get_analysis.
     """
-    rows, _ = known(s, METRICS[metric].source if metric else "results", step)
+    rows, _ = compared(
+        s,
+        METRICS[metric].source if metric else "results",
+        step,
+        cases,
+        by=groups or {},
+    )
     return analysis.members(rows, metric, where, components, groups)
 
 
@@ -563,12 +654,18 @@ def show_statistics(
     Like the overview, it shows only what is selected, where a bus stands for everything
     at it. But a click of the human on a mark of the chart selects what is behind it
     without changing the chart. `components` of `view` in get_state has what it shows.
+    Bars, table, time and duration compare the scenarios and periods of show_cases, so
+    choose them first. Map and days show the first of them.
     Metrics of the inputs, see get_analysis, need no results. They open in Input.
     To read the numbers yourself, use get_analysis or get_analysis_over_time.
     """
     info = METRICS[metric]
-    rows, _ = known(s, info.source, None)
+    n = s.network if info.source == "inputs" else solved_in_all(s, None)[0]
     require_all(s, components)
+    group = group_by or ("bus" if chart == "map" else info.group_by)
+    rows, _ = compared(
+        s, info.source, None, by=[group], single=chart in {"map", "days"}
+    )
     is_over_time = chart in {"time", "duration", "days"}
     if is_over_time and info.over_time is None:
         raise ActionError(f"'{metric}' has no values over time.")
@@ -581,20 +678,23 @@ def show_statistics(
     if snapshot is not None or span != "All":
         if chart not in {"time", "duration"}:
             raise ActionError("`snapshot` and `span` are only for time and duration.")
-        require_moment(rows.n, snapshot)
-        require_span(rows.n, span)
+        require_moment(rows.known.n, snapshot)
+        require_span(rows.known.n, span)
         if info.source == "inputs" and span == "All":
             raise ActionError("For inputs, `snapshot` needs a `span`.")
         if chart == "duration" and span == "All":
             raise ActionError("With duration, `snapshot` needs a `span`.")
-    group = group_by or ("bus" if chart == "map" else info.group_by)
     if split_by is not None and not analysis.is_sum(info):
         raise ActionError(f"'{metric}' is no sum, so it cannot be split.")
+    if group in {"scenario", "period"} and chart in {"map", "days"}:
+        raise ActionError(f"The chart '{chart}' shows one scenario and period.")
     if split_by == group:
         raise ActionError("`split_by` must differ from `group_by`.")
     if where and "bus_carrier" in where:
         raise ActionError("Use select with the group `bus_carrier`, not `where`.")
-    groupings = analysis.choices(rows, s.inputs, info.source)["groupings"]
+    groupings = analysis.choices(rows.known, s.inputs, info.source, dimensions(n))[
+        "groupings"
+    ]
     if chart == "map" and group not in {g["key"] for g in groupings if g["is_place"]}:
         raise ActionError(f"'{group}' is no place on the map. Try `bus`.")
     for key, values in (where or {}).items():
@@ -611,6 +711,8 @@ def show_statistics(
         shown = as_shown(s, s.shown_in_charts())
     chosen = [ref for ref in shown if ref.type != "GlobalConstraint"] or None
     analysis.analyze(rows, s.inputs, metric, group, split_by, where, chosen, 1)
+    if chart in {"time", "duration"}:
+        analysis.over_time(rows, s.inputs, metric, group, where, chosen, 0, 1, 1, False)
     if chart == "days":
         pattern = analysis.day_pattern(
             rows, s.inputs, metric, group, part, where, chosen, 2
