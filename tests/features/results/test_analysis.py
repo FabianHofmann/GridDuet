@@ -7,6 +7,7 @@ import pytest
 
 from pypsa_gui.core.grid import ActionError
 from pypsa_gui.core.session import Session
+from pypsa_gui.features.results import analysis
 from pypsa_gui.features.results.facts import facts
 
 AC = {"bus_carrier": ["AC"]}
@@ -204,6 +205,22 @@ def test_a_cost_counts_once_at_any_of_its_buses(solved: Any) -> None:
         where = {"bus_carrier": [kind]}
         found = totals(solved("get_analysis", metric="capital_cost", where=where))
         assert found["heat pump"] == pytest.approx(everything)
+
+
+def test_large_networks_look_up_a_type_once(
+    solved: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[str] = []
+    first_port = analysis.first_port
+
+    def counting(n: pypsa.Network, type_: str) -> str:
+        asked.append(type_)
+        return first_port(n, type_)
+
+    monkeypatch.setattr(analysis, "first_port", counting)
+    solved("get_analysis", metric="total_cost")
+    assert asked
+    assert len(asked) == len(set(asked))
 
 
 def test_a_duration_curve_falls(solved: Any) -> None:

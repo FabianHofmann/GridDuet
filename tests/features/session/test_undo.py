@@ -1,8 +1,10 @@
 from typing import Any
 
+import numpy as np
 import pytest
 
 from pypsa_gui.core.grid import ActionError
+from pypsa_gui.core.parts import copy_network
 from pypsa_gui.core.session import Session
 
 HUB = {"type": "Bus", "name": "Hub", "values": {"x": 9.0, "y": 51.0}}
@@ -61,3 +63,37 @@ def test_an_agent_needs_the_human_to_repeat_a_deletion(call: Any) -> None:
     call("undo")
     call("redo", actor="agent")
     assert "Hub" in call.names("Bus")
+
+
+def test_undo_keeps_time_series_only_once(call: Any, session: Session) -> None:
+    series = session.network.loads_t.p_set
+    assert not series.empty
+    call("create_components", components=[HUB])
+    kept = session.undo_steps[-1].network.loads_t.p_set
+    now = session.network.loads_t.p_set
+    for name in series:
+        assert np.shares_memory(kept[name].array, now[name].array)
+
+
+def test_undo_brings_time_series_back(call: Any, session: Session) -> None:
+    before = session.network.loads_t.p_set.copy()
+    change = {"type": "Load", "attribute": "p_set", "change": "multiply", "value": 2}
+    call("change_many", **change)
+    after = session.network.loads_t.p_set.copy()
+    assert after.equals(before * 2)
+    call("undo")
+    assert session.network.loads_t.p_set.equals(before)
+    call("redo")
+    assert session.network.loads_t.p_set.equals(after)
+
+
+def test_a_write_in_place_stays_in_one_copy(session: Session) -> None:
+    n = session.network
+    before = n.loads_t.p_set.copy()
+    other = copy_network(n)
+    other.loads_t.p_set.iloc[0, 0] = -1.0
+    other.loads_t.p_set *= 2
+    other.loads_t.p_set["new"] = 1.0
+    assert n.loads_t.p_set.equals(before)
+    n.loads_t.p_set.iloc[1, 0] = -5.0
+    assert other.loads_t.p_set.iloc[1, 0] == before.iloc[1, 0] * 2
