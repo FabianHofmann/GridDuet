@@ -6,13 +6,13 @@ import pandas as pd
 import pypsa
 from pydantic import Field
 
-from pypsa_gui.core import grid
+from pypsa_gui.core import grid, groups
 from pypsa_gui.core.catalogue import CATALOGUE, ComponentType
 from pypsa_gui.core.grid import ActionError
 from pypsa_gui.core.panels import Drawing
-from pypsa_gui.core.refs import Ref, label
+from pypsa_gui.core.refs import Shown, label
 from pypsa_gui.core.registry import action
-from pypsa_gui.core.session import Selected, Session, ViewRequest
+from pypsa_gui.core.session import Selected, SelectedGroup, Session, ViewRequest
 from pypsa_gui.features.results import analysis, statistics
 from pypsa_gui.features.results.analysis import (
     METRICS,
@@ -82,25 +82,80 @@ def get_results(
     results, head = solved(s, step)
     if type is not None and name is not None:
         return cast(ResultSeries, head | result_series(results, type, name))
-    return cast(ResultTables, head | {"tables": result_tables(results, limit)})
+    found = {
+        "tables": result_tables(results, limit),
+        "exchanges": statistics.exchanges(results, limit),
+    }
+    return cast(ResultTables, head | found)
 
 
 Chosen = Annotated[
-    list[Ref] | None,
+    list[Shown] | None,
     Field(
         description="Only these components. A bus stands for everything at it, and a "
-        "carrier for all that has it"
+        "carrier for all that has it. With the type `Composite`, a composite is one "
+        "element, and only what it exchanges with the network counts"
     ),
 ]
 
 
 def require_known(
-    s: Session, results: pypsa.Network, components: list[Ref] | None
+    s: Session, results: pypsa.Network, components: list[Shown] | None
 ) -> None:
     """A component can be newer than the results, or gone since, but not neither."""
     for c in components or []:
-        if c.name not in grid.names(results, c.type):
+        if c.type == "Composite":
+            if c.name not in groups.instances(results):
+                groups.require_composite(s.network, c.name)
+        elif c.name not in grid.names(results, c.type):
             grid.require(s.network, c.type, c.name)
+
+
+def require_all(s: Session, components: list[Shown] | None) -> None:
+    for c in components or []:
+        if c.type == "Composite":
+            groups.require_composite(s.network, c.name)
+        else:
+            grid.require(s.network, c.type, c.name)
+
+
+def with_composites(
+    s: Session, selection: list[Selected], selected_group: SelectedGroup | None
+) -> list[Shown]:
+    """A selection in the way that the views show its results.
+
+    With all of its parts, a composite is one element, unless they were selected as
+    members of a group. The selection of all hydrogen shows what hydrogen does.
+    """
+    refs = [(ref["type"], ref["name"]) for ref in selection]
+    found: dict[tuple[str, str], None] = {}
+    composites = {
+        ref: name
+        for name, (_, members) in groups.instances(s.network).items()
+        if set(members) <= set(refs)
+        for ref in members
+    }
+    if selected_group is not None and selected_group["group"] != groups.COMPOSITE:
+        composites = {}
+    for ref in refs:
+        name = composites.get(ref)
+        # A constraint has no results of its own.
+        if ref[0] != "GlobalConstraint":
+            found[ref if name is None else (groups.COMPOSITE_TYPE, name)] = None
+    return [Shown.model_validate({"type": t, "name": name}) for t, name in found]
+
+
+def select_shown(s: Session, components: list[Shown]) -> None:
+    """Select these components, and all parts of the composites among them."""
+    known = groups.instances(s.network)
+    found: dict[tuple[str, str], None] = {}
+    for c in components:
+        refs = known[c.name][1] if c.type == "Composite" else [(c.type, c.name)]
+        found.update(dict.fromkeys(refs))
+    group: SelectedGroup | None = None
+    if len(components) == 1 and components[0].type == "Composite":
+        group = {"group": groups.COMPOSITE, "label": components[0].name}
+    s.choose([{"type": cast(ComponentType, t), "name": n} for t, n in found], group)
 
 
 @action()
@@ -175,7 +230,8 @@ GroupBy = Annotated[
     str,
     Field(
         description="carrier, type, bus_carrier, bus, name, or a column of the "
-        "buses that groups them, such as country"
+        "buses that groups them, such as country. For energy and money also "
+        "composite, which leaves out all else"
     ),
 ]
 
@@ -187,7 +243,7 @@ def get_analysis_choices(
         Source, Field(description="`inputs` needs no optimization")
     ] = "results",
     components: Annotated[
-        list[Ref] | None,
+        list[Shown] | None,
         Field(description="`main_bus_carrier` is the main one of these"),
     ] = None,
     step: Step = None,
@@ -349,7 +405,9 @@ def require_span(results: pypsa.Network, span: str) -> None:
     raise ActionError(f"The results are not longer than one {span.lower()}. Use All.")
 
 
-def name_overview(s: Session, components: list[Ref] | None = None, **_: object) -> str:
+def name_overview(
+    s: Session, components: list[Shown] | None = None, **_: object
+) -> str:
     if components is None:
         return "Show the overview"
     return f"Show the overview of {label(components) or 'the whole network'}"
@@ -359,7 +417,7 @@ def name_overview(s: Session, components: list[Ref] | None = None, **_: object) 
 def show_overview(
     s: Session,
     components: Annotated[
-        list[Ref] | None,
+        list[Shown] | None,
         Field(
             description="Select these first, or nothing with an empty list. By default "
             "the selection stays"
@@ -396,8 +454,7 @@ def show_overview(
     network if nothing is selected.
     """
     results, _ = solved(s, None)
-    for c in components or []:
-        grid.require(s.network, c.type, c.name)
+    require_all(s, components)
     if type is not None:
         if view != "components":
             raise ActionError("`type` is only for the view components.")
@@ -410,12 +467,12 @@ def show_overview(
     require_span(results, span)
     chosen = components
     if chosen is None:
-        chosen = [Ref.model_validate(ref) for ref in s.selection]
+        chosen = with_composites(s, s.selection, s.selected_group)
     # A constraint has no results of its own, so the overview does not follow it.
     chosen = [ref for ref in chosen if ref.type != "GlobalConstraint"]
     if type is not None and chosen:
         rows = facts(results).rows
-        if type not in set(rows[covered(rows, chosen)].type):
+        if type not in set(rows[covered(rows, chosen, whole=True)].type):
             raise ActionError(
                 f"Nothing selected is of the type {type}. Give `components`, or an "
                 "empty list for the whole network."
@@ -429,7 +486,7 @@ def show_overview(
                 f"Nothing selected is at a bus with the carrier {bus_carrier}."
             )
     if components is not None:
-        s.choose([{"type": c.type, "name": c.name} for c in components])
+        select_shown(s, components)
     return s.show(
         "show_overview",
         view=view,
@@ -490,7 +547,7 @@ def show_statistics(
     ] = None,
     where: Where = None,
     components: Annotated[
-        list[Ref] | None,
+        list[Shown] | None,
         Field(
             description="Select these first, to show only them, or nothing with an "
             "empty list, to show the whole network. By default both stay"
@@ -516,8 +573,7 @@ def show_statistics(
     """
     info = METRICS[metric]
     rows, _ = known(s, info.source, None)
-    for c in components or []:
-        grid.require(s.network, c.type, c.name)
+    require_all(s, components)
     is_over_time = chart in {"time", "duration", "days"}
     if is_over_time and info.over_time is None:
         raise ActionError(f"'{metric}' has no values over time.")
@@ -560,8 +616,7 @@ def show_statistics(
     # Says what else is wrong with the arguments before the human sees it.
     shown = components
     if shown is None:
-        kept = s.shown_in_charts()["selection"]
-        shown = [Ref.model_validate(ref) for ref in kept]
+        shown = with_composites(s, **s.shown_in_charts())
     chosen = [ref for ref in shown if ref.type != "GlobalConstraint"] or None
     analysis.analyze(rows, s.inputs, metric, group, split_by, where, chosen, 1)
     if chart == "days":
@@ -579,7 +634,7 @@ def show_statistics(
         if len(pattern["days"]) < 2:
             raise ActionError("A pattern needs at least two days. Use time.")
     if components is not None:
-        s.choose([{"type": c.type, "name": c.name} for c in components])
+        select_shown(s, components)
     return s.show(
         "show_statistics",
         metric=metric,

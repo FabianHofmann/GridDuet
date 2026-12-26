@@ -49,8 +49,23 @@ class Head(TypedDict):
     objective: Amount
 
 
+class Exchange(TypedDict):
+    """What a composite gives to a bus, or takes from it if it is negative.
+
+    The buses are those outside of it, and those inside to which something else is
+    connected.
+    """
+
+    composite: str
+    bus: str
+    amount: Amount
+    unit: str
+
+
 class ResultTables(Head):
     tables: list[Table]
+    exchanges: list[Exchange]
+    """The energy of each composite in the whole period."""
 
 
 class ResultSeries(Head):

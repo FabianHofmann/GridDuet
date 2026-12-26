@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { callAction } from "../../../core/api";
-import { INPUT_METRICS, type AnalysisChoices, type Ref, type ShowStatisticsArgs } from "../../../core/generated";
+import { INPUT_METRICS, type AnalysisChoices, type Ref, type Shown, type ShowStatisticsArgs } from "../../../core/generated";
 import { setPlaying, showMoment } from "../../../core/moment";
 import { useRequest } from "../../../core/opened";
 import { showError, useResultsReady, useStore } from "../../../core/store";
@@ -16,7 +16,7 @@ import { number, scaleOf, show } from "./numbers";
 import { Key, NOTHING, OtherUnits, Tooltip, useEmpty, type OnPick, type OnTip, type ShownTip, type Tip } from "./parts";
 import { pickInChart, useScope } from "./scope";
 import { SelectionNote } from "./SelectionNote";
-import { follow, partOf, questionOf, resolve, restart, useChange, useSetup, VIEWS, type Resolved, type View } from "./state";
+import { follow, groupingsOf, partOf, questionOf, resolve, restart, useChange, useSetup, VIEWS, type Resolved, type View } from "./state";
 import { useTold } from "../../../core/view";
 import { InputTimeBar } from "./InputTimeBar";
 import { AnalysisTable, saveCsv } from "./AnalysisTable";
@@ -54,7 +54,10 @@ function Panel() {
   }, [network, setup.network]);
   const take = async (request: ShowStatisticsArgs) => {
     // Not the selection, which may belong to the next request once a file is ready.
-    const only = chosenOf({ selection: request.components ?? [], selected_group: null }).refs;
+    const only = chosenOf(
+      { selection: request.components ?? [], selected_group: null },
+      useStore.getState().items,
+    ).refs;
     const setup = follow(source, network, request, only);
     if (!isInput) {
       setPlaying(false);
@@ -87,7 +90,7 @@ function Loaded() {
 
 function Analysis(props: {
   choices: AnalysisChoices;
-  only: Ref[] | null;
+  only: Shown[] | null;
   /** False while the choices are still those of another selection. */
   isSettled: boolean;
 }) {
@@ -222,7 +225,7 @@ function Controls({ choices, setup }: { choices: AnalysisChoices; setup: Resolve
   const { view, metric } = setup;
   const kinds = choices.groupings.find(({ key }) => key === "bus_carrier")!.values;
   const isMap = view === "map";
-  const options = choices.groupings.filter(({ is_place }) => is_place || !isMap);
+  const options = groupingsOf(metric, choices).filter(({ is_place }) => is_place || !isMap);
   const canSplit = metric.is_sum && ["bars", "table", "map"].includes(view);
   const group = isMap ? setup.place : setup.groupBy;
   const names = spans(snapshots).map(([name]) => name);
@@ -334,7 +337,7 @@ function Controls({ choices, setup }: { choices: AnalysisChoices; setup: Resolve
 
 export interface ChartFilter {
   where: Resolved["where"];
-  components: Ref[] | null;
+  components: Shown[] | null;
 }
 
 function Comparison(props: {

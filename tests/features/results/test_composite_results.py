@@ -1,0 +1,140 @@
+"""A composite is one element: its results are what it exchanges with the network."""
+
+from typing import Any
+
+import pytest
+
+from pypsa_gui.core import groups
+from pypsa_gui.core.session import Session
+
+HEAT_PLANT = """
+name: heat_plant
+description: a heat pump and a hot water tank between power and heat
+parameters: {power: null, heat: null}
+components:
+  Bus:
+    water: {carrier: heat}
+  Link:
+    pump: {bus0: $power, bus1: "@water", carrier: heat pump, efficiency: 3,
+           p_nom_extendable: true, capital_cost: 10}
+    outlet: {bus0: "@water", bus1: $heat, carrier: heat outlet, p_nom_extendable: true}
+  Store:
+    tank: {bus: "@water", carrier: hot water, e_nom: 500, e_cyclic: true}
+"""
+PLANT = [{"type": "Composite", "name": "Plant"}]
+
+
+@pytest.fixture
+def results(call: Any, session: Session) -> Any:
+    n = session.network
+    n.add("Bus", "Berlin heat", carrier="heat")
+    n.add("Load", "Heating", bus="Berlin heat", p_set=100)
+    call("define_composite", definition=HEAT_PLANT)
+    values = {"power": "Berlin", "heat": "Berlin heat"}
+    call("edit_composite", type="heat_plant", name="Plant", values=values)
+    call("optimize")
+    call.wait_for_run()
+    return call
+
+
+def balance(found: Any) -> dict[str, float]:
+    return {g["key"]: pytest.approx(g["total"], abs=0.1) for g in found["groups"]}
+
+
+def test_only_what_crosses_the_outside_counts(results: Any) -> None:
+    found = results("get_statistics", components=PLANT)
+    rows = {row["carrier"]: row for row in found["carriers"]}
+    assert rows["heat pump"]["withdrawn"] == pytest.approx(800)
+    assert rows["heat outlet"]["supplied"] == pytest.approx(2400)
+    assert not rows["heat pump"]["supplied"] and not rows["heat outlet"]["withdrawn"]
+    # What each part has only once is still there.
+    assert rows["hot water"]["capacity"] == 500
+    assert {p["bus_carrier"] for p in found["prices"]} == {"AC", "heat"}
+    assert found["total_cost"] == pytest.approx(10 * rows["heat pump"]["capacity"])
+
+    by_bus = results(
+        "get_analysis", metric="energy_balance", group_by="bus", components=PLANT
+    )
+    assert balance(by_bus) == {"Berlin": -800, "Berlin heat": 2400}
+    dispatch = results("get_dispatch", components=PLANT, bus_carrier="heat")
+    assert dispatch["bus_carriers"] == ["AC", "heat"]
+    assert [(a["label"], round(a["mean"])) for a in dispatch["supply"]] == [
+        ("heat outlet", 100)
+    ]
+
+
+def test_all_parts_are_behind_it(results: Any, session: Session) -> None:
+    found = results("find_result_components", components=PLANT)
+    assert {ref["name"] for ref in found} == {
+        "Plant pump",
+        "Plant outlet",
+        "Plant tank",
+    }
+    found = results(
+        "find_result_components",
+        metric="energy_balance",
+        groups={"composite": ["Plant"]},
+    )
+    assert {(r["type"], r["name"]) for r in found} == set(
+        groups.instances(session.network)["Plant"][1]
+    )
+
+
+def test_composites_can_be_compared(results: Any) -> None:
+    where = {"bus_carrier": ["AC"]}
+    found = results(
+        "get_analysis", metric="energy_balance", group_by="composite", where=where
+    )
+    assert balance(found)["Plant"] == -800
+    supply = results("get_analysis", metric="supply", group_by="composite")
+    assert balance(supply)["Plant"] == 2400
+    # Its parts are rated for different things.
+    with pytest.raises(Exception, match="no common 'capacity'"):
+        results("get_analysis", metric="capacity", group_by="composite")
+
+
+def test_what_is_connected_to_the_inside_counts(call: Any, session: Session) -> None:
+    n = session.network
+    n.add("Load", "Refuelling", bus="Hamburg storage h2", p_set=10)
+    call("optimize")
+    call.wait_for_run()
+    storage = [{"type": "Composite", "name": "Hamburg storage"}]
+    found = call(
+        "get_analysis",
+        metric="energy_balance",
+        group_by="bus_carrier",
+        components=storage,
+    )
+    assert balance(found)["hydrogen"] == 240
+
+
+def test_views_follow_a_whole_composite(results: Any, session: Session) -> None:
+    results("select_group", group="composite", label="Plant")
+    results("show_overview", bus_carrier="AC")
+    results("show_statistics", metric="energy_balance", bus_carrier="AC")
+    # The members of a group are no composite, also if they are all of its parts.
+    results("select_group", group="bus_carrier", label="hydrogen")
+    with pytest.raises(Exception, match="AC"):
+        results("show_overview", bus_carrier="AC")
+
+    results("select", components=[])
+    results("show_overview", components=PLANT)
+    assert session.selected_group == {"group": "composite", "label": "Plant"}
+    assert len(session.selection) == 4
+    with pytest.raises(Exception, match="no composite 'Nope'"):
+        results("show_overview", components=[{"type": "Composite", "name": "Nope"}])
+
+
+def test_what_each_composite_gives_and_takes(results: Any) -> None:
+    def plant(found: Any) -> dict[str, tuple[Any, str]]:
+        return {
+            e["bus"]: (pytest.approx(e["amount"], abs=0.1), e["unit"])
+            for e in found["exchanges"]
+            if e["composite"] == "Plant"
+        }
+
+    whole = plant(results("get_results"))
+    assert whole == {"Berlin": (-800, "MWh"), "Berlin heat": (2400, "MWh")}
+    now = plant(results("get_snapshot", index=3))
+    assert now["Berlin heat"] == (100, "MW")
+    assert set(now) == {"Berlin", "Berlin heat"}

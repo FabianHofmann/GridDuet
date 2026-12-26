@@ -30,6 +30,7 @@
 
 .selected-composite { flex: none; max-height: 60%; overflow: auto; margin: 0; padding: 14px 14px 12px; border-bottom: 1px solid var(--line); scrollbar-width: thin; scrollbar-color: #dccfc0 transparent; }
 .selected-composite h2 { margin-bottom: 4px; }
+.selected-composite .fold { float: right; margin: -30px 0 0; padding: 2px 9px; font-size: 12px; }
 .selected-composite p { margin: 0 0 10px; }
 .selected-composite form { display: grid; gap: 6px; }
 .selected-composite label { display: grid; grid-template-columns: minmax(0, 1fr) 132px; gap: 10px; align-items: center; }

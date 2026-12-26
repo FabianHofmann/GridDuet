@@ -4,27 +4,20 @@ import { MapboxOverlay } from "@deck.gl/mapbox";
 import type { Map as MapLibre } from "maplibre-gl";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ACCENT, KIND_COLORS, TYPE_COLORS, branchColor, faded, type Rgb } from "../../core/colors";
-import {
-  CATALOGUE,
-  connections,
-  grouped,
-  isAttached,
-  isBranch,
-  parallel,
-  type Connection,
-  type Group,
-} from "../../core/catalogue";
-import type { Item } from "../../core/generated";
+import { grouped, isBranch, markOf, parallel, type Connection, type Element, type Group } from "../../core/catalogue";
+import type { Exchange, Item } from "../../core/generated";
 import { busesOf, covers } from "../../core/look";
 import { useRequest } from "../../core/opened";
 import { keep, recall } from "../../core/kept";
 import { useFlows, type Flow } from "../../core/moment";
 import type { PanelProps } from "../../core/panels";
-import { draftBuses, editDraft, pick } from "../../core/draft";
-import { useDrawn } from "../../core/drawn";
-import { SIGNS, refKey as key, type Kind } from "../../core/preview";
+import { draftBuses, editDraft, pick, pickDrawn } from "../../core/draft";
+import { openComposite, useDrawn } from "../../core/drawn";
+import { SIGNS, refKey as key } from "../../core/preview";
+import { kindOf as sharedKind, type Sketch } from "../../core/sketch";
 import { useStore } from "../../core/store";
 import { createMap, lookAt } from "../../ui/basemap";
+import { inWords } from "../../ui/exchange";
 import { Tip } from "../../ui/Tip";
 import {
   badgeOffset,
@@ -52,8 +45,13 @@ const ZOOM_STEP = 0.25;
 const SHORTEST_ARROW = 36;
 
 type Point = [number, number];
-/** One bus, or all buses of a place if there are too many to draw. */
+/**
+ * One bus, or all buses of a place if there are too many to draw. A composite between two
+ * places has a dot like a bus, too, half way between them.
+ */
 interface Bus extends Place {
+  type: Element["type"];
+  elements: Element[];
   items: Item[];
   label: string;
   position: Point;
@@ -65,6 +63,7 @@ interface Badge extends Group {
 }
 interface Branch extends Connection {
   /** This one, and others that it covers. */
+  elements: Element[];
   items: Item[];
 }
 interface Drawn {
@@ -77,11 +76,10 @@ interface Drawn {
   unplaced: number;
 }
 
-const badgeText = ({ type, items }: Group) =>
-  items.length > 1 ? `${CATALOGUE[type].symbol} ${items.length}` : CATALOGUE[type].symbol;
+const badgeText = ({ type, elements }: Group) =>
+  elements.length > 1 ? `${markOf(type).symbol} ${elements.length}` : markOf(type).symbol;
 const badgeWidth = (text: string) => 14 + text.length * 8;
 
-const placeOf = ({ values }: Item) => `${values.x ?? 0} ${values.y ?? 0}`;
 /** A map needs degrees. Some networks have metres, or nothing. */
 const isLocated = ({ values: { x, y } }: Item) =>
   (x !== undefined || y !== undefined) &&
@@ -90,45 +88,77 @@ const isLocated = ({ values: { x, y } }: Item) =>
   y !== null &&
   Math.abs(Number(x ?? 0)) <= 180 &&
   Math.abs(Number(y ?? 0)) <= 90;
+const pointOf = ({ values }: Item): Point => [Number(values.x ?? 0), Number(values.y ?? 0)];
+const mean = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length;
 
-function arrange(items: Item[]): Drawn {
-  const all = items.filter((item) => item.type === "Bus");
-  const located = all.filter(isLocated);
+/** Where the composites are that have a spot of their own, and those that share one place with a bus. */
+function locate({ spots }: Sketch, points: Map<string, Point>) {
+  const between = new Map<string, Point>();
+  const beside = new Map<string, string>();
+  const composites = spots.filter(({ element }) => element.type === "Composite");
+  for (const { id, around, element } of composites) {
+    const known = around.filter((other) => points.has(other));
+    const places = [...new Map(known.map((other) => [points.get(other)!.join(), points.get(other)!])).values()];
+    const inside = element.items.find((item) => item.type === "Bus" && isLocated(item));
+    if (places.length === 1) beside.set(id, known[0]!);
+    else if (places.length > 1) between.set(id, [mean(places.map(([x]) => x)), mean(places.map(([, y]) => y))]);
+    else if (inside) between.set(id, pointOf(inside));
+  }
+  return { between, beside };
+}
+
+function arrange(drawing: Sketch): Drawn {
+  const { spots, at, links } = drawing;
+  const all = spots.filter(({ element }) => element.type === "Bus");
+  const located = all.filter(({ element }) => isLocated(element.items[0]!));
+  const points = new Map(located.map(({ id, element }) => [id, pointOf(element.items[0]!)]));
+  const { between, beside } = locate(drawing, points);
   const byName = new Map<string, Bus>();
   const buses: Bus[] = [];
-  const add = (members: Item[], rank: number) => {
-    const [first] = members as [Item];
-    const label = members.length > 1 ? `${first.name} +${members.length - 1}` : first.name;
-    const position: Point = [Number(first.values.x ?? 0), Number(first.values.y ?? 0)];
+  const add = (members: Sketch["spots"], rank: number, position: Point) => {
+    const [first] = members as [Sketch["spots"][number]];
+    const { name, type } = first.element;
+    const label = members.length > 1 ? `${name} +${members.length - 1}` : name;
     const bus: Bus = {
-      name: first.name,
+      name: first.id,
+      type,
       label,
       ...project(...position),
       rank,
       labelWidth: 8 + label.length * 7,
       badgesWidth: 0,
-      items: members,
+      elements: members.map(({ element }) => element),
+      items: members.flatMap(({ element }) => element.items),
       position,
     };
     buses.push(bus);
-    for (const { name } of members) byName.set(name, bus);
+    for (const { id } of members) byName.set(id, bus);
   };
-  for (const members of Map.groupBy(located, placeOf).values())
-    if (members.length > MOST_RINGS) add(members, 0);
-    else members.forEach((item, rank) => add([item], rank));
+  const placed = [...located, ...spots.filter(({ id }) => between.has(id))];
+  const pointAt = (id: string) => points.get(id) ?? between.get(id)!;
+  for (const members of Map.groupBy(placed, ({ id }) => pointAt(id).join()).values()) {
+    const position = pointAt(members[0]!.id);
+    if (members.length > MOST_RINGS) add(members, 0, position);
+    else members.forEach((spot, rank) => add([spot], rank, position));
+  }
 
+  const atBus = new Map<Bus, Set<Element>>(buses.map((bus) => [bus, new Set()]));
+  for (const [id, host] of beside) byName.set(id, byName.get(host)!);
+  for (const [id, elements] of at)
+    for (const element of elements) atBus.get(byName.get(id)!)?.add(element);
+  for (const { id, element } of spots)
+    if (beside.has(id)) atBus.get(byName.get(id)!)!.add(element);
   // A branch between two buses at the same place, like a transformer, has no length.
   const branches: Connection[] = [];
-  const atBus = new Map<Bus, Set<Item>>(buses.map((bus) => [bus, new Set()]));
-  for (const item of items)
-    if (isAttached(item.type)) atBus.get(byName.get(String(item.values.bus))!)?.add(item);
   const degree = new Map<string, number>();
-  for (const branch of items.filter((i) => isBranch(i.type)).flatMap(connections)) {
+  for (const branch of links) {
     const [from, to] = [byName.get(branch.from), byName.get(branch.to)];
-    if (!from || !to) continue;
+    const isBeside =
+      branch.element.type === "Composite" && (beside.has(branch.from) || beside.has(branch.to));
+    if (!from || !to || isBeside) continue;
     for (const { name } of [from, to]) degree.set(name, (degree.get(name) ?? 0) + 1);
     if (from.position.join() !== to.position.join()) branches.push(branch);
-    else atBus.get(from)!.add(branch.item);
+    else atBus.get(from)!.add(branch.element);
   }
 
   const badges: Badge[] = [];
@@ -145,7 +175,10 @@ function arrange(items: Item[]): Drawn {
     buses,
     byName,
     badges,
-    branches: branches.map((b) => ({ ...b, items: siblings(b).map(({ item }) => item) })),
+    branches: branches.map((b) => {
+      const elements = siblings(b).map(({ element }) => element);
+      return { ...b, elements, items: elements.flatMap(({ items }) => items) };
+    }),
     distance: usualDistance(buses),
     unplaced: all.length - located.length,
   };
@@ -154,14 +187,18 @@ function arrange(items: Item[]): Drawn {
 const whole = (value: number) => value.toLocaleString(undefined, { maximumFractionDigits: 0 });
 
 function describe(
-  items: Item[],
+  elements: Element[],
   flows: Map<string, Flow>,
   prices: Map<string, number | null>,
+  exchanges: Map<string, Exchange[]>,
   byName: Map<string, Bus>,
 ) {
   const amountAt = (bus: unknown) =>
     amountOf(byName.get(String(bus))?.items.find(({ name }) => name === bus)?.values.unit);
-  const lines = items.slice(0, 10).map((item) => {
+  const lines = elements.slice(0, 10).map(({ name, kind, items: [item] }) => {
+    if (kind !== undefined)
+      return [`${kind} ${name}`, ...(exchanges.get(name) ?? []).map(inWords)].join(", ");
+    if (!item) return name;
     const parts = [`${item.type} ${item.name}`];
     const flow = isBranch(item.type) ? flows.get(item.name) : undefined;
     if (flow?.loading != null) parts.push(`${whole(flow.loading * 100)} % loaded`);
@@ -170,27 +207,27 @@ function describe(
     if (price != null) parts.push(`${price.toFixed(2)} per ${amountOf(item.values.unit)}`);
     return parts.join(", ");
   });
-  if (items.length > lines.length) lines.push(`and ${items.length - lines.length} more`);
+  if (elements.length > lines.length) lines.push(`and ${elements.length - lines.length} more`);
   return lines;
 }
 
 interface Arrow {
-  item: Item;
+  element: Element;
   position: Point;
   angle: number;
 }
 
 /** One arrow in the middle of each branch that is long enough, in the direction of flow. */
 function arrows({ branches, byName }: Drawn, flows: Map<string, Flow>, zoom: number): Arrow[] {
-  return branches.flatMap(({ item, from, to }) => {
-    const power = flows.get(item.name)?.power;
+  return branches.flatMap(({ element, from, to }) => {
+    const power = flows.get(element.name)?.power;
     if (!power) return [];
     const ends = [byName.get(from)!, byName.get(to)!] as const;
     const [a, b] = power > 0 ? ends : [ends[1], ends[0]];
     if (Math.hypot(b.x - a.x, b.y - a.y) * worldSize(zoom) < SHORTEST_ARROW) return [];
     const middle = unproject((a.x + b.x) / 2, (a.y + b.y) / 2);
     const angle = (Math.atan2(a.y - b.y, b.x - a.x) * 180) / Math.PI;
-    return [{ item, position: middle, angle }];
+    return [{ element, position: middle, angle }];
   });
 }
 
@@ -200,18 +237,19 @@ export default function MapView({ withResults = false }: PanelProps) {
   const overlay = useRef<MapboxOverlay>(null);
   const fitted = useRef<number>(null);
   /** What is under the pointer, and where that is in the window. */
-  const [hovered, setHovered] = useState<{ items: Item[]; x: number; y: number } | null>(null);
+  const [hovered, setHovered] = useState<{ elements: Element[]; x: number; y: number } | null>(null);
   const fit = useRef(() => {});
   const moved = useRef(false);
   const viewport = withResults ? "map with results" : "map";
   const [zoom, setZoom] = useState(4.5);
-  const { items, kinds } = useDrawn(!withResults);
+  const { drawing, kinds } = useDrawn(!withResults);
+  const { items } = drawing;
   const itemsOf = useStore((s) => s.itemsOf);
-  const { flows, prices, moment } = useFlows(withResults);
+  const { flows, prices, exchanges, moment } = useFlows(withResults);
   const selection = useStore((s) => s.session!.selection);
   const draft = useStore((s) => s.draft);
   const [pointer, setPointer] = useState<Point | null>(null);
-  const drawn = useMemo(() => arrange(items), [items]);
+  const drawn = useMemo(() => arrange(drawing), [drawing]);
   const drawnNow = useRef(drawn);
   drawnNow.current = drawn;
 
@@ -240,18 +278,28 @@ export default function MapView({ withResults = false }: PanelProps) {
           const [x, y] = coordinate.map((value) => value.toFixed(4)) as [string, string];
           return editDraft({ x, y });
         }
-        const bus = object && "bus" in object ? object.bus.items[0] : undefined;
-        pick(object?.items ?? [], ctrlKey || metaKey, bus);
+        const host = object && "bus" in object ? object.bus.elements[0] : undefined;
+        const bus = host?.type === "Bus" ? host.items[0] : undefined;
+        pickDrawn(object?.elements ?? [], ctrlKey || metaKey, bus);
       },
       onHover: ({ object, x, y, coordinate }: PickingInfo<Bus | Badge | Branch>) => {
         const { left, top } = container.current!.getBoundingClientRect();
-        setHovered(object ? { items: object.items, x: left + x, y: top + y } : null);
+        setHovered(object ? { elements: object.elements, x: left + x, y: top + y } : null);
         // Only while a line is drawn, because each change draws the map again.
         if (draftBuses(useStore.getState().draft).length === 1)
           setPointer((coordinate as Point | undefined) ?? null);
       },
     });
     view.addControl(layers);
+    // data-agent: look_at.open_composites
+    view.on("dblclick", (event) => {
+      const { object } = layers.pickObject({ ...event.point, radius: 2 }) ?? {};
+      const [only, ...others] = (object as Bus | Badge | Branch | undefined)?.elements ?? [];
+      if (only?.type !== "Composite" || others.length > 0) return;
+      // Instead of zooming in.
+      event.preventDefault();
+      openComposite(only.name, true);
+    });
     // Round down, so that everything fits until the next step.
     view.on("zoom", () => setZoom(Math.floor(view.getZoom() / ZOOM_STEP) * ZOOM_STEP));
     // Show the whole network in a panel of another size, unless the user has moved it.
@@ -304,8 +352,7 @@ export default function MapView({ withResults = false }: PanelProps) {
     const selected = (item: Item) => chosen.has(key(item));
     const anySelected = ({ items }: { items: Item[] }) => items.some(selected);
     /** What the agent proposes for these. */
-    const kindOf = (items: Item[]): Kind | undefined =>
-      kinds.size ? items.map((item) => kinds.get(key(item))).find(Boolean) : undefined;
+    const kindOf = (items: Item[]) => sharedKind(items, kinds);
     /** With results, a bus stands for everything at it, as in the numbers below. */
     const stays = withResults ? covers(items, selection) : selected;
     const { isFading, isFaded, isNameFaded, isDotFaded } = fading(
@@ -321,7 +368,7 @@ export default function MapView({ withResults = false }: PanelProps) {
     const lines = isFading
       ? layered(
           branches,
-          (b) => isFaded([b.item]),
+          (b) => isFaded(b.element.items),
           (b) => [placeAt(b.from), placeAt(b.to)],
         )
       : branches;
@@ -329,7 +376,7 @@ export default function MapView({ withResults = false }: PanelProps) {
     const flowArrows = isFading
       ? layered(
           allArrows,
-          (a) => isFaded([a.item]),
+          (a) => isFaded(a.element.items),
           (a) => [a.position.join(), ""],
         )
       : allArrows;
@@ -353,9 +400,9 @@ export default function MapView({ withResults = false }: PanelProps) {
       layers: [
         new LineLayer<Branch>({
           id: "proposed-lines",
-          data: branches.filter((b) => kindOf([b.item])),
+          data: branches.filter((b) => kindOf(b.element.items)),
           ...ends,
-          getColor: (b) => [...KIND_COLORS[kindOf([b.item])!], 110],
+          getColor: (b) => [...KIND_COLORS[kindOf(b.element.items)!], 110],
           getWidth: lineWidth * 2 + 8,
           updateTriggers: { getColor: [kinds] },
         }),
@@ -374,8 +421,8 @@ export default function MapView({ withResults = false }: PanelProps) {
           pickable: true,
           ...ends,
           getColor: (b) =>
-            faded(branchColor(b.item.type, flows.get(b.item.name)?.loading), isFaded([b.item])),
-          getWidth: (b) => lineWidth * (selected(b.item) ? 1.75 : 1),
+            faded(branchColor(b.element.type, flows.get(b.element.name)?.loading), isFaded(b.element.items)),
+          getWidth: (b) => lineWidth * (anySelected(b.element) ? 1.75 : 1),
           // In a list, because deck.gl sees no difference between two maps.
           updateTriggers: { getColor: [flows, ...stands], getWidth: [selection, draft, lineWidth] },
         }),
@@ -407,7 +454,7 @@ export default function MapView({ withResults = false }: PanelProps) {
           getAngle: (a) => a.angle,
           getText: () => ">",
           getSize: 13 + lineWidth * 2,
-          getColor: (a) => faded(INK, isFaded([a.item])),
+          getColor: (a) => faded(INK, isFaded(a.element.items)),
           updateTriggers: { getColor: stands },
           fontFamily: FONT,
           fontWeight: 900,
@@ -432,7 +479,7 @@ export default function MapView({ withResults = false }: PanelProps) {
           getPosition: (b) => b.position,
           getRadius: (b) => ringRadius(radius, b.rank) + (anySelected(b) ? 3 : 0),
           getFillColor: (b) =>
-            faded(draft && anySelected(b) ? ACCENT : TYPE_COLORS.Bus, isDotFaded(b)),
+            faded(draft && anySelected(b) ? ACCENT : TYPE_COLORS[b.type], isDotFaded(b)),
           getLineColor: (b) => (isMarked(b) ? ACCENT : faded(WHITE, isDotFaded(b))),
           getLineWidth: (b) => (isMarked(b) ? ring : Math.min(2, radius / 3)),
           updateTriggers: {
@@ -527,7 +574,9 @@ export default function MapView({ withResults = false }: PanelProps) {
   useRequest(
     "look_at",
     ({ components, zoom }) => {
-      const buses = busesOf(items, components ?? []).flatMap((name) => drawn.byName.get(name) ?? []);
+      const buses = busesOf(items, components ?? []).flatMap(
+        (name) => drawn.byName.get(drawing.spotOf(name) ?? "") ?? [],
+      );
       moved.current = Boolean(components?.length || zoom);
       if (!moved.current) return fit.current();
       lookAt(map.current!, buses.map(({ position }) => position), zoom);
@@ -540,9 +589,9 @@ export default function MapView({ withResults = false }: PanelProps) {
     // Bring a component into view that was selected elsewhere.
     if (!only || !map.current) return;
     const bus =
-      (only.type === "Bus" && drawn.byName.get(only.name)) ||
+      (only.type === "Bus" && drawn.byName.get(drawing.spotOf(only.name) ?? "")) ||
       drawn.badges.find((b) => b.items.some((item) => key(item) === key(only)))?.bus ||
-      drawn.byName.get(drawn.branches.find((b) => key(b.item) === key(only))?.from ?? "");
+      drawn.byName.get(drawn.branches.find((b) => b.items.some((item) => key(item) === key(only)))?.from ?? "");
     if (bus && !map.current.getBounds().contains(bus.position))
       map.current.panTo(bus.position, { duration: 300 });
   }, [only?.type, only?.name]);
@@ -552,7 +601,7 @@ export default function MapView({ withResults = false }: PanelProps) {
       <div ref={container} className="map" onPointerLeave={() => setHovered(null)} />
       {hovered && (
         <Tip x={hovered.x} y={hovered.y}>
-          {describe(hovered.items, flows, prices, drawn.byName).map((line) => (
+          {describe(hovered.elements, flows, prices, exchanges, drawn.byName).map((line) => (
             <div key={line}>{line}</div>
           ))}
         </Tip>
