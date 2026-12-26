@@ -8,10 +8,11 @@ import math
 from collections.abc import Callable
 from copy import deepcopy
 from pathlib import Path
-from typing import Any, TypedDict, cast
+from typing import Annotated, Any, Literal, TypedDict, cast
 
 import pandas as pd
 import pypsa
+from pydantic import BaseModel, ConfigDict, Field
 
 from pypsa_gui.core.catalogue import CATALOGUE, ComponentType
 
@@ -29,6 +30,49 @@ class Period(TypedDict):
     """How much its costs count in the objective."""
 
 
+Dimension = Literal["scenario", "period"]
+
+
+class Cases(BaseModel):
+    """Which scenarios and periods to compare. Each pair of them is one case."""
+
+    model_config = ConfigDict(extra="forbid")
+    scenarios: Annotated[
+        list[str], Field(description="By default the one that the views show")
+    ] = []
+    expected: Annotated[
+        bool,
+        Field(
+            description="Also the mean of all scenarios, weighted by their "
+            "probability. Without `scenarios`, only this"
+        ),
+    ] = False
+    periods: Annotated[
+        list[int], Field(description="By default the one that the views show")
+    ] = []
+    total: Annotated[
+        bool,
+        Field(
+            description="Also the sum over all periods: energy times their years, "
+            "money with their weights in the objective. Without `periods`, only this"
+        ),
+    ] = False
+    difference: Annotated[
+        Dimension | None,
+        Field(description="Subtract the first scenario, or the first period"),
+    ] = None
+
+
+class ShownCases(TypedDict):
+    """The same as `Cases`, with what the views show if nothing else is chosen."""
+
+    scenarios: list[str]
+    expected: bool
+    periods: list[int]
+    total: bool
+    difference: Dimension | None
+
+
 class Parts(TypedDict):
     scenarios: list[Scenario]
     periods: list[Period]
@@ -36,6 +80,8 @@ class Parts(TypedDict):
     """The one that all views show."""
     period: int | None
     """The one that the results show."""
+    cases: ShownCases
+    """What the statistics compare. The first ones are the reference."""
 
 
 def copy_network(n: pypsa.Network) -> pypsa.Network:
@@ -117,6 +163,31 @@ def results(
         prices = part.c.buses.dynamic["marginal_price"]
         part.c.buses.dynamic["marginal_price"] = prices / (weight or math.nan)
     return one_period(part, period)
+
+
+def fit(
+    n: pypsa.Network, cases: Cases, scenario: str | None, period: int | None
+) -> Cases:
+    """Leave out what the network does not have. What is missing is what is shown."""
+    names = [name for name in cases.scenarios if n.has_scenarios]
+    names = [name for name in dict.fromkeys(names) if name in n.scenarios]
+    expected = cases.expected and n.has_scenarios
+    if scenario is not None and not names and not expected:
+        names = [scenario]
+    years = [year for year in cases.periods if n.has_periods]
+    years = [year for year in dict.fromkeys(years) if year in n.periods]
+    total = cases.total and n.has_periods
+    if period is not None and not years and not total:
+        years = [period]
+    counts = {"scenario": len(names) + expected, "period": len(years) + total}
+    compares = cases.difference is not None and counts[cases.difference] > 1
+    return Cases(
+        scenarios=names,
+        expected=expected,
+        periods=years,
+        total=total,
+        difference=cases.difference if compares else None,
+    )
 
 
 def change(

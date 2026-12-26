@@ -157,7 +157,8 @@ export const useResultsReady = () =>
   useStore((s) => s.results !== null && s.resultsId === s.session?.results?.id);
 
 const resultsKey = (s: SessionState | null) =>
-  s?.results ? `${s.state_id}/${JSON.stringify(s.results)}` : "";
+  // What the statistics compare changes no result.
+  s?.results ? `${s.state_id}/${JSON.stringify({ ...s.results, cases: null })}` : "";
 
 /** Changes when the inputs that the views show may have changed. */
 export const inputsVersion = (session: SessionState) =>

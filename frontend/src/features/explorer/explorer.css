@@ -1,13 +1,6 @@
-.app > nav { padding: 10px 8px; }
 nav .search { position: relative; margin-bottom: 8px; }
 nav .search svg { position: absolute; left: 9px; top: 8px; width: 14px; height: 14px; color: var(--muted); }
 nav .search input { padding: 4px 8px 4px 29px; background: var(--soft); border-color: transparent; }
-.block { margin-bottom: 10px; padding: 4px; border: 1px solid var(--line); border-radius: 10px; }
-.block > header { display: flex; align-items: center; justify-content: space-between; padding: 0 0 2px 6px; }
-.block h3, .block h4 { margin: 0; font-size: 11px; font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
-.block h4 { padding: 8px 6px 3px; font-weight: 550; }
-nav button.icon { padding: 4px; color: var(--muted); }
-nav button.icon svg { width: 14px; height: 14px; }
 nav .row { display: flex; align-items: center; border-radius: 6px; }
 nav .row > .toggle, nav .row > .item { flex: 1; min-width: 0; }
 /* Buttons of a line appear when it is in use, so that names have the room. */

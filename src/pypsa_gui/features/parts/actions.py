@@ -8,39 +8,89 @@ from pydantic import Field
 
 from pypsa_gui.core import parts
 from pypsa_gui.core.grid import ActionError
-from pypsa_gui.core.parts import Parts
+from pypsa_gui.core.parts import Cases, Parts
 from pypsa_gui.core.registry import action
-from pypsa_gui.core.session import Session
+from pypsa_gui.core.session import Session, require_cases
 
 
 def current(s: Session) -> Parts:
     return s.summary(0)["parts"]
 
 
-@action(
-    summary=lambda s, scenario=None, period=None: (
-        "Show " + " and ".join(str(x) for x in (scenario, period) if x is not None)
-    )
-)
-def show_part(
-    s: Session, scenario: str | None = None, period: int | None = None
-) -> Parts:
-    """Choose the scenario and the investment period that all views and tools show.
+def name_cases(
+    s: Session,
+    scenarios: list[str] | None = None,
+    expected: bool = False,
+    periods: list[int] | None = None,
+    total: bool = False,
+    **_: object,
+) -> str:
+    names = [*(scenarios or []), *(["the expected value"] if expected else [])]
+    years = [*map(str, periods or []), *(["all years"] if total else [])]
+    verb = "Compare" if max(len(names), len(years)) > 1 else "Show"
+    return f"{verb} {' in '.join(', '.join(x) for x in (names, years) if x)}"
 
-    get_state lists them in `parts`. Without a value, the choice stays as it is. Costs
-    are those of one year in the period, without its discounted weight.
+
+@action(summary=name_cases)
+def show_cases(
+    s: Session,
+    scenarios: Annotated[
+        list[str] | None,
+        Field(description="The first one is shown everywhere and is the reference"),
+    ] = None,
+    expected: Annotated[
+        bool,
+        Field(
+            description="Only in the statistics: also the mean of all scenarios, "
+            "weighted by their probability. Alone, with an empty `scenarios`"
+        ),
+    ] = False,
+    periods: Annotated[
+        list[int] | None, Field(description="The first year of each, like `scenarios`")
+    ] = None,
+    total: Annotated[
+        bool,
+        Field(
+            description="Only in the statistics: also the sum of all periods, energy "
+            "times their years and money with their weights in the objective"
+        ),
+    ] = False,
+    difference: Annotated[
+        parts.Dimension | None,
+        Field(
+            description="Show how much each one differs from the first scenario, or "
+            "from the first period. By default the values themselves"
+        ),
+    ] = None,
+) -> Parts:
+    """Choose the scenarios and investment periods that the human sees.
+
+    get_state lists them in `parts`. All views and tools show the first scenario and the
+    first period. With more of them, the statistics compare all pairs, see
+    show_statistics. Without `scenarios` and `expected`, the scenarios stay as they are,
+    and so do the periods. Costs are those of one year in the period, without its
+    discounted weight.
     """
     draft = s.proposal.network if s.proposal else None
     networks = [n for n in (s.network, s.solved, draft) if n is not None]
-    if scenario is not None:
-        if not any(scenario in n.scenarios for n in networks):
-            raise ActionError(f"There is no scenario '{scenario}'.")
-        s.scenario = scenario
-    if period is not None:
-        if not any(period in n.periods for n in networks):
-            raise ActionError(f"There is no investment period {period}.")
-        s.period = period
-    s.results_id += 1
+    wanted = Cases(
+        scenarios=scenarios or [],
+        expected=expected,
+        periods=periods or [],
+        total=total,
+        difference=difference,
+    )
+    require_cases(networks, wanted)
+    before = (s.scenario, s.period)
+    if scenarios is None and not expected:
+        wanted.scenarios, wanted.expected = s.cases.scenarios, s.cases.expected
+    if periods is None and not total:
+        wanted.periods, wanted.total = s.cases.periods, s.cases.total
+    s.cases = wanted
+    s.scenario = scenarios[0] if scenarios else s.scenario
+    s.period = periods[0] if periods else s.period
+    if (s.scenario, s.period) != before:
+        s.results_id += 1
     return current(s)
 
 

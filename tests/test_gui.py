@@ -510,7 +510,7 @@ def test_the_inputs_of_one_day_and_one_period(server: Any, page: Page) -> None:
     assert server.session.view["statistics"]["snapshot"] == 48
 
     show("set_investment_periods", years=[2030, 2040])
-    choice = page.get_by_role("group", name="Inputs of")
+    choice = page.get_by_role("group", name="Period")
     choice.get_by_role("button", name="2040").click()
     expect(choice.get_by_role("button", name="2040")).to_have_attribute(
         "aria-pressed", "true"
@@ -1769,12 +1769,63 @@ def test_scenarios_and_periods(server: Any, page: Page) -> None:
 
     page.get_by_role("button", name="Optimize").click()
     page.get_by_role("tab", name="Output").click()
-    period = page.get_by_role("group", name="Results of")
+    period = page.get_by_role("group", name="Period")
     period.get_by_role("button", name="2040").click()
     expect(period.get_by_role("button", name="2040")).to_have_attribute(
         "aria-pressed", "true"
     )
     expect(page.get_by_role("slider", name="Snapshot")).to_have_attribute("max", "23")
+
+
+def test_compare_scenarios_and_periods(server: Any, page: Page) -> None:
+    show = partial(in_thread, use_tool, server)
+    call = partial(registry.call, server.session, actor="human")
+    call("set_scenarios", {"weights": {"calm": 0.5, "windy": 0.5}})
+    call("set_investment_periods", {"years": [2030, 2040]})
+    show("optimize")
+    show("get_state", wait=50)
+    show("show_statistics", metric="supply")
+    area = page.get_by_role("region", name="Statistics")
+    bars = area.get_by_role("figure").get_by_role("button")
+    expect(bars.first).to_have_accessible_name(re.compile(r"^\w+ [\d.]+$"))
+
+    # A click with Ctrl adds a scenario, which only the statistics show.
+    scenario = page.get_by_role("group", name="Scenario")
+    windy = scenario.get_by_role("button", name="windy")
+    windy.click(modifiers=["Control"])
+    expect(windy).to_have_attribute("aria-pressed", "true")
+    expect(bars.first).to_have_accessible_name(re.compile(r"calm [\d.]+$"))
+    expect(bars.nth(1)).to_have_accessible_name(re.compile(r"windy [\d.]+$"))
+    cases = page.get_by_role("region", name="Cases")
+    expect(cases).to_contain_text("Other views show calm, 2030.")
+    assert server.session.cases.scenarios == ["calm", "windy"]
+    assert server.session.scenario == "calm"
+
+    area.get_by_label("Compare", exact=True).select_option("scenario")
+    expect(area.get_by_text("Difference to calm", exact=True)).to_be_visible()
+    area.get_by_label("Compare", exact=True).select_option("")
+    area.get_by_label("Chart").select_option("time")
+    for name in ("calm", "windy"):
+        expect(
+            area.get_by_role("img", name=f"Supply over time, {name}")
+        ).to_be_visible()
+
+    # The agent chooses the same, and what the human sees follows.
+    show("show_cases", periods=[2040, 2030], total=True, scenarios=[], expected=True)
+    period = page.get_by_role("group", name="Period")
+    expect(period.get_by_role("button", name="All", exact=True)).to_have_attribute(
+        "aria-pressed", "true"
+    )
+    expect(windy).to_have_attribute("aria-pressed", "false")
+    expect(area.get_by_role("img", name="Supply over time, 2040")).to_be_visible()
+    area.get_by_label("Chart").select_option("table")
+    expect(area.get_by_role("columnheader", name="All periods")).to_be_visible()
+
+    # A plain click goes back to one of them.
+    windy.click()
+    period.get_by_role("button", name="2030").click()
+    expect(area.get_by_role("columnheader", name="Supply")).to_be_visible()
+    assert (server.session.scenario, server.session.period) == ("windy", 2030)
 
 
 def test_typed_values_stay_in_their_scenario(server: Any, page: Page) -> None:

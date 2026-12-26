@@ -2,14 +2,14 @@
 
 import threading
 from collections import deque
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from itertools import count
 from pathlib import Path
-from typing import Any, Literal, TypedDict
+from typing import Any, Literal, TypedDict, cast
 
 import pypsa
 
@@ -19,7 +19,7 @@ from pypsa_gui.core.catalogue import CATALOGUE, ComponentType
 from pypsa_gui.core.example import build_example
 from pypsa_gui.core.grid import ActionError, Amount, Json
 from pypsa_gui.core.groups import Member
-from pypsa_gui.core.parts import Parts
+from pypsa_gui.core.parts import Cases, Parts, ShownCases
 from pypsa_gui.core.proposal import Decision, Proposal, ProposalInfo
 from pypsa_gui.core.runs import Actor, Event, Run, RunProcess, Step, StepPlan
 from pypsa_gui.core.selection import Selected, SelectedGroup, Selection
@@ -27,6 +27,8 @@ from pypsa_gui.core.selection import Selected, SelectedGroup, Selection
 UNDO_STEPS = 50
 REQUESTS = 10
 LOG_ENTRIES = 1000
+KEPT_CASES = 24
+"""So many pairs of a scenario and a period stay ready, to compare them again."""
 
 Outcome = Literal["done", "proposed", "waiting", "denied", "failed"]
 
@@ -84,6 +86,8 @@ class ResultsInfo(TypedDict):
     scenario: str | None
     """The one that all results show, like the period."""
     period: int | None
+    cases: ShownCases
+    """What the statistics of the results compare."""
 
 
 class ViewRequest(TypedDict):
@@ -140,6 +144,24 @@ Shown = tuple[str | None, int | None]
 """A scenario and an investment period."""
 
 
+def shown_cases(cases: Cases) -> ShownCases:
+    return cast(ShownCases, cases.model_dump())
+
+
+def require_cases(networks: Sequence[pypsa.Network], cases: Cases) -> None:
+    """Each scenario and period must be in one of the networks."""
+    for name in cases.scenarios:
+        if not any(n.has_scenarios and name in n.scenarios for n in networks):
+            raise ActionError(f"There is no scenario '{name}'.")
+    for year in cases.periods:
+        if not any(n.has_periods and year in n.periods for n in networks):
+            raise ActionError(f"There is no investment period {year}.")
+    if cases.expected and not any(n.has_scenarios for n in networks):
+        raise ActionError("There are no scenarios.")
+    if cases.total and not any(n.has_periods for n in networks):
+        raise ActionError("There are no investment periods.")
+
+
 def snapshots(n: pypsa.Network) -> Snapshots:
     return {
         "count": len(n.snapshots),
@@ -181,6 +203,8 @@ class Session:
     scenario: str | None = None
     """What the human or the agent has chosen last. It may not exist any more."""
     period: int | None = None
+    cases: Cases = field(default_factory=Cases)
+    """What the statistics compare. Empty lists stand for what is shown."""
     network_id: int = 0
     state_id: int = 0
     saved_state_id: int = 0
@@ -199,37 +223,37 @@ class Session:
         self._members: tuple[pypsa.Network, int, dict[str, groups.Members]] | None = (
             None
         )
-        self._inputs: tuple[pypsa.Network, int, str | None, pypsa.Network] | None = None
-        self._period: tuple[pypsa.Network, int, int, pypsa.Network] | None = None
+        self._inputs: dict[Shown, pypsa.Network] = {}
+        self._inputs_of: tuple[pypsa.Network, int] | None = None
         self._results: list[tuple[pypsa.Network, Shown, pypsa.Network]] = []
 
     @property
     def inputs(self) -> pypsa.Network:
         """The network in the shown scenario, only to read."""
-        n, scenario = self.network, self.shown_in(self.network)[0]
-        if scenario is None:
-            return n
-        known = self._inputs
-        if (
-            known is None
-            or known[0] is not n
-            or known[1:3] != (self.state_id, scenario)
-        ):
-            part = parts.one_scenario(n, scenario)
-            known = self._inputs = (n, self.state_id, scenario, part)
-        return known[3]
+        return self.inputs_of(self.shown_in(self.network)[0], None)
 
     @property
     def period_inputs(self) -> pypsa.Network:
         """The inputs in the shown investment period, only to read."""
-        n, period = self.inputs, self.shown_in(self.network)[1]
-        if period is None:
+        return self.inputs_of(*self.shown_in(self.network))
+
+    def inputs_of(self, scenario: str | None, period: int | None) -> pypsa.Network:
+        """The inputs in one scenario and period, only to read. None leaves all."""
+        n = self.network
+        if self._inputs_of is None or (
+            self._inputs_of[0] is not n or self._inputs_of[1] != self.state_id
+        ):
+            self._inputs, self._inputs_of = {}, (n, self.state_id)
+        key = (scenario, period)
+        if key == (None, None):
             return n
-        known = self._period
-        if known is None or known[0] is not n or known[1:3] != (self.state_id, period):
-            part = parts.one_period(n, period)
-            known = self._period = (n, self.state_id, period, part)
-        return known[3]
+        if key not in self._inputs:
+            self._inputs[key] = (
+                parts.one_scenario(n, scenario)
+                if period is None
+                else parts.one_period(self.inputs_of(scenario, None), period)
+            )
+        return self._inputs[key]
 
     def members(self, group: str) -> groups.Members:
         """The components of each label in the shown scenario, only to read."""
@@ -246,16 +270,31 @@ class Session:
         return None if self.solved is None else self.shown_results(self.solved)
 
     def shown_results(self, n: pypsa.Network) -> pypsa.Network:
-        shown = self.shown_in(n)
-        if shown == (None, None):
+        return self.results_of(n, *self.shown_in(n))
+
+    def results_of(
+        self, n: pypsa.Network, scenario: str | None, period: int | None
+    ) -> pypsa.Network:
+        """The results of a solved network in one scenario and period."""
+        wanted = (scenario, period)
+        if wanted == (None, None):
             return n
-        for solved, part, found in self._results:
-            if solved is n and part == shown:
-                return found
-        found = parts.results(n, *shown)
-        # Going back and forth between two or three parts should be fast.
-        self._results = [*self._results[-2:], (n, shown, found)]
+        for i, (solved, part, _) in enumerate(self._results):
+            if solved is n and part == wanted:
+                # The one that was not used for longest goes first.
+                self._results.append(self._results.pop(i))
+                return self._results[-1][2]
+        found = (
+            parts.results(n, scenario, None)
+            if period is None
+            else parts.one_period(self.results_of(n, scenario, None), period)
+        )
+        self._results = [*self._results[1 - KEPT_CASES :], (n, wanted, found)]
         return found
+
+    def compared_in(self, n: pypsa.Network, cases: Cases | None = None) -> Cases:
+        """What to compare in a network, by default what the statistics show."""
+        return parts.fit(n, cases or self.cases, *self.shown_in(n))
 
     def shown_in(self, n: pypsa.Network) -> Shown:
         """The chosen scenario and period, or the first ones if they do not exist."""
@@ -396,6 +435,7 @@ class Session:
         self.results_state_id = self.state_id if self.solved is not None else None
         self.path = path
         self.chosen, self.charted = selecting.nothing(), None
+        self.cases = Cases()
         if self.proposal is not None:
             self.decide(False)
         self.undo_steps.clear()
@@ -529,6 +569,7 @@ class Session:
                 "periods": parts.periods(n),
                 "scenario": scenario,
                 "period": period,
+                "cases": shown_cases(self.compared_in(n)),
             },
             **self.chosen,
             "charted": self.charted,
@@ -544,6 +585,7 @@ class Session:
                 "periods": [p["year"] for p in parts.periods(self.solved)],
                 "scenario": self.shown_in(self.solved)[0],
                 "period": self.shown_in(self.solved)[1],
+                "cases": shown_cases(self.compared_in(self.solved)),
             },
             "waiting_for_confirmation": list(self.pending.values()),
             "preview": self.preview,

@@ -57,6 +57,16 @@
 .piece:hover { filter: brightness(1.08); }
 [data-dimmed="true"] { opacity: 0.22; }
 
+/* Each row is a grid of its own, so the cases have a fixed width. */
+.bars[data-comparing="true"] :is(.bars-axis, .bars-row) { grid-template-columns: minmax(70px, 130px) 104px minmax(0, 1fr) 62px; }
+.bars[data-comparing="true"] .bars-track { height: 22px; }
+.bars[data-comparing="true"] .bars-track .piece { border-width: 3px 1px 3px 0; }
+.bars[data-comparing="true"] .bars-row[data-first="true"]:not(:nth-child(2)) { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
+.bars-case { align-self: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; }
+.relative { color: var(--accent-hover); font-weight: 600; }
+.panes { display: grid; grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); gap: 4px 14px; height: 100%; overflow: auto; }
+.panes h3 { margin: 0; height: 20px; font-size: 12px; font-weight: 600; }
+
 .analysis-table { overflow: auto; }
 .analysis-table > button { float: right; }
 

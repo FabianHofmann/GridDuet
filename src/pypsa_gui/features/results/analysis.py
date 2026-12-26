@@ -3,7 +3,9 @@
 Most are those of a run. Some describe the inputs, see `inputs.py`.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
+from itertools import product
 from typing import Any, Literal, TypedDict, cast
 
 import numpy as np
@@ -12,9 +14,17 @@ import pypsa
 
 from pypsa_gui.core.catalogue import CATALOGUE, ComponentType
 from pypsa_gui.core.grid import ActionError, Amount, Json, snapshot_label, to_json
+from pypsa_gui.core.parts import Dimension
 from pypsa_gui.core.refs import Shown
 from pypsa_gui.core.session import Selected, Snapshots, snapshots
 from pypsa_gui.features.results import carriers, units
+from pypsa_gui.features.results.cases import (
+    DIMENSIONS,
+    LABELS,
+    Comparison,
+    Weighting,
+    add_up,
+)
 from pypsa_gui.features.results.facts import (
     GRID,
     Direction,
@@ -286,6 +296,8 @@ class Grouping(TypedDict):
     label: str
     is_place: bool
     """Its groups have a place on the map."""
+    is_case: bool
+    """It compares scenarios or periods, which are no parts of a sum."""
     values: list[Choice]
     """Empty if there are too many to choose from."""
 
@@ -302,6 +314,10 @@ class MetricChoice(TypedDict):
     """What suits it best."""
     by_composite: bool
     """Whether a composite has one value of it."""
+    adds_up_over_periods: bool
+    """Whether the sum of all periods means anything."""
+    same_in_scenarios: bool
+    """The optimization chooses it once for all scenarios."""
     note: str
 
 
@@ -313,7 +329,10 @@ class AnalysisChoices(TypedDict):
 
 
 class AnalysisGroup(GroupKey):
+    case: str
+    """Which of several cases it is of. The same group follows for each of them."""
     total: Amount
+    """Null if this case has nothing of the group."""
     values: list[Amount]
     """One for each part."""
     place: list[float] | None
@@ -329,7 +348,14 @@ class Analysis(Head):
     energy_carriers: list[str]
     """The labels of those with energy in here. A chart may add them up."""
     is_sum: bool
+    cases: list[str]
+    """The scenarios and periods that it compares, or the one that it shows."""
+    relative_to: str | None
+    """What was subtracted, if these are differences."""
     total: Amount
+    """Null for several cases, because their sum means nothing."""
+    totals: list[Amount]
+    """One for each of the cases."""
     parts: list[GroupKey]
     """What each group is split into. One part without a split."""
     groups: list[AnalysisGroup]
@@ -339,6 +365,8 @@ class Analysis(Head):
 
 
 class TimePart(GroupKey):
+    case: str
+    """Which of several cases it is of. The same part follows for each of them."""
     values: list[Amount]
     mean: Amount
 
@@ -350,6 +378,10 @@ class AnalysisOverTime(Head):
     other_units: list[str]
     energy_carriers: list[str]
     is_sum: bool
+    cases: list[str]
+    """The scenarios and periods that it compares, or the one that it shows."""
+    relative_to: str | None
+    """What was subtracted, if these are differences."""
     positions: list[int]
     """The number of the first snapshot that each value stands for."""
     snapshots: list[str]
@@ -375,6 +407,7 @@ class DayPattern(Head):
 
 
 Where = dict[str, list[str]]
+SAME_IN_SCENARIOS = {"capacity", "capacity_added", "storage_capacity"}
 CROSSING = {"balance", "supply", "withdrawal", "revenue", "price"}
 """Of a composite, these are only what it exchanges with the rest of the network."""
 BY_COMPOSITE = {
@@ -398,20 +431,8 @@ def groupings(known: Rows) -> dict[str, str]:
 
 
 def table(known: Rows) -> pd.DataFrame:
-    """The rows with the carriers that the user sees.
-
-    Loads and lines often have the carrier of their bus, or none. A chart that calls
-    both of them "AC" would add them up.
-    """
-    rows = known.rows
-    if "group" not in rows.attrs:
-        carrier = rows.carrier.fillna("").astype(object)
-        plain = (carrier == "") | (
-            rows.type.isin(("Load", *GRID)) & (carrier == rows.bus_carrier)
-        )
-        names = rows.type.where(rows.type != "Load", "Demand")
-        rows.attrs["group"] = carrier.mask(plain & (rows.type != "Bus"), names)
-    return rows.assign(carrier=rows.attrs["group"])
+    """The rows with the carriers that the user sees."""
+    return known.rows.assign(carrier=known.shown_carrier)
 
 
 def check(known: Rows, *keys: str | None) -> None:
@@ -532,7 +553,8 @@ def resolve(metric: str, where: Where | None, chosen: list[Shown] | None) -> Met
 class Counted:
     """The rows of a metric that can be added up, and what they count."""
 
-    rows: pd.DataFrame
+    rows: list[pd.DataFrame]
+    """Those of each network."""
     amount: str
     others: list[str]
     """What the rows that were left out count."""
@@ -540,23 +562,34 @@ class Counted:
     """The energy carriers of the rows, if these are amounts of energy."""
 
 
-def counted(known: Rows, info: MetricInfo, rows: pd.DataFrame) -> Counted:
+def counted(info: MetricInfo, picked: list[tuple[Rows, pd.DataFrame]]) -> Counted:
     """Leave out what has another unit, such as tonnes among MWh.
 
     Money can be added up anyway. A share, such as the capacity in use, has no unit.
+    All networks count the same, so that they can be compared.
     """
+    tables = [rows for _, rows in picked]
     if units.adapt(info.unit, "") == info.unit:
-        return Counted(rows, units.ENERGY, [], [])
-    values = getattr(known, info.values).reindex(rows.index)
-    amounts = known.rows.unit.reindex(rows.index).fillna(units.ENERGY)
-    used = amounts[values.notna() & (values != 0)]
-    amount = units.preferred(used if len(used) else amounts)
-    others = sorted(set(used) - {amount})
+        return Counted(tables, units.ENERGY, [], [])
+    amounts, used = [], []
+    for known, rows in picked:
+        values = getattr(known, info.values).reindex(rows.index)
+        amounts.append(known.rows.unit.reindex(rows.index).fillna(units.ENERGY))
+        used.append(amounts[-1][values.notna() & (values != 0)])
+    everything = pd.concat(used)
+    amount = units.preferred(everything if len(everything) else pd.concat(amounts))
+    others = sorted(set(everything) - {amount})
     kinds: list[str] = []
     if info.theme == "Energy":
-        shown = rows.bus_carrier.reindex(used.index[used == amount])
-        kinds = [carriers.label(known.n, "", kind) for kind in sorted(set(shown))]
-    return Counted(rows[amounts == amount], amount, others, kinds)
+        shown = {
+            kind
+            for rows, each in zip(tables, used, strict=True)
+            for kind in rows.bus_carrier.reindex(each.index[each == amount])
+        }
+        n = picked[0][0].n
+        kinds = [carriers.label(n, "", kind) for kind in sorted(shown)]
+    kept = [rows[a == amount] for rows, a in zip(tables, amounts, strict=True)]
+    return Counted(kept, amount, others, kinds)
 
 
 class Painter:
@@ -606,6 +639,7 @@ def choices(
     known: Rows,
     colors: pypsa.Network,
     source: Source = "results",
+    dimensions: Sequence[Dimension] = (),
 ) -> AnalysisChoices:
     rows = table(known)
     found: list[Grouping] = []
@@ -626,7 +660,23 @@ def choices(
             ]
             values.sort(key=lambda value: value["label"].lower())
         found.append(
-            {"key": key, "label": label, "is_place": is_place, "values": values}
+            {
+                "key": key,
+                "label": label,
+                "is_place": is_place,
+                "is_case": False,
+                "values": values,
+            }
+        )
+    for dimension in dimensions:
+        found.append(
+            {
+                "key": dimension,
+                "label": DIMENSIONS[dimension],
+                "is_place": False,
+                "is_case": True,
+                "values": [],
+            }
         )
     return {
         "metrics": [
@@ -639,6 +689,8 @@ def choices(
                 "over_time": info.over_time is not None,
                 "group_by": info.group_by,
                 "by_composite": key in BY_COMPOSITE,
+                "adds_up_over_periods": adds_up_over_periods(info),
+                "same_in_scenarios": key in SAME_IN_SCENARIOS,
                 "note": info.note,
             }
             for key, info in METRICS.items()
@@ -654,6 +706,38 @@ def is_sum(info: MetricInfo) -> bool:
     return info.per is None and not info.is_mean
 
 
+def adds_up_over_periods(info: MetricInfo) -> bool:
+    """Energy and money flow each year, but a capacity or a store just stays there.
+
+    Means and ratios have a mean over all periods.
+    """
+    return not is_sum(info) or (info.theme != "Capacity" and info.values != "stored")
+
+
+def weighting_of(info: MetricInfo) -> Weighting:
+    """The optimization discounts money, and the energy of each year counts the same."""
+    return "objective" if info.theme == "Money" and is_sum(info) else "years"
+
+
+def require_cases(
+    info: MetricInfo, compared: Comparison, *keys: str | None, over_time: bool = False
+) -> Comparison:
+    """Leave out the sum of all periods where it means nothing, or say so."""
+    for key in keys:
+        if key in DIMENSIONS and not any(compared.keys(cast(Dimension, key))):
+            raise ActionError(f"The network has no {key}s.")
+    if adds_up_over_periods(info) and not over_time:
+        return compared
+    left = compared.without_total()
+    if not left.cases:
+        raise ActionError(
+            "The sum of all periods has no values over time. Choose some `periods`."
+            if over_time
+            else f"{info.label} does not add up over the periods. Compare them instead."
+        )
+    return left
+
+
 def scale_of(info: MetricInfo) -> float:
     return 100.0 if info.unit == "%" else 1.0
 
@@ -667,7 +751,7 @@ def keep_largest(sizes: pd.Series, most: int) -> dict[str, str]:
 
 
 def analyze(
-    known: Rows,
+    compared: Comparison,
     colors: pypsa.Network,
     metric: Metric,
     group_by: str,
@@ -676,66 +760,115 @@ def analyze(
     chosen: list[Shown] | None,
     limit: int,
 ) -> Json:
+    known = compared.known
     info = resolve(metric, where, chosen)
-    check(known, group_by, split_by)
-    picked = pick(known, info, where, chosen, group_by, split_by)
-    picked = by_composite(metric, picked, group_by, split_by)
-    found = counted(known, info, picked)
-    rows = found.rows
-    data = pd.DataFrame(
+    compared = require_cases(info, compared, group_by, split_by)
+    if split_by in DIMENSIONS:
+        raise ActionError(
+            f"Each {split_by} is a whole and no part of a sum. Use it in `group_by`."
+        )
+    dimension = cast(Dimension, group_by) if group_by in DIMENSIONS else None
+    key = None if dimension else group_by
+    check(known, key, split_by)
+    picked = [
+        (each, by_composite(metric, rows, key, split_by))
+        for each in compared.sources
+        for rows in [pick(each, info, where, chosen, key, split_by)]
+    ]
+    found = counted(info, picked)
+    split = split_by if is_sum(info) else None
+    sums_of = {
+        id(each): sum_rows(each, info, rows, key, split)
+        for (each, _), rows in zip(picked, found.rows, strict=True)
+    }
+    data = pd.concat(
         {
-            "group": rows[group_by].fillna("").astype(str),
-            "part": rows[split_by].fillna("").astype(str)
-            if split_by and is_sum(info)
-            else "",
-            "value": getattr(known, info.values).reindex(rows.index),
-        }
-    )
-    data["base"] = getattr(known, info.per).reindex(rows.index) if info.per else 1.0
-    data = data[data.value.notna()]
-    if info.per:
-        data = data[data.base.notna()]
+            i: add_up(
+                [sums_of[id(source.known)] for source in case.sources],
+                [source.weight(weighting_of(info)) for source in case.sources],
+            )
+            for i, case in enumerate(compared.cases)
+        },
+        names=["case"],
+    ).reset_index()
 
-    def combined(by: Any) -> Any:
-        sums = data.groupby(by)[["value", "base"]].sum()
-        if is_sum(info):
-            return sums.value
-        # A mean, or one sum over the other. Without a base there is no answer.
-        return sums.value / sums.base.where(sums.base != 0)
+    fill = 0.0 if is_sum(info) else None
 
-    cells = combined(["group", "part"])
+    def combined(*by: str) -> Any:
+        """One row for each group, and one column for each case."""
+        whole = data.assign(whole=0)
+        sums = whole.groupby([*(by or ["whole"]), "case"])[["value", "base"]].sum()
+        values = sums.value
+        if not is_sum(info):
+            # A mean, or one sum over the other. Without a base there is no answer.
+            values = sums.value / sums.base.where(sums.base != 0)
+            values = values.dropna()
+        if values.empty:
+            everything = range(len(compared.cases))
+            index = values.reset_index("case").index
+            return pd.DataFrame(index=index, columns=everything, dtype=float)
+        return values.unstack("case")
+
+    # How large each group is in all cases together.
+    values = combined("group", "part")
+    cells = compared.subtract(values, fill)
     if is_sum(info):
         # A capacity can be infinite, next to which everything would be negligible.
-        finite = cells[np.isfinite(cells)].abs()
-        largest = finite.max() if len(finite) else 0.0
-        cells = cells[cells.abs() > NEGLIGIBLE * largest]
-        data = data[pd.MultiIndex.from_frame(data[["group", "part"]]).isin(cells.index)]
+        finite = values.where(np.isfinite(values)).abs().max(axis=None)
+        largest = 0.0 if pd.isna(finite) else finite
+        cells = cells[(cells.abs() > NEGLIGIBLE * largest).any(axis=1)]
     else:
-        data = data[data.group.isin(cells.dropna().index.get_level_values("group"))]
-        cells = cells.dropna()
-    sizes = cells.abs().groupby(level="group").sum()
+        cells = cells.dropna(how="all")
+    data = data.merge(cells.index.to_frame(index=False), on=["group", "part"])
+    sizes = cells.abs().sum(axis=1).groupby(level="group").sum()
+    group_of = keep_largest(sizes, limit)
     if metric == "energy_balance":
         # Supply before demand, the largest first.
-        sizes = cells.groupby(level="group").sum()
-    group_of = keep_largest(sizes, limit)
-    if metric == "energy_balance" and len(sizes) > limit:
-        kept = keep_largest(cells.abs().groupby(level="group").sum(), limit)
-        group_of = {name: kept[name] for name in group_of}
-    part_of = keep_largest(cells.abs().groupby(level="part").sum(), MOST_PARTS + 1)
+        kept = group_of
+        sums = cells.sum(axis=1).groupby(level="group").sum()
+        order = [str(x) for x in sums.sort_values(ascending=False).index]
+        group_of = {name: kept[name] for name in order}
+    parts_size = cells.abs().sum(axis=1).groupby(level="part").sum()
+    part_of = keep_largest(parts_size, MOST_PARTS + 1)
     left_out = sum(name == REST for name in group_of.values())
-    data["group"] = data.group.map(group_of)
-    data["part"] = data.part.map(part_of)
-    cells = combined(["group", "part"])
-    totals = combined("group")
+    data = data.assign(group=data.group.map(group_of), part=data.part.map(part_of))
     names = sorted(dict.fromkeys(group_of.values()), key=lambda name: name == REST)
     parts = sorted(dict.fromkeys(part_of.values()), key=lambda name: name == REST)
 
     scale = scale_of(info)
-    grid = cells.unstack("part").reindex(index=names, columns=parts) * scale
-    if is_sum(info):
-        grid = grid.fillna(0.0)
+    cells = compared.subtract(combined("group", "part"), fill) * scale
+    totals = compared.subtract(combined("group"), fill) * scale
+    painted = [] if dimension else Painter(known, colors, group_by)(names)
     places = locate(known, group_by, names)
-    whole = combined(np.zeros(len(data))) if len(data) else pd.Series(dtype=float)
+    whole = compared.subtract(combined(), fill) * scale
+    totals_of = [to_json(float(whole[i].get(0, np.nan))) for i in compared.shown]
+    groups = []
+    shown = compared.shown
+    if dimension:
+        # The cases of each group stay together.
+        keys = [case.key(dimension) for case in compared.cases]
+        shown = sorted(shown, key=lambda i: keys.index(keys[i]))
+    for (k, name), i in product(enumerate(names), shown):
+        group = paint_case(compared, dimension, i) if dimension else painted[k]
+        row = [
+            cells[i].get((name, part), np.nan)
+            if (name, part) in cells.index
+            else np.nan
+            for part in parts
+        ]
+        total = totals[i].get(name, np.nan)
+        groups.append(
+            {
+                **group,
+                "case": compared.label(i, dimension),
+                "total": to_json(float(total)),
+                "values": [
+                    to_json(0.0 if is_sum(info) and pd.isna(v) else float(v))
+                    for v in row
+                ],
+                "place": places.get(name),
+            }
+        )
     return {
         "metric": metric,
         "label": info.label,
@@ -743,23 +876,48 @@ def analyze(
         "other_units": found.others,
         "energy_carriers": found.kinds,
         "is_sum": is_sum(info),
-        "total": to_json(float(whole.iloc[0]) * scale) if len(whole) else None,
-        "parts": Painter(known, colors, split_by)(parts)
-        if split_by and is_sum(info)
+        "cases": compared.names(),
+        "relative_to": compared.relative_to,
+        "total": totals_of[0] if len(totals_of) == 1 else None,
+        "totals": totals_of,
+        "parts": Painter(known, colors, split)(parts)
+        if split
         else [{"key": "", "label": info.label, "color": ACCENT} for _ in parts],
-        "groups": [
-            {
-                **group,
-                "total": to_json(float(totals[group["key"]]) * scale),
-                "values": [to_json(v) for v in values],
-                "place": places.get(group["key"]),
-            }
-            for group, values in zip(
-                Painter(known, colors, group_by)(names), grid.to_numpy(), strict=True
-            )
-        ],
+        "groups": groups,
         "left_out": left_out,
     }
+
+
+def sum_rows(
+    known: Rows,
+    info: MetricInfo,
+    rows: pd.DataFrame,
+    key: str | None,
+    split: str | None,
+) -> pd.DataFrame:
+    """Add up one network, with a second column to divide by."""
+
+    def names(by: str | None) -> Any:
+        return rows[by].fillna("").astype(str) if by else ""
+
+    data = pd.DataFrame(
+        {
+            "group": names(key),
+            "part": names(split),
+            "value": getattr(known, info.values).reindex(rows.index),
+        },
+        index=rows.index,
+    )
+    data["base"] = getattr(known, info.per).reindex(rows.index) if info.per else 1.0
+    data = data.dropna(subset=["value", "base"])
+    return data.groupby(["group", "part"])[["value", "base"]].sum()
+
+
+def paint_case(compared: Comparison, dimension: Dimension, index: int) -> GroupKey:
+    """A scenario or a period as a group of a chart."""
+    key = compared.cases[index].key(dimension)
+    color = compared.paint(dimension, key)
+    return {"key": key, "label": LABELS.get(key, key), "color": color}
 
 
 def locate(known: Rows, key: str, names: list[str]) -> dict[str, list[float]]:
@@ -775,47 +933,98 @@ def locate(known: Rows, key: str, names: list[str]) -> dict[str, list[float]]:
 
 
 def series_of(
-    known: Rows,
+    compared: Comparison,
     metric: Metric,
     split_by: str,
     where: Where | None,
     chosen: list[Shown] | None,
-) -> tuple[pd.DataFrame, Counted]:
-    """One column for each part, the largest first, and what was counted."""
+) -> tuple[list[str], list[pd.DataFrame], Counted]:
+    """The parts, the largest first, their series in each case, and what was counted."""
+    require_same_times(compared)
     info = METRICS[metric]
     if info.over_time is None:
         available = [key for key, each in METRICS.items() if each.over_time]
         raise ActionError(f"'{metric}' has no values over time. Only {available} do.")
-    check(known, split_by)
-    picked = pick(known, info, where, chosen, split_by)
-    picked = by_composite(metric, picked, split_by)
-    measured = counted(known, info, picked)
-    rows = measured.rows
-    parts = rows[split_by].fillna("").astype(str)
+    key = None if split_by in DIMENSIONS else split_by
+    check(compared.known, key)
+    picked = [
+        (each, by_composite(metric, rows, key))
+        for each in compared.sources
+        for rows in [pick(each, info, where, chosen, key)]
+    ]
+    measured = counted(info, picked)
+    parts = [
+        rows[key].fillna("").astype(str) if key else pd.Series("", index=rows.index)
+        for rows in measured.rows
+    ]
+    networks = list(zip(compared.sources, measured.rows, parts, strict=True))
+    part_of: dict[str, str] = {}
+    if not info.is_mean:
+        # Sorted by energy, which the facts know. Then only the parts that show are
+        # summed. What lines take at one end comes out at the other, so only the
+        # difference counts.
+        sizes = pd.Series(dtype=float)
+        for known, rows, names in networks:
+            energy = getattr(known, info.values).reindex(rows.index).fillna(0.0)
+            passed_on = rows.type.isin(GRID)
+            size = energy.abs().mask(passed_on, 0.0).groupby(names).sum()
+            size += energy.where(passed_on, 0.0).groupby(names).sum().abs()
+            sizes = size if sizes.empty else sizes.add(size, fill_value=0.0)
+        part_of = keep_largest(sizes, MOST_PARTS + 1)
+    series = {}
+    for known, _, names in networks:
+        shown = names if info.is_mean else names.map(part_of)
+        found = known.over_time(info.over_time[0], shown, info.over_time[1])
+        if info.is_mean:
+            found /= names.value_counts().reindex(found.columns)
+            if metric == "price" and not known.has_prices:
+                found[:] = np.nan
+        series[id(known)] = found
+    cases = [
+        add_up(
+            [series[id(source.known)] for source in case.sources],
+            [source.probability for source in case.sources],
+        )
+        for case in compared.cases
+    ]
+    everything = pd.concat(cases)
     if info.is_mean:
-        found = known.over_time(info.over_time[0], parts, info.over_time[1])
-        found /= parts.value_counts().reindex(found.columns)
-        if metric == "price" and not known.has_prices:
-            found[:] = np.nan
-        order = found.mean().sort_values(ascending=False).index
-        return found[order[:MOST_PARTS]], measured
-    # Sorted by energy, which the facts know. Then only the parts that show are summed.
-    # What lines take at one end comes out at the other, so only the difference counts.
-    energy = getattr(known, info.values).reindex(rows.index).fillna(0.0)
-    passed_on = rows.type.isin(GRID)
-    sizes = energy.abs().mask(passed_on, 0.0).groupby(parts).sum()
-    sizes += energy.where(passed_on, 0.0).groupby(parts).sum().abs()
-    part_of = keep_largest(sizes, MOST_PARTS + 1)
-    found = known.over_time(info.over_time[0], parts.map(part_of), info.over_time[1])
-    order_ = sorted(dict.fromkeys(part_of.values()), key=lambda name: name == REST)
-    found = found[order_]
-    sizes = found.abs().sum()
-    largest = sizes.max() if len(sizes) else 0.0
-    return found.loc[:, sizes > NEGLIGIBLE * largest], measured
+        means = everything.mean().sort_values(ascending=False)
+        order = [str(name) for name in means.index[:MOST_PARTS]]
+    else:
+        amounts = everything.abs().sum()
+        largest = amounts.max() if len(amounts) else 0.0
+        kept = dict.fromkeys(part_of.values())
+        order = [
+            name
+            for name in sorted(kept, key=lambda name: name == REST)
+            if amounts.get(name, 0.0) > NEGLIGIBLE * largest
+        ]
+    fill = np.nan if info.is_mean else 0.0
+    return (
+        order,
+        [
+            each.reindex(columns=order, fill_value=fill).set_axis(
+                compared.known.n.snapshots
+            )
+            for each in cases
+        ],
+        measured,
+    )
+
+
+def require_same_times(compared: Comparison) -> None:
+    """The periods can have snapshots of different years, but as many and as long."""
+    weightings = [known.n.snapshot_weightings.to_numpy() for known in compared.sources]
+    if any(not np.array_equal(weightings[0], each) for each in weightings[1:]):
+        raise ActionError(
+            "The periods have different snapshots, so they cannot be compared over "
+            "time. Show one of them."
+        )
 
 
 def over_time(
-    known: Rows,
+    compared: Comparison,
     colors: pypsa.Network,
     metric: Metric,
     split_by: str,
@@ -826,49 +1035,68 @@ def over_time(
     points: int,
     is_sorted: bool,
 ) -> Json:
-    n = known.n
+    n = compared.known.n
     if start >= len(n.snapshots):
         raise ActionError(f"There are only {len(n.snapshots)} snapshots.")
     info = METRICS[metric]
-    found, measured = series_of(known, metric, split_by, where, chosen)
+    compared = require_cases(info, compared, split_by, over_time=True)
+    names, cases, measured = series_of(compared, metric, split_by, where, chosen)
+    shown = compared.shown
+    # One column for each part in each case.
+    tables = [
+        cases[i].to_numpy()
+        if (first := compared.reference(i)) is None
+        else cases[i].to_numpy() - cases[first].to_numpy()
+        for i in shown
+    ]
+    found = np.stack(tables, axis=2).reshape(len(n.snapshots), -1)
     window = slice(start, None if count is None else start + count)
-    values = found.to_numpy()[window] * scale_of(info)
+    values = found[window] * scale_of(info)
     weights_of = n.snapshot_weightings
     # The totals of the inputs count the hours like this, too.
     is_input = info.source == "inputs"
     weighting = weights_of.generators if is_input else weights_of.objective
     hours = weighting.to_numpy()[window]
     means = hours @ values / hours.sum()
-    first = np.arange(len(hours))
+    first_of = np.arange(len(hours))
     shares: list[float] = []
     if is_sorted:
         values, shares = duration(values, hours, points)
-        first = first[:0]
+        first_of = first_of[:0]
     elif len(hours) > points:
         size = -(-len(hours) // points)
-        first = first[::size]
-        weights = np.add.reduceat(hours, first)
-        values = np.add.reduceat(values * hours[:, None], first) / weights[:, None]
-    first = first + start
+        first_of = first_of[::size]
+        weights = np.add.reduceat(hours, first_of)
+        values = np.add.reduceat(values * hours[:, None], first_of) / weights[:, None]
+    first_of = first_of + start
+    dimension = cast(Dimension, split_by) if split_by in DIMENSIONS else None
+    painted = [] if dimension else Painter(compared.known, colors, split_by)(names)
+    parts = [
+        (paint_case(compared, dimension, i) if dimension else painted[k], i)
+        for k in range(len(names))
+        for i in shown
+    ]
     return {
         "metric": metric,
         "label": info.label,
         "unit": units.adapt(time_unit(info), measured.amount),
         "other_units": measured.others,
         "energy_carriers": measured.kinds,
-        "is_sum": is_sum(info),
-        "positions": first.tolist(),
-        "snapshots": [snapshot_label(n.snapshots[i]) for i in first.tolist()],
+        # Scenarios and periods are no parts of anything.
+        "is_sum": is_sum(info) and dimension is None,
+        "cases": compared.names(),
+        "relative_to": compared.relative_to,
+        "positions": first_of.tolist(),
+        "snapshots": [snapshot_label(n.snapshots[i]) for i in first_of.tolist()],
         "shares": shares,
         "parts": [
             {
                 **part,
-                "values": [to_json(v) for v in values[:, i].tolist()],
-                "mean": to_json(float(means[i])),
+                "case": compared.label(i, dimension),
+                "values": [to_json(v) for v in values[:, column].tolist()],
+                "mean": to_json(float(means[column])),
             }
-            for i, part in enumerate(
-                Painter(known, colors, split_by)(list(found.columns))
-            )
+            for column, (part, i) in enumerate(parts)
         ],
     }
 
@@ -894,7 +1122,7 @@ def duration(
 
 
 def day_pattern(
-    known: Rows,
+    compared: Comparison,
     colors: pypsa.Network,
     metric: Metric,
     split_by: str,
@@ -903,16 +1131,19 @@ def day_pattern(
     chosen: list[Shown] | None,
     columns: int,
 ) -> Json:
-    n = known.n
+    compared = require_cases(METRICS[metric], compared, over_time=True)
+    if len(compared.cases) > 1 or split_by in DIMENSIONS:
+        raise ActionError("A day pattern shows one scenario and period at a time.")
+    n = compared.known.n
     if not isinstance(n.snapshots, pd.DatetimeIndex):
         raise ActionError("The snapshots have no dates, so there are no days.")
     info = METRICS[metric]
-    found, measured = series_of(known, metric, split_by, where, chosen)
-    parts = Painter(known, colors, split_by)(list(found.columns))
-    if part is None and len(found.columns):
-        part = str(found.columns[0])
+    names, (found,), measured = series_of(compared, metric, split_by, where, chosen)
+    parts = Painter(compared.known, colors, split_by)(names)
+    if part is None and names:
+        part = names[0]
     if part is not None and part not in found.columns:
-        raise ActionError(f"There is no part '{part}'. Choose from {list(found)}.")
+        raise ActionError(f"There is no part '{part}'. Choose from {names}.")
     days = n.snapshots.normalize()
     known_days = days.unique()
     size = -(-len(known_days) // columns)
@@ -940,13 +1171,13 @@ def day_pattern(
 
 
 def members(
-    known: Rows,
+    compared: Comparison,
     metric: Metric | None,
     where: Where | None,
     chosen: list[Shown] | None,
     groups: Where | None,
 ) -> list[Selected]:
-    """The components behind a mark of a chart.
+    """The components behind a mark of a chart, in any case that it compares.
 
     `groups` says which mark. It applies after the filters, so that a component is found
     where the chart counted it.
@@ -956,15 +1187,27 @@ def members(
         if metric
         else MetricInfo("", "Energy", "", "", at_buses=True)
     )
-    rows = counted(known, info, pick(known, info, where, chosen, *(groups or {}))).rows
-    check(known, *(groups or {}))
-    for key, values in (groups or {}).items():
-        rows = rows[rows[key].isin(values)]
-    if "composite" in (groups or {}):
-        # All of its parts, because it is one element.
-        rows = known.rows[known.rows.composite.isin(rows.composite)]
-    rows = rows.drop_duplicates(["type", "name"])
+    marks = dict(groups or {})
+    cases = compared.cases
+    for dimension in DIMENSIONS:
+        wanted = marks.pop(dimension, None)
+        if wanted is not None:
+            cases = tuple(case for case in cases if case.key(dimension) in wanted)
+    if not cases:
+        return []
+    sources = Comparison(cases).sources
+    check(compared.known, *marks)
+    picked = [(known, pick(known, info, where, chosen, *marks)) for known in sources]
+    tables = []
+    for known, rows in zip(sources, counted(info, picked).rows, strict=True):
+        for key, values in marks.items():
+            rows = rows[rows[key].isin(values)]
+        if "composite" in marks:
+            # All of its parts, because it is one element.
+            rows = known.rows[known.rows.composite.isin(rows.composite)]
+        tables.append(rows[["type", "name"]])
+    found = pd.concat(tables).drop_duplicates()
     return [
         {"type": cast(ComponentType, type_), "name": name}
-        for type_, name in zip(rows.type, rows.name, strict=True)
+        for type_, name in zip(found.type, found.name, strict=True)
     ]

@@ -11,6 +11,8 @@ interface Props {
   title: string;
   height: number;
   lines: { key: string; color: string; values: (number | null)[] }[];
+  /** The lowest and highest value of all charts beside this one, to share an axis. */
+  range?: [number, number];
   /** What stands at the left and the right end. */
   ends: [string, string];
   focus: string | null;
@@ -23,7 +25,7 @@ interface Props {
 
 /** Several lines that share both axes. They have a gap where a value is unknown. */
 export function LinesChart(props: Props) {
-  const { title, height, lines, ends, focus, hover, onHover, cursor = null, onPick } = props;
+  const { title, height, lines, range, ends, focus, hover, onHover, cursor = null, onPick } = props;
   const box = useRef<SVGSVGElement>(null);
   const [width, setWidth] = useState(600);
   useEffect(() => {
@@ -32,14 +34,14 @@ export function LinesChart(props: Props) {
     return () => observer.disconnect();
   }, []);
   const marks = useMemo(() => {
-    let [low, high] = [0, 0];
+    let [low, high] = range ?? [0, 0];
     for (const { values } of lines)
       for (const value of values) {
         low = Math.min(low, value ?? 0);
         high = Math.max(high, value ?? 0);
       }
     return ticks(low, high - low < 1e-6 ? low + 1 : high, 4);
-  }, [lines]);
+  }, [lines, range?.[0], range?.[1]]);
   const count = lines[0]?.values.length ?? 0;
   const [bottom, top] = [marks[0]!, marks.at(-1)!];
   const x = (i: number) => LEFT + (i / Math.max(1, count - 1)) * (width - LEFT - RIGHT);
