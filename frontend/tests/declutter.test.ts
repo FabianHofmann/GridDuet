@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  clickRadius,
   declutter,
   dotRadius,
   outline,
   project,
   usualDistance,
+  worldSize,
   type Place,
 } from "../src/features/map/declutter.ts";
 
@@ -68,4 +70,10 @@ test("a selected bus grows, and others at the same place stay visible around it"
       );
     assert.ok(outline(radius, 23, true, 23).radius < outline(radius, 23, false, 0).radius + 20);
   }
+});
+
+test("a small dot has a larger area to click, up to half way to the next bus", () => {
+  assert.equal(clickRadius(2.5, 100 / worldSize(3), 3), 14);
+  assert.equal(clickRadius(2.5, 12 / worldSize(3), 3), 6);
+  assert.equal(clickRadius(2.5, 1 / worldSize(3), 3), 2.5);
 });

@@ -23,6 +23,7 @@ const CELL = 64;
 type Box = [left: number, top: number, right: number, bottom: number];
 
 const RADIUS = { least: 2.5, most: 8 };
+const REACH = 14;
 
 /** Size of the world at a zoom level of the map. */
 export const worldSize = (zoom: number) => 512 * 2 ** zoom;
@@ -60,6 +61,10 @@ export function usualDistance(places: Place[]): number {
 /** Buses are smaller where they are close together. */
 export const dotRadius = (distance: number, zoom: number) =>
   Math.min(RADIUS.most, Math.max(RADIUS.least, distance * worldSize(zoom) * 0.2));
+
+/** How far around a bus a click still means it: more than a small dot, but not where the next bus is. */
+export const clickRadius = (radius: number, distance: number, zoom: number) =>
+  Math.max(radius, Math.min(REACH, (distance * worldSize(zoom)) / 2));
 
 /** Radius of a bus, with a ring for each other bus at the same place. */
 export const ringRadius = (radius: number, rank: number) => radius + rank * (2 + radius / 4);

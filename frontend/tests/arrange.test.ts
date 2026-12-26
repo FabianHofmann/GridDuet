@@ -65,3 +65,19 @@ test("composites with only composites around have coordinates in the schematic",
   const { spots } = sketch([...network, link("pipe", "S1 h2", "S2 h2", "Pipe")], null, new Map(), () => true);
   assert.deepEqual(locate(spots, coordinatesOf).points.get("Composite/Pipe"), [9, 51]);
 });
+
+test("each bus of a place is listed with what is at it, also where the map groups them", () => {
+  const names = ["ac", "h2", "gas", "heat"];
+  const drawn = draw([
+    ...names.map((name) => item("Bus", name, { x: 6, y: 50 })),
+    ...[1, 2, 3, 4, 5].map((i) => item("Generator", `g${i}`, { bus: "gas" })),
+    link("boiler", "gas", "heat"),
+    ...storage("S1", "ac"),
+  ]);
+  assert.equal(drawn.buses.length, 1);
+  const sites = drawn.sites.get("6,50")!.map(({ element, attached }) => [
+    element.name,
+    attached.map(({ name }) => name).join(),
+  ]);
+  assert.deepEqual(sites, [["ac", "S1"], ["h2", ""], ["gas", "g1,g2,g3,g4,g5,boiler"], ["heat", ""]]);
+});
