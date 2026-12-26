@@ -37,10 +37,15 @@ const usual = new Map<number, string | null>();
 const DEFAULT = DRAWINGS[0]?.id ?? null;
 // Other features ask for it before any panel was opened.
 setUsualDrawing(DEFAULT);
-useStore.subscribe(({ items, itemsOf }, before) => {
-  if (itemsOf === null || items === before.items) return;
-  if (!usual.has(itemsOf) && items.some(({ type }) => type === "Bus")) {
-    const fits = DRAWINGS.find((panel) => !panel.needsCoordinates || !isOffTheMap(items));
+useStore.subscribe(({ items, itemsOf, preview }, before) => {
+  if (itemsOf === null || (items === before.items && preview === before.preview)) return;
+  const hasBuses = items.some(({ type }) => type === "Bus");
+  if (!hasBuses) usual.delete(itemsOf);
+  if (!usual.has(itemsOf)) {
+    // What the agent proposes for an empty network has to be seen, too.
+    const shown = hasBuses ? items : [...items, ...(preview?.items ?? [])];
+    const fits = DRAWINGS.find((panel) => !panel.needsCoordinates || !isOffTheMap(shown));
+    if (!hasBuses) return setUsualDrawing(fits?.id ?? DEFAULT);
     usual.set(itemsOf, fits?.id ?? DEFAULT);
   }
   setUsualDrawing(usual.get(itemsOf) ?? DEFAULT);

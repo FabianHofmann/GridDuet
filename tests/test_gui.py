@@ -339,6 +339,8 @@ def test_a_crowded_bus_groups_its_components(server: Any, page: Page) -> None:
 
 
 def test_buses_in_metres_do_not_break_the_map(server: Any, page: Page) -> None:
+    page.reload()
+    expect(map_view(page)).to_be_visible()
     in_thread(use_tool, server, "new_network")
     metres = {"type": "Bus", "name": "Far", "values": {"x": 500100, "y": 5.9e6}}
     in_thread(use_tool, server, "create_components", components=[metres])
@@ -698,6 +700,13 @@ def test_a_network_without_coordinates_starts_with_the_schematic(
     page.wait_for_timeout(500)
     expect(schematic(page)).to_be_visible()
 
+    # A map that is chosen stays, too. To go back to the usual drawing is no choice.
+    draw_as(page, "Map")
+    show("update_components", components=[{**placed, "values": {"x": 10}}])
+    page.wait_for_timeout(500)
+    expect(map_view(page)).to_be_visible()
+    draw_as(page, "Schematic")
+
     # A choice stays in each network.
     show("show_cases", networks=[cities])
     expect(map_view(page)).to_be_visible()
@@ -707,6 +716,27 @@ def test_a_network_without_coordinates_starts_with_the_schematic(
     expect(page.get_by_role("banner")).to_contain_text("Six German cities")
     page.wait_for_timeout(500)
     expect(schematic(page)).to_be_visible()
+
+
+def test_a_proposal_without_coordinates_is_seen(server: Any, page: Page) -> None:
+    show = partial(in_thread, use_tool, server)
+    page.reload()
+    expect(map_view(page)).to_be_visible()
+    show("new_network")
+    expect(page.get_by_role("banner")).to_contain_text("New network")
+    server.session.preview = True
+    bar = page.get_by_role("region", name="Proposed changes")
+    nowhere = {"type": "Bus", "name": "Nowhere"}
+    for answer, drawing in (("Discard", map_view), ("Apply", schematic)):
+        show("create_components", components=[nowhere])
+        expect(schematic(page).get_by_text("Nowhere", exact=True)).to_be_visible()
+        bar.get_by_role("button", name=answer).click()
+        expect(bar).to_be_hidden()
+        expect(drawing(page)).to_be_visible()
+
+    # An empty network has the map again.
+    page.get_by_role("button", name="Undo").click()
+    expect(map_view(page)).to_be_visible()
 
 
 def test_inputs_and_results_are_apart(server: Any, page: Page) -> None:

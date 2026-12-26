@@ -29,7 +29,8 @@ def open_panel(
     The views have two groups: Input with the Topology, as a map or a schematic, the
     table, statistics of the inputs, composites and constraints. Output has the overview
     and the statistics of the results.
-    The map is the default, and the schematic if no bus has coordinates in degrees.
+    The human first sees the map, or the schematic if no bus has coordinates in degrees
+    at the start.
     To show results on the map, use show_overview. To highlight components, use select.
     """
     if size is not None and panel not in BOTTOM:
