@@ -27,8 +27,8 @@ def open_panel(
     """Open a panel in the GUI of the human.
 
     The views have two groups: Input with the Topology, as a schematic or a map, the
-    table, statistics of the inputs, composites and constraints. Output has the overview
-    and the statistics of the results.
+    components in a table, composites, constraints and statistics of the inputs. Output
+    has the overview and the statistics of the results.
     To show results on the map, use show_overview. To highlight components, use select.
     """
     if size is not None and panel not in BOTTOM:

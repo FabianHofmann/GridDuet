@@ -12,7 +12,7 @@ def refuses(call: Any, action: str, *wrong: dict[str, Any]) -> None:
 
 
 def test_open_panel_checks_what_it_shows(call: Any) -> None:
-    first = call("open_panel", panel="table")
+    first = call("open_panel", panel="components")
     assert call("open_panel", panel="solver", size="tall")["id"] == first["id"] + 1
     refuses(
         call,
