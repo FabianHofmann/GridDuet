@@ -9,6 +9,7 @@ from typing import Any
 
 import pypsa
 import pytest
+from fake_speech import FakeSpeech
 from PIL import Image
 from playwright.sync_api import Page, expect, sync_playwright
 
@@ -1503,6 +1504,31 @@ def test_a_composite_is_one_element(server: Any, page: Page) -> None:
     assert card["y"] > bars.filter(has_text="Munich").bounding_box()["y"]
 
 
+@pytest.mark.parametrize("size", [(1500, 950), (1100, 620), (900, 950)])
+def test_no_bus_is_behind_the_buttons(
+    server: Any, page: Page, size: tuple[int, int]
+) -> None:
+    # In the smallest one, the buttons take several rows.
+    page.set_viewport_size({"width": size[0], "height": size[1]})
+    in_thread(use_tool, server, "optimize")
+    expect(page.get_by_role("status")).to_contain_text("Solved", timeout=60_000)
+    for tab in ("Input", "Output"):
+        page.get_by_role("tab", name=tab).click()
+        corner, cards = page.locator(".corner"), schematic(page).locator(".bus-card")
+        expect(cards).to_have_count(6)
+        page.wait_for_timeout(500)
+        boxes = [card.bounding_box() for card in cards.all()]
+        above = corner.bounding_box()
+        assert min(box["y"] for box in boxes) > above["y"] + above["height"]
+    legend = page.locator(".legend").bounding_box()
+    lowest = max(box["y"] + box["height"] for box in boxes)
+    # The legend is above in a wide panel, and else below.
+    if legend["y"] < boxes[0]["y"]:
+        assert min(box["y"] for box in boxes) > legend["y"] + legend["height"]
+    else:
+        assert lowest < legend["y"]
+
+
 def test_a_proposal_marks_a_folded_composite(server: Any, page: Page) -> None:
     server.session.preview = True
     tank = {"type": "Store", "name": "Hamburg storage tank", "values": {"e_nom": 7}}
@@ -1662,6 +1688,45 @@ def test_the_agent_asks_before_it_applies(server: Any, page: Page) -> None:
     dialog.get_by_role("button", name="Confirm").click()
     expect(bar).to_be_hidden()
     assert "Bremen" in server.session.network.buses.index
+
+
+def test_talk_with_the_agent(monkeypatch: Any, request: Any) -> None:
+    speech = FakeSpeech()
+    speech.has_models = False
+    speech.texts = ["Look at a wrong bus."]
+    monkeypatch.setattr("pypsa_gui.transport.server.Speech", lambda: speech)
+    server = request.getfixturevalue("server")
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(
+            executable_path=os.environ.get("CHROMIUM_PATH"),
+            # This microphone beeps once a second.
+            args=[
+                "--use-fake-ui-for-media-stream",
+                "--use-fake-device-for-media-stream",
+            ],
+        )
+        page = browser.new_page()
+        page.goto(f"{server.url}/#token={server.access.human_token}")
+        page.get_by_role("tab", name="Agent").click()
+        voice = page.get_by_role("region", name="Voice")
+        confirm = page.get_by_role("dialog").get_by_role("button", name="Confirm")
+        in_thread(use_tool, server, "set_voice", voice="M2", listening=True)
+        confirm.click()
+        expect(voice.get_by_role("button", name="Download")).to_be_visible()
+        eventually(
+            page, lambda: server.session.view["voice"].get("status"), "no_models"
+        )
+        in_thread(use_tool, server, "set_voice", download=True)
+        confirm.click()
+        chat = page.get_by_role("log", name="Conversation")
+        expect(chat).to_contain_text("Look at a wrong bus.")
+        eventually(page, lambda: len(speech.spoken), 1)
+        assert speech.spoken[0][::2] == ("There is no such bus.", "M2")
+        assert server.session.view["voice"]["listening"]
+        page.get_by_role("tab", name="Properties").click()
+        in_thread(use_tool, server, "set_voice", listening=False)
+        expect(voice).to_have_count(0)
+        browser.close()
 
 
 def test_the_chat_helps_to_sign_in(page: Page) -> None:

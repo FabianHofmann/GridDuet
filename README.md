@@ -57,7 +57,7 @@ To sign the macOS app, add these secrets to the repository: `APPLE_CERTIFICATE` 
 - **Draw a line**: press **+** in *Components*, choose *Line* and click two buses, on the map or in the schematic. Or drag from the dot below a bus to another bus. Links and other branches work the same way. A new bus goes where you click on the map.
 - **Table** edits all components of a type like a spreadsheet. You can paste a block of cells. The bar above it changes many components at once, for example to multiply all loads by 1.1: those you have selected, or else all that the filter shows.
 - **∿** opens a time series, with a chart. Paste values, or import a CSV file. In the table, one CSV file can set the series of many components: one column for each, with its name in the first row.
-- **Select many**: hold Ctrl or ⌘ and click, in the panel on the left, in the network or in a row of the table. This mixes groups, composites and components, and means everything in any of them. The same click takes an item out again, and so does its × in **Properties**. Esc or a click on an empty spot clears the selection. In the table, the narrow column on the left selects rows, with Shift for a range. Or hold Shift and draw a box on the map or in the schematic to select its buses. In the inspector, a selection can grow to the same carrier, the same bus or the whole type. What is not selected fades.
+- **Select many**: hold Ctrl or ⌘ and click, in the panel on the left, in the network or in a row of the table. This mixes groups, composites and components, and means everything in any of them. The same click takes an item out again, and so does its × in **Properties**. Esc or a click on an empty spot clears the selection, and so does a second click on the only item that is selected in the panel on the left. In the table, the narrow column on the left selects rows, with Shift for a range. Or hold Shift and draw a box on the map or in the schematic to select its buses. In the inspector, a selection can grow to the same carrier, the same bus or the whole type. What is not selected fades.
 - **Energy carriers**: a network with many sectors is easier to read one at a time. The list above the drawing chooses which energy carriers the map, the schematic and the overview draw, with what is at them and the links between them. The numbers stay those of the whole network. Or ask the agent: *Draw only hydrogen and electricity*.
 - **Undo** and **Redo** work for your changes and for those of the agent. Press Ctrl+Z and Ctrl+Shift+Z.
 
@@ -157,6 +157,27 @@ Open the **Agent** tab beside the network and write what you want. For example:
 
 The chat runs the [Claude Code](https://code.claude.com/docs) on your computer with your own sign-in. The app never sees your password or key. It was tested with version 2.1.358, and older ones may miss an option that keeps the chat away from your files. If you are not signed in yet, the **Terminal** tab starts Claude Code, which asks you to.
 
+### Talk by voice
+
+You can talk with the agent, and it reads its answers aloud. This is optional and needs one more package:
+
+```bash
+uv sync --extra voice
+```
+
+Press **Talk** below the chat. The first time, it offers to download the speech models, 618 MB. They need 780 MB in `~/.cache/pypsa-gui/speech`, and about 1 GB of memory from then on until you stop the app.
+
+- **Just talk.** After a short pause, what you said appears in the chat and goes to the agent. What you say while it works waits until it is done.
+- **Interrupt it by talking.** It then stops speaking, but goes on with its work. Say *Stop* to stop that, too. If it hears itself through your loudspeaker, use headphones or turn this off in the settings beside **Talk**. The microphone then pauses while the agent speaks.
+- **Applying its changes stays a click**, because speech can be misheard. Keep *Preview changes first* on, and watch names and numbers in the chat.
+- **Your voice stays on your computer.** Only the text goes to Claude, like any other message.
+
+Only one window talks at a time, the last one that you started. It is made for English and German. Other European languages are recognized too, but numbers may be read out wrong. It works in the browser, not in the desktop app yet.
+
+[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) runs the models: [Parakeet](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) by NVIDIA (CC-BY-4.0) recognizes speech, [Supertonic](https://huggingface.co/Supertone/supertonic-3) by Supertone (OpenRAIL-M, with some limits of use) speaks, and [Silero VAD](https://github.com/snakers4/silero-vad) (MIT) finds the pauses.
+
+### The terminal
+
 The **Terminal** is for those who know Claude Code. There it can also use files and the shell. To use an agent outside the GUI, copy the `claude --mcp-config …` command that `pypsa-gui` prints at its start. The file it names is valid until you stop `pypsa-gui`. Changes from all of these are previewed in the same way.
 
 ## Security
@@ -197,6 +218,8 @@ GUI ◄──────────── /ws/events: every change ───�
 ```
 
 Each message in the chat starts Claude Code once, without a window. It continues the conversation by its id and uses `/mcp` like any other agent.
+
+The voice is only another way to use the chat. The page records and plays sound, and `transport/voice` turns it into messages of the chat and reads the answers.
 
 Each function exists once, as an action. The HTTP route, the MCP tool and the TypeScript types all come from it.
 
@@ -267,6 +290,10 @@ The look is in `shell/theme.css`: colours, corners and shadows. Colours on the m
 
 A network can have scenarios and investment periods. `core/parts.py` takes one of them out as a simple network, so a feature does not have to know them: read inputs from `s.inputs` and results from `s.results`. To change values, use the functions in `core/grid.py`, which work in one scenario or in all.
 
+### Remove the voice
+
+Nothing else needs it, and networks hold nothing of it. Delete `transport/voice`, `features/voice` in the backend and in the frontend, and `fake_speech.py`, `test_voice.py`, `features/voice` and `test_talk_with_the_agent` in the tests. Then take out what mentions them: the route in `transport/server.py`, the type in `typescript.py`, `set_voice` in `core/opened.ts`, the slot `conversation` in `core/panels.ts` and `RightArea.tsx`, the `voice` extra and `num2words` in `pyproject.toml`, and this text. In `chat.py`, `note` and `is_writing` are only for the voice. At last, run `uv lock` and update the TypeScript types.
+
 ### Add a component type
 
 Add an entry to `core/catalogue.py` and update the TypeScript types. The type then appears in the explorer, the inspector, the schematic, the map and the results, and the agent can edit it. Its attributes decide how: a type with `bus` belongs to a bus, one with `bus0` and `bus1` connects them. With `measure` it gets a result table.
@@ -315,6 +342,7 @@ Use the browser for daily work. To check the desktop window without building an 
 - Undo goes back 50 steps. A new change ends redo.
 - Solver options that could write files are refused. Options are supported for HiGHS and Gurobi.
 - The conversation with the agent ends when the server stops.
+- The voice has been tested with recorded speech only, not yet with a real microphone and loudspeaker.
 - The log ends when the server stops.
 - Reloading the page ends the terminal session.
 - The map background comes from [OpenFreeMap](https://openfreemap.org) and needs internet. Without it, the background is plain.
