@@ -387,8 +387,8 @@ GroupBy = Annotated[
     Field(
         description="carrier, type, bus_carrier, bus, name, or a column of the "
         "buses that groups them, such as country. For energy and money also "
-        "composite, which leaves out all else. network, scenario or period "
-        "compares these"
+        "composite or composite_type, which leave out all else. network, scenario or "
+        "period compares these"
     ),
 ]
 
@@ -713,7 +713,8 @@ def check_chart(
 ) -> str:
     """Say what is wrong with a chart before the human sees it, and give its groups."""
     info = METRICS[metric]
-    group = group_by or ("bus" if chart == "map" else info.group_by)
+    default = "bus" if chart == "map" else analysis.default_group(metric, shown)
+    group = group_by or default
     single = chart in {"map", "days"}
     rows, _ = compared(s, info.source, None, cases, by=[group], single=single)
     is_over_time = chart in {"time", "duration", "days"}
@@ -777,8 +778,9 @@ def show_statistics(
     group_by: Annotated[
         str | None,
         Field(
-            description="As in get_analysis, by default carrier, or bus for "
-            "demand. The map needs a place, by default bus"
+            description="As in get_analysis, by default carrier, bus for "
+            "demand, or composite if only several of them are shown. The map needs a "
+            "place, by default bus"
         ),
     ] = None,
     split_by: Annotated[
@@ -839,7 +841,8 @@ def show_statistics(
         "show_statistics",
         metric=metric,
         chart=chart,
-        group_by=group,
+        # As a default, it holds only while composites are selected, so the GUI sets it.
+        group_by=group_by if group == groups.COMPOSITE else group,
         split_by=split_by,
         where=where or {},
         components=[{"type": c.type, "name": c.name} for c in shown],

@@ -65,11 +65,8 @@ def reader(n: pypsa.Network) -> Callable[[Label], list[Member]]:
 
     def read(label: Label) -> list[Member]:
         group, name = label
-        if group not in known and group == groups.COMPOSITE:
-            found = groups.instances(n)
-            known[group] = {name: parts for name, (_, parts) in found.items()}
-        elif group not in known:
-            exists = group in groups.BUILT_IN or group in groups.custom(n)
+        if group not in known:
+            exists = groups.exists(n, group)
             known[group] = groups.members(n, group) if exists else {}
         return known[group].get(name, [])
 
@@ -127,12 +124,16 @@ def change(
     for label in picked:
         if label in changed:
             continue
-        inside = members(label)
-        if out.isdisjoint(inside):
-            kept[label] = None
-        else:
-            # Without one of its members, it is no whole group any more.
-            alone |= dict.fromkeys(inside)
+        # Without one of its composites, the others of a type are still whole.
+        is_kind = label[0] == groups.KIND and not out.isdisjoint(members(label))
+        names = groups.of_kind(n, label[1]) if is_kind else []
+        for one in [(groups.COMPOSITE, name) for name in names] or [label]:
+            inside = members(one)
+            if out.isdisjoint(inside):
+                kept[one] = None
+            else:
+                # Without one of its members, it is no whole group any more.
+                alone |= dict.fromkeys(inside)
     return build(members, kept, [ref for ref in alone if ref not in out])
 
 
@@ -186,7 +187,8 @@ def reverse(renames: list[Rename]) -> list[Rename]:
 def loose(n: pypsa.Network, chosen: Selection) -> tuple[list[str], list[Selected]]:
     """The composites that are selected as one element, and the other components.
 
-    A composite counts as one if it was picked, or all of its parts one by one. But
+    A composite counts as one if it was picked, alone or with all of its type, or if all
+    of its parts were, one by one. But
     members of another group, such as hydrogen, show what these do.
     """
     instances = groups.instances(n)
@@ -195,6 +197,10 @@ def loose(n: pypsa.Network, chosen: Selection) -> tuple[list[str], list[Selected
         for one in chosen["selected_groups"]
         if one["group"] == groups.COMPOSITE
     }
+    kinds = {
+        one["label"] for one in chosen["selected_groups"] if one["group"] == groups.KIND
+    }
+    picked |= {name for name, (kind, _) in instances.items() if kind in kinds}
     alone = keys(chosen["selected_components"])
     for name in picked & instances.keys():
         alone |= dict.fromkeys(instances[name][1])

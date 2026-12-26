@@ -193,7 +193,8 @@ def test_labels_change(call: Any, session: Session) -> None:
     call("undo")
     assert group(call, "region")["coast"]["members"] >= 5
     call("remove_group", name="region")
-    assert len(call("get_groups")["groups"]) == 3
+    names = [each["name"] for each in call("get_groups")["groups"]]
+    assert names == ["bus_carrier", "bus", "carrier", "composite_type"]
 
 
 def test_a_column_becomes_a_group(call: Any, session: Session) -> None:
@@ -344,3 +345,13 @@ def test_a_selected_group_follows_the_network(call: Any, session: Session) -> No
     call("remove_group", name="region")
     assert session.chosen["selected_groups"] == []
     assert names(session.selection) == before
+
+
+def test_a_composite_type_opens_to_its_composites(call: Any) -> None:
+    kind = group(call, "composite_type")["hydrogen_storage"]
+    assert (kind["members"], kind["has_inside"]) == (4, True)
+    about = {"group": "composite_type", "label": "hydrogen_storage"}
+    (found,) = call("get_groups", **about)["inside"]["labels"]
+    assert (found["group"], found["name"]) == ("composite", "Hamburg storage")
+    inside = call("get_groups", group="composite", label="Hamburg storage")["inside"]
+    assert (inside["total_components"], inside["labels"]) == (4, [])

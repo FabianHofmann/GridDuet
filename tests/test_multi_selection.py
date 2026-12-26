@@ -269,3 +269,48 @@ def test_a_second_click_shows_the_whole_network_again(server: Any, page: Page) -
     expect(note).to_contain_text("Only hydrogen")
     hydrogen.click()
     expect(note).to_contain_text("Shows the whole network.")
+
+
+def test_statistics_follow_a_composite_type(server: Any, page: Page) -> None:
+    values = {"bus": "Munich", "min_hours": 20}
+    new = {"type": "hydrogen_storage", "name": "South storage", "values": values}
+    in_thread(use_tool, server, "edit_composite", **new)
+    page.get_by_role("tab", name="Statistics").click()
+    area = page.get_by_role("region", name="Statistics of the inputs")
+    area.get_by_role("button", name="Cost of installed capacity").click()
+
+    kind = label(page, "Composite type", "hydrogen_storage")
+    kind.click()
+    expect(kind).to_have_attribute("aria-pressed", "true")
+    note = area.get_by_role("note", name="Selection")
+    expect(note).to_contain_text("Only hydrogen_storage")
+    # Several composites are compared with each other.
+    by = area.get_by_label("Group by")
+    expect(by).to_have_value("composite")
+    snap(page, "type-in-statistics")
+
+    # It opens to its composites, and each can be taken out.
+    page.get_by_role("button", name="What is in hydrogen_storage").click()
+    south = label(page, "Composite type", "South storage")
+    expect(south).to_have_attribute("aria-pressed", "true")
+    south.click(modifiers=CTRL)
+    expect(note).to_contain_text("Only Hamburg storage")
+    expect(by).to_have_value("carrier")
+    chosen = [{"group": "composite", "label": "Hamburg storage"}]
+    eventually(page, lambda: server.session.chosen["selected_groups"], chosen)
+
+    # The agent does the same.
+    group = {"group": "composite_type", "label": "hydrogen_storage"}
+    in_thread(use_tool, server, "select", groups=[group])
+    expect(kind).to_have_attribute("aria-pressed", "true")
+    expect(by).to_have_value("composite")
+
+    # A filter keeps the type, also where composites have no common value.
+    page.keyboard.press("Escape")
+    area.get_by_role("button", name="Filter").click()
+    area.get_by_role("group", name="Composite type").get_by_role("checkbox").check()
+    page.keyboard.press("Escape")
+    area.get_by_role("button", name="Installed capacity", exact=True).click()
+    where = {"composite_type": ["hydrogen_storage"]}
+    eventually(page, lambda: server.session.view["statistics"]["where"], where)
+    expect(area.get_by_role("button", name="Filter (1)")).to_be_visible()

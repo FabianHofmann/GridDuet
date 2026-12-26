@@ -5,8 +5,10 @@ from typing import Any
 import pytest
 
 from gridduet.core import groups
+from gridduet.core.refs import Shown
 from gridduet.core.session import Session
 from gridduet.features.results.actions import as_shown
+from gridduet.features.results.analysis import default_group
 
 HEAT_PLANT = """
 name: heat_plant
@@ -194,3 +196,48 @@ def test_what_each_composite_gives_and_takes(results: Any) -> None:
     now = plant(results("get_snapshot", index=3))
     assert now["Berlin heat"] == (100, "MW")
     assert set(now) == {"Berlin", "Berlin heat"}
+
+
+def test_a_type_is_compared_filtered_and_selected(
+    results: Any, session: Session
+) -> None:
+    about = {"metric": "energy_balance"}
+    storage = [{"type": "Composite", "name": "Hamburg storage"}]
+    alone = results("get_analysis", components=storage, group_by="composite", **about)
+    kinds = results("get_analysis", group_by="composite_type", **about)
+    assert balance(kinds) == {
+        "heat_plant": 1600,
+        "hydrogen_storage": alone["groups"][0]["total"],
+    }
+    where = {"composite_type": ["heat_plant"]}
+    filtered = results("get_analysis", where=where, **about)
+    assert balance(filtered) == balance(
+        results("get_analysis", components=PLANT, **about)
+    )
+    with pytest.raises(Exception, match="no common 'capacity'"):
+        results("get_analysis", metric="capacity", group_by="composite_type")
+
+    choices = results("get_analysis_choices")["groupings"]
+    # The tags of the buses inside are no regions.
+    assert "composite_member" not in {each["key"] for each in choices}
+    (kind,) = [each for each in choices if each["key"] == "composite_type"]
+    assert not kind["is_place"]
+    assert [v["key"] for v in kind["values"]] == ["heat_plant", "hydrogen_storage"]
+
+    behind = results("find_result_components", groups=where, **about)
+    assert {(r["type"], r["name"]) for r in behind} == set(
+        groups.instances(session.network)["Plant"][1]
+    )
+    results("select", groups=[{"group": "composite_type", "label": "heat_plant"}])
+    shown = as_shown(session, session.chosen)
+    assert [ref.model_dump() for ref in shown] == PLANT
+
+
+def test_several_composites_are_compared_by_default() -> None:
+    composites = [Shown(type="Composite", name=name) for name in ("a", "b")]
+    load = Shown(type="Load", name="l")
+    assert default_group("energy_balance", composites) == "composite"
+    assert default_group("energy_balance", composites[:1]) == "carrier"
+    assert default_group("energy_balance", [*composites, load]) == "carrier"
+    assert default_group("capacity", composites) == "carrier"
+    assert default_group("energy_balance", None) == "carrier"

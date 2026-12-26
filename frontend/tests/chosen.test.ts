@@ -28,6 +28,17 @@ test("a part alone, or as a member of another group, is a component", () => {
   assert.equal(chosenOf(picked([pump, heat], [group], []), items).refs?.length, 2);
 });
 
+test("each composite of a type is one element", () => {
+  const typed = (type: string, name: string, composite: string) =>
+    ({ ...part(type, name, composite), composite_type: "heat_plant" }) as Item;
+  const plants = [typed("Link", "a pump", "a"), typed("Bus", "a heat", "a"), typed("Link", "b pump", "b")];
+  const group = { group: "composite_type", label: "heat_plant" };
+  assert.deepEqual(chosenOf(picked(plants, [group], []), plants), {
+    refs: [{ type: "Composite", name: "a" }, { type: "Composite", name: "b" }],
+    name: "heat_plant",
+  });
+});
+
 test("a mix is called by what was picked", () => {
   const groups = [
     { group: "carrier", label: "heat" },

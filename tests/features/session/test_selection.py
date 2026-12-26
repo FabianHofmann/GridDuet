@@ -4,6 +4,7 @@ import pytest
 
 from gridduet.core import groups
 from gridduet.core.grid import ActionError
+from gridduet.core.selection import loose
 from gridduet.core.session import Session
 
 WIND = {"group": "carrier", "label": "wind"}
@@ -167,3 +168,26 @@ def test_many_composites_are_read_once(
     call("select", groups=[STORAGE] * 50, mode="toggle")
     # Once to check the names, and once to find the parts.
     assert len(calls) == 2
+
+
+def test_a_composite_type_is_all_of_its_composites(call: Any, session: Session) -> None:
+    kind = {"group": "composite_type", "label": "hydrogen_storage"}
+    south = {"group": "composite", "label": "South"}
+    values = {"bus": "Munich", "min_hours": 20}
+    call("edit_composite", type="hydrogen_storage", name="South", values=values)
+    call("select", groups=[kind, WIND])
+    assert len(session.selection) == 9
+    assert loose(session.network, session.chosen) == (
+        ["Hamburg storage", "South"],
+        [{"type": "Generator", "name": "Hamburg wind"}],
+    )
+    # Without one of them, the other is still one element.
+    call("select", groups=[STORAGE], mode="toggle")
+    assert picked(session) == ([south, WIND], [])
+    call("select", groups=[kind])
+    call("select", components=[{"type": "Store", "name": "South tank"}], mode="remove")
+    assert session.chosen["selected_groups"] == [STORAGE]
+    assert loose(session.network, session.chosen)[0] == ["Hamburg storage"]
+    assert len(session.selection) == 7
+    with pytest.raises(ActionError, match="no composite type 'Nope'"):
+        call("select", groups=[{"group": "composite_type", "label": "Nope"}])
