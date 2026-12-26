@@ -26,9 +26,9 @@ def open_panel(
 ) -> ViewRequest:
     """Open a panel in the GUI of the human.
 
-    The views have two groups: Input with the Topology, as a map or a schematic, the
-    table, statistics of the inputs, composites and constraints. Output has the overview
-    and the statistics of the results.
+    The views have two groups: Input with its Overview, as a map or a schematic, the
+    components in a table, composites, constraints and statistics of the inputs. Output
+    has the overview, the statistics of the results and the report.
     The human first sees the map, or the schematic if no bus has coordinates in degrees
     at the start.
     To show results on the map, use show_overview. To highlight components, use select.
@@ -79,7 +79,10 @@ def show_table(
         list[str] | None, Field(description="Attributes beside the usual ones")
     ] = None,
 ) -> ViewRequest:
-    """Show the inputs of all components of a type to the human, like a spreadsheet."""
+    """Show the inputs of all components of a type to the human, like a spreadsheet.
+
+    It is the tab Components in Input.
+    """
     columns = columns or []
     if sort_by is not None and sort_by not in {"name", groups.COMPOSITE, *columns}:
         columns = [*columns, sort_by]

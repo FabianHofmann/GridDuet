@@ -57,7 +57,7 @@ export default function TableView() {
   });
 
   return (
-    <section className="view table-view" aria-label="Table">
+    <section className="view table-view" aria-label="Table of components">
       <div className="table-bar">
         <select
           data-agent="show_table.type"

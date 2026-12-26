@@ -112,6 +112,8 @@ main > .tabs { flex-wrap: wrap; }
 .drawing { container-type: inline-size; position: relative; flex: 11; min-height: 190px; overflow: hidden; }
 .drawing .unplaced { top: 52px; }
 .below { flex: 9; flex-direction: column; min-height: 280px; }
+/* Drawing is easier with more room, and these numbers need less. */
+.below.of-inputs { flex: 6; min-height: 200px; }
 .corner { position: absolute; top: 10px; right: 10px; z-index: 5; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; max-width: calc(100% - 20px); }
 .corner > button { border-color: transparent; border-radius: 10px; padding: 5px 12px; box-shadow: var(--shadow); white-space: nowrap; }
 .corner > .active { color: var(--accent-hover); font-weight: 600; }

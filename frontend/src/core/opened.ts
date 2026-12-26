@@ -14,7 +14,7 @@ type Requests = { [N in ViewAction]?: Actions[N]["arguments"][] };
 
 /** Panels that these open by themselves. */
 const PANEL_OF: Partial<Record<ViewAction, PanelName>> = {
-  show_table: "table",
+  show_table: "components",
   show_overview: "overview",
   show_statistics: "statistics",
   show_constraints: "constraints",

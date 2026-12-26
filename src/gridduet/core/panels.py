@@ -3,18 +3,20 @@
 from typing import TYPE_CHECKING, Literal
 
 PANELS: dict[str, str] = {
-    "schematic": "single-line diagram of buses and branches, without results",
-    "map": "buses and branches at their coordinates, without results",
-    "table": "the inputs of all components of one type. See show_table",
-    "input_statistics": "charts and maps of the inputs, such as demand and capacities, "
-    "as the human left them. See show_statistics",
+    "schematic": "the Overview of Input: single-line diagram of buses and branches, "
+    "above key numbers of the inputs. See get_statistics with the source inputs",
+    "map": "the same Overview of Input, with the network at its coordinates",
+    "components": "a table of all components of one type with their inputs. See "
+    "show_table",
     "composites": "the composite types with their parts and math, and a table of the "
     "composites with their parameters. See get_groups, edit_composite",
     "constraints": "custom constraints, and the formulation that PyPSA optimizes. See "
     "show_constraints",
-    "overview": "the network with its flows and prices, above totals, supply and "
-    "demand over time and tables of what is selected, as the human left it. See "
-    "show_overview",
+    "input_statistics": "charts and maps of the inputs, such as demand and capacities, "
+    "as the human left them. See show_statistics",
+    "overview": "the Overview of Output: the network with its flows and prices, above "
+    "totals, supply and demand over time and tables of what is selected, as the human "
+    "left it. See show_overview",
     "statistics": "charts and maps of the results, as the human left them. See "
     "show_statistics",
     "report": "the report about the network and its results. See get_report",

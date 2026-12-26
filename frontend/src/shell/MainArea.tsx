@@ -26,7 +26,7 @@ const keysOf = (panel: Panel) => {
   const index = NUMBERED.indexOf(panel);
   return index < 0 ? undefined : `Mod+${index + 1}`;
 };
-const titleOf = (panel: Panel) => (panel.isDrawing ? "Topology" : panel.title);
+const titleOf = (panel: Panel) => (panel.isDrawing ? "Overview" : panel.title);
 const find = (id: string | null | undefined) => PANELS.find((panel) => panel.id === id);
 
 /**
@@ -201,6 +201,11 @@ export function MainArea() {
                 ))}
               </div>
               </div>
+            </div>
+          )}
+          {open?.isDrawing && (
+            <div className="views below of-inputs">
+              <Slot name="below-inputs" />
             </div>
           )}
           {open && !open.isDrawing && (

@@ -11,6 +11,10 @@
 .overview dt { color: var(--muted); }
 .overview dd { margin: 0; font-size: 16px; font-weight: 650; line-height: 1.2; font-variant-numeric: tabular-nums; }
 .overview dd small { font-size: 12px; font-weight: 500; }
+/* Beside the name of the selection, also if they need two lines. */
+.of-inputs .totals dl { flex: 1; min-width: 300px; }
+.type-counts { display: flex; flex-wrap: wrap; gap: 4px 18px; }
+.type-counts .link { gap: 6px; }
 .overview > .segments { align-self: flex-start; margin-left: -10px; }
 .components { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 24px 40px; }
 .selected-results { flex: none; max-height: 45%; overflow: auto; padding: 10px 14px; border-top: 1px solid var(--line); scrollbar-width: thin; scrollbar-color: #dccfc0 transparent; }
