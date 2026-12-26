@@ -25,11 +25,13 @@ def test_show_overview(call: Any, session: Any) -> None:
     for wrong, reason in (
         ({"snapshot": 24}, "only 24 snapshots"),
         ({"components": [{"type": "Bus", "name": "Atlantis"}]}, "Atlantis"),
-        ({"bus_carrier": "tea"}, "tea"),
-        ({"components": [line], "bus_carrier": "AC"}, "Nothing selected"),
+        (
+            {"components": [line], "view": "components", "type": "Generator"},
+            "Nothing selected",
+        ),
         ({"span": "Day"}, "not longer"),
         ({"type": "Store"}, "only for the view components"),
-        ({"view": "technologies", "bus_carrier": "AC"}, "only for the view time"),
+        ({"view": "technologies", "span": "Day"}, "only for the view time"),
         # One has no table, the other no components.
         ({"view": "components", "type": "Load"}, "Load"),
         ({"view": "components", "type": "Transformer"}, "Transformer"),

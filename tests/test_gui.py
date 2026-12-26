@@ -406,7 +406,7 @@ def test_the_overview_follows_the_selection(server: Any, page: Page) -> None:
     # The agent hears what the chart shows.
     panel.get_by_role("button", name="Over time").click()
     page.wait_for_timeout(500)
-    assert server.session.view["overview"]["bus_carrier"] == "AC"
+    assert server.session.view["overview"] == {"view": "time", "span": "All"}
 
     # The results know what was at a bus when they were found.
     listed(page, "Bus", "Munich").click()
@@ -844,8 +844,23 @@ def test_another_network_shows_its_own_results(server: Any, page: Page) -> None:
 
     in_thread(use_tool, server, "load_network", path="heat.nc")
     page.get_by_role("tab", name="Output").click()
-    page.locator(".overview").get_by_label("Energy carrier").select_option("heat")
-    expect(page.get_by_role("cell", name="boiler")).to_be_visible()
+    # The chart has the main energy carrier, and says how to see another one.
+    overview = page.locator(".overview")
+    only = overview.get_by_text("Shows only AC. To see heat, select it")
+    expect(only).to_be_visible()
+    expect(overview.get_by_role("cell", name="boiler")).to_have_count(0)
+    tree = explorer(page).get_by_role("region", name="Energy carrier")
+    tree.get_by_role("button", name="heat", exact=True).click()
+    expect(overview.get_by_role("cell", name="boiler")).to_be_visible()
+    expect(only).to_have_count(0)
+    # Of a selection, only the statistics have all of it.
+    in_thread(
+        use_tool,
+        server,
+        "select",
+        components=[{"type": "Bus", "name": name} for name in ("power", "warmth")],
+    )
+    expect(overview.get_by_text("Shows only AC. Statistics has heat")).to_be_visible()
     # With one snapshot there is no time to choose, but the area is visible.
     expect(page.get_by_role("slider", name="Snapshot")).to_have_count(0)
     area = page.get_by_role("img", name="Supply and demand").locator(".area")

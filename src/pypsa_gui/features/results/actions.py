@@ -507,12 +507,6 @@ def show_overview(
         Drawing | None,
         Field(description="How to draw the network. By default as before"),
     ] = None,
-    bus_carrier: Annotated[
-        str | None,
-        Field(
-            description="Only for time: this energy carrier, by default the main one"
-        ),
-    ] = None,
     snapshot: Moment = None,
     span: Span = "All",
 ) -> ViewRequest:
@@ -520,7 +514,9 @@ def show_overview(
 
     The overview always follows the selection. Its totals, chart and tables are those
     of the selected components, where a bus stands for everything at it, or of the whole
-    network if nothing is selected.
+    network if nothing is selected. The chart over time has one energy carrier, the one
+    with the highest demand. For another one, select it on its own first, or use
+    show_statistics.
     """
     results, _ = solved(s, None)
     require_all(s, components)
@@ -530,8 +526,8 @@ def show_overview(
         measured = CATALOGUE[type].measure is not None
         if not measured or grid.components(results, type).static.empty:
             raise ActionError(f"The overview has no results of the type {type}.")
-    if view != "time" and (bus_carrier is not None or span != "All"):
-        raise ActionError("`bus_carrier` and `span` are only for the view time.")
+    if view != "time" and span != "All":
+        raise ActionError("`span` is only for the view time.")
     require_moment(results, snapshot)
     require_span(results, span)
     chosen = components
@@ -546,14 +542,6 @@ def show_overview(
                 f"Nothing selected is of the type {type}. Give `components`, or an "
                 "empty list for the whole network."
             )
-    if bus_carrier is not None:
-        found = statistics.dispatch(
-            results, s.inputs, chosen or None, bus_carrier, 0, None, 1
-        )
-        if bus_carrier not in found["bus_carriers"]:
-            raise ActionError(
-                f"Nothing selected is at a bus with the carrier {bus_carrier}."
-            )
     if components is not None:
         select_shown(s, components)
     return s.show(
@@ -561,7 +549,6 @@ def show_overview(
         view=view,
         type=type,
         drawing=drawing,
-        bus_carrier=bus_carrier,
         snapshot=snapshot,
         span=span,
     )

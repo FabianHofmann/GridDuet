@@ -20,34 +20,22 @@ interface Props {
   chosen: Chosen;
   span: Span;
   onSpan: (span: Span) => void;
-  busCarrier: string | undefined;
-  onBusCarrier: (busCarrier: string | undefined) => void;
-  /** Hears which energy carrier the chart really has. */
-  onShown: (busCarrier: string | null) => void;
 }
 
 /** Supply, demand and price over time, of the selection or the whole network. */
-export function DispatchChart(props: Props) {
-  const { chosen, span, onSpan, busCarrier, onBusCarrier, onShown } = props;
+export function DispatchChart({ chosen, span, onSpan }: Props) {
   const snapshots = useResultSnapshots();
   const moment = useStore((s) => s.moment);
   const choices = useMemo(() => spans(snapshots), [snapshots.count, snapshots.first, snapshots.last]);
   const length = choices.find(([name]) => name === span)?.[1];
   // The window moves in whole steps, so that playing does not reload it each time.
   const start = length ? Math.floor((moment?.index ?? 0) / length) * length : 0;
-  const { data, failed } = useResult("get_dispatch", {
+  const { data } = useResult("get_dispatch", {
     components: chosen.refs,
-    bus_carrier: busCarrier,
     start,
     count: length,
     points: POINTS,
   });
-  // The chosen energy carrier may be gone after a new run.
-  useEffect(() => {
-    if (failed) onBusCarrier(undefined);
-  }, [failed]);
-  const shown = data?.bus_carriers.length ? data.bus_carrier : null;
-  useEffect(() => onShown(shown), [shown]);
   if (!data) return null;
   if (data.bus_carriers.length === 0)
     return data.missing.length === chosen.refs?.length ? null : (
@@ -60,20 +48,6 @@ export function DispatchChart(props: Props) {
   return (
     <div className="dispatch">
       <div className="choices">
-        {data.bus_carriers.length > 1 && (
-          <select
-            data-agent="show_overview.bus_carrier"
-            aria-label="Energy carrier"
-            value={data.bus_carrier}
-            onChange={(e) => onBusCarrier(e.target.value)}
-          >
-            {data.bus_carriers.map((carrier) => (
-              <option key={carrier} value={carrier}>
-                {carrier || "No carrier"}
-              </option>
-            ))}
-          </select>
-        )}
         {choices.length > 0 && (
           <span className="segments" role="group" aria-label="Time span">
             {(["All", ...choices.map(([name]) => name)] as Span[]).map((name) => (
@@ -83,9 +57,28 @@ export function DispatchChart(props: Props) {
             ))}
           </span>
         )}
+        <OnlyOne data={data} isWhole={chosen.refs === null} />
       </div>
       <Charts data={data} />
     </div>
+  );
+}
+
+/** Says that other energies are left out, because one chart has one balance and one price. */
+function OnlyOne({ data, isWhole }: { data: Dispatch; isWhole: boolean }) {
+  const others = data.bus_carriers.filter((carrier) => carrier !== data.bus_carrier);
+  if (others.length === 0) return null;
+  // The panel on the left has no buses without an energy carrier.
+  const named = others.filter((carrier) => carrier !== "");
+  const [first] = named;
+  return (
+    <span className="muted">
+      Shows only {data.bus_carrier || "buses without an energy carrier"}.{" "}
+      {isWhole && first
+        ? `To see ${named.length === 1 ? first : "another energy carrier"}, select it on the left`
+        : // A click on the left would replace the selection.
+          `Statistics has ${others.length === 1 && first ? first : "the others"}, too`}
+    </span>
   );
 }
 

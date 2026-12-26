@@ -1139,7 +1139,6 @@ export type ShowOverviewArgs = {
   view?: "time" | "technologies" | "components";
   type?: ComponentType | null;
   drawing?: "map" | "schematic" | null;
-  bus_carrier?: string | null;
   snapshot?: number | null;
   span?: "All" | "Year" | "Month" | "Week" | "Day";
 };

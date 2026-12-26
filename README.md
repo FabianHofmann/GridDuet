@@ -123,7 +123,7 @@ Cases are never added up without saying so. *Expected* is the mean of all scenar
 
 The main area has two groups. **Input** is what goes into the optimization: the topology, as a schematic or a map, the table, the composites and your own constraints. **Output** is what comes out. A dot appears there when a run is done, and it says *outdated* once you change the network.
 
-- **Overview** draws the network with its flows, as a map or a schematic, above the numbers. Colours show the loading, arrows the direction of flow. *Over time* has supply, demand and price: move the slider or click the chart to go to a moment. *By technology* and *By component* have energy, capacities, costs and what was earned.
+- **Overview** draws the network with its flows, as a map or a schematic, above the numbers. Colours show the loading, arrows the direction of flow. *Over time* has supply, demand and price of the main energy carrier. To see another one, select it in the panel on the left. Move the slider or click the chart to go to a moment. *By technology* and *By component* have energy, capacities, costs and what was earned.
 - **The overview follows the selection.** Select a bus, a group or any components, on the left or in the drawing, and all of its numbers are those of the selection. A bus stands for everything at it. With nothing selected, it shows the whole network.
 - **Statistics** answers most other questions with a chart. It follows the selection, too, in *Input* and *Output*. A line above the chart says what it shows, or that the selection has nothing in it, and **Show the whole network** resets it:
 
