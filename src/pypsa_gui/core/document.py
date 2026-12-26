@@ -1,0 +1,174 @@
+"""One open network, with all that belongs to it and to no other."""
+
+from collections import deque
+from dataclasses import dataclass, field
+from typing import Any, Literal
+
+import pypsa
+
+from pypsa_gui.core import groups, parts
+from pypsa_gui.core import selection as selecting
+from pypsa_gui.core.grid import Json
+from pypsa_gui.core.proposal import Proposal
+from pypsa_gui.core.runs import Run, RunProcess
+
+UNDO_STEPS = 50
+KEPT_CASES = 24
+"""So many pairs of a scenario and a period stay ready, or all of the last results."""
+
+Shown = tuple[str | None, int | None]
+"""A scenario and an investment period."""
+Status = Literal["running", "solved", "outdated", "unsolved"]
+
+
+@dataclass
+class UndoStep:
+    summary: str
+    state_id: int
+    network: pypsa.Network
+    needs_confirmation: bool = False
+    """An agent may not repeat it without the human either."""
+    renames: list[selecting.Rename] = field(default_factory=list)
+    """What gets another name on the way to this network."""
+
+
+@dataclass
+class Document:
+    """The ids come from the session, so that no two networks have the same."""
+
+    id: int
+    network: pypsa.Network
+    state_id: int
+    name: str = ""
+    """Not in the undo steps, and no input that makes results outdated."""
+    path: str | None = None
+    is_start: bool = False
+    """The example with which the application starts. It makes room for another one."""
+    undo_steps: deque[UndoStep] = field(
+        default_factory=lambda: deque(maxlen=UNDO_STEPS)
+    )
+    redo_steps: list[UndoStep] = field(default_factory=list)
+    proposal: Proposal | None = None
+    run: Run | None = None
+    process: RunProcess | None = None
+    solver_log: str = ""
+    solved: pypsa.Network | None = None
+    """The results of all scenarios and periods."""
+    results_state_id: int | None = None
+    results_id: int = 0
+    run_key: str | None = None
+    """Tells the run of the results from others, also in another session."""
+    step_results: dict[str, pypsa.Network] = field(default_factory=dict)
+    notes: Json = field(default_factory=dict)
+    """What features keep beside the network, by name. Its file has it, too. It is no
+    input, so that a change of it does not make the results outdated."""
+    note_steps: dict[str, deque[Any]] = field(default_factory=dict)
+    """What each note was before."""
+    notes_id: int = 0
+    saved: tuple[int, int, str] | None = None
+    """What the file has, see `version`. None if it was never in a file."""
+    saved_run: str | None = None
+    """The run whose results are in the file, see `run_key`."""
+
+    def __post_init__(self) -> None:
+        self._members: tuple[pypsa.Network, int, dict[str, groups.Members]] | None = (
+            None
+        )
+        self._inputs: dict[Shown, pypsa.Network] = {}
+        self._inputs_of: tuple[pypsa.Network, int] | None = None
+        self._results: list[tuple[pypsa.Network, Shown, pypsa.Network]] = []
+
+    @property
+    def version(self) -> tuple[int, int, str]:
+        return self.state_id, self.notes_id, self.name
+
+    @property
+    def dirty(self) -> bool:
+        return self.version != self.saved
+
+    @property
+    def results_outdated(self) -> bool:
+        return self.results_state_id != self.state_id
+
+    @property
+    def is_running(self) -> bool:
+        return self.run is not None and self.run.status == "running"
+
+    @property
+    def status(self) -> Status:
+        if self.is_running:
+            return "running"
+        if self.solved is None:
+            return "unsolved"
+        return "outdated" if self.results_outdated else "solved"
+
+    @property
+    def is_untouched(self) -> bool:
+        return self.is_start and not (
+            self.path
+            or self.dirty
+            or self.undo_steps
+            or self.redo_steps
+            or self.run
+            or self.proposal
+        )
+
+    def inputs_of(self, scenario: str | None, period: int | None) -> pypsa.Network:
+        """The inputs in one scenario and period, only to read. None leaves all."""
+        n = self.network
+        if self._inputs_of is None or (
+            self._inputs_of[0] is not n or self._inputs_of[1] != self.state_id
+        ):
+            self._inputs, self._inputs_of = {}, (n, self.state_id)
+        key = (scenario, period)
+        if key == (None, None):
+            return n
+        if key not in self._inputs:
+            self._inputs[key] = (
+                parts.one_scenario(n, scenario)
+                if period is None
+                else parts.one_period(self.inputs_of(scenario, None), period)
+            )
+        return self._inputs[key]
+
+    def members(self, group: str, scenario: str | None) -> groups.Members:
+        """The components of each label in a scenario, only to read."""
+        n, known = self.inputs_of(scenario, None), self._members
+        if known is None or known[0] is not n or known[1] != self.state_id:
+            known = self._members = (n, self.state_id, {})
+        if group not in known[2]:
+            known[2][group] = groups.members(n, group)
+        return known[2][group]
+
+    def results_of(
+        self, n: pypsa.Network, scenario: str | None, period: int | None
+    ) -> pypsa.Network:
+        """The results of a solved network in one scenario and period."""
+        wanted = (scenario, period)
+        if wanted == (None, None):
+            return n
+        for i, (solved, part, _) in enumerate(self._results):
+            if solved is n and part == wanted:
+                # The one that was not used for longest goes first.
+                self._results.append(self._results.pop(i))
+                return self._results[-1][2]
+        found = (
+            parts.scenario_results(n, scenario)
+            if period is None
+            else parts.period_results(self.results_of(n, scenario, None), period)
+        )
+        # An expected value and a total need all of them each time.
+        all_parts = (len(parts.scenarios(n)) + 1) * (len(parts.periods(n)) + 1)
+        most = max(KEPT_CASES, all_parts)
+        self._results = [*self._results[1 - most :], (n, wanted, found)]
+        return found
+
+    def forget_results(self) -> None:
+        """Free the memory of the parts of older results."""
+        self._results = []
+
+    def stop_run(self) -> None:
+        if self.process is not None:
+            self.process.kill()
+            self.solver_log = self.process.output()
+            self.process = None

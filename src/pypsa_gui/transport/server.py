@@ -53,7 +53,7 @@ def build_app(
         session.listeners.remove(follow)
         await chat.close()
         with session.lock:
-            session.stop_run()
+            session.stop_runs()
 
     app = FastAPI(
         title="PyPSA GUI",

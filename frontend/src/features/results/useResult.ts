@@ -14,6 +14,10 @@ export function useResult<N extends ActionName>(name: N, ...args: Arguments<N>) 
   const read = useStore((s) =>
     source === "results" ? s.results : `${inputsVersion(s.session!)}/${s.session!.parts.period}`,
   );
+  // What a chart compares can change while another network is shown.
+  const compared = useStore(({ session }) =>
+    session!.networks.length > 1 ? JSON.stringify([session!.parts.cases.networks, session!.networks]) : "",
+  );
   const asked = JSON.stringify(args);
   const [data, setData] = useState<Actions[N]["result"] | null>(null);
   /** The arguments that the data answers. */
@@ -42,6 +46,6 @@ export function useResult<N extends ActionName>(name: N, ...args: Arguments<N>) 
     return () => {
       current = false;
     };
-  }, [name, asked, read]);
+  }, [name, asked, read, compared]);
   return { data, failed, isCurrent: answered === asked };
 }

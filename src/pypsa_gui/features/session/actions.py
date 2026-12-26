@@ -6,12 +6,13 @@ from typing import Annotated, Any, NotRequired, TypedDict
 from pydantic import Field
 
 from pypsa_gui.core import grid
+from pypsa_gui.core.document import UndoStep
 from pypsa_gui.core.grid import ActionError, Json
 from pypsa_gui.core.groups import require_label
 from pypsa_gui.core.refs import GroupRef, Ref, label
 from pypsa_gui.core.registry import action
 from pypsa_gui.core.selection import Mode, Selected, reverse
-from pypsa_gui.core.session import Session, SessionState, UndoStep
+from pypsa_gui.core.session import Session, SessionState
 
 
 def wait_for_run(s: Session, wait: int, **_: Any) -> None:
@@ -20,7 +21,7 @@ def wait_for_run(s: Session, wait: int, **_: Any) -> None:
         time.sleep(0.1)
 
 
-@action(wait=wait_for_run)
+@action(wait=wait_for_run, shows_network=True)
 def get_state(
     s: Session,
     log_entries: Annotated[int, Field(ge=0, description="How many recent ones")] = 20,
@@ -31,7 +32,8 @@ def get_state(
 ) -> SessionState:
     """Start here. Get an overview of the shared session.
 
-    Returns the open network, whether the human previews your changes, your
+    Returns the shown network, on which all tools work, the other open `networks`, which
+    show_cases can show or compare, whether the human previews your changes, your
     proposal, component counts, the selection, the status of the optimization, requests
     that wait for confirmation, and the recent log. `view` is what the human sees. To
     change a part of it, repeat the rest in show_statistics, show_overview and so on.

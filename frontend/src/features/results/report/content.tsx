@@ -96,7 +96,7 @@ function Explained({ components, snapshot }: { components: Shown[] | null; snaps
 }
 
 /** Nothing in particular, so the scenario and the period that all views show. */
-const SHOWN: ShownCases = { scenarios: [], expected: false, periods: [], total: false, difference: null };
+const SHOWN: ShownCases = { networks: [], scenarios: [], expected: false, periods: [], total: false, difference: null };
 
 function Chart({ block, onPart }: { block: Content; onPart: (part: string) => void }) {
   const { metric, chart, group_by, split_by, where, part } = block;

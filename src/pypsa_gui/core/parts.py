@@ -5,7 +5,7 @@ application does not know them: it reads and changes simple networks.
 """
 
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from copy import deepcopy
 from pathlib import Path
 from typing import Annotated, Any, Literal, TypedDict, cast
@@ -30,13 +30,20 @@ class Period(TypedDict):
     """How much its costs count in the objective."""
 
 
-Dimension = Literal["scenario", "period"]
+Dimension = Literal["network", "scenario", "period"]
 
 
 class Cases(BaseModel):
-    """Which scenarios and periods to compare. Each pair of them is one case."""
+    """Which networks, scenarios and periods to compare. Each triple is one case.
+
+    A network without scenarios or periods stands for itself beside each of them.
+    """
 
     model_config = ConfigDict(extra="forbid")
+    networks: Annotated[
+        list[int],
+        Field(description="Ids of `networks` in get_state, by default the shown one"),
+    ] = []
     scenarios: Annotated[
         list[str], Field(description="By default the one that the views show")
     ] = []
@@ -59,13 +66,14 @@ class Cases(BaseModel):
     ] = False
     difference: Annotated[
         Dimension | None,
-        Field(description="Subtract the first scenario, or the first period"),
+        Field(description="Subtract the first network, scenario or period"),
     ] = None
 
 
 class ShownCases(TypedDict):
     """The same as `Cases`, with what the views show if nothing else is chosen."""
 
+    networks: list[int]
     scenarios: list[str]
     expected: bool
     periods: list[int]
@@ -181,19 +189,21 @@ def divide_duals(n: pypsa.Network, weight: float) -> None:
 
 
 def fit(
-    n: pypsa.Network, cases: Cases, scenario: str | None, period: int | None
+    networks: Sequence[pypsa.Network],
+    cases: Cases,
+    shown: Sequence[tuple[str | None, int | None]],
 ) -> Cases:
-    """Leave out what the network does not have. What is missing is what is shown."""
-    names = [name for name in cases.scenarios if n.has_scenarios]
-    names = [name for name in dict.fromkeys(names) if name in n.scenarios]
-    expected = cases.expected and n.has_scenarios
-    if scenario is not None and not names and not expected:
-        names = [scenario]
-    years = [year for year in cases.periods if n.has_periods]
-    years = [year for year in dict.fromkeys(years) if year in n.periods]
-    total = cases.total and n.has_periods
-    if period is not None and not years and not total:
-        years = [period]
+    """Leave out what no network has. What is missing is what each of them shows."""
+    known = {name for n in networks if n.has_scenarios for name in n.scenarios}
+    names = [name for name in dict.fromkeys(cases.scenarios) if name in known]
+    expected = cases.expected and bool(known)
+    if not names and not expected:
+        names = list(dict.fromkeys(name for name, _ in shown if name is not None))
+    known_years = {year for n in networks if n.has_periods for year in n.periods}
+    years = [year for year in dict.fromkeys(cases.periods) if year in known_years]
+    total = cases.total and bool(known_years)
+    if not years and not total:
+        years = list(dict.fromkeys(year for _, year in shown if year is not None))
     found = Cases(scenarios=names, expected=expected, periods=years, total=total)
     if cases.difference is not None and count(found)[cases.difference] > 1:
         found.difference = cases.difference
@@ -203,6 +213,7 @@ def fit(
 def first(cases: Cases) -> Cases:
     """What a view with room for one case shows."""
     return Cases(
+        networks=cases.networks[:1],
         scenarios=cases.scenarios[:1],
         expected=cases.expected and not cases.scenarios,
         periods=cases.periods[:1],
@@ -211,8 +222,9 @@ def first(cases: Cases) -> Cases:
 
 
 def count(cases: Cases) -> dict[Dimension, int]:
-    """How many scenarios and periods there are, also counting what adds up others."""
+    """How many there are of each, also counting what adds up others."""
     return {
+        "network": len(cases.networks),
         "scenario": len(cases.scenarios) + cases.expected,
         "period": len(cases.periods) + cases.total,
     }

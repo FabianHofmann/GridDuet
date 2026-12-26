@@ -126,6 +126,17 @@ The tab **Statistics** in *Input* draws the inputs with the same charts as the r
 
 *Over time*, *Duration* and *Day pattern* work for the demand, the available energy, the availability and the marginal cost. With investment periods, it shows what exists in the period that you choose under *Cases*.
 
+## Compare networks
+
+Several networks can be open at once. *Cases*, at the top left, lists them. **New** and **Open** add one, and the untouched example makes room for the first. Click a network to show it: the drawings, the tables, your edits and **Optimize** are about this one. Each network keeps its undo steps, its results and what the agent proposes there. An optimization goes on while you look at another network, but only one runs at a time.
+
+The plus of *Cases* makes another network of the shown one:
+
+- **Duplicate this network** copies it with its results. Then change the copy, for example without its coal plants, and optimize it.
+- **Keep these results** keeps the inputs and results of the last run, to compare the next ones with them.
+
+To compare, hold Ctrl or ⌘ and click more networks, or choose **Compare all**. *Statistics* then has a bar, a line or a chart for each of them, see [Compare the cases](#compare-the-cases). Point at a network to rename or close it. Closing leaves its file alone, and asks you first if you would lose something.
+
 ## Plan for several futures or years
 
 The layers button of *Cases*, at the top left, opens *Scenarios and periods*:
@@ -135,9 +146,17 @@ The layers button of *Cases*, at the top left, opens *Scenarios and periods*:
 
 *Cases* then chooses the scenario and the period that everything shows. It also says if your edits change all scenarios or only this one.
 
-To compare, hold Ctrl or ⌘ and click more of them, or choose **Compare all**. *Statistics* then shows each pair of a scenario and a period as a case of its own: side by side in bars and tables, and on the same scale over time. The first one is the reference. **Compare** in *Statistics* shows how much the others differ from it, and **By** can also group by scenario or period.
+### Compare the cases
+
+To compare, hold Ctrl or ⌘ and click more networks, scenarios or periods, or choose **Compare all**. *Statistics* then shows each combination as a case of its own: side by side in bars and tables, and on the same scale over time. The first one is the reference. **Compare** in *Statistics* shows how much the others differ from it, and **By** can also group by network, scenario or period.
 
 Cases are never added up without saying so. *Expected* is the mean of all scenarios, weighted by their probability. *All* is the sum over all periods: energy times their years, and money with their weights in the objective. So costs add up like in the objective of the optimization. Capacities have no sum over the periods, and those that the optimization chose are the same in all scenarios. The map, the day pattern and all other views show the first case.
+
+Networks are compared by name:
+
+- The scenarios and periods that you choose apply to each network that has them. A network without any stands for itself, beside each scenario or year of the others.
+- If you select a group, such as a technology, each network brings its own members. Single components need the same name in both.
+- A line above the chart says if a network has no results yet, lacks a scenario or a period, or covers another number of hours. Networks with different snapshots have no chart over time, but **Duration** works.
 
 ## Explore the results
 
@@ -292,7 +311,7 @@ The code has three layers in the backend and four in the frontend. Each may use 
 | `cli.py`, `worker.py`, `typescript.py` | Start, the process that optimizes, and the TypeScript types |
 | `transport/` | The ways in: HTTP, WebSocket, MCP, the chat and the terminal, with the access checks |
 | `features/<name>/` | Actions |
-| `core/` | Session, undo, log, proposals, runs, action registry, component catalogue |
+| `core/` | Session, open networks, undo, log, proposals, runs, action registry, component catalogue |
 
 | `frontend/src` | Content |
 | --- | --- |
@@ -300,6 +319,12 @@ The code has three layers in the backend and four in the frontend. Each may use 
 | `features/<name>/` | Panels |
 | `ui/` | Shared parts, such as the charts |
 | `core/` | API client, store, generated types, component catalogue |
+
+### Open networks
+
+A `Document` in `core/document.py` is one open network with its undo steps, runs, results and proposal. The session has all of them, and `s.network`, `s.inputs`, `s.results` and so on are those of the shown one. So a feature works with one simple network and need not know that there are more. Only what compares goes through `s.documents`, as `compared` in `features/results/actions.py` does.
+
+The human can show another network while the agent works. Then the next call of the agent fails and says so, so that it never changes the wrong one. An action that names its network itself, or tells which one is shown, has `any_network`.
 
 ### Statistics
 
@@ -394,11 +419,12 @@ Use the browser for daily work. To check the desktop window without building an 
 - The GUI does not offer new storage units, because PyPSA is going to replace them with stores. Existing ones can be edited.
 - A link or process gets a third bus only through the agent, with `bus2`. After that, the inspector shows it too.
 - Scenarios and investment periods cannot be added or removed one by one. Only undo takes them all away again.
-- Only *Statistics* and the charts of a report compare scenarios and investment periods. All other views show one of each.
+- Only *Statistics* compares networks, and only it and the charts of a report compare scenarios and investment periods. All other views show one of each.
+- One optimization runs at a time, also with several open networks.
 - Custom constraints lose comments in their YAML. Python code for linopy (`extra_functionality`) is not supported.
 - A number that a custom constraint reads from a component is the same in all scenarios.
 - The results do not show the shadow price of a custom constraint yet. An explanation counts its effect as part of the cost of a unit.
-- A report has no maps yet. Only its charts compare scenarios and investment periods.
+- A report is about one network and has no maps yet. Only its charts compare scenarios and investment periods.
 - Undo goes back 50 steps. A new change ends redo.
 - Solver options that could write files are refused. Options are supported for HiGHS and Gurobi.
 - The conversation with the agent ends when the server stops.

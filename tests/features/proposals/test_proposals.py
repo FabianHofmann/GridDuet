@@ -122,7 +122,7 @@ def test_nothing_else_happens_while_changes_wait(
     for action, arguments in {
         "optimize": {},
         "save_network": {"path": "x.nc"},
-        "new_network": {},
+        "duplicate_network": {},
         "redo": {},
     }.items():
         with pytest.raises(ActionError, match="propose_changes"):
@@ -134,6 +134,10 @@ def test_nothing_else_happens_while_changes_wait(
     )
     call("new_network")
     assert session.proposal is None
+    first = session.documents[0]
+    assert first.proposal is not None
+    call.confirm(call("load_network", path="x.nc"))
+    assert first not in session.documents and session.proposal is None
 
 
 def test_the_human_confirms_what_the_agent_applies(
@@ -226,8 +230,12 @@ def test_an_approved_undo_is_the_one_that_was_asked_for(
     assert [c["name"] for c in call("get_proposal")["changes"]] == ["Bremen"]
 
 
-def test_the_agent_cannot_replace_the_network_alone(agent: Any) -> None:
-    assert agent("new_network")["status"] == "waiting_for_confirmation"
+def test_the_agent_cannot_close_a_network_alone(agent: Any, session: Session) -> None:
+    first = session.document.id
+    agent("save_network", path="x.nc")
+    agent("new_network")
+    waiting = agent("close_network", network=first)
+    assert waiting["status"] == "waiting_for_confirmation"
 
 
 def test_a_step_returns_when_it_fits_again(

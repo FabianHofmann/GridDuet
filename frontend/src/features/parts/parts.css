@@ -1,3 +1,23 @@
+.cases > header .tools { display: flex; }
+.networks { margin: 0; padding: 0 2px 4px; list-style: none; max-height: 190px; overflow: auto; scrollbar-width: thin; }
+.networks li { display: flex; align-items: center; border-radius: 7px; }
+.networks li:hover { background: var(--soft); }
+.networks .network { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-color: transparent; background: none; text-align: left; }
+.networks .network > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.networks .network > i { flex: none; width: 9px; height: 9px; border: 2px solid var(--muted); border-radius: 50%; }
+.networks .network[aria-pressed="true"] { color: var(--accent-hover); font-weight: 600; }
+.networks .network[aria-pressed="true"] > i { border-color: var(--accent); }
+/* The one that all views show. */
+.networks li[data-shown="true"] { background: var(--accent-soft); }
+.networks li[data-shown="true"] .network > i { background: var(--accent); }
+.networks small { flex: none; font-size: 11px; font-weight: 400; }
+/* As in the lists below: buttons of a line appear when it is in use. */
+.networks li { position: relative; }
+.networks .icon { position: absolute; opacity: 0; pointer-events: none; }
+.networks li:hover .icon, .networks li:focus-within .icon { position: static; opacity: 1; pointer-events: auto; }
+@media (hover: none) { .networks .icon { position: static; opacity: 1; pointer-events: auto; } }
+.networks form { flex: 1; }
+.networks input { width: 100%; padding: 3px 6px; }
 .case-title { display: flex; align-items: baseline; justify-content: space-between; padding-right: 6px; }
 .case-title .link { font-size: 12px; color: var(--muted); }
 .chips { display: flex; flex-wrap: wrap; gap: 2px; max-height: 132px; overflow: auto; padding: 0 4px 4px; scrollbar-width: thin; }

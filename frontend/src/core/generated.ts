@@ -288,6 +288,7 @@ export type Analysis = {
   is_sum: boolean;
   cases: Array<string>;
   relative_to: string | null;
+  notes: Array<string>;
   total: number | "inf" | "-inf" | null;
   totals: Array<number | "inf" | "-inf" | null>;
   parts: Array<GroupKey>;
@@ -323,6 +324,7 @@ export type AnalysisOverTime = {
   is_sum: boolean;
   cases: Array<string>;
   relative_to: string | null;
+  notes: Array<string>;
   positions: Array<number>;
   snapshots: Array<string>;
   shares: Array<number>;
@@ -436,11 +438,12 @@ export type CarrierRow = {
 };
 
 export type Cases = {
+  networks?: Array<number>;
   scenarios?: Array<string>;
   expected?: boolean;
   periods?: Array<number>;
   total?: boolean;
-  difference?: "scenario" | "period" | null;
+  difference?: "network" | "scenario" | "period" | null;
 };
 
 export type Change = {
@@ -471,6 +474,10 @@ export type Choice = {
   label: string;
   color: string;
   components: number;
+};
+
+export type CloseNetworkArgs = {
+  network: number;
 };
 
 export type Component = {
@@ -577,6 +584,11 @@ export type Dispatch = {
   missing: Array<Missing>;
 };
 
+export type DuplicateNetworkArgs = {
+  name?: string | null;
+  last_run?: boolean;
+};
+
 export type EditCompositeArgs = {
   type: string;
   name: string;
@@ -680,6 +692,7 @@ export type FindResultComponentsArgs = {
   metric?: "energy_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "total_cost" | "capital_cost" | "fixed_cost" | "operating_cost" | "revenue" | "market_value" | "price" | "demand" | "available_energy" | "installed_capacity" | "installed_storage" | "expansion_limit" | "availability" | "marginal_cost" | "investment_cost" | "installed_cost" | null;
   components?: Array<Shown> | null;
   groups?: Record<string, Array<string>> | null;
+  in_groups?: Array<GroupRef> | null;
   cases?: Cases | null;
   step?: string | null;
 };
@@ -710,6 +723,7 @@ export type GetAnalysisArgs = {
   where?: Record<string, Array<string>> | null;
   components?: Array<Shown> | null;
   limit?: number;
+  in_groups?: Array<GroupRef> | null;
   cases?: Cases | null;
   step?: string | null;
 };
@@ -728,6 +742,7 @@ export type GetAnalysisOverTimeArgs = {
   count?: number | null;
   points?: number;
   sort?: boolean;
+  in_groups?: Array<GroupRef> | null;
   cases?: Cases | null;
   step?: string | null;
 };
@@ -748,6 +763,7 @@ export type GetDayPatternArgs = {
   where?: Record<string, Array<string>> | null;
   components?: Array<Shown> | null;
   columns?: number;
+  in_groups?: Array<GroupRef> | null;
   cases?: Cases | null;
   step?: string | null;
 };
@@ -913,6 +929,7 @@ export type LogEntry = {
   action: string;
   outcome: "done" | "proposed" | "waiting" | "denied" | "failed";
   summary: string;
+  network: number;
 };
 
 export type LookAtArgs = {
@@ -977,6 +994,19 @@ export type OneCase = {
   period?: number | null;
 };
 
+export type OpenNetwork = {
+  id: number;
+  name: string;
+  path: string | null;
+  state_id: number;
+  results_id: number;
+  unsaved_changes: boolean;
+  status: "running" | "solved" | "outdated" | "unsolved";
+  has_proposal: boolean;
+  scenarios: Array<string>;
+  periods: Array<number>;
+};
+
 export type OpenPanelArgs = {
   panel: PanelName;
   size?: "folded" | "normal" | "tall" | null;
@@ -1032,6 +1062,7 @@ export type Pending = {
   action: string;
   arguments: Record<string, unknown>;
   reason: string;
+  network: number;
 };
 
 export type Period = {
@@ -1118,6 +1149,11 @@ export type RemoveGroupArgs = {
 };
 
 export type RemoveOverrideArgs = {
+  name: string;
+};
+
+export type RenameNetworkArgs = {
+  network: number;
   name: string;
 };
 
@@ -1210,6 +1246,7 @@ export type Series = {
 export type SessionState = {
   state_id: number;
   network: NetworkInfo;
+  networks: Array<OpenNetwork>;
   workspace: string;
   parts: Parts;
   selection: Array<Selected>;
@@ -1310,11 +1347,12 @@ export type SetupSummary = {
 };
 
 export type ShowCasesArgs = {
+  networks?: Array<number> | null;
   scenarios?: Array<string> | null;
   expected?: boolean;
   periods?: Array<number> | null;
   total?: boolean;
-  difference?: "scenario" | "period" | null;
+  difference?: "network" | "scenario" | "period" | null;
 };
 
 export type ShowChangesArgs = {
@@ -1371,11 +1409,12 @@ export type Shown = {
 };
 
 export type ShownCases = {
+  networks: Array<number>;
   scenarios: Array<string>;
   expected: boolean;
   periods: Array<number>;
   total: boolean;
-  difference: "scenario" | "period" | null;
+  difference: "network" | "scenario" | "period" | null;
 };
 
 export type SnapshotState = {
@@ -1511,11 +1550,13 @@ export interface Actions {
   assign_group: { arguments: AssignGroupArgs; result: Record<string, unknown> };
   cancel_optimization: { arguments: CancelOptimizationArgs; result: Record<string, unknown> };
   change_many: { arguments: ChangeManyArgs; result: Record<string, unknown> };
+  close_network: { arguments: CloseNetworkArgs; result: Array<OpenNetwork> | Waiting };
   create_components: { arguments: CreateComponentsArgs; result: Record<string, unknown> };
   define_composite: { arguments: DefineCompositeArgs; result: Record<string, unknown> };
   delete_components: { arguments: DeleteComponentsArgs; result: Record<string, unknown> | Waiting };
   describe_type: { arguments: DescribeTypeArgs; result: Array<Attribute> };
   discard_proposal: { arguments: DiscardProposalArgs; result: Record<string, unknown> };
+  duplicate_network: { arguments: DuplicateNetworkArgs; result: OpenNetwork };
   edit_composite: { arguments: EditCompositeArgs; result: Record<string, unknown> };
   edit_group: { arguments: EditGroupArgs; result: Record<string, unknown> };
   edit_report: { arguments: EditReportArgs; result: Report };
@@ -1545,7 +1586,7 @@ export interface Actions {
   list_solvers: { arguments: ListSolversArgs; result: Array<string> };
   load_network: { arguments: LoadNetworkArgs; result: NetworkInfo | Waiting };
   look_at: { arguments: LookAtArgs; result: ViewRequest };
-  new_network: { arguments: NewNetworkArgs; result: NetworkInfo | Waiting };
+  new_network: { arguments: NewNetworkArgs; result: NetworkInfo };
   open_panel: { arguments: OpenPanelArgs; result: ViewRequest };
   optimize: { arguments: OptimizeArgs; result: Run };
   place_in_schematic: { arguments: PlaceInSchematicArgs; result: ViewRequest };
@@ -1554,6 +1595,7 @@ export interface Actions {
   redo: { arguments: RedoArgs; result: Record<string, unknown> | Waiting };
   remove_group: { arguments: RemoveGroupArgs; result: Record<string, unknown> };
   remove_override: { arguments: RemoveOverrideArgs; result: Record<string, unknown> };
+  rename_network: { arguments: RenameNetworkArgs; result: OpenNetwork };
   save_network: { arguments: SaveNetworkArgs; result: Record<string, unknown> | Waiting };
   select: { arguments: SelectArgs; result: SelectResult };
   set_investment_periods: { arguments: SetInvestmentPeriodsArgs; result: Parts };

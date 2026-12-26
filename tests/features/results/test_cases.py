@@ -66,7 +66,7 @@ def read(found: Any) -> dict[tuple[str, str], Any]:
 def test_each_case_has_its_own_values(small: Any) -> None:
     small("show_cases", scenarios=["calm", "peak"])
     found = small("get_analysis", metric="supply")
-    assert found["cases"] == ["calm, 2030", "peak, 2030"]
+    assert found["cases"] == ["calm", "peak"]
     assert found["total"] is None
     assert found["totals"] == pytest.approx([15, 36])
     values = read(found)
@@ -125,7 +125,7 @@ def test_differences_to_the_first_one(small: Any) -> None:
     }
     found = small("get_analysis", metric="supply", cases=cases)
     assert found["relative_to"] == "calm"
-    assert found["cases"] == ["peak, 2030", "peak, 2040"]
+    assert found["cases"] == ["2030", "2040"]
     values = read(found)
     assert values["coal", "2030"] == pytest.approx(15)
     assert values["gas", "2040"] == pytest.approx(6)
@@ -162,7 +162,7 @@ def test_scenarios_and_periods_as_groups(small: Any) -> None:
 def test_what_does_not_add_up_over_periods(small: Any) -> None:
     cases = {"periods": [2030, 2040], "total": True}
     found = small("get_analysis", metric="capacity", cases=cases)
-    assert found["cases"] == ["calm, 2030", "calm, 2040"]
+    assert found["cases"] == ["2030", "2040"]
     with pytest.raises(ActionError, match="does not add up"):
         small("get_analysis", metric="capacity", cases={"total": True})
     with pytest.raises(ActionError, match="no values over time"):
@@ -206,6 +206,7 @@ def test_the_human_sees_what_the_agent_compares(small: Any, session: Session) ->
     state = small("get_state")
     assert state["parts"]["scenario"] == "peak"
     assert state["results"]["cases"] == {
+        "networks": [session.document.id],
         "scenarios": ["peak", "calm"],
         "expected": True,
         "periods": [2030],

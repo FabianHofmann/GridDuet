@@ -2,6 +2,7 @@ import { useArea } from "../../core/area";
 import { caseChoices, countOf, pickCase } from "../../core/cases";
 import { setOnlyShown, useOnlyShown } from "../../core/parts";
 import { act, useStore } from "../../core/store";
+import { NetworkList, NetworkMenu } from "./NetworkList";
 import { PartsDialog } from "./PartsDialog";
 import { openPanel } from "../../core/opened";
 import { GitCompareArrows } from "lucide-react";
@@ -9,7 +10,7 @@ import "./parts.css";
 
 const HINT = "Click to show it, or with Ctrl to compare it with the others in the statistics";
 
-/** Chooses the scenarios and periods: one that all views show, and what to compare with it. */
+/** Chooses the networks, scenarios and periods: one that all views show, and what to compare with it. */
 export function CasesBlock() {
   const session = useStore((s) => s.session!);
   const isOutput = useArea(({ group }) => group === "output");
@@ -18,8 +19,9 @@ export function CasesBlock() {
   const onlyShown = useOnlyShown();
   const { difference } = cases;
   const count = countOf(cases);
-  const isComparing = count.scenario > 1 || count.period > 1;
-  const shown = [scenario, period].filter((one) => one !== null).join(", ");
+  const isComparing = Object.values(count).some((number) => number > 1);
+  const name = session.networks.find(({ id }) => id === session.network.id)!.name;
+  const shown = [session.networks.length > 1 ? name : null, scenario, period].filter((one) => one !== null).join(", ");
   // What all views show has to be one of them, so the sums alone say what it is, too.
   const isApart = isComparing || (cases.expected && count.scenario === 1) || (cases.total && count.period === 1);
 
@@ -40,11 +42,12 @@ export function CasesBlock() {
     <section className="block cases" aria-label="Cases">
       <header>
         <h3>Cases</h3>
-        <PartsDialog />
+        <span className="tools">
+          <PartsDialog />
+          <NetworkMenu />
+        </span>
       </header>
-      {scenarios.length === 0 && periods.length === 0 && (
-        <p className="muted none">No scenarios or periods.</p>
-      )}
+      <NetworkList cases={cases} />
       {scenarios.length > 0 && (
         <Choice
           label="Scenario"

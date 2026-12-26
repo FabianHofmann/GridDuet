@@ -4,7 +4,7 @@ import type { AnalysisChoices } from "../../../core/generated";
 import { useStore } from "../../../core/store";
 import { shortTime } from "../../../ui/scale";
 import { groupingsOf, VIEWS, type Metric } from "../analysis/state";
-import { isCompared, namesOf } from "../analysis/compared";
+import { isCompared, namesOf, ofOneNetwork } from "../analysis/compared";
 import { nameOf } from "../chosen";
 import { useChosen } from "../useChosen";
 import { useResult } from "../useResult";
@@ -212,7 +212,8 @@ const whenOf = (snapshot: Content["snapshot"]) =>
 
 /** Which scenarios and periods a chart compares: one, or what the statistics compare now. */
 function Compares({ block, change }: FieldsProps) {
-  const cases = useStore((s) => caseChoices(s.session!, !isOfInputs(block)).cases);
+  const chosen = caseChoices(useStore((s) => s.session!), !isOfInputs(block)).cases;
+  const cases = ofOneNetwork(chosen);
   const isSame = JSON.stringify(block.cases) === JSON.stringify(cases);
   const isSeveral = isCompared(cases);
   if (!block.cases && !isSeveral) return null;

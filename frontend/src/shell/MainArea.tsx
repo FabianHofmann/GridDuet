@@ -202,16 +202,17 @@ function ResultsMark({ isOpen }: { isOpen: boolean }) {
   const outdated = useStore((s) => s.results?.outdated ?? false);
   const run = useStore((s) => s.session!.optimization);
   const [isNew, setNew] = useState(false);
-  const before = useRef(run?.status);
   const network = useStore((s) => s.session!.network.id);
+  const before = useRef({ network, status: run?.status });
   const hasResults = useStore((s) => s.session!.results !== null);
   useEffect(() => {
-    const wasRunning = before.current === "running";
-    before.current = run?.status;
+    // Another network has a run of its own.
+    const wasRunning = before.current.network === network && before.current.status === "running";
+    before.current = { network, status: run?.status };
     if (wasRunning && run?.status === "solved") setNew(true);
     // The log says why.
     if (wasRunning && run?.status === "failed") openPanel("solver");
-  }, [run?.id, run?.status]);
+  }, [network, run?.id, run?.status]);
   useEffect(() => {
     if (isOpen) setNew(false);
   }, [isOpen, isNew]);

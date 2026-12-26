@@ -1,16 +1,16 @@
 import { useState } from "react";
 import { useStore } from "./store";
 
-/** What a view remembers while another one is open. It is gone with its network. */
-const kept = new Map<string, { network: number | null; value: unknown }>();
+/** What a view remembers of each network while another view or network is open. */
+const kept = new Map<string, unknown>();
+const keyOf = (name: string, network: number | null) => `${network} ${name}`;
 
 export function recall<T>(name: string, network: number | null): T | undefined {
-  const found = kept.get(name);
-  return found && found.network === network ? (found.value as T) : undefined;
+  return kept.get(keyOf(name, network)) as T | undefined;
 }
 
 export const keep = (name: string, network: number | null, value: unknown) =>
-  void kept.set(name, { network, value });
+  void kept.set(keyOf(name, network), value);
 
 /** Like `useState`, for a component that starts anew with each network. */
 export function useKept<T>(name: string, start: T) {
