@@ -10,12 +10,20 @@ export const useChanges = create<{
   /** What to compare. Null leaves it to the server: what the statistics compare. */
   before: OneCase | null;
   after: OneCase | null;
-  /** The drawings with results have the colours of the change. */
+  /** Whether the view that compares them is open. */
+  isOpen: boolean;
+  /** The drawing above that view has the colours of the change. */
   isDrawn: boolean;
   /** The answer to that, or null while there is none. */
   data: ExplainedChanges | null;
   isCurrent: boolean;
-}>(() => ({ before: null, after: null, isDrawn: false, data: null, isCurrent: false }));
+}>(() => ({ before: null, after: null, isOpen: false, isDrawn: true, data: null, isCurrent: false }));
+
+/** Whether the drawing shows the change now. Any other view draws the results. */
+export function useIsDrawing() {
+  const hasResults = useStore((s) => s.results !== null);
+  return useChanges(({ isOpen, isDrawn, data }) => hasResults && isOpen && isDrawn && Boolean(data?.has_results));
+}
 
 export const drawChanges = (isDrawn: boolean) => useChanges.setState({ isDrawn });
 
@@ -59,9 +67,10 @@ const inWords = (one: ElementChange, value: number) =>
 
 /** What each bus and branch looks like while the drawing shows changes, else null. */
 export function useDrawnChanges(withResults = true): ((ref: Pick<Ref, "name"> & { type: string }) => DrawnChange | null) | null {
-  const { data, isDrawn } = useChanges();
+  const data = useChanges((s) => s.data);
+  const isShown = useIsDrawing();
   return useMemo(() => {
-    if (!withResults || !isDrawn || !data?.has_results) return null;
+    if (!withResults || !isShown || !data) return null;
     const most = largest(data.elements);
     const known = new Map<string, DrawnChange>();
     for (const one of data.elements) {
@@ -74,5 +83,5 @@ export function useDrawnChanges(withResults = true): ((ref: Pick<Ref, "name"> & 
       });
     }
     return ({ type, name }) => known.get(`${type}/${name}`) ?? null;
-  }, [data, isDrawn, withResults]);
+  }, [data, isShown, withResults]);
 }

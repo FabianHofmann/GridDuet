@@ -4,7 +4,6 @@ import { ChangesPanel } from "./changes/ChangesPanel";
 import { CompareCases } from "./changes/CompareCases";
 import { ExplainPanel } from "./explain/ExplainPanel";
 import { Legend } from "./Legend";
-import { SelectedResults } from "./SelectedResults";
 
 export default defineFeature({
   panels: [
@@ -42,16 +41,19 @@ export default defineFeature({
       worksWithoutResults: true,
       component: lazy(() => import("./report/ReportPanel")),
     },
-    { id: "explain", title: "Explain", slot: "right", order: 30, component: ExplainPanel },
-    { id: "changes", title: "Changes", slot: "right", order: 35, component: ChangesPanel },
+    {
+      id: "changes",
+      title: "Changes",
+      slot: "main",
+      group: "output",
+      order: 50,
+      hasDrawing: true,
+      // Without results, it compares the inputs.
+      worksWithoutResults: true,
+      component: ChangesPanel,
+    },
+    { id: "explain", title: "Results", slot: "right", order: 30, component: ExplainPanel },
     { id: "compare-cases", title: "Changes", slot: "overlay", order: 20, component: CompareCases },
     { id: "legend", title: "Legend", slot: "main-status", order: 10, component: Legend },
-    {
-      id: "selected-results",
-      title: "Results",
-      slot: "selected",
-      order: 10,
-      component: SelectedResults,
-    },
   ],
 });

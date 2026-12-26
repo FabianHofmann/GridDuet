@@ -3,10 +3,8 @@ import { useEffect, useMemo } from "react";
 import { refKey } from "../../../core/catalogue";
 import { drawChanges, hasCases, nameOf, useChanges } from "../../../core/changes";
 import type { ExplainedChanges, Finding, OneCase, TopicChanges } from "../../../core/generated";
-import { openPanel } from "../../../core/opened";
 import { useStore } from "../../../core/store";
-import { Ask, Findings } from "../explain/ExplainPanel";
-import { usePanelOpen } from "./CompareCases";
+import { AskButton, Findings } from "../explain/ExplainPanel";
 import "./changes.css";
 
 const TOPICS: Record<TopicChanges["topic"], string> = {
@@ -18,14 +16,14 @@ const TOPICS: Record<TopicChanges["topic"], string> = {
   grid: "Full lines and links",
 };
 
-/** What differs between two scenarios or periods, from the inputs to their effects. */
+/** What differs between two scenarios, periods or networks, from the inputs to their effects. */
 export function ChangesPanel({ visible }: { visible: boolean }) {
   const session = useStore((s) => s.session!);
   const { data, isCurrent } = useChanges();
   const isPossible = hasCases(session);
   useEffect(() => {
-    usePanelOpen.setState({ isOpen: visible && isPossible });
-    return () => usePanelOpen.setState({ isOpen: false });
+    useChanges.setState({ isOpen: visible && isPossible });
+    return () => useChanges.setState({ isOpen: false });
   }, [visible, isPossible]);
   if (!visible) return null;
   if (!isPossible)
@@ -38,16 +36,15 @@ export function ChangesPanel({ visible }: { visible: boolean }) {
   return (
     <div className="explain between-cases" data-waiting={!isCurrent}>
       <header>
-        <h2>What changes</h2>
+        <Choice data={data} />
         {data.outdated && <span className="warning">outdated</span>}
+        {data.has_results && session.results && <Draw />}
+        <span className="spacer" />
+        <AskButton isReady={isCurrent} question={`What changes from ${nameOf(data.before)} to ${nameOf(data.after)}, and why?`} />
       </header>
-      <Choice data={data} />
-      {data.has_results && session.results && <Draw />}
-      <ChangesAnswer data={data} />
-      <Ask
-        about={`the change from ${nameOf(data.before)} to ${nameOf(data.after)}`}
-        usual={`What changes from ${nameOf(data.before)} to ${nameOf(data.after)}, and why?`}
-      />
+      <div className="changes-answer">
+        <ChangesAnswer data={data} />
+      </div>
     </div>
   );
 }
@@ -88,17 +85,14 @@ function Choice({ data: { before, after, choices } }: { data: ExplainedChanges }
 function Draw() {
   const { isDrawn } = useChanges();
   return (
-    <label className="changes-draw">
+    <label className="changes-draw" title="Buses by the change of their price, lines and links by the change of their use">
       <input
         data-agent="show_changes.draw"
         type="checkbox"
         checked={isDrawn}
-        onChange={(event) => {
-          drawChanges(event.target.checked);
-          if (event.target.checked) openPanel("overview");
-        }}
+        onChange={(event) => drawChanges(event.target.checked)}
       />
-      Colour the network by the change
+      Colour the network
     </label>
   );
 }

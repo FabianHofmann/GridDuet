@@ -1,54 +1,107 @@
+import { ChevronDown, ChevronUp, ChevronsDown, ChevronsUp } from "lucide-react";
 import { useRef, useState } from "react";
 import { useCommands } from "../core/commands";
 import { useOpenRequest } from "../core/opened";
 import { useTold } from "../core/view";
 import { panelsIn } from "./features";
+import type { Size } from "./layout";
 import { Show, Slot, openCommands, tabTitle, useTabFocus } from "./Slot";
 
+/** About the selection, one at a time. */
 const PANELS = panelsIn("right");
+/** The talk with the agent, which is always visible. */
+const TALK = panelsIn("conversation");
 
-/** Panels beside the network, one at a time. Each stays alive once it was open. */
+/** The agent, and above it a pane for what is selected. */
 export function RightArea() {
   const [open, setOpen] = useState(PANELS[0]?.id);
-  const [used, setUsed] = useState(PANELS.slice(0, 1).map(({ id }) => id));
+  const [size, setSize] = useState<Size>("normal");
+  const isFolded = size === "folded";
+  const isTall = size === "tall";
   const show = (id: string) => {
     setOpen(id);
-    setUsed((old) => (old.includes(id) ? old : [...old, id]));
+    setSize((old) => (old === "folded" ? "normal" : old));
   };
-  useOpenRequest((id) => PANELS.some((panel) => panel.id === id), show);
+  useOpenRequest(
+    (id) => PANELS.some((panel) => panel.id === id),
+    (id, wanted) => {
+      // Folding hides both, and the tab stays for the next time.
+      if (wanted !== "folded") show(id);
+      if (wanted) setSize(wanted);
+    },
+  );
+  // The agent is there already, and only needs room for its answer.
+  useOpenRequest(
+    (id) => TALK.some((panel) => panel.id === id),
+    () => setSize((old) => (old === "tall" ? "normal" : old)),
+  );
 
-  useTold("beside", open);
+  useTold("beside", { panel: open, size });
   const tabs = useRef<HTMLDivElement>(null);
-  useTabFocus(PANELS.find(({ id }) => id === open), tabs);
-  // data-agent: open_panel.panel
-  useCommands(openCommands(PANELS));
+  useTabFocus(isFolded ? undefined : PANELS.find(({ id }) => id === open), tabs);
+  // data-agent: open_panel.panel open_panel.size
+  useCommands([
+    ...openCommands([...PANELS, ...TALK.filter(({ keys }) => keys)]),
+    {
+      title: isFolded ? "Open the pane of the selection" : "Fold the pane of the selection",
+      section: "View",
+      words: "properties results agent chat hide",
+      run: () => setSize(isFolded ? "normal" : "folded"),
+    },
+  ]);
 
   return (
     <section className="right">
-      <div ref={tabs} className="tabs" role="tablist" aria-label="Beside the network">
-        {PANELS.map((panel) => (
+      <section className="selection" data-size={size} aria-label="Selection">
+        <div ref={tabs} className="tabs" role="tablist" aria-label="About the selection">
+          {PANELS.map((panel) => (
+            <button
+              data-agent="open_panel.panel"
+              key={panel.id}
+              role="tab"
+              aria-selected={panel.id === open && !isFolded}
+              data-open={panel.id === open}
+              title={tabTitle(panel)}
+              onClick={() => show(panel.id)}
+            >
+              {panel.title}
+            </button>
+          ))}
+          <span className="spacer" />
+          {!isFolded && (
+            <button
+              data-agent="open_panel.size"
+              className="quiet icon"
+              aria-label={isTall ? "Less room for the selection" : "More room for the selection"}
+              title={isTall ? "Smaller" : "Larger"}
+              onClick={() => setSize(isTall ? "normal" : "tall")}
+            >
+              {isTall ? <ChevronsUp /> : <ChevronsDown />}
+            </button>
+          )}
           <button
-            data-agent="open_panel.panel"
-            key={panel.id}
-            role="tab"
-            aria-selected={panel.id === open}
-            data-open={panel.id === open}
-            title={tabTitle(panel)}
-            onClick={() => show(panel.id)}
+            data-agent="open_panel.size"
+            className="quiet icon"
+            aria-label={isFolded ? "Open the selection" : "Fold the selection"}
+            title={isFolded ? "Open" : "Fold"}
+            onClick={() => setSize(isFolded ? "normal" : "folded")}
           >
-            {panel.title}
+            {isFolded ? <ChevronDown /> : <ChevronUp />}
           </button>
-        ))}
-      </div>
-      {PANELS.filter(({ id }) => used.includes(id)).map((panel) => (
-        <div key={panel.id} className="beside" hidden={panel.id !== open}>
-          {panel.id === "inspector" && <Slot name="above-selected" />}
-          <Show panel={panel} visible={panel.id === open} />
-          {panel.id === "inspector" && <Slot name="selected" />}
         </div>
-      ))}
-      {panelsIn("conversation").map((panel) => (
-        <Show key={panel.id} panel={panel} visible={open === "agent"} />
+        {PANELS.map((panel) => {
+          const isShown = panel.id === open && !isFolded;
+          return (
+            // Hidden ones stay, with what is typed in them.
+            <div key={panel.id} className="beside" hidden={!isShown}>
+              {panel.id === "inspector" && <Slot name="above-selected" />}
+              <Show panel={panel} visible={isShown} />
+            </div>
+          );
+        })}
+      </section>
+      {TALK.map((panel) => (
+        <Show key={panel.id} panel={panel} />
       ))}
     </section>
   );

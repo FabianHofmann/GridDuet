@@ -62,7 +62,6 @@ input.report-title:hover, input.report-title:focus { border-color: var(--line); 
 .report-start h2 { margin-bottom: 4px; font-size: 20px; }
 .report-start .report-brief, .report-start .report-tools { padding: 10px 0 0; }
 .add-to-report { white-space: nowrap; }
-.explain .add-to-report { margin-top: 14px; }
 .print-frame { position: fixed; right: 0; bottom: 0; width: 900px; height: 600px; border: 0; visibility: hidden; }
 
 /* In a file, what was a button is only text. */

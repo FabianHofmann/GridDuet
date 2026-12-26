@@ -59,8 +59,17 @@ header > button:not(.quiet) { margin-left: 8px; padding: 7px 16px; }
   box-shadow: var(--shadow);
 }
 .left, main, .right { grid-row: 3; min-height: 0; }
-.right { display: flex; flex-direction: column; overflow: hidden; }
-.beside { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.right { display: flex; flex-direction: column; overflow: hidden auto; }
+/* What is selected is as high as it has to be, and leaves room for the agent. */
+.selection { flex: 0 1 auto; min-height: 48px; max-height: 55%; display: flex; flex-direction: column; border-bottom: 1px solid var(--line); }
+.selection[data-size="tall"] { max-height: none; }
+.selection > .tabs { flex: none; padding-bottom: 6px; }
+.beside { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: auto; scrollbar-width: thin; scrollbar-color: #dccfc0 transparent; }
+/* All of it scrolls together, and the buttons stay in view. */
+.beside > * { flex: none; max-height: none; overflow: visible; }
+.beside .actions { position: sticky; bottom: 0; flex-wrap: wrap; margin: 8px -14px 0; padding: 8px 14px 10px; background: var(--surface); }
+.beside > aside, .beside > .explain { padding: 4px 14px 0; }
+.beside > .muted { padding-bottom: 14px; }
 .beside[hidden] { display: none; }
 aside { flex: 1; min-height: 0; }
 .left, aside { overflow: auto; padding: 14px; scrollbar-width: thin; scrollbar-color: #dccfc0 transparent; }

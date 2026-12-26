@@ -63,6 +63,10 @@ To sign the macOS app, add these secrets to the repository: `APPLE_CERTIFICATE` 
 
 The sliders beside **Optimize** choose the solver, its method, a time limit and more. **Solver** shows its log while it runs, and **Cancel** stops it.
 
+### The right side
+
+The lower part is the chat with the agent, which is always there. The pane above it is about what you have selected: **Properties** are its inputs, to edit them, and **Results** says what came out and why. It is as high as it has to be, up to about half of the side. The arrows at its top make it larger or fold it, and then it stays folded until you open it again or add a component.
+
 ## Keyboard
 
 Press **Ctrl+K** for the command palette, a small window that finds all commands and components as you type. Enter runs a command. For a component, it selects it and zooms to it, and Ctrl+Enter adds it to the selection. On a Mac, use ⌘ instead of Ctrl.
@@ -71,7 +75,7 @@ Press **Ctrl+K** for the command palette, a small window that finds all commands
 | --- | --- |
 | Ctrl+K, Ctrl+P or Ctrl+Shift+P | Command palette |
 | Ctrl+1 to Ctrl+5 | *Input*: Topology, Table, Statistics, Composites, Constraints |
-| Ctrl+6 to Ctrl+8 | *Output*: Overview, Statistics, Report |
+| Ctrl+6 to Ctrl+9 | *Output*: Overview, Statistics, Report, Changes |
 | Ctrl+F | Groups and components. The arrows move in the lists, → opens a line and ← folds it. Enter selects, and Ctrl+Enter adds to the selection |
 | Ctrl+E | Properties |
 | Ctrl+I | Agent |
@@ -174,14 +178,14 @@ The main area has two groups. **Input** is what goes into the optimization: the 
 - **Filter** by any of these groups. To see one energy carrier, select it in the panel on the left. A chart that adds up several of them says so. Group or split by energy carrier to tell them apart.
 - **Click a bar, a pie or an entry of the legend** to select the components behind it. The chart stays as it is, so that you can still compare. Press **Only the selection** to see just these.
 
-**Properties** shows the results of the selected component over time, below its inputs.
+**Results**, on the right, has the numbers of the selected component, its values over time and what drives them.
 
 ### What drives a result
 
-Click a point in a chart that looks odd, then press **Explain**. The panel on the right says what sets the price at that moment: which units would serve one more MWh, what each adds to the price, and which full lines keep cheaper supply away. For a selected component it first says why it runs as it does, for example why wind is curtailed, or when a battery gives back what it stores now, and why it has its capacity. With no moment chosen, it sums up the whole period.
+Click a point in a chart that looks odd, then press **Explain**. **Results** on the right then says what sets the price at that moment: which units would serve one more MWh, what each adds to the price, and which full lines keep cheaper supply away. For a selected component it first says why it runs as it does, for example why wind is curtailed, or when a battery gives back what it stores now, and why it has its capacity. With no moment chosen, it sums up the whole period.
 
 - **Follow the causes.** Each name in the text is a link that selects the component, and the explanation follows. **Back** returns.
-- **Ask the agent** in the same panel. It starts from the same explanation, and can go on from there.
+- **Ask the agent** sends the question to the chat below, and the explanation stays beside the answer. The agent starts from the same explanation, and can go on from there.
 
 The panel at the bottom says what the app is doing: the **Log** of all changes, the **Solver** and the **Terminal**.
 
@@ -193,13 +197,13 @@ With investment periods, costs are those of one year in the period. PyPSA multip
 
 ### What changes between two cases
 
-Press **What changes?** under *Cases*, or open **Changes** on the right, to compare two scenarios, two periods or two open networks. It says what differs in the inputs, custom constraints included, and then what follows from it: the total cost and which technology it comes from, supply, capacities, prices and what sets them, and which lines and links are full more or less often. A name leads to the component. **Colour the network by the change** shows on the map and in the schematic where the mean price and the mean use of the branches rise, in red, or fall, in blue. The × in the legend brings back the results. While one of both has no results, it compares only the inputs. The colours are drawn on the network that is shown, and what the other one does not have is pale.
+Press **What changes?** under *Cases*, or open **Changes** in *Output*, to compare two scenarios, two periods or two open networks. It says what differs in the inputs, custom constraints included, and then what follows from it: the total cost and which technology it comes from, supply, capacities, prices and what sets them, and which lines and links are full more or less often. A name leads to the component. The map or the schematic above it shows where the mean price and the mean use of the branches rise, in red, or fall, in blue. The × in the legend brings back the results, and so does any other view. While one of both has no results, it compares only the inputs. The colours are drawn on the network that is shown, and what the other one does not have is pale.
 
 ### Write a report
 
 The tab **Report** in *Output* holds a report about the network. Let the agent write it, start with a summary, or put it together on your own.
 
-- **Add** text, a chart, numbers, an explanation or the setup with the buttons above the page. **Add to report** beside a chart in *Statistics* and in *Explain* takes what you see there, also a comparison.
+- **Add** text, a chart, numbers, an explanation or the setup with the buttons above the page. **Add to report** beside a chart in *Statistics* and in **Results** takes what you see there, also a comparison.
 - **Edit** what the pointer is on: change it, move it or remove it. You and the agent work on the same report. What you have typed stays while the agent works on the rest. The report has its own undo.
 - **Charts and numbers follow each run.** Text does not. If its numbers were not written for the last run, the report says so, and the agent can correct them.
 - **Click a time in a chart** to see what drives that moment.
@@ -207,7 +211,7 @@ The tab **Report** in *Output* holds a report about the network. Let the agent w
 
 ## Work with the agent
 
-Open the **Agent** tab beside the network and write what you want. For example:
+The agent is always on the right. Write what you want. For example:
 
 > Add a 500 MW wind farm in Bremen, connect it to Hamburg and Hannover, and optimize.
 
@@ -378,7 +382,7 @@ A network can have scenarios and investment periods. `core/parts.py` takes one o
 
 ### Remove the voice
 
-Nothing else needs it, and networks hold nothing of it. Delete `transport/voice`, `features/voice` in the backend and in the frontend, and `fake_speech.py`, `test_voice.py`, `features/voice` and `test_talk_with_the_agent` in the tests. Then take out what mentions them: the route in `transport/server.py`, the type in `typescript.py`, `set_voice` in `core/opened.ts`, the slot `conversation` in `core/panels.ts` and `RightArea.tsx`, the `voice` extra and `num2words` in `pyproject.toml`, and this text. In `chat.py`, `note` and `is_writing` are only for the voice. At last, run `uv lock` and update the TypeScript types.
+Nothing else needs it, and networks hold nothing of it. Delete `transport/voice`, `features/voice` in the backend and in the frontend, and `fake_speech.py`, `test_voice.py`, `features/voice` and `test_talk_with_the_agent` in the tests. Then take out what mentions them: the route in `transport/server.py`, the type in `typescript.py`, `set_voice` in `core/opened.ts`, the `voice` extra and `num2words` in `pyproject.toml`, and this text. In `chat.py`, `note` and `is_writing` are only for the voice. At last, run `uv lock` and update the TypeScript types.
 
 ### Add a component type
 

@@ -6,8 +6,8 @@ export default defineFeature({
     {
       id: "agent",
       title: "Agent",
-      slot: "right",
-      order: 20,
+      slot: "conversation",
+      order: 5,
       keys: "Mod+I",
       takesFocus: true,
       component: lazy(() => import("./ChatPanel")),

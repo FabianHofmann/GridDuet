@@ -18,6 +18,4 @@
 .explain th { position: static; vertical-align: bottom; }
 .explain td .link { gap: 7px; justify-content: flex-start; overflow-wrap: anywhere; }
 .explain td .bar { margin: 3px 0 0; }
-.explain-ask { display: grid; gap: 8px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
-.explain-ask textarea { resize: vertical; }
 .explain-button { color: var(--accent-hover); white-space: nowrap; }

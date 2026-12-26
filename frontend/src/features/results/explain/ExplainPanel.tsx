@@ -1,5 +1,4 @@
 import { ArrowLeft, MessageCircleQuestion } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
 import { askAgent } from "../../../core/ask";
 import type { Explanation, Finding, PriceDrivers, Ref, SelectArgs } from "../../../core/generated";
 import { choose, select, useStore } from "../../../core/store";
@@ -8,6 +7,7 @@ import { format, shortTime } from "../../../ui/scale";
 import type { Chosen } from "../chosen";
 import { useChosen } from "../useChosen";
 import { useResult } from "../useResult";
+import { SelectedNumbers, SelectedSeries, useOnly } from "../SelectedResults";
 import { AddToReport } from "../report/AddToReport";
 import { named } from "./named";
 import "./explain.css";
@@ -15,12 +15,12 @@ import "./explain.css";
 const number = (value: unknown) => (typeof value === "number" ? value : 0);
 const TOPICS = { price: "Price", operation: "Why it runs like this", capacity: "Why this capacity" };
 
-/** What drives the results of the selection, now or in the whole period. */
+/** The results of the selection and what drives them, now or in the whole period. */
 export function ExplainPanel({ visible }: { visible: boolean }) {
   const results = useStore((s) => s.results);
   if (!visible) return null;
   if (!results)
-    return <p className="explain muted">Optimize the network first. Then this says what drives a result.</p>;
+    return <p className="explain muted">Optimize the network first. Then this has the results of the selection, and says what drives them.</p>;
   return <Explain />;
 }
 
@@ -30,13 +30,16 @@ function Explain() {
   const snapshot = moment?.index ?? null;
   const { data, isCurrent } = useResult("explain_result", { components: chosen.refs, snapshot });
   useTold("explain", { snapshot });
+  const only = useOnly();
+  const period = useStore((s) => s.session!.results?.period ?? null);
+  const whole = period === null ? "Whole period" : `All of ${period}`;
   if (!data) return null;
   return (
     <div className="explain" data-waiting={!isCurrent}>
       <header>
         <Back />
         <h2>{chosen.name}</h2>
-        <span className="muted">{data.snapshot ? shortTime(data.snapshot) : "Whole period"}</span>
+        <span className="muted">{data.snapshot ? shortTime(data.snapshot) : whole}</span>
         {data.outdated && <span className="warning">outdated</span>}
       </header>
       {(!chosen.refs || !moment) && (
@@ -45,9 +48,15 @@ function Explain() {
           drives it.
         </p>
       )}
+      {/* At a moment, what explains it comes before the numbers of the whole period. */}
+      {only && !moment && <SelectedNumbers item={only} />}
       <Answer data={data} />
-      <AddToReport block={{ kind: "explanation", components: chosen.refs, snapshot }} />
-      <AskWhy chosen={chosen} data={data} />
+      {only && moment && <SelectedNumbers item={only} title={whole} />}
+      {only && <SelectedSeries item={only} />}
+      <div className="actions">
+        <AskWhy chosen={chosen} data={data} isCurrent={isCurrent} />
+        <AddToReport block={{ kind: "explanation", components: chosen.refs, snapshot }} />
+      </div>
     </div>
   );
 }
@@ -176,48 +185,17 @@ function Back() {
   );
 }
 
-function AskWhy({ chosen, data }: { chosen: Chosen; data: Explanation }) {
+function AskWhy({ chosen, data, isCurrent }: { chosen: Chosen; data: Explanation; isCurrent: boolean }) {
   const when = data.snapshot ? `at ${shortTime(data.snapshot)}` : "in the whole period";
   const what = chosen.refs ? chosen.name : "the whole network";
   const usual = data.components.length ? `What drives ${what} ${when}?` : `What drives the price of ${what} ${when}?`;
-  return <Ask about={`${what} ${when}`} usual={usual} />;
+  return <AskButton question={usual} isReady={isCurrent} />;
 }
 
-/** Ask the agent about what a panel explains: the usual question, or one of the user. */
-export function Ask({ about, usual }: { about: string; usual: string }) {
-  const [text, setText] = useState("");
-  const field = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => setText(""), [usual]);
-  const ask = () => {
-    const own = text.trim();
-    askAgent(own ? `About ${about}: ${own}` : usual);
-  };
-  return (
-    <form
-      data-agent="conversation"
-      className="explain-ask"
-      onSubmit={(event) => {
-        event.preventDefault();
-        ask();
-      }}
-    >
-      <textarea
-        data-agent="conversation"
-        ref={field}
-        rows={2}
-        aria-label="Question about this"
-        placeholder={usual}
-        value={text}
-        onChange={(event) => setText(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
-          event.preventDefault();
-          ask();
-        }}
-      />
-      <button className="primary">
-        <MessageCircleQuestion /> Ask the agent
-      </button>
-    </form>
-  );
-}
+/** Sends the usual question about what is shown. Any other goes into the chat beside it. */
+export const AskButton = ({ question, isReady }: { question: string; isReady: boolean }) => (
+  // Until the answer is there, the question would be about what was shown before.
+  <button data-agent="conversation" title={question} disabled={!isReady} onClick={() => askAgent(question)}>
+    <MessageCircleQuestion /> Ask the agent
+  </button>
+);
