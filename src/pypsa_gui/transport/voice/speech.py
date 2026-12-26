@@ -5,7 +5,9 @@ import importlib.util
 import os
 import shutil
 import tarfile
+import tempfile
 import threading
+import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -23,6 +25,7 @@ SPEAKS_AT = 44100
 PAUSE = 0.8
 """Seconds of silence that end what someone says."""
 LONGEST = 60
+ONE_DAY = 24 * 60 * 60
 VOICES = ("F1", "F2", "F3", "F4", "F5", "M1", "M2", "M3", "M4", "M5")
 """In the order of the model."""
 
@@ -108,9 +111,12 @@ class Incoming:
 
 def save(model: Model, incoming: Incoming, folder: Path) -> None:
     """Keep only the files that are needed, if the download is the known one."""
-    partial = folder / f".{model.name}"
-    shutil.rmtree(partial, ignore_errors=True)
-    partial.mkdir(parents=True)
+    folder.mkdir(parents=True, exist_ok=True)
+    # Another server may download the same. What a killed one has left is of no use.
+    for old in folder.glob(".*"):
+        if time.time() - old.stat().st_mtime > ONE_DAY:
+            shutil.rmtree(old, ignore_errors=True)
+    partial = Path(tempfile.mkdtemp(prefix=".", dir=folder))
     try:
         if model.url.endswith(".tar.bz2"):
             with tarfile.open(
@@ -215,12 +221,17 @@ class Speech:
 
     def enter(self) -> None:
         """Use the models, once they are there."""
-        self.users += 1
+        with self.lock:
+            self.users += 1
         if self.installed() and self.complete():
             self.prepare()
 
     def leave(self) -> None:
-        self.users -= 1
+        with self.lock:
+            self.users -= 1
+            self._unload_if_unused()
+
+    def _unload_if_unused(self) -> None:
         if self.users == 0:
             self.recognizer = self.speaker = None
 
@@ -244,9 +255,9 @@ class Speech:
         except Exception as error:
             self.problem = str(error) or type(error).__name__
         finally:
-            self.busy = None
-            if self.users == 0:
-                self.recognizer = self.speaker = None
+            with self.lock:
+                self.busy = None
+                self._unload_if_unused()
             self.tell()
 
     def _download(self) -> None:

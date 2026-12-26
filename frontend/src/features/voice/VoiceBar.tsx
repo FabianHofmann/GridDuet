@@ -20,9 +20,13 @@ export function VoiceBar({ visible }: PanelProps) {
     });
   useRequest("set_voice", (request) => {
     update((old) => change(old, request));
-    if (typeof request.listening === "boolean") setIsOn(request.listening);
+    // Only the window that the human looks at, if there are several.
+    if (request.listening === false) setIsOn(false);
+    else if (document.hidden) return;
+    else if (request.download) download();
+    else if (request.listening) setIsOn(true);
   });
-  useTold("voice", { listening: isListening, ...settings });
+  useTold("voice", { listening: isListening, status: state?.status, problem: state?.problem, ...settings });
 
   if (!visible && !isOn) return null;
   return (
@@ -81,7 +85,7 @@ function Preparing({ state, download }: { state: VoiceUpdate | null; download: (
           To talk, download the speech models once ({state.megabytes} MB). Your voice then stays on this
           computer. Only the text goes to the agent.
         </p>
-        <button data-agent="set_voice.listening" className="primary" onClick={download}>
+        <button data-agent="set_voice.download" className="primary" onClick={download}>
           {state.status === "failed" ? "Try again" : "Download"}
         </button>
       </>

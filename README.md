@@ -165,14 +165,14 @@ You can talk with the agent, and it reads its answers aloud. This is optional an
 uv sync --extra voice
 ```
 
-Press **Talk** below the chat. The first time, it offers to download the speech models, 617 MB. They need 780 MB in `~/.cache/pypsa-gui/speech`, and about 1 GB of memory while the microphone is on.
+Press **Talk** below the chat. The first time, it offers to download the speech models, 617 MB. They need 780 MB in `~/.cache/pypsa-gui/speech`, and about 1 GB of memory from then on until you stop the app.
 
-- **Just talk.** After a short pause, what you said appears in the chat and goes to the agent. What you say while it works waits until it is done. Say *Stop* to stop it.
-- **Interrupt it by talking.** It then stops speaking, but goes on with its work. If it hears itself through your loudspeaker, use headphones or turn this off in the settings beside **Talk**.
-- **Applying its changes stays a click**, because speech can be misheard. Watch names and numbers in the chat.
+- **Just talk.** After a short pause, what you said appears in the chat and goes to the agent. What you say while it works waits until it is done.
+- **Interrupt it by talking.** It then stops speaking, but goes on with its work. Say *Stop* to stop that, too. If it hears itself through your loudspeaker, use headphones or turn this off in the settings beside **Talk**. The microphone then pauses while the agent speaks.
+- **Applying its changes stays a click**, because speech can be misheard. Keep *Preview changes first* on, and watch names and numbers in the chat.
 - **Your voice stays on your computer.** Only the text goes to Claude, like any other message.
 
-It is made for English and German. Other European languages are recognized too, but numbers may be read out wrong. It works in the browser, not in the desktop app yet.
+Only one window talks at a time, the last one that you started. It is made for English and German. Other European languages are recognized too, but numbers may be read out wrong. It works in the browser, not in the desktop app yet.
 
 [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) runs the models: [Parakeet](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) by NVIDIA (CC-BY-4.0) recognizes speech, [Supertonic](https://huggingface.co/Supertone/supertonic-3) by Supertone (OpenRAIL-M, with some limits of use) speaks, and [Silero VAD](https://github.com/snakers4/silero-vad) (MIT) finds the pauses.
 
@@ -292,7 +292,7 @@ A network can have scenarios and investment periods. `core/parts.py` takes one o
 
 ### Remove the voice
 
-Nothing else needs it, and networks hold nothing of it. Delete `transport/voice`, `features/voice` in the backend and in the frontend, and `fake_speech.py`, `test_voice.py`, `features/voice` and `test_talk_with_the_agent` in the tests. Then take out what mentions them: the route in `transport/server.py`, the type in `typescript.py`, `set_voice` in `core/opened.ts`, the slot `conversation`, the `voice` extra and `num2words` in `pyproject.toml`, and this text. In `chat.py`, `note` and `is_writing` are only for the voice.
+Nothing else needs it, and networks hold nothing of it. Delete `transport/voice`, `features/voice` in the backend and in the frontend, and `fake_speech.py`, `test_voice.py`, `features/voice` and `test_talk_with_the_agent` in the tests. Then take out what mentions them: the route in `transport/server.py`, the type in `typescript.py`, `set_voice` in `core/opened.ts`, the slot `conversation` in `core/panels.ts` and `RightArea.tsx`, the `voice` extra and `num2words` in `pyproject.toml`, and this text. In `chat.py`, `note` and `is_writing` are only for the voice. At last, run `uv lock` and update the TypeScript types.
 
 ### Add a component type
 

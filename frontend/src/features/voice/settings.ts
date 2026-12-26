@@ -24,7 +24,7 @@ export const store = (settings: Settings) => localStorage.setItem(KEY, JSON.stri
 
 /** What the agent leaves out stays as it is. */
 export function change(settings: Settings, request: SetVoiceArgs): Settings {
-  const { listening: _, ...rest } = request;
+  const { listening: _, download: __, ...rest } = request;
   const given = Object.entries(rest).filter(([, value]) => value !== null && value !== undefined);
   return { ...settings, ...Object.fromEntries(given) };
 }

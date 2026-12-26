@@ -5,6 +5,9 @@ import { showError } from "../../core/store";
 import type { Settings } from "./settings";
 import { Sound } from "./sound";
 
+/** The server closes the connection with this when another window starts to talk. */
+const TAKEN_OVER = 4001;
+
 /** Talks with the server while `isOn`, and with the microphone once the models are ready. */
 export function useVoice(settings: Settings) {
   const [isOn, setIsOn] = useState(false);
@@ -13,6 +16,7 @@ export function useVoice(settings: Settings) {
   const [isSpeaking, setIsSpeaking] = useState(false);
   const socket = useRef<WebSocket>(null);
   const sound = useRef<Sound>(null);
+  const wantsModels = useRef(false);
   const current = useRef(settings);
   current.current = settings;
 
@@ -24,6 +28,7 @@ export function useVoice(settings: Settings) {
     if (!isOn) return;
     let stopped = false;
     let rate = 0;
+    let hushed = 0;
     const end = (problem?: string) => {
       if (stopped) return;
       if (problem) showError(problem);
@@ -33,7 +38,7 @@ export function useVoice(settings: Settings) {
     connection.binaryType = "arraybuffer";
     socket.current = connection;
     connection.onopen = () => tell(current.current);
-    connection.onclose = () => end("The connection for the voice was lost.");
+    connection.onclose = ({ code }) => end(code === TAKEN_OVER ? undefined : "The connection for the voice was lost.");
     connection.onmessage = ({ data }: MessageEvent<string | ArrayBuffer>) => {
       if (typeof data !== "string") {
         sound.current?.play(data, rate);
@@ -41,7 +46,11 @@ export function useVoice(settings: Settings) {
       }
       const update = JSON.parse(data) as VoiceUpdate;
       rate = update.sample_rate;
-      if (update.hearing) sound.current?.hush();
+      if (update.hushed !== hushed) sound.current?.hush();
+      hushed = update.hushed;
+      const isMissing = update.status === "no_models" || update.status === "failed";
+      if (isMissing && wantsModels.current) tell({ download: true });
+      if (isMissing || update.status === "no_package") wantsModels.current = false;
       setState(update);
     };
     return () => {
@@ -89,5 +98,11 @@ export function useVoice(settings: Settings) {
     if (!settings.read_aloud) sound.current?.hush();
   }, [settings]);
 
-  return { isOn, setIsOn, state, isListening, isSpeaking, download: () => tell({ download: true }) };
+  /** Also turns the voice on, if it is not yet. */
+  const download = () => {
+    if (state) return tell({ download: true });
+    wantsModels.current = true;
+    setIsOn(true);
+  };
+  return { isOn, setIsOn, state, isListening, isSpeaking, download };
 }

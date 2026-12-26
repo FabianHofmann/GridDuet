@@ -10,15 +10,27 @@ from pypsa_gui.core.session import Session, ViewRequest
 VoiceName = Literal["F1", "F2", "F3", "F4", "F5", "M1", "M2", "M3", "M4", "M5"]
 
 
-def name_change(s: Session, listening: bool | None = None, **_: object) -> str:
+def name_change(
+    s: Session,
+    listening: bool | None = None,
+    download: bool | None = None,
+    **_: object,
+) -> str:
+    if download:
+        return "Download the speech models and talk by voice"
     if listening is None:
         return "Change how the agent speaks"
     return "Talk by voice" if listening else "Stop talking by voice"
 
 
 def ask_for_microphone(
-    s: Session, listening: bool | None = None, **_: object
+    s: Session,
+    listening: bool | None = None,
+    download: bool | None = None,
+    **_: object,
 ) -> str | None:
+    if download and s.actor == "agent":
+        return "Download the speech models (617 MB), then turn on your microphone."
     if listening and s.actor == "agent":
         return "Turn on your microphone, to talk with the agent by voice."
     return None
@@ -30,6 +42,13 @@ def set_voice(
     listening: Annotated[
         bool | None,
         Field(description="Turn the microphone on or off. The human confirms `true`"),
+    ] = None,
+    download: Annotated[
+        bool | None,
+        Field(
+            description="Download the speech models, then turn the microphone on. Only "
+            "if `status` in the view is no_models or failed. The human confirms it"
+        ),
     ] = None,
     read_aloud: Annotated[
         bool | None, Field(description="Speak your answers, while the microphone is on")
@@ -56,6 +75,7 @@ def set_voice(
     return s.show(
         "set_voice",
         listening=listening,
+        download=download,
         read_aloud=read_aloud,
         voice=voice,
         speed=speed,
