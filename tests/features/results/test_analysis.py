@@ -91,8 +91,8 @@ def by_carrier(values: pd.Series) -> dict[str, float]:
 @pytest.mark.parametrize(
     ("metric", "method", "kind"),
     [
-        ("energy_balance", "energy_balance", "AC"),
-        ("energy_balance", "energy_balance", "heat"),
+        ("net_balance", "energy_balance", "AC"),
+        ("net_balance", "energy_balance", "heat"),
         ("capacity", "optimal_capacity", "heat"),
         ("capital_cost", "capex", None),
         ("operating_cost", "opex", None),
@@ -140,12 +140,145 @@ def test_series_add_up_to_the_totals(solved: Any, session: Session) -> None:
     n = session.results
     assert n is not None
     hours = n.snapshot_weightings.generators.to_numpy()
-    for metric in ("energy_balance", "supply", "withdrawal"):
+    for metric in ("net_balance", "supply", "withdrawal"):
         whole = totals(solved("get_analysis", metric=metric, where=AC))
         found = solved("get_analysis_over_time", metric=metric, where=AC, points=100)
         for part in found["parts"]:
             energy = hours @ np.array(part["values"])
             assert energy == pytest.approx(whole.get(part["key"], 0), abs=0.1), metric
+
+
+def sides(found: Any) -> dict[tuple[str, str, str], float]:
+    """The values of an energy balance by group, part and side."""
+    return {
+        (group["key"], part["key"], part["side"]): value
+        for group in found["groups"]
+        for part, value in zip(found["parts"], group["values"], strict=True)
+        if value
+    }
+
+
+def test_a_balance_has_supply_and_withdrawal(solved: Any, session: Session) -> None:
+    n = session.results
+    assert n is not None
+    options = {"groupby": ["bus_carrier", "carrier"], "nice_names": False}
+    found = sides(
+        solved(
+            "get_analysis",
+            metric="energy_balance",
+            group_by="bus_carrier",
+            split_by="carrier",
+        )
+    )
+    # What is stored does not cancel out, and the line only passes on.
+    assert ("AC", "battery", "supply") in found
+    assert ("AC", "battery", "withdrawal") in found
+    assert not any(part == "Line" for _, part, _ in found)
+    for side, sign in {"supply": 1, "withdrawal": -1}.items():
+        expected = getattr(n.statistics, side)(**options)
+        expected = expected.drop("Line", errors="ignore")
+        for (type_, kind, carrier), value in expected.items():
+            part = "Demand" if type_ == "Load" else carrier
+            assert found.get((kind, part, side), 0) == pytest.approx(
+                sign * value, rel=1e-4, abs=0.1
+            )
+    for kind in ("AC", "heat"):
+        values = [value for (group, *_), value in found.items() if group == kind]
+        assert sum(values) == pytest.approx(0, abs=0.1)
+
+
+def test_a_line_counts_where_it_leaves_a_group(solved: Any, session: Session) -> None:
+    n = session.results
+    assert n is not None
+    hours = n.snapshot_weightings.generators
+    flow = n.lines_t.p0["DE-FR"]
+    ask = {"metric": "energy_balance", "split_by": "carrier", "where": AC}
+    found = sides(solved("get_analysis", group_by="country", **ask))
+    sold = hours @ flow.clip(lower=0)
+    bought = hours @ flow.clip(upper=0)
+    line = {key: value for key, value in found.items() if key[1] == "Line"}
+    expected = {
+        ("DE", "Line", "withdrawal"): -sold,
+        ("FR", "Line", "supply"): sold,
+        ("DE", "Line", "supply"): -bought,
+        ("FR", "Line", "withdrawal"): bought,
+    }
+    expected = {key: value for key, value in expected.items() if abs(value) > 1}
+    assert expected
+    assert line == pytest.approx(expected, rel=1e-3)
+    # The same if only one of its ends is selected.
+    fr = [{"type": "Bus", "name": "FR"}]
+    only = solved("get_analysis", metric="energy_balance", components=fr)
+    line = {key[2]: value for key, value in sides_of(only, "Line").items()}
+    assert line == pytest.approx(
+        {side: v for (land, _, side), v in expected.items() if land == "FR"}, rel=1e-3
+    )
+
+
+def sides_of(found: Any, group: str) -> dict[tuple[str, str, str], float]:
+    return {key: value for key, value in sides(found).items() if key[0] == group}
+
+
+def test_both_sides_over_time_add_up_to_the_totals(
+    solved: Any, session: Session
+) -> None:
+    n = session.results
+    assert n is not None
+    hours = n.snapshot_weightings.generators.to_numpy()
+    for by in ("carrier", "country", "bus_carrier"):
+        ask = {"metric": "energy_balance", "where": AC}
+        whole = solved("get_analysis", group_by=by, **ask)
+        expected = {(key, side): v for (key, _, side), v in sides(whole).items()}
+        found = solved("get_analysis_over_time", split_by=by, points=100, **ask)
+        energy = {
+            (part["key"], part["side"]): hours @ np.array(part["values"])
+            for part in found["parts"]
+        }
+        assert energy == pytest.approx(expected, rel=1e-4, abs=0.1), by
+    sorted_ = solved("get_analysis_over_time", sort=True, **ask)
+    assert {part["side"] for part in sorted_["parts"]} == {"supply", "withdrawal"}
+
+
+def test_small_parts_of_a_balance_keep_their_side(solved: Any) -> None:
+    ask = {"metric": "energy_balance", "group_by": "name", "where": AC}
+    every = sides(solved("get_analysis", **ask))
+    few = solved("get_analysis", limit=2, **ask)
+    assert few["groups"][-1]["label"] == "Other"
+    for side in ("supply", "withdrawal"):
+        amounts = [
+            sum(value for key, value in found.items() if key[2] == side)
+            for found in (every, sides(few))
+        ]
+        assert amounts[0] == pytest.approx(amounts[1])
+
+
+def test_a_pattern_of_the_balance_is_net(solved: Any) -> None:
+    ask = {"split_by": "carrier", "part": "battery", "where": AC}
+    found = solved("get_day_pattern", metric="energy_balance", **ask)
+    assert found["label"] == "Net balance"
+    assert found == solved("get_day_pattern", metric="net_balance", **ask)
+
+
+def test_charts_of_a_balance_have_usual_groups(solved: Any) -> None:
+    def usual(
+        chart: str = "bars", are_composites: bool = False, **about: Any
+    ) -> tuple[str, str | None]:
+        # The GUI gets what the agent asks for, and has the same defaults.
+        solved("show_statistics", metric="energy_balance", chart=chart, **about)
+        group, split = about.get("group_by"), about.get("split_by")
+        return analysis.usual_groups(
+            "energy_balance", chart, group, split, are_composites
+        )
+
+    assert usual() == ("bus_carrier", "carrier")
+    assert usual("time") == ("carrier", None)
+    assert usual("table") == ("carrier", None)
+    assert usual("map") == ("bus", None)
+    assert usual(are_composites=True) == ("composite", None)
+    # A choice stays as it is.
+    assert usual(group_by="bus_carrier") == ("bus_carrier", None)
+    assert usual(split_by="carrier") == ("bus_carrier", "carrier")
+    assert usual(split_by="country") == ("carrier", "country")
 
 
 def test_groups_can_be_split_and_filtered(solved: Any) -> None:
@@ -420,7 +553,7 @@ def test_means_over_time_fit_the_energy(uneven: Any, session: Session) -> None:
     n = session.results
     assert n is not None
     hours = n.snapshot_weightings.generators.sum()
-    for metric in ("energy_balance", "supply", "withdrawal"):
+    for metric in ("net_balance", "supply", "withdrawal"):
         for split in ("type", "composite"):
             whole = totals(uneven("get_analysis", metric=metric, group_by=split))
             # Fewer points than snapshots, so that each is a mean itself.

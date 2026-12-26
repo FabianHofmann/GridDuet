@@ -164,7 +164,7 @@ def test_a_click_on_an_outdated_chart_keeps_the_selection(
     show = partial(in_thread, use_tool, server)
     show("optimize")
     show("get_state", wait=50)
-    show("show_statistics", metric="energy_balance")
+    show("show_statistics", metric="net_balance")
     area = page.get_by_role("region", name="Statistics")
     solar = area.get_by_role("figure").get_by_role("button").filter(has_text="solar")
     listed(page, "Generator", "Munich solar").click()

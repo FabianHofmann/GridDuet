@@ -19,6 +19,7 @@ import { number, scaleOf, show } from "./numbers";
 import { AddedUp, Key, NOTHING, Notes, OtherUnits, RelativeTo, Tooltip, useEmpty, type OnPick, type OnTip, type ShownTip, type Tip } from "./parts";
 import { useScope } from "./scope";
 import { SelectionNote } from "./SelectionNote";
+import { entriesOf, hasSides } from "./sides";
 import { follow, groupingsOf, partOf, questionOf, resolve, restart, useChange, useSetup, VIEWS, type Resolved, type View } from "./state";
 import { useTold } from "../../../core/view";
 import { AddToReport } from "../report/AddToReport";
@@ -229,6 +230,7 @@ const OTHER = "\0other";
 
 function Metrics({ choices, current }: { choices: AnalysisChoices; current: string }) {
   const change = useChange();
+  const { splitOf } = useSetup();
   return (
     <div className="metrics" role="group" aria-label="Statistic">
       {THEMES.map((theme) => (
@@ -241,7 +243,7 @@ function Metrics({ choices, current }: { choices: AnalysisChoices; current: stri
                 data-agent="show_statistics.metric"
                 key={key}
                 aria-pressed={key === current}
-                onClick={() => change({ metric: key, part: null })}
+                onClick={() => change({ metric: key, part: null, ...(splitOf && splitOf !== key ? { splitBy: null, splitOf: null } : {}) })}
               >
                 {label}
               </button>
@@ -296,7 +298,16 @@ function Controls(props: { choices: AnalysisChoices; setup: Resolved; only: Show
             aria-label="Group by"
             value={group}
             onChange={(e) =>
-              change(isMap ? { place: e.target.value } : { groupBy: e.target.value, part: null })
+              change(
+                isMap
+                  ? { place: e.target.value }
+                  : // What was split without a choice stays so.
+                    {
+                      groupBy: e.target.value,
+                      part: null,
+                      ...(chosen.splitBy === null && setup.splitBy !== null ? { splitBy: setup.splitBy, splitOf: metric.key } : {}),
+                    },
+              )
             }
           >
             {options.map(({ key, label }) => (
@@ -313,7 +324,14 @@ function Controls(props: { choices: AnalysisChoices; setup: Resolved; only: Show
               data-agent="show_statistics.split_by"
               aria-label="Split by"
               value={setup.splitBy ?? ""}
-              onChange={(e) => change({ splitBy: e.target.value || null })}
+              onChange={(e) =>
+                change({
+                  splitBy: e.target.value || null,
+                  splitOf: null,
+                  // Without any choice, it would be split again.
+                  ...(metric.split_by ? { groupBy: group } : {}),
+                })
+              }
             >
               <option value="">Nothing</option>
               {options
@@ -420,8 +438,11 @@ function Comparison(props: {
     data.groups.reduce((sum, { values }) => sum + (number(values[i]) ?? 0), 0),
   );
   const scale = scaleOf(sums, data.unit);
+  const isSided = hasSides(data.parts);
+  /** Bars to both sides need the whole width, so their key is below. */
+  const isBelow = isSided && isSplit && setup.view === "bars";
   // Supply and demand cancel out, so their sum says nothing.
-  const hasTotal = !isEmpty && data.metric !== "energy_balance" && data.metric !== "revenue";
+  const hasTotal = !isEmpty && !["energy_balance", "net_balance", "revenue"].includes(data.metric);
 
   return (
     <div className="analysis-chart" data-waiting={isWaiting}>
@@ -435,6 +456,13 @@ function Comparison(props: {
               ? data.cases.map((name, i) => `${name}: ${show(number(data.totals[i]), factor)}`).join(" · ")
               : show(number(data.total), factor)}{" "}
             {unit}
+          </span>
+        )}
+        {isSided && setup.view === "bars" && (
+          <span className="muted">
+            {data.relative_to === null
+              ? "Supply to the right, withdrawal to the left"
+              : "To the right: more supply or less withdrawal. To the left: less supply or more withdrawal"}
           </span>
         )}
         {setup.metric.note && <span className="muted">({setup.metric.note})</span>}
@@ -458,7 +486,7 @@ function Comparison(props: {
           {NOT_OF_STORES.includes(data.metric) && !NEEDS_EXPANSION.includes(data.metric) && " Stores have a storage capacity instead."}
         </p>
       ) : (
-        <div className="analysis-body">
+        <div className="analysis-body" data-below={isBelow}>
           {isMap ? (
             <Suspense fallback={<div />}>
               <PieMap
@@ -486,11 +514,10 @@ function Comparison(props: {
               title={isMap ? "Technology" : "Split"}
               unit={isComparing ? "" : scale.unit}
               hint="Select its components"
-              entries={data.parts.map((part, i) => ({
-                ...part,
-                // The sum of several cases means nothing.
-                value: isComparing ? "" : show(sums[i]!, scale.factor),
-              }))}
+              // The sum of several cases means nothing.
+              entries={entriesOf(isComparing ? data.parts.map((part) => ({ ...part, side: null })) : data.parts, (_, i) =>
+                isComparing ? "" : show(sums[i]!, scale.factor),
+              )}
               onFocus={setFocus}
               onPick={(key, add) => onPick(null, key, add)}
             />

@@ -1,6 +1,33 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { extent, number, scaleOf, show, slice, slices, toCsv } from "../src/features/results/analysis/numbers.ts";
+import { usualGroups } from "../src/features/results/analysis/usual.ts";
+import { entriesOf } from "../src/features/results/analysis/sides.ts";
+
+test("a balance is grouped like on the server", () => {
+  const metric = { group_by: "bus_carrier", split_by: "carrier" } as Parameters<typeof usualGroups>[0];
+  const usual = (...args: [Parameters<typeof usualGroups>[1], string | null, string | null]) =>
+    Object.values(usualGroups(metric, ...args, false));
+  assert.deepEqual(usual("bars", null, null), ["bus_carrier", "carrier"]);
+  assert.deepEqual(usual("time", null, null), ["carrier", null]);
+  assert.deepEqual(usual("bars", null, "carrier"), ["bus_carrier", "carrier"]);
+  assert.deepEqual(usual("bars", null, "country"), ["carrier", "country"]);
+  assert.deepEqual(usual("bars", "bus_carrier", null), ["bus_carrier", null]);
+  // A split of the bars stays chosen, but means nothing over time.
+  assert.deepEqual(usual("time", null, "carrier")[0], "carrier");
+  assert.deepEqual(Object.values(usualGroups(metric, "bars", null, null, true)), ["composite", null]);
+});
+
+test("a part on both sides of a balance has one line", () => {
+  const part = (key: string, side: "supply" | "withdrawal" | null) => ({ key, label: key, color: "", side });
+  const parts = [part("gas", "supply"), part("battery", "supply"), part("battery", "withdrawal")];
+  const found = entriesOf(parts, (_, i) => String(i));
+  assert.deepEqual(found.map(({ key, value, withdrawn }) => [key, value, withdrawn]), [
+    ["gas", "0", ""],
+    ["battery", "1", "2"],
+  ]);
+  assert.equal(entriesOf([part("gas", null)], () => "5")[0]!.withdrawn, undefined);
+});
 
 test("a pie without negative values goes all the way round", () => {
   const { size, slices: found } = slices([1, 0, 3]);

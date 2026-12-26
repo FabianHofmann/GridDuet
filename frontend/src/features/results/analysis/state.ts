@@ -3,6 +3,7 @@ import { create, useStore } from "zustand";
 import type { Actions, AnalysisChoices, Shown, ShownCases, ShowStatisticsArgs } from "../../../core/generated";
 import { useSource, type Source } from "../source";
 import type { Span } from "../spans";
+import { usualGroups } from "./usual";
 
 type MetricChoice = AnalysisChoices["metrics"][number];
 export type Metric = MetricChoice["key"];
@@ -26,6 +27,8 @@ export interface Setup {
   /** Undefined for what suits the metric. */
   groupBy: string | undefined;
   splitBy: string | null;
+  /** The metric that is split like this by itself. Others do not take it over. */
+  splitOf: Metric | null;
   /** Where the map puts its symbols. */
   place: string;
   where: Where;
@@ -42,6 +45,7 @@ const START: Setup = {
   view: "bars",
   groupBy: undefined,
   splitBy: null,
+  splitOf: null,
   place: "bus",
   where: {},
   span: "All",
@@ -120,20 +124,12 @@ export function setupOf(network: number, request: ShowStatisticsArgs, shown: Sho
 export const groupingsOf = (metric: MetricChoice, choices: AnalysisChoices) =>
   choices.groupings.filter(({ key }) => !["composite", "composite_type"].includes(key) || metric.by_composite);
 
-/**
- * What to group by if nothing else was chosen. Several composites are compared with each
- * other, if the results know any. The server does the same in `default_group`.
- */
-export function defaultGroup(
-  metric: MetricChoice,
-  choices: AnalysisChoices,
-  only: Shown[] | null,
-  splitBy: string | null = null,
-) {
-  const areComposites = only !== null && only.length > 1 && only.every(({ type }) => type === "Composite");
-  const isKnown = groupingsOf(metric, choices).some(({ key }) => key === "composite");
-  return areComposites && isKnown && splitBy !== "composite" ? "composite" : metric.group_by;
-}
+/** Several composites are compared with each other, if the results know any. */
+export const comparesComposites = (metric: MetricChoice, choices: AnalysisChoices, only: Shown[] | null) =>
+  only !== null &&
+  only.length > 1 &&
+  only.every(({ type }) => type === "Composite") &&
+  groupingsOf(metric, choices).some(({ key }) => key === "composite");
 
 /** The choices that fit the network, which may have changed since they were made. */
 export function resolve(setup: Setup, choices: AnalysisChoices, only: Shown[] | null) {
@@ -150,16 +146,16 @@ export function resolve(setup: Setup, choices: AnalysisChoices, only: Shown[] | 
   const filters = Object.values(where).reduce((sum, values) => sum + values.length, 0);
   const needsTime = ["time", "duration", "days"].includes(setup.view);
   const view = needsTime && !metric.over_time ? ("bars" as const) : setup.view;
-  const by = grouping(setup.groupBy);
+  const chosen = grouping(setup.groupBy);
+  const by = chosen && !(chosen.is_case && view === "days") ? chosen.key : null;
   const split = grouping(setup.splitBy);
-  const splitBy = metric.is_sum && split && !split.is_case ? split.key : null;
-  const isSplit = view === "bars" || view === "table";
+  const usual = usualGroups(metric, view, by, metric.is_sum && split && !split.is_case ? split.key : null, comparesComposites(metric, choices, only));
   return {
     metric,
     view,
     // A day pattern shows a part of one case.
-    groupBy: by && !(by.is_case && view === "days") ? by.key : defaultGroup(metric, choices, only, isSplit ? splitBy : null),
-    splitBy,
+    groupBy: usual.groupBy,
+    splitBy: usual.splitBy === usual.groupBy ? null : usual.splitBy,
     place: grouping(setup.place)?.is_place ? setup.place : "bus",
     where,
     filters,

@@ -47,6 +47,8 @@ export interface Entry {
   label: string;
   color: string;
   value: string;
+  /** What is withdrawn, if the value is only what is supplied. */
+  withdrawn?: string;
 }
 
 /** Says that a chart cannot add up everything, such as tonnes and MWh. */
@@ -89,16 +91,18 @@ export function Key(props: {
   onPick: (key: string, add: boolean) => void;
 }) {
   const { title, unit, entries, hint, chosen, onFocus, onPick } = props;
+  const isSided = entries.some(({ withdrawn }) => withdrawn !== undefined);
   return (
-    <table className="analysis-key">
+    <table className="analysis-key" data-sided={isSided}>
       <thead>
         <tr>
-          <th>{title}</th>
-          <th className="number">{unit}</th>
+          <th>{isSided && unit ? `${title}, ${unit}` : title}</th>
+          <th className="number">{isSided ? "Supply" : unit}</th>
+          {isSided && <th className="number">Withdrawal</th>}
         </tr>
       </thead>
       <tbody onPointerLeave={() => onFocus(null)}>
-        {entries.map(({ key, label, color, value }) => (
+        {entries.map(({ key, label, color, value, withdrawn }) => (
           <tr key={key} onPointerEnter={() => onFocus(key)}>
             <td>
               <button
@@ -112,6 +116,7 @@ export function Key(props: {
               </button>
             </td>
             <td className="number">{value}</td>
+            {isSided && <td className="number">{withdrawn}</td>}
           </tr>
         ))}
       </tbody>

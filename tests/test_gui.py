@@ -635,7 +635,7 @@ def test_the_statistics_follow_the_selection(server: Any, page: Page) -> None:
     show = partial(in_thread, use_tool, server)
     show("optimize")
     show("get_state", wait=50)
-    show("show_statistics", metric="energy_balance")
+    show("show_statistics", metric="net_balance")
     area = page.get_by_role("region", name="Statistics")
     note = area.get_by_role("note", name="Selection")
     bars = area.get_by_role("figure").get_by_role("button")
@@ -739,8 +739,8 @@ def test_an_energy_carrier_is_selected_on_the_left(server: Any, page: Page) -> N
     expect(bars).to_have_count(1)
     expect(mixed).to_have_count(0)
     # What is stored and used again cancels out, unless each component is apart.
-    show("show_statistics", metric="energy_balance")
-    expect(note).to_contain_text("the energy balance is zero for hydrogen")
+    show("show_statistics", metric="net_balance")
+    expect(note).to_contain_text("the net balance is zero for hydrogen")
     area.get_by_label("Group by").select_option("name")
     expect(bars).to_have_count(2)
     show("show_statistics", metric="supply")
@@ -1244,7 +1244,7 @@ def test_a_report_by_hand_and_by_the_agent(
 
     # A click on a time leads to what drives it.
     chart = block(name="Supply and demand over time").get_by_role("img")
-    chart.click(position={"x": 60, "y": 60})
+    chart.click(position={"x": 52, "y": 60})
     expect(page.locator(".explain").last).to_contain_text("06-01 00:00")
     expect(page.get_by_role("tab", name="Explain")).to_have_attribute(
         "aria-selected", "true"
@@ -1389,8 +1389,43 @@ def test_the_statistics_answer_with_charts(server: Any, page: Page) -> None:
     page.get_by_role("tab", name="Statistics").click()
     area = page.get_by_role("region", name="Statistics")
     kind = area.get_by_label("Chart", exact=True)
-    bars = area.get_by_role("figure", name="Energy balance")
-    expect(bars.get_by_role("button")).to_have_count(6, timeout=60_000)
+    # The energy balance has a bar for each energy carrier, with all technologies.
+    balance = area.get_by_role("figure", name="Energy balance")
+    expect(balance.get_by_role("button")).to_have_count(2, timeout=60_000)
+    key = area.get_by_role("table")
+    expect(key).to_contain_text("Withdrawal")
+    expect(key.get_by_role("row", name="wind")).to_be_visible()
+    group, split = area.get_by_label("Group by"), area.get_by_label("Split by")
+    expect(group).to_have_value("bus_carrier")
+    expect(split).to_have_value("carrier")
+
+    # What the balance splits by itself is no choice for other statistics.
+    group.select_option("bus")
+    expect(split).to_have_value("carrier")
+    area.get_by_role("button", name="Capacity", exact=True).click()
+    expect(split).to_have_value("")
+    area.get_by_role("button", name="Energy balance").click()
+    group.select_option("bus_carrier")
+    split.select_option("carrier")
+
+    split.select_option("")
+    expect(key).to_have_count(0)
+    expect(split).to_have_value("")
+    split.select_option("carrier")
+    expect(key).to_be_visible()
+
+    # What is stored and used again cancels out in the net balance only.
+    group.select_option("carrier")
+    both = balance.locator(".bars-row").filter(has_text="battery").locator(".piece")
+    expect(both).to_have_count(2)
+    kind.select_option("Table")
+    expect(area.get_by_role("columnheader")).to_have_text(
+        [re.compile("Wh"), "Supply", "Withdrawal", "Net"]
+    )
+    kind.select_option("Bars")
+    area.get_by_role("button", name="Net balance").click()
+    bars = area.get_by_role("figure", name="Net balance")
+    expect(bars.get_by_role("button")).to_have_count(6)
 
     # A click on a bar selects what is behind it, and the chart can stay with that.
     bars.get_by_role("button", name="lignite").locator(".bars-name").click()
@@ -1401,6 +1436,7 @@ def test_the_statistics_answer_with_charts(server: Any, page: Page) -> None:
     area.get_by_role("button", name="Show the whole network").click()
     expect(bars.get_by_role("button")).to_have_count(6)
 
+    area.get_by_role("button", name="Energy balance").click()
     kind.select_option("Over time")
     chart = area.get_by_role("img", name="Energy balance over time")
     expect(chart.locator(".area").first).to_be_visible()

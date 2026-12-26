@@ -2,6 +2,10 @@ import type { Analysis } from "../../../core/generated";
 import { format, ticks } from "../../../ui/scale";
 import { extent, number, scaleOf, show } from "./numbers";
 import type { OnPick, OnTip } from "./parts";
+import { hasSides, idOf, nameOf } from "./sides";
+
+/** So few split bars have room to be thicker, which makes small parts easier to see. */
+const FEW = 4;
 
 interface Props {
   data: Analysis;
@@ -30,13 +34,21 @@ export function BarChart({ data, isSplit, plain, focus, onPick, onTip }: Props) 
   const { factor, unit } = scaleOf([low, high], data.unit);
   const span = high - low;
   const isComparing = data.groups.some((group) => group.case !== "");
+  const isSided = hasSides(data.parts);
+  /** The sum of a group, or what it supplies and what it withdraws. */
+  const valueOf = ({ total, values }: Analysis["groups"][number]) => {
+    if (!isSided) return show(number(total), factor);
+    const sum = (wanted: string) =>
+      data.parts.reduce((sum, { side }, i) => sum + (side === wanted ? extent(values[i]) : 0), 0);
+    return `${show(sum("supply"), factor)} / ${show(sum("withdrawal"), factor)}`;
+  };
   // The names of the cases and the key leave less room for the numbers of the axis.
   const marks = ticks(low / factor, (span > 0 ? high : low + 1) / factor, isComparing && isSplit ? 2 : 5);
   const [first, last] = [marks[0]! * factor, marks.at(-1)! * factor];
   const at = (value: number) => ((value - first) / (last - first)) * 100;
 
   return (
-    <div className="bars" data-comparing={isComparing} role="figure" aria-label={`${data.label} by group`}>
+    <div className="bars" data-comparing={isComparing} data-sided={isSided} data-few={isSplit && rows.length <= FEW} role="figure" aria-label={`${data.label} by group`}>
       <div className="bars-axis" aria-hidden>
         <span>{unit}</span>
         {isComparing && <span />}
@@ -57,7 +69,7 @@ export function BarChart({ data, isSplit, plain, focus, onPick, onTip }: Props) 
           key={`${group.key}/${group.case}`}
           className="bars-row"
           data-first={isFirst}
-          aria-label={isComparing ? `${name} ${show(number(group.total), factor)}` : undefined}
+          aria-label={isComparing ? `${name} ${valueOf(group)}` : undefined}
           title={`Select what is behind ${group.label}`}
           onClick={(e) => onPick(group.key, null, e.ctrlKey || e.metaKey)}
         >
@@ -74,7 +86,7 @@ export function BarChart({ data, isSplit, plain, focus, onPick, onTip }: Props) 
             {pieces.map(({ part, value, from, size, color }) => (
               <i
                 data-agent="find_result_components select"
-                key={part.key}
+                key={idOf(part)}
                 className="piece"
                 data-dimmed={isSplit && focus !== null && focus !== part.key}
                 style={{
@@ -88,7 +100,7 @@ export function BarChart({ data, isSplit, plain, focus, onPick, onTip }: Props) 
                     rows: [
                       {
                         color,
-                        label: isSplit ? part.label : data.label,
+                        label: isSplit ? nameOf(part) : part.label,
                         value: `${show(value, factor)} ${unit}`,
                       },
                     ],
@@ -103,7 +115,7 @@ export function BarChart({ data, isSplit, plain, focus, onPick, onTip }: Props) 
               />
             ))}
           </span>
-          <span className="bars-value">{show(number(group.total), factor)}</span>
+          <span className="bars-value">{valueOf(group)}</span>
         </button>
         );
       })}

@@ -173,6 +173,7 @@ The main area has two groups. **Input** is what goes into the optimization: an o
 ![The statistics](docs/statistics.png)
 
 - **Pick a statistic** on the left, such as the energy balance, capacities, costs, revenue or prices.
+- **Energy balance** has supply and withdrawal in one chart, with what each technology gives and takes. A battery is on both sides. **Net balance** is the difference, in which what is stored and used again cancels out. A line counts where it brings energy from one bus or region to another, and else only with its losses.
 - **Pick a chart** from the list: bars, values over time, a duration curve, a pattern by day and hour, a map with a pie for each place, or a table that you can save as CSV.
 - **Group and split** by technology, component type, energy carrier, bus or component. If your buses have a column such as `country`, you can group by it too.
 - **Filter** by any of these groups. To see one energy carrier, select it in the panel on the left. A chart that adds up several of them says so. Group or split by energy carrier to tell them apart.

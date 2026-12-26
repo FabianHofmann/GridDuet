@@ -29,6 +29,7 @@ from gridduet.features.results.facts import (
     GRID,
     MONEY,
     Direction,
+    Facts,
     Quantity,
     Rows,
     component_of,
@@ -48,8 +49,12 @@ PLAIN = {"Demand": "#7d7168", "Line": "#d8cbbb", "Transformer": "#c7b8a5"}
 """Colours for what has no carrier of its own, apart from the grey of the rest."""
 STORES = ("Store", "StorageUnit")
 
+Side = Literal["supply", "withdrawal"]
+SIDES: dict[Side, str] = {"supply": "Supply", "withdrawal": "Withdrawal"}
+
 Metric = Literal[
     "energy_balance",
+    "net_balance",
     "supply",
     "withdrawal",
     "curtailment",
@@ -103,6 +108,10 @@ class MetricInfo:
     source: Source = "results"
     group_by: str = "carrier"
     """What to group by if nothing is chosen."""
+    split_by: str | None = None
+    """What bars are split by if nothing is chosen. Other charts group by it then."""
+    by_side: bool = False
+    """Supply and withdrawal stand side by side, and do not cancel out."""
     note: str = ""
     """What a chart must say about it."""
 
@@ -115,6 +124,19 @@ METRICS: dict[str, MetricInfo] = {
         "balance",
         at_buses=True,
         over_time=("power", "both"),
+        # Each bar is then a balance of its own.
+        group_by="bus_carrier",
+        split_by="carrier",
+        by_side=True,
+    ),
+    "net_balance": MetricInfo(
+        "Net balance",
+        "Energy",
+        "MWh",
+        "balance",
+        at_buses=True,
+        over_time=("power", "both"),
+        note="supply minus withdrawal",
     ),
     "supply": MetricInfo(
         "Supply",
@@ -313,6 +335,8 @@ class MetricChoice(TypedDict):
     over_time: bool
     group_by: str
     """What suits it best."""
+    split_by: str | None
+    """What suits bars best, if they have the best group. Else, group by it."""
     by_composite: bool
     """Whether a composite has one value of it."""
     adds_up_over_periods: bool
@@ -325,6 +349,12 @@ class AnalysisChoices(TypedDict):
     groupings: list[Grouping]
     has_prices: bool
     snapshots: Snapshots
+
+
+class Part(GroupKey):
+    side: Side | None
+    """Of an energy balance: whether it is supplied or withdrawn, which is negative.
+    The same part can follow for the other side."""
 
 
 class AnalysisGroup(GroupKey):
@@ -358,15 +388,15 @@ class Analysis(Head):
     """Null for several cases, because their sum means nothing."""
     totals: list[Amount]
     """One for each of the cases."""
-    parts: list[GroupKey]
-    """What each group is split into. One part without a split."""
+    parts: list[Part]
+    """What each group is split into. Without a split one part, or one per side."""
     groups: list[AnalysisGroup]
     """The largest first. The last one may sum up the rest."""
     left_out: int
     """The number of groups in the rest."""
 
 
-class TimePart(GroupKey):
+class TimePart(Part):
     case: str
     """Which of several cases it is of. The same part follows for each of them."""
     values: list[Amount]
@@ -415,7 +445,7 @@ Where = dict[str, list[str]]
 CROSSING = {"balance", "supply", "withdrawal", "revenue", "price"}
 """Of a composite, these are only what it exchanges with the rest of the network."""
 BY_COMPOSITE = {
-    *("energy_balance", "supply", "withdrawal", "revenue"),
+    *("energy_balance", "net_balance", "supply", "withdrawal", "revenue"),
     *("total_cost", "capital_cost", "fixed_cost", "operating_cost", "installed_cost"),
 }
 """The metrics of a composite as a whole. The capacities of its parts do not add up."""
@@ -540,23 +570,39 @@ def between_chosen_buses(
     return cast(pd.MultiIndex, names.difference(names[is_outside]))
 
 
-def default_group(
-    networks: Sequence[Rows],
-    metric: str,
-    chosen: Sequence[Shown] | None,
-    split_by: str | None = None,
-) -> str:
-    """What to group by if nothing else was asked for.
-
-    Several composites are compared with each other, if the results know any. The GUI
-    does the same in `state.ts`.
-    """
+def compares_composites(
+    networks: Sequence[Rows], metric: str, chosen: Sequence[Shown] | None
+) -> bool:
+    """Several composites are compared with each other, if the results know any."""
     refs = chosen or []
     are_composites = all(ref.type == COMPOSITE_TYPE for ref in refs)
     is_known = metric in BY_COMPOSITE and COMPOSITE in groupings(networks)
-    if len(refs) > 1 and are_composites and is_known and split_by != COMPOSITE:
-        return COMPOSITE
-    return METRICS[metric].group_by
+    return len(refs) > 1 and are_composites and is_known
+
+
+def usual_groups(
+    metric: str,
+    chart: str,
+    group_by: str | None,
+    split_by: str | None,
+    are_composites: bool = False,
+) -> tuple[str, str | None]:
+    """How a chart is grouped and split, as far as nothing is chosen.
+
+    The GUI does the same in `usual.ts`.
+    """
+    info = METRICS[metric]
+    if group_by is not None:
+        return group_by, split_by
+    if chart == "map":
+        return "bus", split_by
+    if are_composites and split_by != COMPOSITE:
+        return COMPOSITE, split_by
+    if chart == "bars" and split_by is None:
+        return info.group_by, info.split_by
+    if split_by is not None and split_by == info.split_by:
+        return info.group_by, split_by
+    return info.split_by or info.group_by, split_by
 
 
 def resolve(metric: str, where: Where | None, chosen: list[Shown] | None) -> MetricInfo:
@@ -737,6 +783,7 @@ def choices(
                 "is_sum": is_sum(info),
                 "over_time": info.over_time is not None,
                 "group_by": info.group_by,
+                "split_by": info.split_by,
                 "by_composite": key in BY_COMPOSITE,
                 "adds_up_over_periods": adds_up_over_periods(info),
                 "note": info.note,
@@ -866,7 +913,7 @@ def analyze(
         return values.unstack("case")
 
     # How large each group is in all cases together.
-    values = combined("group", "part")
+    values = combined("group", "part", "side")
     cells = compared.subtract(values, fill)
     if is_sum(info):
         # A capacity can be infinite, next to which everything would be negligible.
@@ -874,24 +921,28 @@ def analyze(
         largest = 0.0 if pd.isna(finite) else finite
         cells = cells[(cells.abs() > NEGLIGIBLE * largest).any(axis=1)]
     # A mean of only one case has no difference, but it counts in the total of its case.
-    data = data.merge(cells.index.to_frame(index=False), on=["group", "part"])
+    data = data.merge(cells.index.to_frame(index=False), on=["group", "part", "side"])
     sizes = cells.abs().sum(axis=1).groupby(level="group").sum()
     group_of = keep_largest(sizes, limit)
-    if metric == "energy_balance":
-        # Supply before demand, the largest first.
+    if info.values == "balance":
+        # Supply before demand, the largest first. What is balanced goes by its size.
         kept = group_of
         sums = cells.sum(axis=1).groupby(level="group").sum()
-        order = [str(x) for x in sums.sort_values(ascending=False).index]
-        group_of = {name: kept[name] for name in order}
+        sums = sums.mask(sums.abs() < 1e-3 * sizes, 0.0).reindex(list(kept))
+        order = sums.sort_values(ascending=False, kind="stable").index
+        group_of = {str(name): kept[str(name)] for name in order}
     parts_size = cells.abs().sum(axis=1).groupby(level="part").sum()
     part_of = keep_largest(parts_size, MOST_PARTS + 1)
     left_out = sum(name == REST for name in group_of.values())
     data = data.assign(group=data.group.map(group_of), part=data.part.map(part_of))
     names = sorted(dict.fromkeys(group_of.values()), key=lambda name: name == REST)
-    parts = sorted(dict.fromkeys(part_of.values()), key=lambda name: name == REST)
+    kinds = sorted(dict.fromkeys(part_of.values()), key=lambda name: name == REST)
+    sides = [side for side in ("", *SIDES) if side in set(data.side)]
+    used = set(zip(data.part, data.side, strict=True))
+    parts = [(part, side) for side in sides for part in kinds if (part, side) in used]
 
     scale = scale_of(info)
-    cells = compared.subtract(combined("group", "part"), fill) * scale
+    cells = compared.subtract(combined("group", "part", "side"), fill) * scale
     totals = compared.subtract(combined("group"), fill) * scale
     painted = [] if dimension else Painter(everywhere, colors, group_by)(names)
     places = locate(known, group_by, names)
@@ -906,8 +957,8 @@ def analyze(
     for (k, name), i in product(enumerate(names), shown):
         group = paint_case(compared, dimension, i) if dimension else painted[k]
         row = [
-            cells[i].get((name, part), np.nan)
-            if (name, part) in cells.index
+            cells[i].get((name, *part), np.nan)
+            if (name, *part) in cells.index
             else np.nan
             for part in parts
         ]
@@ -939,9 +990,23 @@ def analyze(
         ],
         "total": totals_of[0] if len(totals_of) == 1 else None,
         "totals": totals_of,
-        "parts": Painter(everywhere, colors, split)(parts)
-        if split
-        else [{"key": "", "label": info.label, "color": ACCENT} for _ in parts],
+        "parts": [
+            {**look, "side": side or None}
+            for look, (_, side) in zip(
+                Painter(everywhere, colors, split)([part for part, _ in parts])
+                if split
+                else [
+                    {
+                        "key": "",
+                        "label": SIDES[cast(Side, side)] if side else info.label,
+                        "color": ACCENT,
+                    }
+                    for _, side in parts
+                ],
+                parts,
+                strict=True,
+            )
+        ],
         "groups": groups,
         "left_out": left_out,
     }
@@ -963,13 +1028,64 @@ def sum_rows(
         {
             "group": names(key),
             "part": names(split),
+            "side": "",
             "value": getattr(known, info.values).reindex(rows.index),
         },
         index=rows.index,
     )
     data["base"] = getattr(known, info.per).reindex(rows.index) if info.per else 1.0
+    if info.by_side:
+        flows = by_side(known, rows, data.group + "\0" + data.part)
+        data = pd.concat(
+            [data.assign(side=side, value=flows[side]) for side in SIDES],
+            ignore_index=True,
+        )
     data = data.dropna(subset=["value", "base"])
-    return data.groupby(["group", "part"])[["value", "base"]].sum()
+    return data.groupby(["group", "part", "side"])[["value", "base"]].sum()
+
+
+def passes_on(rows: pd.DataFrame, marks: pd.Series) -> pd.Series:
+    """Lines and transformers with both ends in the same mark of a chart.
+
+    What they take at one end comes out at the other, so they neither supply nor
+    withdraw anything there, except for what they lose.
+    """
+    ends = pd.DataFrame({"type": rows.type, "name": rows["name"], "mark": marks})
+    return rows.type.isin(GRID) & ends.duplicated(keep=False)
+
+
+def by_side(known: Rows, rows: pd.DataFrame, marks: pd.Series) -> pd.DataFrame:
+    """What each row supplies, and what it withdraws as a negative number."""
+    facts = cast(Facts, known)
+    flows = pd.DataFrame(
+        {
+            "supply": facts.supply.reindex(rows.index),
+            "withdrawal": -facts.withdrawal.reindex(rows.index),
+        }
+    )
+    passing = passes_on(rows, marks)
+    if passing.any():
+        balance = facts.balance.reindex(rows.index)[passing]
+        # Each of both ends has half of the loss.
+        lost = balance.groupby([rows.type[passing], rows["name"][passing]])
+        half = lost.transform("sum") / 2
+        flows.loc[passing, "supply"] = half.clip(lower=0)
+        flows.loc[passing, "withdrawal"] = half.clip(upper=0)
+    return flows
+
+
+def series_by_side(
+    known: Rows, quantity: Quantity, rows: pd.DataFrame, marks: pd.Series, names: Any
+) -> pd.DataFrame:
+    """The time series of `by_side`, with a column for each side and name."""
+    passing = passes_on(rows, marks)
+    supply = known.over_time(quantity, names[~passing], "supply")
+    withdrawal = -known.over_time(quantity, names[~passing], "withdrawal")
+    if passing.any():
+        lost = known.over_time(quantity, names[passing])
+        supply = supply.add(lost.clip(lower=0), fill_value=0.0)
+        withdrawal = withdrawal.add(lost.clip(upper=0), fill_value=0.0)
+    return pd.concat({"supply": supply, "withdrawal": withdrawal}, axis=1)
 
 
 def paint_case(compared: Comparison, dimension: Dimension, index: int) -> GroupKey:
@@ -997,8 +1113,11 @@ def series_of(
     split_by: str,
     where: Where | None,
     chosen: list[Shown] | None,
-) -> tuple[list[str], list[pd.DataFrame], Counted]:
-    """The parts, the largest first, their series in each case, and what was counted."""
+) -> tuple[list[Any], list[pd.DataFrame], Counted]:
+    """The parts, the largest first, their series in each case, and what was counted.
+
+    A part is a name, or a side and a name if the metric has sides.
+    """
     info = METRICS[metric]
     if info.over_time is None:
         available = [key for key, each in METRICS.items() if each.over_time]
@@ -1023,16 +1142,24 @@ def series_of(
         # difference counts.
         sizes = pd.Series(dtype=float)
         for known, rows, names in networks:
-            energy = getattr(known, info.values).reindex(rows.index).fillna(0.0)
-            passed_on = rows.type.isin(GRID)
-            size = energy.abs().mask(passed_on, 0.0).groupby(names).sum()
-            size += energy.where(passed_on, 0.0).groupby(names).sum().abs()
+            if info.by_side:
+                flows = by_side(known, rows, names).fillna(0.0)
+                size = flows.abs().sum(axis=1).groupby(names).sum()
+            else:
+                energy = getattr(known, info.values).reindex(rows.index).fillna(0.0)
+                passed_on = rows.type.isin(GRID)
+                size = energy.abs().mask(passed_on, 0.0).groupby(names).sum()
+                size += energy.where(passed_on, 0.0).groupby(names).sum().abs()
             sizes = size if sizes.empty else sizes.add(size, fill_value=0.0)
         part_of = keep_largest(sizes, MOST_PARTS + 1)
     series, counts = {}, {}
-    for known, _, names in networks:
+    for known, rows, names in networks:
         shown = names if info.is_mean else names.map(part_of)
-        found = known.over_time(info.over_time[0], shown, info.over_time[1])
+        quantity, direction = info.over_time
+        if info.by_side:
+            series[id(known)] = series_by_side(known, quantity, rows, names, shown)
+            continue
+        found = known.over_time(quantity, shown, direction)
         if info.is_mean:
             # Divided by the number of components below, also for the expected value.
             number = names.value_counts().reindex(found.columns).to_frame().T
@@ -1057,23 +1184,30 @@ def series_of(
     everything = pd.concat(cases)
     if info.is_mean:
         means = everything.mean().sort_values(ascending=False)
-        order = [str(name) for name in means.index[:MOST_PARTS]]
+        order: list[Any] = [str(name) for name in means.index[:MOST_PARTS]]
     else:
         amounts = everything.abs().sum()
         largest = amounts.max() if len(amounts) else 0.0
-        kept = dict.fromkeys(part_of.values())
+        kept = sorted(dict.fromkeys(part_of.values()), key=lambda name: name == REST)
         order = [
             name
-            for name in sorted(kept, key=lambda name: name == REST)
+            for name in (
+                [(side, name) for side in SIDES for name in kept]
+                if info.by_side
+                else kept
+            )
             if amounts.get(name, 0.0) > NEGLIGIBLE * largest
         ]
     fill = np.nan if info.is_mean else 0.0
     return (
         order,
         [
-            each.reindex(columns=order, fill_value=fill).set_axis(
-                case.known.n.snapshots
-            )
+            each.reindex(
+                columns=pd.MultiIndex.from_tuples(order, names=["side", "part"])
+                if info.by_side
+                else order,
+                fill_value=fill,
+            ).set_axis(case.known.n.snapshots)
             for each, case in zip(cases, compared.cases, strict=True)
         ],
         measured,
@@ -1170,11 +1304,19 @@ def over_time(
             )
     first_of = first_of + start
     dimension = cast(Dimension, split_by) if split_by in DIMENSIONS else None
+    sides = [name[0] if info.by_side else None for name in names]
+    keys = [name[1] if info.by_side else name for name in names]
     painted = (
-        [] if dimension else Painter(compared.each_network, colors, split_by)(names)
+        [] if dimension else Painter(compared.each_network, colors, split_by)(keys)
     )
     parts = [
-        (paint_case(compared, dimension, i) if dimension else painted[k], i)
+        (
+            {
+                **(paint_case(compared, dimension, i) if dimension else painted[k]),
+                "side": sides[k],
+            },
+            i,
+        )
         for k in range(len(names))
         for i in shown
     ]
@@ -1236,6 +1378,9 @@ def day_pattern(
     n = compared.known.n
     if not isinstance(n.snapshots, pd.DatetimeIndex):
         raise ActionError("The snapshots have no dates, so there are no days.")
+    if METRICS[metric].by_side:
+        # A pattern has one value at a time.
+        metric = "net_balance"
     info = METRICS[metric]
     names, (found,), measured = series_of(compared, metric, split_by, where, chosen)
     parts = Painter(compared.each_network, colors, split_by)(names)

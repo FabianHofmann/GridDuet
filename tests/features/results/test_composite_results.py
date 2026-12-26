@@ -8,7 +8,7 @@ from gridduet.core import groups
 from gridduet.core.refs import Shown
 from gridduet.core.session import Session
 from gridduet.features.results.actions import as_shown
-from gridduet.features.results.analysis import default_group
+from gridduet.features.results.analysis import compares_composites
 from gridduet.features.results.facts import facts
 
 HEAT_PLANT = """
@@ -241,10 +241,10 @@ def test_several_composites_are_compared_by_default(
     composites = [*PLANT, {"type": "Composite", "name": "Hamburg storage"}]
     refs = [Shown(**ref) for ref in composites]
     load = Shown(type="Load", name="Heating")
-    assert default_group(known, "energy_balance", refs) == "composite"
-    assert default_group(known, "energy_balance", refs[:1]) == "carrier"
-    assert default_group(known, "energy_balance", [*refs, load]) == "carrier"
-    assert default_group(known, "capacity", refs) == "carrier"
+    assert compares_composites(known, "energy_balance", refs)
+    assert not compares_composites(known, "energy_balance", refs[:1])
+    assert not compares_composites(known, "energy_balance", [*refs, load])
+    assert not compares_composites(known, "capacity", refs)
     about = {"metric": "energy_balance", "components": composites}
     results("show_statistics", **about)
     results("show_statistics", **about, split_by="composite")

@@ -8,6 +8,8 @@ const TOP = 8;
 const BOTTOM = 20;
 
 export interface Area {
+  /** Tells areas with the same key apart. */
+  id?: string;
   key: string;
   color: string;
   values: number[];
@@ -41,14 +43,14 @@ function stack(areas: Area[], length: number) {
       return [from, side[i]!] as const;
     });
   // An area that changes its sign, like a battery, has a part on each side of zero.
-  const bands = areas.flatMap(({ key, color, values }) =>
+  const bands = areas.flatMap(({ id = "", key, color, values }) =>
     [
       { side: above, part: values.map((v) => Math.max(0, v)) },
       { side: below, part: values.map((v) => Math.min(0, v)) },
     ]
       .filter(({ part }) => part.some((v) => v !== 0))
       .map(({ side, part }) => ({
-        id: `${key} ${side === above ? "above" : "below"}`,
+        id: `${id} ${key} ${side === above ? "above" : "below"}`,
         key,
         color,
         edges: band(side, part),
