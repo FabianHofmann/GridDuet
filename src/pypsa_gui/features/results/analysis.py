@@ -470,7 +470,8 @@ def pick(
         return with_input(known, info, rows)
     rows = rows[~component_of(rows).duplicated()]
     # The value itself is known for the first port.
-    ports = [first_port(known.n, type_) for type_ in rows.type]
+    port_of = {type_: first_port(known.n, type_) for type_ in rows.type.unique()}
+    ports = [port_of[type_] for type_ in rows.type]
     index = pd.MultiIndex.from_arrays(
         [rows.type, rows["name"], ports], names=rows.index.names
     )

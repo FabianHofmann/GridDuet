@@ -13,6 +13,7 @@ from typing import Any, Literal, TypedDict, get_type_hints
 from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError, create_model
 
 from pypsa_gui.core.grid import ActionError, Json
+from pypsa_gui.core.parts import copy_network
 from pypsa_gui.core.proposal import Proposal, ProposedStep
 from pypsa_gui.core.runs import Actor
 from pypsa_gui.core.selection import reverse
@@ -176,7 +177,7 @@ def ask(session: Session, act: Action, arguments: Json, reason: str) -> Waiting:
 
 
 def execute(session: Session, act: Action, kwargs: Json) -> Any:
-    before = session.network.copy() if act.edits_network else None
+    before = copy_network(session.network) if act.edits_network else None
     result, summary = attempt(session, act, kwargs, before)
     if before is not None:
         session.undo_steps.append(
@@ -223,7 +224,7 @@ def propose(session: Session, act: Action, kwargs: Json) -> Any:
     selection = session.copy_selection()
     try:
         with session.on_draft(proposal):
-            before = session.network.copy()
+            before = copy_network(session.network)
             result, summary = attempt(session, act, kwargs, before)
             session.mark_changed()
     except ActionError:
@@ -249,7 +250,7 @@ def follow_network(session: Session) -> None:
     new = Proposal(
         old.id,
         session.state_id,
-        session.network.copy(),
+        copy_network(session.network),
         old.state_id,
         old.title,
         old.then,
@@ -257,7 +258,7 @@ def follow_network(session: Session) -> None:
     selection = session.copy_selection()
     with session.on_draft(new):
         for step in old.steps:
-            before = session.network.copy()
+            before = copy_network(session.network)
             problem = None
             session.renames = []
             try:
