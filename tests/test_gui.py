@@ -4,10 +4,12 @@ import re
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
+from io import BytesIO
 from typing import Any
 
 import pypsa
 import pytest
+from PIL import Image
 from playwright.sync_api import Page, expect, sync_playwright
 
 from pypsa_gui.core import registry
@@ -173,6 +175,17 @@ def test_human_creates_edits_undoes_and_saves(server: Any, page: Page) -> None:
     assert (server.session.workspace / "mine.nc").is_file()
 
 
+def accent_on(area: Any) -> int:
+    """How many pixels have the accent colour."""
+    image = Image.open(BytesIO(area.screenshot())).convert("RGB")
+    accent = (194, 73, 29)
+    return sum(
+        count
+        for count, color in image.getcolors(image.width * image.height) or []
+        if all(abs(a - b) < 8 for a, b in zip(color, accent, strict=True))
+    )
+
+
 def test_click_on_the_map_selects(server: Any, page: Page) -> None:
     in_thread(use_tool, server, "new_network")
     in_thread(use_tool, server, "create_components", components=[BREMEN])
@@ -183,8 +196,12 @@ def test_click_on_the_map_selects(server: Any, page: Page) -> None:
     bus = listed(page, "Bus", "Bremen")
 
     page.wait_for_timeout(500)
+    assert accent_on(area) == 0
     area.locator(".map").click()
     expect(bus).to_have_attribute("aria-pressed", "true")
+    page.wait_for_timeout(500)
+    # The ring of the selected bus.
+    assert accent_on(area) > 50
 
 
 def test_the_map_says_what_is_under_the_pointer(server: Any, page: Page) -> None:
@@ -878,8 +895,11 @@ def test_the_statistics_answer_with_charts(server: Any, page: Page) -> None:
     expect(spots).to_have_count(6)
     area.get_by_role("button", name="Price", exact=True).click()
     # The scale has the colours of the circles.
-    ramp = area.locator(".ramp")
-    expect(ramp).to_have_css("background-image", re.compile("gradient"))
+    ramp = area.locator(".ramp").evaluate("e => getComputedStyle(e).backgroundImage")
+    lowest, *_, highest = re.findall(r"rgb\([^)]+\)", ramp)
+    circles = area.locator(".pie-map .spot circle:not(.target)")
+    fills = circles.evaluate_all("all => all.map(e => getComputedStyle(e).fill)")
+    assert {lowest, highest} <= set(fills)
 
 
 def test_groups_are_selected_together(server: Any, page: Page) -> None:

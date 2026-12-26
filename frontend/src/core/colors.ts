@@ -12,7 +12,7 @@ export const TYPE_COLORS = Object.fromEntries(
   TYPES.map((type) => [type, fromHex(CATALOGUE[type].color)]),
 ) as Record<ComponentType, Rgb>;
 /** From no loading to full loading. It gets darker all the way, so it reads without hues, too. */
-const LOADING = ["#86b6d6", "#8a68b0", "#9c1550"];
+const LOADING = ["#5fbfe0", "#8a68b0", "#9c1550"];
 const LOADING_STEPS = LOADING.map(fromHex);
 /** The same colours for a legend. */
 export const LOADING_GRADIENT = `linear-gradient(90deg, ${LOADING.join(", ")})`;
