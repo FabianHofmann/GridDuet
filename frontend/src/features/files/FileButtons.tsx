@@ -1,6 +1,8 @@
 import { FilePlus2, FolderOpen, Save, SaveAll } from "lucide-react";
 import { useRef, useState, type FormEvent } from "react";
 import { callAction } from "../../core/api";
+import { useCommands } from "../../core/commands";
+import { withKeys } from "../../core/keys";
 import { act, showError, useStore } from "../../core/store";
 import "./files.css";
 
@@ -32,22 +34,32 @@ export function FileButtons() {
     } else void run("new_network", { template: "empty", hours: Number(data.get("hours")) });
   };
 
+  const save = () => (network.path ? run("save_network") : show("save"));
+  // data-agent: new_network load_network save_network
+  useCommands([
+    { title: "New network …", section: "Network", words: "create example", run: () => show("new") },
+    { title: "Open a network …", section: "Network", words: "file load", keys: ["Mod+O"], run: () => show("open") },
+    { title: "Save", section: "Network", words: "file", keys: ["Mod+S"], run: save },
+    { title: "Save as …", section: "Network", words: "file", keys: ["Mod+Shift+S"], run: () => show("save") },
+  ]);
+
   return (
     <>
       <button data-agent="step" className="quiet" onClick={() => show("new")}>
         <FilePlus2 /> New
       </button>
-      <button data-agent="step" className="quiet" onClick={() => show("open")}>
+      <button data-agent="step" className="quiet" title={withKeys("Open", "Mod+O")} onClick={() => show("open")}>
         <FolderOpen /> Open
       </button>
       <button
         data-agent="save_network"
         className="quiet"
-        onClick={() => (network.path ? run("save_network") : show("save"))}
+        title={withKeys("Save", "Mod+S")}
+        onClick={save}
       >
         <Save /> Save
       </button>
-      <button data-agent="step" className="quiet" onClick={() => show("save")}>
+      <button data-agent="step" className="quiet" title={withKeys("Save as", "Mod+Shift+S")} onClick={() => show("save")}>
         <SaveAll /> Save as
       </button>
 

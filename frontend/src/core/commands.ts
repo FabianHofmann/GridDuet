@@ -1,0 +1,41 @@
+import { useEffect, useRef } from "react";
+
+/** The order in which the command palette lists them. */
+export const SECTIONS = ["Go to", "Network", "View", "Add"] as const;
+
+/** Something to do from the command palette, and with keys if it has some. */
+export interface Command {
+  title: string;
+  section: (typeof SECTIONS)[number];
+  /** Such as `Mod+Shift+Z`, see `keys.ts`. The palette shows the first one. */
+  keys?: string[];
+  /** Other words to find it by. */
+  words?: string;
+  /** Its keys do not work in a field, where they mean something else. */
+  notInFields?: boolean;
+  /** Runs again and again while its keys are held down. */
+  repeats?: boolean;
+  isDisabled?: boolean;
+  run: () => unknown;
+}
+
+const registered = new Map<object, () => Command[]>();
+
+/** All commands of what is on the page now. */
+export const allCommands = (): Command[] => [...registered.values()].flatMap((read) => read());
+
+/**
+ * Offer commands for as long as this component is there. The line above says in a comment
+ * `// data-agent: …` how the agent does the same.
+ */
+export function useCommands(commands: Command[]) {
+  const latest = useRef(commands);
+  useEffect(() => {
+    latest.current = commands;
+  });
+  useEffect(() => {
+    const owner = {};
+    registered.set(owner, () => latest.current);
+    return () => void registered.delete(owner);
+  }, []);
+}

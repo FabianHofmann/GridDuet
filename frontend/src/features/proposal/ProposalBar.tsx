@@ -2,6 +2,7 @@ import { ChevronDown, ChevronUp, Sparkles } from "lucide-react";
 import { useState } from "react";
 import { useArea } from "../../core/area";
 import { CATALOGUE } from "../../core/catalogue";
+import { useCommands } from "../../core/commands";
 import type { Change, Item, Preview, ProposalInfo, ValueChange } from "../../core/generated";
 import { openPanel, useOpenRequest } from "../../core/opened";
 import { SIGNS, isOnlyProposed, refKey } from "../../core/preview";
@@ -36,6 +37,14 @@ function Bar({ proposal }: { proposal: ProposalInfo }) {
     await run();
     setBusy(false);
   };
+  const discard = () => answer(() => act("discard_proposal"));
+  const apply = () => answer(() => act("apply_proposal", { version }));
+  const cannotApply = busy || !isShown || isEmpty;
+  // data-agent: apply_proposal discard_proposal
+  useCommands([
+    { title: "Apply the proposed changes", section: "Network", words: "agent accept", isDisabled: cannotApply, run: apply },
+    { title: "Discard the proposed changes", section: "Network", words: "agent reject", isDisabled: busy, run: discard },
+  ]);
 
   return (
     <section className="proposal" aria-label="Proposed changes">
@@ -68,14 +77,14 @@ function Bar({ proposal }: { proposal: ProposalInfo }) {
         <button data-agent="open_panel.panel" className="quiet" aria-expanded={isOpen} onClick={() => setOpen(!isOpen)}>
           Details {isOpen ? <ChevronUp /> : <ChevronDown />}
         </button>
-        <button data-agent="discard_proposal" disabled={busy} onClick={() => answer(() => act("discard_proposal"))}>
+        <button data-agent="discard_proposal" disabled={busy} onClick={discard}>
           Discard
         </button>
         <button
           data-agent="apply_proposal"
           className="primary"
-          disabled={busy || !isShown || isEmpty}
-          onClick={() => answer(() => act("apply_proposal", { version }))}
+          disabled={cannotApply}
+          onClick={apply}
         >
           {is_complete ? "Apply" : "Apply so far"}
         </button>

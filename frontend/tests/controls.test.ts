@@ -51,6 +51,8 @@ test("a control can also come from a package, or hide its handlers", () => {
 test("what is no JSX needs a comment", () => {
   assert.equal(check("useShortcut(run);").status, 1);
   assert.equal(check("// data-agent: undo\nuseShortcut(run);").status, 0);
+  assert.equal(check("useCommands([{ title, run }]);").status, 1);
+  assert.equal(check("// data-agent: undo\nuseCommands([{ title, run }]);").status, 0);
   const flow = 'import { ReactFlow } from "@xyflow/react";\nexport const Panel = () => <ReactFlow />;';
   assert.equal(check(flow).status, 1);
 });

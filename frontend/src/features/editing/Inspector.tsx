@@ -12,6 +12,7 @@ import {
   takenNames,
   type Draft,
 } from "../../core/draft";
+import { useFocusRequest } from "../../core/opened";
 import type { Attribute, ComponentType, Item, Ref } from "../../core/generated";
 import { useShortcut } from "../../ui/shortcuts";
 import { TypeDot } from "../../ui/TypeDot";
@@ -22,7 +23,16 @@ import "./editing.css";
 
 type Value = Attribute["default"];
 
-export function Inspector() {
+/** Its first field, if it has one now. */
+function focusField(): boolean {
+  const field = document.querySelector<HTMLElement>(
+    "aside :is(input, select, textarea):enabled",
+  );
+  field?.focus();
+  return field !== null;
+}
+
+export function Inspector({ visible }: { visible: boolean }) {
   const draft = useStore((s) => s.draft);
   const selection = useStore((s) => s.session!.selection);
   const scenario = useStore((s) => s.session!.parts.scenario);
@@ -34,6 +44,8 @@ export function Inspector() {
     if (key === "Delete" && !draft && selection.length > 0)
       void act("delete_components", { components: selection });
   });
+
+  useFocusRequest("inspector", focusField, visible);
 
   if (draft) return <Editor key={`new ${draft.type}`} type={draft.type} draft={draft} />;
   // What is typed belongs to one scenario.
