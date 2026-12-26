@@ -57,7 +57,7 @@ To sign the macOS app, add these secrets to the repository: `APPLE_CERTIFICATE` 
 - **Draw a line**: press **+** in *Components*, choose *Line* and click two buses, on the map or in the schematic. Or drag from the dot below a bus to another bus. Links and other branches work the same way. A new bus goes where you click on the map.
 - **Table** edits all components of a type like a spreadsheet. You can paste a block of cells. The bar above it changes many components at once, for example to multiply all loads by 1.1: those you have selected, or else all that the filter shows.
 - **∿** opens a time series, with a chart. Paste values, or import a CSV file. In the table, one CSV file can set the series of many components: one column for each, with its name in the first row.
-- **Select many**: hold Ctrl or ⌘ and click, in the panel on the left or in the network. Or hold Shift and draw a box on the map or in the schematic to select its buses. In the inspector, a selection can grow to the same carrier, the same bus or the whole type. What is not selected fades.
+- **Select many**: hold Ctrl or ⌘ and click, in the panel on the left, in the network or in a row of the table. This mixes groups, composites and components, and means everything in any of them. The same click takes an item out again, and so does its × in **Properties**. Esc or a click on an empty spot clears the selection. In the table, the narrow column on the left selects rows, with Shift for a range. Or hold Shift and draw a box on the map or in the schematic to select its buses. In the inspector, a selection can grow to the same carrier, the same bus or the whole type. What is not selected fades.
 - **Energy carriers**: a network with many sectors is easier to read one at a time. The list above the drawing chooses which energy carriers the map, the schematic and the overview draw, with what is at them and the links between them. The numbers stay those of the whole network. Or ask the agent: *Draw only hydrogen and electricity*.
 - **Undo** and **Redo** work for your changes and for those of the agent. Press Ctrl+Z and Ctrl+Shift+Z.
 
@@ -87,7 +87,7 @@ The terminal keeps its own keys. On Linux, leave it with Ctrl+Shift+P. In the br
 
 The panel on the left has two blocks. A line opens to show what is in it, and **+** adds something.
 
-**Groups** divide the network. Click a label to select all that belongs to it, or hold Ctrl or ⌘ to add it to the selection. The arrow beside it opens the next level, and the pencil edits it.
+**Groups** divide the network. Click a label to select all that belongs to it, or hold Ctrl or ⌘ to add it to the selection or take it out. The arrow beside it opens the next level, and the pencil edits it.
 
 - **Energy carrier** is what the buses carry, such as electricity or hydrogen. It opens to its buses, and a bus to what is attached to it. A link between two energy carriers is in both. If the buses have a `unit`, it stands beside the name.
 - **Technology** is the carrier of all else, such as wind or gas. PyPSA keeps both in one table of carriers. Loads and lines that only repeat the carrier of their bus are not listed as a technology.

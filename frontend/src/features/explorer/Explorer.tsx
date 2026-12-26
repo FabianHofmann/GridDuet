@@ -14,8 +14,8 @@ import { AddButton } from "./AddButton";
 import { Fold } from "./Fold";
 import { GroupList } from "./GroupList";
 import { Menu } from "./Menu";
-import { edit, selectGroup, useEditing, useGroups } from "../../core/groups";
-import { usePage, useReveal } from "./lists";
+import { edit, onlyGroup, selectGroup, useEditing, useGroups, useIsWhole } from "../../core/groups";
+import { useOnly, usePage, useReveal } from "./lists";
 import { moveInList } from "./moveInList";
 import "./explorer.css";
 
@@ -242,12 +242,13 @@ function CompositeList(props: {
   isSearching: boolean;
 }) {
   const { type, matches, isSearching } = props;
-  const chosen = useStore((s) => s.session!.selected_group);
-  const active = chosen?.group === "composite" ? chosen.label : null;
+  const isWhole = useIsWhole();
+  const onlyComposite = useStore((s) => onlyGroup(s.session!)?.group === "composite");
+  const active = useOnly();
   const found = type.composites.filter(({ name }) => matches(name));
-  const isMine = found.some(({ name }) => name === active);
+  const isMine = active !== null && onlyComposite && found.some(({ name }) => name === active);
   const current = useReveal(isMine ? active : null);
-  const { shown, more } = usePage(found, ({ name }) => name === active);
+  const { shown, more } = usePage(found, ({ members }) => isWhole(members));
   if (isSearching && found.length === 0) return null;
   return (
     <Fold
@@ -261,6 +262,7 @@ function CompositeList(props: {
         </>
       }
       count={found.length}
+      chosen={found.filter(({ members }) => isWhole(members)).length}
       forced={isSearching || undefined}
       reveal={isMine ? active : null}
       actions={
@@ -290,12 +292,12 @@ function CompositeList(props: {
       {shown.map(({ name, members }) => (
         <div className="row" key={name}>
           <button
-            data-agent="select_group"
-            ref={name === active ? current : undefined}
+            data-agent="select.groups"
+            ref={isMine && name === active ? current : undefined}
             className="item"
             title={`${name}: select its ${members.length} parts`}
             aria-label={name}
-            aria-pressed={name === active}
+            aria-pressed={isWhole(members)}
             onClick={(e) => selectGroup("composite", name, e.ctrlKey || e.metaKey)}
           >
             <span className="name">{name}</span>

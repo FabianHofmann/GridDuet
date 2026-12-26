@@ -219,7 +219,7 @@ function Palette() {
               return (
                 <div
                   // Each command names its own action, see `useCommands`.
-                  data-agent="step select select_group look_at.components"
+                  data-agent="step select look_at.components"
                   key={entry.key}
                   id={`palette-${mine}`}
                   role="option"

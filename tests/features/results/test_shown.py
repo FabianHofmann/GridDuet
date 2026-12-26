@@ -127,6 +127,6 @@ def test_a_selection_can_leave_the_charts_as_they_are(call: Any, session: Any) -
     assert shown() == []
 
     call("select", components=solar[:0], keep_charts=True)
-    call("select_group", group="carrier", label="lignite")
+    call("select", groups=[{"group": "carrier", "label": "lignite"}])
     assert session.charted is None
     assert len(shown()) == 2

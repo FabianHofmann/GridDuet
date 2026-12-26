@@ -16,33 +16,54 @@ export function nameOf(refs: Shown[]) {
   return `${refs.length.toLocaleString()} ${kind}`;
 }
 
+/** As many items as fit in a title. */
+const NAMED = 3;
+
+function listOf(names: string[]) {
+  const shown = names.length > NAMED ? names.slice(0, NAMED - 1) : names;
+  const last = names.length > shown.length ? `${(names.length - shown.length).toLocaleString()} more` : shown.at(-1)!;
+  const first = names.length > shown.length ? shown : shown.slice(0, -1);
+  return first.length ? `${first.join(", ")} and ${last}` : last;
+}
+
+interface Picked {
+  selection: Shown[];
+  selected_groups: SelectedGroup[];
+  selected_components: Shown[];
+}
+
 /**
- * A selection in the way that the views show its results. With all of its parts, a
- * composite is one element, and only what it exchanges with the network counts. But all
- * members of another group, such as hydrogen, show what these do. The server does the
- * same for the agent in `with_composites`.
+ * A selection in the way that the views show its results, called by the items that were
+ * picked. A composite is one element if it was picked, or all of its parts one by one, and
+ * only what it exchanges with the network counts. But the members of another group, such
+ * as hydrogen, show what these do. The server does the same in `selection.loose`.
  */
-export function chosenOf(
-  { selection, selected_group: group }: { selection: Shown[]; selected_group: SelectedGroup | null },
-  items: Item[],
-): Chosen {
-  const selected = new Set(selection.map(refKey));
+export function chosenOf(picked: Picked, items: Item[]): Chosen {
+  const groups = picked.selected_groups.filter(({ group }) => group !== "composite");
+  const composites = new Set(
+    picked.selected_groups.filter(({ group }) => group === "composite").map(({ label }) => label),
+  );
+  const alone = new Set(picked.selected_components.map(refKey));
   const wholes = new Map<string, string>();
-  if (!group || group.group === "composite") {
-    for (const [name, parts] of partsByComposite(items)) {
-      if (parts.every((part) => selected.has(refKey(part))))
-        for (const part of parts) wholes.set(refKey(part), name);
+  for (const [name, parts] of partsByComposite(items)) {
+    if (composites.has(name) || parts.every((part) => alone.has(refKey(part))))
+      for (const part of parts) wholes.set(refKey(part), name);
+  }
+  const elements = (refs: Shown[]) => {
+    const found = new Map<string, Shown>();
+    for (const { type, name } of refs) {
+      // A constraint has no results of its own.
+      if (type === "GlobalConstraint") continue;
+      const whole = wholes.get(refKey({ type, name }));
+      const ref: Shown = whole === undefined ? { type, name } : { type: "Composite", name: whole };
+      found.set(refKey(ref), ref);
     }
-  }
-  const refs = new Map<string, Shown>();
-  for (const { type, name } of selection) {
-    // A constraint has no results of its own.
-    if (type === "GlobalConstraint") continue;
-    const whole = wholes.get(refKey({ type, name }));
-    const ref: Shown = whole === undefined ? { type, name } : { type: "Composite", name: whole };
-    refs.set(refKey(ref), ref);
-  }
-  const all = [...refs.values()];
-  if (all.length === 0) return { refs: null, name: "Whole network" };
-  return { refs: all, name: group && all.length > 1 ? group.label || nameOf(all) : nameOf(all) };
+    return [...found.values()];
+  };
+  const refs = elements(picked.selection);
+  if (refs.length === 0) return { refs: null, name: "Whole network" };
+  const singles = [...composites].map((name): Shown => ({ type: "Composite", name }));
+  const named = new Map([...singles, ...elements(picked.selected_components)].map((ref) => [refKey(ref), ref.name]));
+  const names = [...groups.map(({ label }) => label || "no name"), ...named.values()];
+  return { refs, name: names.length ? listOf(names) : nameOf(refs) };
 }

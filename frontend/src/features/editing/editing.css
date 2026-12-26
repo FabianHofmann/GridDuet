@@ -28,3 +28,15 @@ dialog form.scale { display: flex; gap: 6px; margin: 0; }
 .selected button { justify-content: flex-start; }
 .selected .dot { width: 16px; height: 16px; font-size: 10px; font-weight: 700; color: #fff; }
 .parts { margin: 0 0 12px; border: 0; padding: 0; } .parts summary { margin-bottom: 6px; cursor: pointer; font-weight: 600; }
+.picked-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.picked-head h2 { margin: 0; }
+.picked-head button { padding: 2px 10px; }
+.picked { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; list-style: none; margin: 0 0 12px; padding: 0; max-height: 40vh; overflow: auto; }
+.chip { display: inline-flex; max-width: 100%; border-radius: var(--radius-small); background: var(--accent-soft); }
+.chip button { border: 0; background: none; padding: 4px 4px 4px 8px; gap: 6px; min-width: 0; }
+.chip button span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip button.icon { flex: none; padding: 4px 6px; }
+.chip svg { width: 13px; height: 13px; color: var(--accent); }
+.chip .dot { width: 16px; height: 16px; font-size: 10px; font-weight: 700; color: #fff; }
+.picked-types { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; margin: 0 0 12px; font-size: 13px; }
+.picked-types svg { width: 14px; height: 14px; color: var(--muted); }
