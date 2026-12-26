@@ -25,7 +25,6 @@ import {
   declutter,
   dotRadius,
   outline,
-  ringRadius,
   unproject,
   worldSize,
 } from "./declutter";
@@ -291,9 +290,9 @@ export default function MapView({ withResults = false }: PanelProps) {
           data: buses.filter((b) => kindOf(b.items)),
           radiusUnits: "pixels",
           getPosition: (b) => b.position,
-          getRadius: (b) => ringRadius(radius, b.rank) + 6,
+          getRadius: (b) => outlineOf(b).radius + 6,
           getFillColor: (b) => [...KIND_COLORS[kindOf(b.items)!], 130],
-          updateTriggers: { getFillColor: [kinds], getRadius: radius },
+          updateTriggers: { getFillColor: [kinds], getRadius: [selection, draft, radius] },
         }),
         new LineLayer<Branch>({
           id: "lines",
@@ -351,7 +350,9 @@ export default function MapView({ withResults = false }: PanelProps) {
           getRadius: (b) => outlineOf(b).radius + (draft && anySelected(b) ? 3 : 0),
           getFillColor: (b) =>
             faded(draft && anySelected(b) ? ACCENT : TYPE_COLORS[b.type], isDotFaded(b)),
-          getLineColor: (b) => (isMarked(b) ? ACCENT : faded(WHITE, isDotFaded(b))),
+          // A composite has the accent colour already.
+          getLineColor: (b) =>
+            !isMarked(b) ? faded(WHITE, isDotFaded(b)) : b.type === "Composite" ? TYPE_COLORS.Bus : ACCENT,
           getLineWidth: (b) => outlineOf(b).width,
           updateTriggers: {
             getFillColor: stands,
