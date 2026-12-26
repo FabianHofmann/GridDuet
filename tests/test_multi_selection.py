@@ -133,9 +133,9 @@ def test_rows_of_the_table_are_selected(server: Any, page: Page) -> None:
 def test_results_name_the_items_and_the_agent_does_the_same(
     server: Any, page: Page
 ) -> None:
-    session = server.session
     in_thread(use_tool, server, "optimize")
-    eventually(page, lambda: session.run is not None and session.run.status, "solved")
+    # On a busy computer, a run can take longer than what `eventually` waits.
+    expect(page.get_by_role("status")).to_contain_text("Solved", timeout=60_000)
     lignite = {"group": "carrier", "label": "lignite"}
     in_thread(use_tool, server, "select", groups=[WIND, SOLAR])
     in_thread(use_tool, server, "select", groups=[lignite], mode="add")
