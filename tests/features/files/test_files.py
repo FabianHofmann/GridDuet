@@ -20,7 +20,6 @@ def test_save_and_load(call: Any, session: Session) -> None:
     assert not session.undo_steps
 
 
-
 def test_only_the_human_overwrites_the_open_file(call: Any, session: Session) -> None:
     call("save_network", path="other.nc")
     call("save_network", path="mine.nc")

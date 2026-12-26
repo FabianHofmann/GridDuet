@@ -9,6 +9,7 @@ from typing import Any
 
 import pypsa
 import pytest
+from fake_speech import FakeSpeech
 from PIL import Image
 from playwright.sync_api import Page, expect, sync_playwright
 
@@ -1689,6 +1690,45 @@ def test_the_agent_asks_before_it_applies(server: Any, page: Page) -> None:
     assert "Bremen" in server.session.network.buses.index
 
 
+def test_talk_with_the_agent(monkeypatch: Any, request: Any) -> None:
+    speech = FakeSpeech()
+    speech.has_models = False
+    speech.texts = ["Look at a wrong bus."]
+    monkeypatch.setattr("pypsa_gui.transport.server.Speech", lambda: speech)
+    server = request.getfixturevalue("server")
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(
+            executable_path=os.environ.get("CHROMIUM_PATH"),
+            # This microphone beeps once a second.
+            args=[
+                "--use-fake-ui-for-media-stream",
+                "--use-fake-device-for-media-stream",
+            ],
+        )
+        page = browser.new_page()
+        page.goto(f"{server.url}/#token={server.access.human_token}")
+        page.get_by_role("tab", name="Agent").click()
+        voice = page.get_by_role("region", name="Voice")
+        confirm = page.get_by_role("dialog").get_by_role("button", name="Confirm")
+        in_thread(use_tool, server, "set_voice", voice="M2", listening=True)
+        confirm.click()
+        expect(voice.get_by_role("button", name="Download")).to_be_visible()
+        eventually(
+            page, lambda: server.session.view["voice"].get("status"), "no_models"
+        )
+        in_thread(use_tool, server, "set_voice", download=True)
+        confirm.click()
+        chat = page.get_by_role("log", name="Conversation")
+        expect(chat).to_contain_text("Look at a wrong bus.")
+        eventually(page, lambda: len(speech.spoken), 1)
+        assert speech.spoken[0][::2] == ("There is no such bus.", "M2")
+        assert server.session.view["voice"]["listening"]
+        page.get_by_role("tab", name="Properties").click()
+        in_thread(use_tool, server, "set_voice", listening=False)
+        expect(voice).to_have_count(0)
+        browser.close()
+
+
 def test_the_chat_helps_to_sign_in(page: Page) -> None:
     page.get_by_role("tab", name="Agent").click()
     page.get_by_label("Message to the agent").fill("I did not sign in")
@@ -2312,6 +2352,8 @@ def test_saving_with_keys_takes_what_is_typed(server: Any, page: Page) -> None:
     cell = page.get_by_label("p_nom of Berlin lignite")
     cell.fill("12")
     page.keyboard.press("Control+s")
+    generators = server.session.network.generators
+    eventually(page, lambda: generators.p_nom["Berlin lignite"], 12)
     # Before reading the file here, because two threads must not use NetCDF at once.
     eventually(page, lambda: server.session.dirty, False)
     saved = pypsa.Network(server.session.workspace / "typed.nc")

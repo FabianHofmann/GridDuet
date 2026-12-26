@@ -4,11 +4,11 @@ import { refKey } from "../../core/catalogue";
 import { partsByComposite } from "../../core/composites";
 import { useKept } from "../../core/kept";
 import type { GroupInfo, Item, Ref } from "../../core/generated";
-import { act, select, useStore } from "../../core/store";
+import { act, chooseListed, select, useStore } from "../../core/store";
 import { TypeDot } from "../../ui/TypeDot";
 import { AddButton } from "./AddButton";
 import { Fold } from "./Fold";
-import { BUILT_IN, edit, selectGroup, useInside, usePicked } from "../../core/groups";
+import { BUILT_IN, edit, useInside, usePicked } from "../../core/groups";
 import { useOnly, usePage, useReveal } from "./lists";
 
 /** Shorter lists of groups start open. */
@@ -176,9 +176,11 @@ function Branch(props: {
           aria-label={name}
           aria-pressed={isActive}
           onClick={(e) => {
-            const add = e.ctrlKey || e.metaKey;
-            if (members === 0 && group === "carrier") select([{ type: "Carrier", name }], add);
-            else selectGroup(group, name, add);
+            const isUnused = members === 0 && group === "carrier";
+            chooseListed(
+              isUnused ? { components: [{ type: "Carrier", name }] } : { groups: [{ group, label: name }] },
+              e,
+            );
           }}
         >
           {group === "bus" ? (
@@ -267,7 +269,7 @@ function Leaf({ item: { type, name }, depth, selected }: LeafProps & { item: Ref
       style={indent(depth)}
       title={`${type} ${name}`}
       aria-pressed={selected.has(refKey({ type, name }))}
-      onClick={(e) => select([{ type, name }], e.ctrlKey || e.metaKey)}
+      onClick={(e) => chooseListed({ components: [{ type, name }] }, e)}
     >
       <TypeDot type={type} />
       <span className="name">{name}</span>
@@ -298,7 +300,7 @@ function Composite({ parts, path, depth, selected }: LeafProps & { parts: Item[]
           title={`${kind} ${name}: select ${parts.length} parts`}
           aria-label={name}
           aria-pressed={parts.every((part) => selected.has(refKey(part)))}
-          onClick={(e) => selectGroup("composite", name, e.ctrlKey || e.metaKey)}
+          onClick={(e) => chooseListed({ groups: [{ group: "composite", label: name }] }, e, parts)}
         >
           <TypeDot type="Composite" />
           <span className="name">{name}</span>

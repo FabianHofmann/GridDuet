@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import type { CompositeTypeInfo } from "../../core/generated";
 import { TypeDot } from "../../ui/TypeDot";
-import { arrange } from "./diagram";
+import { arrange } from "./layout";
 
 const WIDTH = 136;
 const HEIGHT = 30;

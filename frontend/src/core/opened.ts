@@ -8,7 +8,7 @@ import { inputsVersion, showError, useStore } from "./store";
 
 /** The actions of the agent that change only what the views show. */
 type ViewAction = {
-  [N in keyof Actions]: Actions[N]["result"] extends ViewRequest ? N : never;
+  [N in keyof Actions]: ViewRequest extends Actions[N]["result"] ? N : never;
 }[keyof Actions];
 type Requests = { [N in ViewAction]?: Actions[N]["arguments"][] };
 
@@ -21,7 +21,7 @@ const PANEL_OF: Partial<Record<ViewAction, PanelName>> = {
 };
 
 /** Each request of these counts. Of the others, only the last one does. */
-const ADDS_UP = new Set<ViewAction>(["look_at", "place_in_schematic", "show_statistics"]);
+const ADDS_UP = new Set<ViewAction>(["look_at", "place_in_schematic", "set_voice", "show_statistics"]);
 
 interface Opening {
   panel: string;

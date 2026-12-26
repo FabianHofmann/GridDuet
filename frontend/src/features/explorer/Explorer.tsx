@@ -6,7 +6,7 @@ import { INSPECTOR, startDraft } from "../../core/draft";
 import type { ComponentType, CompositeTypeInfo, Item } from "../../core/generated";
 import { withKeys } from "../../core/keys";
 import { goTo, openPanel } from "../../core/opened";
-import { select, useStore } from "../../core/store";
+import { chooseListed, useStore } from "../../core/store";
 import { useTold } from "../../core/view";
 import { TypeDot } from "../../ui/TypeDot";
 import { Dialogs } from "./Dialogs";
@@ -14,7 +14,7 @@ import { AddButton } from "./AddButton";
 import { Fold } from "./Fold";
 import { GroupList } from "./GroupList";
 import { Menu } from "./Menu";
-import { edit, onlyGroup, selectGroup, useEditing, useGroups, useIsWhole } from "../../core/groups";
+import { edit, onlyGroup, useEditing, useGroups, useIsWhole } from "../../core/groups";
 import { useOnly, usePage, useReveal } from "./lists";
 import { moveInList } from "./moveInList";
 import "./explorer.css";
@@ -229,7 +229,7 @@ function TypeList(props: { type: ComponentType; items: Item[]; count: number; is
           className="item"
           title={item.name}
           aria-pressed={chosen.has(item.name)}
-          onClick={(e) => select([item], e.ctrlKey || e.metaKey)}
+          onClick={(e) => chooseListed({ components: [item] }, e)}
         >
           <span className="name">{item.name}</span>
         </button>
@@ -301,7 +301,7 @@ function CompositeList(props: {
             title={`${name}: select its ${members.length} parts`}
             aria-label={name}
             aria-pressed={isWhole(members)}
-            onClick={(e) => selectGroup("composite", name, e.ctrlKey || e.metaKey)}
+            onClick={(e) => chooseListed({ groups: [{ group: "composite", label: name }] }, e, members)}
           >
             <span className="name">{name}</span>
             <small>{members.length}</small>

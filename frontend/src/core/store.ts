@@ -86,6 +86,15 @@ type Choice = Omit<Actions["select"]["arguments"], "keep_charts">;
 /** Clicks that the server has not answered yet, one after the other. */
 let choosing: Promise<Ref[] | null> = Promise.resolve(null);
 let waiting = 0;
+/** The last answer, and what the page knew when it came. */
+let answered: { selection: Ref[]; known: SessionState | null } | null = null;
+
+/** Whether the page knows what the last click has selected. The news can come after the answer. */
+function isUpToDate(session: SessionState): boolean {
+  if (waiting > 0) return false;
+  if (answered === null || answered.known !== session) return true;
+  return JSON.stringify(answered.selection) === JSON.stringify(session.selection);
+}
 
 /**
  * Select components, groups and composites, or change what is selected. The server knows
@@ -103,15 +112,47 @@ export function choose(choice: Choice) {
   enqueue(async () => ({ components: singles, groups, mode}));
 }
 
+/** Whether this, and nothing else, was picked. A composite can also have been by its `parts`. */
+function isAll({ components, groups }: Choice, parts: Ref[]): boolean {
+  const { session, draft } = get();
+  // What was picked in a chart does not count for the statistics yet, but a click makes it.
+  if (!session || session.charted || draft || !isUpToDate(session)) return false;
+  const { selected_components: singles, selected_groups: labels } = session;
+  const isEach = parts.length > 0 && labels.length === 0 && singles.length === parts.length;
+  if (isEach && singles.every((one) => parts.some((part) => sameRef(one, part)))) return true;
+  return (
+    singles.length === (components ?? []).length &&
+    labels.length === (groups ?? []).length &&
+    singles.every((one) => components!.some((ref) => sameRef(one, ref))) &&
+    labels.every((one) => groups!.some(({ group, label }) => one.group === group && one.label === label))
+  );
+}
+
+/**
+ * A click on an entry of a list selects only that, and another click selects nothing.
+ * With Ctrl or ⌘, it adds the entry to the selection, or takes it out.
+ */
+export function chooseListed(
+  choice: Choice,
+  click: { ctrlKey: boolean; metaKey: boolean; detail: number },
+  parts: Ref[] = [],
+) {
+  if (click.ctrlKey || click.metaKey) return choose({ ...choice, mode: "toggle" });
+  // The second half of a double-click shall not undo the first.
+  if (click.detail > 1) return;
+  choose(isAll(choice, parts) ? {} : choice);
+}
+
 /** One after the other, because each click builds on the one before. */
 function enqueue(find: () => Promise<Actions["select"]["arguments"] | null>) {
   const isFirst = waiting === 0;
   waiting += 1;
   choosing = choosing
-    .then(async (before) => {
+    .then(async (last) => {
       const wanted = await find();
-      if (wanted === null) return isFirst ? null : before;
+      if (wanted === null) return isFirst ? null : last;
       const { selection } = await callAction("select", wanted);
+      answered = { selection, known: get().session };
       set({ error: null });
       return selection;
     })
