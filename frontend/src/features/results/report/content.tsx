@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { INPUT_METRICS, type Block, type SetupSummary, type Shown, type ShownCases } from "../../../core/generated";
+import { INPUT_METRICS, type Block, type SetupSummary, type Shown, type ShownCases, type Statistics } from "../../../core/generated";
 import { openPanel } from "../../../core/opened";
 import { useStore } from "../../../core/store";
 import { format, formatShort, readable, shortTime } from "../../../ui/scale";
@@ -79,7 +79,7 @@ export function Shows({ block, at, onPart }: { block: Content; at: number | null
 }
 
 function Numbers({ components }: { components: Shown[] | null }) {
-  const { data } = useResult("get_statistics", { components });
+  const data = useResult("get_statistics", { components }).data as Statistics | null;
   return data && <Figures data={data} isWhole={!components?.length} />;
 }
 

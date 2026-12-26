@@ -53,7 +53,7 @@ def map_view(page: Page) -> Any:
 def draw_as(page: Page, name: str) -> None:
     """Draw the network in the open view as a map or as a schematic."""
     if not switch(page, name).is_visible():
-        page.get_by_role("tab", name="Topology").click()
+        page.get_by_role("tab", name="Overview").click()
     switch(page, name).click()
 
 
@@ -776,15 +776,60 @@ def test_inputs_and_results_are_apart(server: Any, page: Page) -> None:
     # Each group remembers its view, and both draw the network in the same way.
     page.get_by_role("tab", name="Input").click()
     expect(schematic(page)).to_be_visible()
-    page.get_by_role("tab", name="Table").click()
+    page.get_by_role("tab", name="Components").click()
     results.click()
     expect(page.get_by_role("img", name="Supply and demand")).to_be_visible()
     # New components belong to the input.
     add(page, "Line")
-    expect(page.get_by_role("tab", name="Topology")).to_have_attribute(
+    expect(page.get_by_role("tab", name="Overview")).to_have_attribute(
         "aria-selected", "true"
     )
     expect(schematic(page)).to_be_visible()
+
+
+def test_the_overview_of_the_inputs(server: Any, page: Page) -> None:
+    overview = page.get_by_role("region", name="Overview of the inputs")
+    expect(overview.get_by_text("Whole network")).to_be_visible()
+    capacity = overview.locator("div").filter(
+        has=page.get_by_text("Generators", exact=True)
+    )
+    expect(capacity.last).to_contain_text("21.0 GW")
+    technologies = overview.get_by_role("table", name="Technologies")
+    expect(technologies.get_by_role("row", name="lignite")).to_contain_text("5,500 MW")
+
+    # It follows the selection and each edit, also those of the agent.
+    in_thread(use_tool, server, "select", components=[MUNICH])
+    expect(overview.get_by_text("Munich", exact=True)).to_be_visible()
+    expect(technologies.get_by_role("row", name="lignite")).to_have_count(0)
+    gas = {"type": "Generator", "name": "Munich gas"}
+    larger = gas | {"values": {"p_nom": 1234}}
+    in_thread(use_tool, server, "update_components", components=[larger])
+    row = technologies.get_by_role("row", name="gas")
+    expect(row).to_contain_text("1,234 MW")
+    # Only what is in the selection.
+    row.get_by_role("button").click()
+    eventually(page, lambda: server.session.selection, [gas])
+    overview.get_by_role("button", name="Show the whole network").click()
+    eventually(page, lambda: server.session.selection, [])
+
+    # A carrier stands for all that has it.
+    carrier = {"type": "Carrier", "name": "lignite"}
+    in_thread(use_tool, server, "select", components=[carrier])
+    expect(technologies.get_by_role("row", name="wind")).to_have_count(0)
+    technologies.get_by_role("row", name="lignite").get_by_role("button").click()
+    plants = [
+        {"type": "Generator", "name": f"{city} lignite"}
+        for city in ("Berlin", "Cologne")
+    ]
+    eventually(page, lambda: server.session.selection, plants)
+    overview.get_by_role("button", name="Show the whole network").click()
+    eventually(page, lambda: server.session.selection, [])
+
+    overview.get_by_role("button", name="8 lines", exact=True).click()
+    expect(page.get_by_role("tab", name="Components")).to_have_attribute(
+        "aria-selected", "true"
+    )
+    expect(page.get_by_label("Component type")).to_have_value("Line")
 
 
 def test_views_remember_what_the_user_did(server: Any, page: Page) -> None:
@@ -879,8 +924,8 @@ def test_the_map_stays_where_the_user_left_it(server: Any, page: Page) -> None:
     page.wait_for_timeout(1500)
     moved = place()
     assert abs(moved[0] - start[0]) > 0.2
-    page.get_by_role("tab", name="Table").click()
-    page.get_by_role("tab", name="Topology").click()
+    page.get_by_role("tab", name="Components").click()
+    page.get_by_role("tab", name="Overview").click()
     page.wait_for_timeout(1500)
     assert place() == pytest.approx(moved, abs=0.02)
 
@@ -1362,7 +1407,7 @@ def test_a_new_bus_is_placed_on_the_map(page: Page) -> None:
 
 
 def test_the_table_edits_like_a_spreadsheet(server: Any, page: Page) -> None:
-    page.get_by_role("tab", name="Table").click()
+    page.get_by_role("tab", name="Components").click()
     page.get_by_label("Component type").select_option("Generator")
     table = page.get_by_role("table", name="generators")
 
@@ -1418,7 +1463,7 @@ def test_the_table_edits_like_a_spreadsheet(server: Any, page: Page) -> None:
 
 
 def test_the_table_protects_what_is_there(server: Any, page: Page) -> None:
-    page.get_by_role("tab", name="Table").click()
+    page.get_by_role("tab", name="Components").click()
     page.get_by_label("Component type").select_option("Generator")
     table = page.get_by_role("table", name="generators")
     session = server.session
@@ -1491,7 +1536,7 @@ def test_time_series_from_a_dialog_and_from_csv(
     file = tmp_path / "loads.csv"
     rows = "".join(f"{i},{2 * i}\n" for i in range(24))
     file.write_text("Berlin load,Atlantis\n" + rows)
-    page.get_by_role("tab", name="Table").click()
+    page.get_by_role("tab", name="Components").click()
     page.get_by_label("Component type").select_option("Load")
     with page.expect_file_chooser() as chooser:
         page.get_by_role("button", name="Import CSV").click()
@@ -1621,7 +1666,7 @@ def test_the_agent_opens_panels(server: Any, page: Page) -> None:
     def is_open(name: str) -> None:
         if name in {"Map", "Schematic"}:
             expect(switch(page, name)).to_have_attribute("aria-pressed", "true")
-            name = "Topology"
+            name = "Overview"
         tab = page.get_by_role("tab", name=name, exact=True)
         expect(tab).to_have_attribute("aria-selected", "true")
 
@@ -1632,7 +1677,7 @@ def test_the_agent_opens_panels(server: Any, page: Page) -> None:
     titles["input_statistics"] = "Statistics"
     del titles["proposal"]  # It has no tab, and there is none now.
     # Not the schematic first, because it is open already.
-    for name in sorted(titles, key=lambda name: name != "table"):
+    for name in sorted(titles, key=lambda name: name != "components"):
         in_thread(use_tool, server, "open_panel", panel=name)
         is_open(titles[name])
     shown = {"view": "components", "type": "Generator", "components": []}
@@ -1753,7 +1798,7 @@ def test_the_agent_looks_at_buses(server: Any, page: Page) -> None:
 
     before = at("Munich")
     # Another view is open, which cannot follow.
-    page.get_by_role("tab", name="Table").click()
+    page.get_by_role("tab", name="Components").click()
     show("look_at", components=[MUNICH], drawing="schematic")
     assert at("Munich")["width"] > before["width"]
     view = schematic(page).bounding_box()
@@ -1802,7 +1847,7 @@ def test_energy_carriers_to_draw(server: Any, page: Page) -> None:
     page.keyboard.press("Escape")
 
     # The agent does the same, also while another view is open.
-    page.get_by_role("tab", name="Table").click()
+    page.get_by_role("tab", name="Components").click()
     show("look_at", carriers=["hydrogen"])
     expect(bars).to_have_count(everything - 6)
     told(["hydrogen"])
@@ -1957,7 +2002,7 @@ def test_composites_in_the_other_views(server: Any, page: Page) -> None:
     page.get_by_role("button", name="What is in Hamburg", exact=True).click()
     page.get_by_role("button", name="Parts of Hamburg storage").click()
     expect(page.get_by_title("Store Hamburg storage tank")).to_be_visible()
-    page.get_by_role("tab", name="Table").click()
+    page.get_by_role("tab", name="Components").click()
     in_thread(use_tool, server, "show_table", type="Store", sort_by="composite")
     page.get_by_role("button", name="composite of Hamburg storage tank").click()
     group = {"group": "composite", "label": "Hamburg storage"}
@@ -2123,14 +2168,14 @@ def test_the_chat_helps_to_sign_in(page: Page) -> None:
 
 
 def test_the_agent_does_not_interrupt_typing(server: Any, page: Page) -> None:
-    page.get_by_role("tab", name="Table").click()
+    page.get_by_role("tab", name="Components").click()
     page.get_by_label("Component type").select_option("Line")
     cell = page.get_by_label("s_nom of Hamburg-Berlin")
     cell.select_text()
     page.keyboard.type("123")
     in_thread(use_tool, server, "open_panel", panel="map")
     expect(cell).to_have_count(0)
-    page.get_by_role("tab", name="Table").click()
+    page.get_by_role("tab", name="Components").click()
     page.get_by_label("Component type").select_option("Line")
     expect(cell).to_have_value("123")
 
@@ -2167,7 +2212,7 @@ def test_scenarios_and_periods(server: Any, page: Page) -> None:
         "aria-pressed", "true"
     )
     page.get_by_role("button", name="only low").click()
-    page.get_by_role("tab", name="Table").click()
+    page.get_by_role("tab", name="Components").click()
     page.get_by_label("Component type").select_option("Generator")
     cell = page.get_by_role("table").first.get_by_label("p_nom of Hamburg wind")
     before = cell.input_value()
@@ -2395,7 +2440,7 @@ def test_energy_carriers_open_to_buses_and_components(server: Any, page: Page) -
 
 
 def test_the_table_has_the_headings_of_the_panel(page: Page) -> None:
-    page.get_by_role("tab", name="Table").click()
+    page.get_by_role("tab", name="Components").click()
     types = page.get_by_label("Component type")
     expect(types.locator("optgroup[label=Components] option").first).to_have_text(
         "Bus (7)"
@@ -2540,7 +2585,7 @@ def test_a_custom_constraint_from_an_example(server: Any, page: Page) -> None:
     panel.get_by_role("button", name="Add", exact=True).click()
     expect(panel.get_by_role("alert")).to_contain_text("Did you mean")
     # What is typed stays while another tab is open.
-    page.get_by_role("tab", name="Table").click()
+    page.get_by_role("tab", name="Components").click()
     page.get_by_role("tab", name="Constraints").click()
     text.fill(good)
     panel.get_by_role("button", name="Add", exact=True).click()
@@ -2670,7 +2715,14 @@ def test_keys_go_to_the_panels(server: Any, page: Page) -> None:
     message.fill("Hello")
 
     # From within a field, to a tab that has the cursor then.
-    for key, name in [("2", "Table"), ("6", "Overview"), ("7", "Statistics")]:
+    for key, name in [
+        ("2", "Components"),
+        ("3", "Composites"),
+        ("4", "Constraints"),
+        ("5", "Statistics"),
+        ("6", "Overview"),
+        ("7", "Statistics"),
+    ]:
         keys.press(f"Control+{key}")
         tab = page.get_by_role("tab", name=name, exact=True)
         expect(tab).to_have_attribute("aria-selected", "true")
@@ -2708,8 +2760,8 @@ def test_the_agent_opens_a_panel_without_the_cursor(server: Any, page: Page) -> 
     message = page.get_by_label("Message to the agent")
     expect(message).to_be_focused()
     in_thread(use_tool, server, "open_panel", panel="composites")
-    in_thread(use_tool, server, "open_panel", panel="table")
-    tab = page.get_by_role("tab", name="Table", exact=True)
+    in_thread(use_tool, server, "open_panel", panel="components")
+    tab = page.get_by_role("tab", name="Components", exact=True)
     expect(tab).to_have_attribute("aria-selected", "true")
     expect(message).to_be_focused()
 
@@ -2764,7 +2816,7 @@ def test_the_palette_runs_commands(server: Any, page: Page) -> None:
     entries = palette(page).get_by_role("option")
     # There is nothing to undo or to cancel yet.
     expect(entries.filter(has_text="Undo")).to_have_count(0)
-    expect(entries.filter(has_text="Input: Table")).to_contain_text("Ctrl+2")
+    expect(entries.filter(has_text="Input: Components")).to_contain_text("Ctrl+2")
     keys.type("solve")
     expect(entries.first).to_have_text("Solver")
     keys.press("Escape")
@@ -2832,7 +2884,7 @@ def test_the_palette_finds_components(server: Any, page: Page) -> None:
     keys.type("hamburg")
     keys.press("Enter")
     eventually(page, lambda: len(server.session.selection), 1)
-    tab = page.get_by_role("tab", name="Table", exact=True)
+    tab = page.get_by_role("tab", name="Components", exact=True)
     expect(tab).to_have_attribute("aria-selected", "true")
 
 

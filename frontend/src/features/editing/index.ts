@@ -15,8 +15,8 @@ export default defineFeature({
       component: Inspector,
     },
     {
-      id: "table",
-      title: "Table",
+      id: "components",
+      title: "Components",
       slot: "main",
       group: "input",
       order: 30,
