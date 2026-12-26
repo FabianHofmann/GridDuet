@@ -1,17 +1,15 @@
 import { useEffect, useMemo, useRef } from "react";
+import { type Rgb, css, scaleColor } from "../../../core/colors";
 import type { DayPattern } from "../../../core/generated";
 import { number, scaleOf, show } from "./numbers";
 import type { OnTip } from "./parts";
 
-type Rgb = readonly [number, number, number];
-const LIGHT: Rgb = [252, 238, 224];
-const DARK: Rgb = [125, 42, 18];
 const WARM: Rgb = [194, 73, 29];
 const COLD: Rgb = [27, 100, 190];
 const MIDDLE: Rgb = [239, 239, 239];
 
 const between = (a: Rgb, b: Rgb, share: number) =>
-  a.map((from, i) => Math.round(from + (b[i]! - from) * share)) as unknown as Rgb;
+  a.map((from, i) => Math.round(from + (b[i]! - from) * share)) as Rgb;
 
 /** Light to dark, or two colours with grey at zero if values have both signs. */
 function painter(low: number, high: number) {
@@ -21,9 +19,8 @@ function painter(low: number, high: number) {
   }
   const span = high - low || 1;
   // Dark is much, also for withdrawals, which are negative.
-  return (v: number) => between(LIGHT, DARK, (high <= 0 ? high - v : v - low) / span);
+  return (v: number) => scaleColor((high <= 0 ? high - v : v - low) / span);
 }
-const css = (color: Rgb) => `rgb(${color.join(" ")})`;
 
 /** The times of the day from top to bottom, and the days from left to right. */
 export function Heatmap({ data, label, onTip }: { data: DayPattern; label: string; onTip: OnTip }) {

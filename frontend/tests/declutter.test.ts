@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   declutter,
   dotRadius,
+  outline,
   project,
   usualDistance,
   type Place,
@@ -49,4 +50,22 @@ test("buses at the same place all show a label", () => {
 test("no buses, one bus and equal places have a distance", () => {
   for (const buses of [[], [bus("a", 1, 1)], [bus("a", 1, 1), bus("b", 1, 1)]])
     assert.equal(dotRadius(usualDistance(buses), 5), 8);
+});
+
+test("a selected bus grows, and others at the same place stay visible around it", () => {
+  const outside = ({ radius, width }: { radius: number; width: number }) => radius + width / 2;
+  for (const radius of [2.5, 5, 8]) {
+    const plain = outline(radius, 0, false, 0);
+    const selected = outline(radius, 0, true, 0);
+    assert.ok(outside(selected) > outside(plain) + 3);
+    assert.ok(selected.halo > outside(selected));
+    assert.ok(outside(outline(radius, 1, false, 1)) > outside(selected) + 2);
+    assert.ok(outside(outline(radius, 1, true, 1)) > outside(selected) + 2);
+    // All of many buses at one place are selected.
+    for (let rank = 1; rank < 24; rank++)
+      assert.ok(
+        outside(outline(radius, rank, true, rank)) > outside(outline(radius, rank - 1, true, rank - 1)),
+      );
+    assert.ok(outline(radius, 23, true, 23).radius < outline(radius, 23, false, 0).radius + 20);
+  }
 });
