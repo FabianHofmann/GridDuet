@@ -32,8 +32,8 @@ export function Tooltip({ tip }: { tip: ShownTip | null }) {
   return (
     <Frame x={tip.x} y={tip.y}>
       <p>{tip.title}</p>
-      {tip.rows.map(({ color, label, value }) => (
-        <div key={label}>
+      {tip.rows.map(({ color, label, value }, i) => (
+        <div key={i}>
           <i style={{ background: color }} />
           <strong>{value}</strong> {label}
         </div>
@@ -49,12 +49,15 @@ export interface Entry {
   value: string;
 }
 
-/** The parts of a chart with their numbers. */
 /** Says that a chart cannot add up everything, such as tonnes and MWh. */
 export const OtherUnits = ({ units }: { units: string[] }) =>
   units.length > 0 && (
     <span className="muted">Without what is counted in {units.join(" or ")}. Select its energy carrier to see it</span>
   );
+
+/** Says that the numbers are differences. */
+export const RelativeTo = ({ name }: { name: string | null }) =>
+  name !== null && <strong className="relative">Difference to {name}</strong>;
 
 /** Groups that have a single energy carrier each. */
 const APART: (string | null)[] = ["bus_carrier", "bus"];
@@ -67,6 +70,7 @@ export function AddedUp({ data, by }: { data: { energy_carriers: string[] }; by:
   return <span className="muted">Adds up {names}. Group by energy carrier to tell them apart</span>;
 }
 
+/** The parts of a chart with their numbers. */
 export function Key(props: {
   title: string;
   unit: string;

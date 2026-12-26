@@ -13,6 +13,7 @@ import pypsa
 from pydantic import BaseModel, ConfigDict, Field
 
 from pypsa_gui.core.grid import ActionError
+from pypsa_gui.core.parts import Cases, ShownCases
 from pypsa_gui.core.refs import Shown
 from pypsa_gui.core.session import Session
 from pypsa_gui.features.results.analysis import Metric
@@ -70,6 +71,10 @@ class BlockContent(BaseModel):
             "because different ones are added up"
         ),
     ] = None
+    cases: Annotated[
+        Cases | None,
+        Field(description="For chart. By default the scenario and period shown now"),
+    ] = None
     part: Annotated[
         str | None, Field(description="Only for days, as in show_statistics")
     ] = None
@@ -101,6 +106,7 @@ class Block(TypedDict):
     group_by: str | None
     split_by: str | None
     where: dict[str, list[str]] | None
+    cases: ShownCases | None
     part: str | None
     is_stale: bool
     """The text has numbers and was written for an earlier run. Check it."""

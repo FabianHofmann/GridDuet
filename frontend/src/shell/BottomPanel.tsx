@@ -1,12 +1,15 @@
 import { ChevronDown, ChevronsDown, ChevronsUp } from "lucide-react";
-import { useState } from "react";
-import { useOpenRequest } from "../core/opened";
+import { useRef, useState } from "react";
+import { useCommands } from "../core/commands";
+import { withKeys } from "../core/keys";
+import { goTo, useOpenRequest } from "../core/opened";
 import { useTold } from "../core/view";
 import { panelsIn } from "./features";
 import { setBottom, useLayout } from "./layout";
-import { Show, Slot } from "./Slot";
+import { Show, Slot, openCommands, useTabFocus } from "./Slot";
 
 const PANELS = panelsIn("bottom");
+const FOLD = "Mod+J";
 
 export function BottomPanel() {
   const [open, setOpen] = useState(PANELS[0]?.id);
@@ -29,16 +32,30 @@ export function BottomPanel() {
   );
 
   useTold("bottom", { panel: open, size });
+  const tabs = useRef<HTMLDivElement>(null);
+  useTabFocus(isFolded ? undefined : PANELS.find(({ id }) => id === open), tabs);
+  // data-agent: open_panel.panel open_panel.size
+  useCommands([
+    ...openCommands(PANELS),
+    {
+      title: isFolded ? "Open the panel at the bottom" : "Fold the panel at the bottom",
+      section: "View",
+      words: "log solver terminal hide",
+      keys: [FOLD],
+      run: () => (isFolded && open ? goTo(open) : setBottom("folded")),
+    },
+  ]);
 
   return (
     <footer className={size}>
-      <div className="tabs" role="tablist" aria-label="Panel">
+      <div ref={tabs} className="tabs" role="tablist" aria-label="Panel">
         {PANELS.map(({ id, title }) => (
           <button
             data-agent="open_panel.panel"
             key={id}
             role="tab"
             aria-selected={id === open && !isFolded}
+            data-open={id === open}
             onClick={() => show(id)}
           >
             {title}
@@ -51,7 +68,7 @@ export function BottomPanel() {
             data-agent="open_panel.size"
             className="quiet icon"
             aria-label="Fold"
-            title="Fold"
+            title={withKeys("Fold", FOLD)}
             onClick={() => setBottom("folded")}
           >
             <ChevronDown />

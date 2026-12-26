@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { INPUT_METRICS, type Block, type SetupSummary, type Shown } from "../../../core/generated";
+import { INPUT_METRICS, type Block, type SetupSummary, type Shown, type ShownCases } from "../../../core/generated";
 import { openPanel } from "../../../core/opened";
 import { useStore } from "../../../core/store";
 import { format, formatShort, readable, shortTime } from "../../../ui/scale";
@@ -95,6 +95,9 @@ function Explained({ components, snapshot }: { components: Shown[] | null; snaps
   );
 }
 
+/** Nothing in particular, so the scenario and the period that all views show. */
+const SHOWN: ShownCases = { scenarios: [], expected: false, periods: [], total: false, difference: null };
+
 function Chart({ block, onPart }: { block: Content; onPart: (part: string) => void }) {
   const { metric, chart, group_by, split_by, where, part } = block;
   const components = block.components?.length ? block.components : null;
@@ -126,6 +129,7 @@ function Chart({ block, onPart }: { block: Content; onPart: (part: string) => vo
           choices={choices}
           setup={setup}
           only={components}
+          wanted={block.cases ?? SHOWN}
           hint="Click a time to see what drives it"
           onMoment={() => openPanel("explain")}
           onTip={onTip}

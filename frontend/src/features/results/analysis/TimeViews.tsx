@@ -1,17 +1,18 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from "react";
-import type { AnalysisChoices, AnalysisOverTime } from "../../../core/generated";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
+import type { AnalysisChoices, AnalysisOverTime, ShownCases } from "../../../core/generated";
 import { showMoment } from "../../../core/moment";
 import { useStore } from "../../../core/store";
 import { shortTime } from "../../../ui/scale";
-import { TimeChart } from "../../../ui/TimeChart";
+import { rangeOf, TimeChart } from "../../../ui/TimeChart";
 import { useSource } from "../source";
 import { spans } from "../spans";
 import { useResult } from "../useResult";
 import type { ChartFilter } from "./AnalysisPanel";
+import { byCase } from "./compared";
 import { Heatmap } from "./Heatmap";
 import { LinesChart } from "./LinesChart";
 import { number, scaleOf, show } from "./numbers";
-import { AddedUp, Key, NOTHING, OtherUnits, useEmpty, type OnPick, type OnTip } from "./parts";
+import { AddedUp, Key, NOTHING, OtherUnits, RelativeTo, useEmpty, type OnPick, type OnTip } from "./parts";
 import { partOf, useChange, useSetup, type Resolved } from "./state";
 
 /** More points than this cannot be seen, so the server averages them. */
@@ -21,6 +22,7 @@ const MOST_DAYS = 366;
 interface Props {
   setup: Resolved;
   filter: ChartFilter;
+  cases: ShownCases;
   snapshots: AnalysisChoices["snapshots"];
   onTip: OnTip;
   onEmpty: (isEmpty: boolean) => void;
@@ -52,7 +54,7 @@ function Fill({ children }: { children: (height: number) => ReactNode }) {
 
 /** Values over time, or each part from its highest to its lowest value. */
 export function TimeView(props: Props & Picking & { isSorted: boolean }) {
-  const { setup, filter, snapshots, isSorted, hint, onMoment, onPick, onTip, onEmpty } = props;
+  const { setup, filter, cases, snapshots, isSorted, hint, onMoment, onPick, onTip, onEmpty } = props;
   const { span, at } = useSetup();
   const isInput = useSource() === "inputs";
   const index = useStore((s) => (isInput ? Math.min(at, snapshots.count - 1) : (s.moment?.index ?? 0)));
@@ -66,12 +68,14 @@ export function TimeView(props: Props & Picking & { isSorted: boolean }) {
     points: POINTS,
     sort: isSorted,
     ...filter,
+    cases,
   });
   const isEmpty = data?.parts.length === 0;
   useEmpty(isEmpty && isCurrent, onEmpty);
   if (!data) return null;
   // The line above says why there is nothing in a selection.
-  if (isEmpty) return filter.components ? null : <p className="muted">{NOTHING}</p>;
+  if (isEmpty)
+    return filter.components ? null : <p className="muted">{data.relative_to !== null ? "No difference." : NOTHING}</p>;
   return <Chart data={data} splitBy={setup.groupBy} note={setup.metric.note} isSorted={data.shares.length > 0} hint={hint} onMoment={onMoment} onPick={onPick} onTip={onTip} />;
 }
 
@@ -86,8 +90,11 @@ function Chart(props: Picking & {
   const isInput = useSource() === "inputs";
   const moment = useStore((s) => (isInput ? null : s.moment));
   const [hover, setHover] = useState<number | null>(null);
+  /** The case under the pointer. The numbers beside the chart are of this one. */
+  const [pane, setPane] = useState(0);
   const [focus, setFocus] = useState<string | null>(null);
-  const { parts, unit } = useMemo(() => {
+  const isStacked = data.is_sum && !isSorted;
+  const { panes, unit, range } = useMemo(() => {
     const raw = data.parts.map((part) => part.values.map(number));
     const { factor, unit } = scaleOf(raw.flat(), data.unit);
     const parts = data.parts.map((part, i) => ({
@@ -95,12 +102,21 @@ function Chart(props: Picking & {
       values: raw[i]!.map((value) => (value === null ? null : value / factor)),
       mean: number(part.mean) === null ? null : number(part.mean)! / factor,
     }));
-    return { parts, unit };
-  }, [data]);
-  const areas = useMemo(
-    () => parts.map(({ key, color, values }) => ({ key, color, values: values.map((v) => v ?? 0) })),
-    [parts],
-  );
+    const count = data.parts[0]?.values.length ?? 0;
+    const panes = byCase(parts).map(([name, parts]) => ({
+      name,
+      parts,
+      areas: parts.map(({ key, color, values }) => ({ key, color, values: values.map((v) => v ?? 0) })),
+    }));
+    // All cases have the same axis, or they could not be compared.
+    const ends = panes.flatMap(({ areas }) => (isStacked ? rangeOf(areas, count) : areas.flatMap(({ values }) => values)));
+    const range: [number, number] = [
+      ends.reduce((a, b) => Math.min(a, b), 0),
+      ends.reduce((a, b) => Math.max(a, b), 0),
+    ];
+    return { panes, unit, range };
+  }, [data, isStacked]);
+  const active = panes[pane] ?? panes[0]!;
 
   const last = data.positions.length - 1;
   const step = last > 0 ? data.positions[1]! - data.positions[0]! : 1;
@@ -113,11 +129,15 @@ function Chart(props: Picking & {
     isSorted
       ? `${Math.round(data.shares[index]! * 100)} % of the time`
       : shortTime(data.snapshots[index] ?? "");
-  const point = (index: number | null, event: PointerEvent | null) => {
+  const columns = panes.length > 3 ? 2 : 1;
+  const rows = Math.ceil(panes.length / columns);
+  const point = (at: number, index: number | null, event: PointerEvent | null) => {
     setHover(index);
+    setPane(at);
+    const { name, parts } = panes[at]!;
     if (index === null || !event) return onTip(null);
     onTip(event, {
-      title: nameOf(index),
+      title: [name, nameOf(index)].filter(Boolean).join(", "),
       rows: parts.map(({ color, label, values }) => ({
         color,
         label,
@@ -136,6 +156,7 @@ function Chart(props: Picking & {
     <div className="analysis-chart">
       <header>
         <h2>{data.label}</h2>
+        <RelativeTo name={data.relative_to} />
         <span className="muted">
           {isSorted
             ? `${unit}, reached or exceeded in this share of the time`
@@ -149,41 +170,57 @@ function Chart(props: Picking & {
       </header>
       <div className="analysis-body">
         <Fill>
-          {(height) =>
-            data.is_sum && !isSorted ? (
-              <TimeChart
-                title={title}
-                height={height}
-                labels={data.snapshots}
-                areas={areas}
-                focus={focus}
-                hover={hover}
-                onHover={setHover}
-                cursor={cursor}
-                onPick={goTo}
-              />
-            ) : (
-              <LinesChart
-                title={title}
-                height={height}
-                lines={parts}
-                ends={
-                  isSorted ? ["0 %", "100 %"] : [nameOf(0), nameOf(data.snapshots.length - 1)]
-                }
-                focus={focus}
-                hover={hover}
-                onHover={point}
-                cursor={cursor}
-                onPick={isSorted || isInput ? undefined : goTo}
-              />
-            )
-          }
+          {(all) => {
+            const isSingle = panes.length === 1;
+            const height = isSingle ? all : Math.max(110, Math.floor(all / rows) - 26);
+            return (
+              <div className="panes" style={{ "--columns": columns } as CSSProperties}>
+                {panes.map(({ name, parts, areas }, i) => (
+                  <section key={name} aria-label={name || undefined}>
+                    {!isSingle && <h3>{name}</h3>}
+                    {isStacked ? (
+                      <TimeChart
+                        title={name ? `${title}, ${name}` : title}
+                        height={height}
+                        labels={data.snapshots}
+                        areas={areas}
+                        range={range}
+                        focus={focus}
+                        hover={hover}
+                        onHover={(index) => {
+                          setHover(index);
+                          setPane(i);
+                        }}
+                        cursor={cursor}
+                        onPick={goTo}
+                      />
+                    ) : (
+                      <LinesChart
+                        title={name ? `${title}, ${name}` : title}
+                        height={height}
+                        lines={parts}
+                        range={range}
+                        ends={
+                          isSorted ? ["0 %", "100 %"] : [nameOf(0), nameOf(data.snapshots.length - 1)]
+                        }
+                        focus={focus}
+                        hover={hover}
+                        onHover={(index, event) => point(i, index, event)}
+                        cursor={cursor}
+                        onPick={isSorted || isInput ? undefined : goTo}
+                      />
+                    )}
+                  </section>
+                ))}
+              </div>
+            );
+          }}
         </Fill>
         <Key
-          title={at === null ? "Mean" : nameOf(at)}
+          title={[active.name, at === null ? "Mean" : nameOf(at)].filter(Boolean).join(", ")}
           unit={unit}
           hint="Select its components"
-          entries={parts.map((part) => ({
+          entries={active.parts.map((part) => ({
             ...part,
             value: show(at === null ? part.mean : (part.values[at] ?? null)),
           }))}
@@ -210,7 +247,7 @@ export function DayPatternView({ snapshots, ...props }: Props) {
 }
 
 function DayPatternChart(props: Omit<Props, "snapshots"> & { wanted: string | null }) {
-  const { setup, filter, onTip, onEmpty, wanted } = props;
+  const { setup, filter, cases, onTip, onEmpty, wanted } = props;
   const splitBy = setup.groupBy;
   const change = useChange();
   const { data, failed, isCurrent } = useResult("get_day_pattern", {
@@ -219,6 +256,7 @@ function DayPatternChart(props: Omit<Props, "snapshots"> & { wanted: string | nu
     part: wanted,
     columns: MOST_DAYS,
     ...filter,
+    cases,
   });
   // The part may be gone after a new run.
   useEffect(() => {

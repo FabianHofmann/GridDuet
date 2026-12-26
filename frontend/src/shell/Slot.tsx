@@ -1,5 +1,8 @@
-import { Component, Suspense, type ReactNode } from "react";
+import { Component, Suspense, type ReactNode, type RefObject } from "react";
 import type { Panel, Slot as SlotName } from "../core/panels";
+import { goTo, useFocusRequest } from "../core/opened";
+import { withKeys } from "../core/keys";
+import type { Command } from "../core/commands";
 import { panelsIn } from "./features";
 
 /** Keeps the rest of the page alive if a panel cannot be loaded or shown. */
@@ -27,6 +30,26 @@ export function Show(props: { panel: Panel; visible?: boolean; withResults?: boo
       </Suspense>
     </Contain>
   );
+}
+
+/** The commands that open these panels. */
+export const openCommands = (panels: Panel[]): Command[] =>
+  panels.map(({ id, title, keys }) => ({
+    title,
+    section: "Go to",
+    words: "open show panel",
+    ...(keys && { keys: [keys] }),
+    run: () => goTo(id),
+  }));
+
+export const tabTitle = ({ title, keys }: Panel) => keys && withKeys(title, keys);
+
+/** Give the open tab the cursor if keys have opened it, unless its panel takes it. */
+export function useTabFocus(panel: Panel | undefined, tabs: RefObject<HTMLElement | null>) {
+  useFocusRequest(panel?.id, () => {
+    tabs.current?.querySelector<HTMLElement>("[role=tab][data-open=true]")?.focus();
+    return !panel?.takesFocus;
+  });
 }
 
 /** All panels of a slot, side by side. */

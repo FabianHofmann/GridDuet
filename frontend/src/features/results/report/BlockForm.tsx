@@ -1,12 +1,14 @@
 import { useState } from "react";
+import { caseChoices } from "../../../core/cases";
 import type { AnalysisChoices } from "../../../core/generated";
 import { useStore } from "../../../core/store";
 import { shortTime } from "../../../ui/scale";
 import { groupingsOf, VIEWS, type Metric } from "../analysis/state";
+import { isCompared, namesOf } from "../analysis/compared";
 import { nameOf } from "../chosen";
 import { useChosen } from "../useChosen";
 import { useResult } from "../useResult";
-import { usualTitle, type Content } from "./content";
+import { isOfInputs, usualTitle, type Content } from "./content";
 
 const CHARTS = ["bars", "time", "duration", "days", "table"] as const;
 
@@ -50,6 +52,7 @@ export function BlockForm(props: {
         />
       </label>
       {kind === "chart" && <ChartFields block={block} change={change} />}
+      {kind === "chart" && <Compares block={block} change={change} />}
       {["numbers", "chart", "explanation"].includes(kind) && <Scope block={block} change={change} />}
       <label>
         {isText ? "Text" : "Note below"}
@@ -206,6 +209,31 @@ const whenOf = (snapshot: Content["snapshot"]) =>
     : snapshot === "highest_price"
       ? "where the price is highest"
       : `at snapshot ${snapshot + 1}`;
+
+/** Which scenarios and periods a chart compares: one, or what the statistics compare now. */
+function Compares({ block, change }: FieldsProps) {
+  const cases = useStore((s) => caseChoices(s.session!, !isOfInputs(block)).cases);
+  const isSame = JSON.stringify(block.cases) === JSON.stringify(cases);
+  const isSeveral = isCompared(cases);
+  if (!block.cases && !isSeveral) return null;
+  return (
+    <div className="block-scope">
+      <span>
+        Shows <strong>{block.cases ? namesOf(block.cases).join(", ") : "the scenario and period that all views show"}</strong>
+      </span>
+      {isSeveral && !isSame && (
+        <button data-agent="step" type="button" onClick={() => change({ cases })}>
+          Compare {namesOf(cases).join(", ")}
+        </button>
+      )}
+      {block.cases && (
+        <button data-agent="step" type="button" onClick={() => change({ cases: null })}>
+          Only what is shown
+        </button>
+      )}
+    </div>
+  );
+}
 
 /** What it is about: the whole network, or what is selected now. */
 function Scope({ block, change }: FieldsProps) {

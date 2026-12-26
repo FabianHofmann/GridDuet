@@ -53,17 +53,26 @@ header strong { font-size: 16px; font-weight: 650; margin-right: 6px; }
 header button.quiet:hover:enabled { background: #efe6da; }
 header > button:not(.quiet) { margin-left: 8px; padding: 7px 16px; }
 .banner { grid-row: 2; padding: 8px 14px; background: #fcebc8; border-radius: var(--radius-small); justify-content: space-between; }
-nav, main, .right, footer {
+.left, main, .right, footer {
   background: var(--surface);
   border-radius: var(--radius);
   box-shadow: var(--shadow);
 }
-nav, main, .right { grid-row: 3; min-height: 0; }
+.left, main, .right { grid-row: 3; min-height: 0; }
 .right { display: flex; flex-direction: column; overflow: hidden; }
 .beside { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .beside[hidden] { display: none; }
 aside { flex: 1; min-height: 0; }
-nav, aside { overflow: auto; padding: 14px; scrollbar-width: thin; scrollbar-color: #dccfc0 transparent; }
+.left, aside { overflow: auto; padding: 14px; scrollbar-width: thin; scrollbar-color: #dccfc0 transparent; }
+.app > .left { padding: 10px 8px; }
+/* A titled part of the left side. */
+.block { margin-bottom: 10px; padding: 4px; border: 1px solid var(--line); border-radius: 10px; }
+.block > header { display: flex; align-items: center; justify-content: space-between; padding: 0 0 2px 6px; }
+.block h3, .block h4 { margin: 0; font-size: 11px; font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.block h4 { padding: 8px 6px 3px; font-weight: 550; }
+.block p.none { margin: 4px 6px 6px; font-size: 12px; }
+.left button.icon { padding: 4px; color: var(--muted); }
+.left button.icon svg { width: 14px; height: 14px; }
 main { display: flex; flex-direction: column; overflow: hidden; }
 footer {
   grid-row: 4;

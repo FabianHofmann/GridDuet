@@ -1,6 +1,6 @@
 import { createContext, useContext } from "react";
 import { create, useStore } from "zustand";
-import type { Actions, AnalysisChoices, Shown, ShowStatisticsArgs } from "../../../core/generated";
+import type { Actions, AnalysisChoices, Shown, ShownCases, ShowStatisticsArgs } from "../../../core/generated";
 import { useSource, type Source } from "../source";
 import type { Span } from "../spans";
 
@@ -128,11 +128,15 @@ export function resolve(setup: Setup, choices: AnalysisChoices) {
   }
   const filters = Object.values(where).reduce((sum, values) => sum + values.length, 0);
   const needsTime = ["time", "duration", "days"].includes(setup.view);
+  const view = needsTime && !metric.over_time ? ("bars" as const) : setup.view;
+  const by = grouping(setup.groupBy);
+  const splitBy = grouping(setup.splitBy);
   return {
     metric,
-    view: needsTime && !metric.over_time ? ("bars" as const) : setup.view,
-    groupBy: grouping(setup.groupBy)?.key ?? metric.group_by,
-    splitBy: metric.is_sum && grouping(setup.splitBy) ? setup.splitBy : null,
+    view,
+    // A day pattern shows a part of one case.
+    groupBy: by && !(by.is_case && view === "days") ? by.key : metric.group_by,
+    splitBy: metric.is_sum && splitBy && !splitBy.is_case ? setup.splitBy : null,
     place: grouping(setup.place)?.is_place ? setup.place : "bus",
     where,
     filters,
@@ -146,7 +150,7 @@ const MOST_ROWS = 500;
 const ALL = 1_000_000;
 
 /** What bars, a map or a table ask the server for. */
-export function questionOf(setup: Resolved, only: Shown[] | null) {
+export function questionOf(setup: Resolved, only: Shown[] | null, cases: ShownCases) {
   const isMap = setup.view === "map";
   const groupBy = isMap ? setup.place : setup.groupBy;
   const onMap = setup.metric.is_sum ? "carrier" : null;
@@ -157,5 +161,6 @@ export function questionOf(setup: Resolved, only: Shown[] | null) {
     limit: isMap ? ALL : setup.view === "table" ? MOST_ROWS : MOST_BARS,
     where: setup.where,
     components: only,
+    cases,
   };
 }

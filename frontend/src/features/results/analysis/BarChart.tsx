@@ -32,11 +32,13 @@ export function BarChart({ data, isSplit, plain, focus, onPick, onTip }: Props) 
   const marks = ticks(low / factor, (span > 0 ? high : low + 1) / factor, 5);
   const [first, last] = [marks[0]! * factor, marks.at(-1)! * factor];
   const at = (value: number) => ((value - first) / (last - first)) * 100;
+  const isComparing = data.groups.some((group) => group.case !== "");
 
   return (
-    <div className="bars" role="figure" aria-label={`${data.label} by group`}>
+    <div className="bars" data-comparing={isComparing} role="figure" aria-label={`${data.label} by group`}>
       <div className="bars-axis" aria-hidden>
         <span>{unit}</span>
+        {isComparing && <span />}
         <div>
           {marks.map((mark) => (
             <span key={mark} style={{ left: `${at(mark * factor)}%` }}>
@@ -45,15 +47,21 @@ export function BarChart({ data, isSplit, plain, focus, onPick, onTip }: Props) 
           ))}
         </div>
       </div>
-      {rows.map(({ group, pieces }) => (
+      {rows.map(({ group, pieces }, row) => {
+        const isFirst = rows[row - 1]?.group.key !== group.key;
+        const name = [group.label, group.case].filter(Boolean).join(", ");
+        return (
         <button
           data-agent="find_result_components select"
-          key={group.key}
+          key={`${group.key}/${group.case}`}
           className="bars-row"
+          data-first={isFirst}
+          aria-label={isComparing ? `${name} ${show(number(group.total), factor)}` : undefined}
           title={`Select what is behind ${group.label}`}
           onClick={(e) => onPick(group.key, null, e.ctrlKey || e.metaKey)}
         >
-          <span className="bars-name">{group.label}</span>
+          <span className="bars-name">{isFirst && group.label}</span>
+          {isComparing && <span className="bars-case">{group.case}</span>}
           <span className="bars-track">
             {marks.map((mark) => (
               <i
@@ -75,7 +83,7 @@ export function BarChart({ data, isSplit, plain, focus, onPick, onTip }: Props) 
                 }}
                 onPointerMove={(e) =>
                   onTip(e, {
-                    title: group.label,
+                    title: name,
                     rows: [
                       {
                         color,
@@ -96,7 +104,8 @@ export function BarChart({ data, isSplit, plain, focus, onPick, onTip }: Props) 
           </span>
           <span className="bars-value">{show(number(group.total), factor)}</span>
         </button>
-      ))}
+        );
+      })}
     </div>
   );
 }

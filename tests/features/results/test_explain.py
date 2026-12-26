@@ -225,7 +225,7 @@ def test_links_and_parts_of_networks(call: Any, session: Session) -> None:
     n.optimize(solver_name="highs", log_to_console=False, multi_investment_periods=True)
     n.model.solver_model = None
     session.replace_network(n, None)
-    call("show_part", period=2040)
+    call("show_cases", periods=[2040])
     pump = [{"type": "Link", "name": "pump"}]
     found = call("explain_result", components=pump, snapshot=0)
     assert "gives all it can, 10 MW" in about(found, "pump")

@@ -63,6 +63,26 @@ To sign the macOS app, add these secrets to the repository: `APPLE_CERTIFICATE` 
 
 The sliders beside **Optimize** choose the solver, its method, a time limit and more. **Solver** shows its log while it runs, and **Cancel** stops it.
 
+## Keyboard
+
+Press **Ctrl+K** for the command palette, a small window that finds all commands and components as you type. Enter runs a command. For a component, it selects it and zooms to it, and Ctrl+Enter adds it to the selection. On a Mac, use ⌘ instead of Ctrl.
+
+| Keys | |
+| --- | --- |
+| Ctrl+K, Ctrl+P or Ctrl+Shift+P | Command palette |
+| Ctrl+1 to Ctrl+5 | *Input*: Topology, Table, Statistics, Composites, Constraints |
+| Ctrl+6 to Ctrl+8 | *Output*: Overview, Statistics, Report |
+| Ctrl+F | Groups and components. The arrows move in the lists, → opens a line and ← folds it. Enter selects, and Ctrl+Enter adds to the selection |
+| Ctrl+E | Properties |
+| Ctrl+I | Agent |
+| Ctrl+J | Open or fold the panel at the bottom |
+| F | Zoom to the selection, or to the whole network |
+| Ctrl+Shift+Enter | Optimize |
+| Ctrl+O, Ctrl+S, Ctrl+Shift+S | Open, Save, Save as |
+| Ctrl+Z, Ctrl+Shift+Z | Undo, Redo |
+
+The terminal keeps its own keys. On Linux, leave it with Ctrl+Shift+P. In the browser, these keys replace those of the browser, for example to go to another tab.
+
 ## Groups and composites
 
 The panel on the left has two blocks. A line opens to show what is in it, and **+** adds something.
@@ -104,16 +124,20 @@ The tab **Statistics** in *Input* draws the inputs with the same charts as the r
 | **Capacity** | Installed capacity and storage, the limit of the expansion, and the availability, for example of wind and sun |
 | **Money** | Marginal cost, investment cost for 1 MW, and the cost of what is installed |
 
-*Over time*, *Duration* and *Day pattern* work for the demand, the available energy, the availability and the marginal cost. With investment periods, it shows what exists in the period that you choose above the chart.
+*Over time*, *Duration* and *Day pattern* work for the demand, the available energy, the availability and the marginal cost. With investment periods, it shows what exists in the period that you choose under *Cases*.
 
 ## Plan for several futures or years
 
-The layers button beside **Save as** opens *Scenarios and periods*:
+The layers button of *Cases*, at the top left, opens *Scenarios and periods*:
 
 - **Scenarios** are possible futures with a probability, such as a calm and a windy year. The optimization finds the capacities that are best on average.
 - **Investment periods** plan several years at once. Give components a `build_year` and a `lifetime` to say when they exist. A CSV file with time series can have the rows of one period, which all get, or a column `period` before the times.
 
-A bar above the views then chooses the scenario, and in *Output* the period, that everything shows. It also says if your edits change all scenarios or only this one.
+*Cases* then chooses the scenario and the period that everything shows. It also says if your edits change all scenarios or only this one.
+
+To compare, hold Ctrl or ⌘ and click more of them, or choose **Compare all**. *Statistics* then shows each pair of a scenario and a period as a case of its own: side by side in bars and tables, and on the same scale over time. The first one is the reference. **Compare** in *Statistics* shows how much the others differ from it, and **By** can also group by scenario or period.
+
+Cases are never added up without saying so. *Expected* is the mean of all scenarios, weighted by their probability. *All* is the sum over all periods: energy times their years, and money with their weights in the objective. So costs add up like in the objective of the optimization. Capacities have no sum over the periods, and those that the optimization chose are the same in all scenarios. The map, the day pattern and all other views show the first case.
 
 ## Explore the results
 
@@ -152,7 +176,7 @@ With investment periods, costs are those of one year in the period. PyPSA multip
 
 The tab **Report** in *Output* holds a report about the network. Let the agent write it, start with a summary, or put it together on your own.
 
-- **Add** text, a chart, numbers, an explanation or the setup with the buttons above the page. **Add to report** beside a chart in *Statistics* and in *Explain* takes what you see there.
+- **Add** text, a chart, numbers, an explanation or the setup with the buttons above the page. **Add to report** beside a chart in *Statistics* and in *Explain* takes what you see there, also a comparison.
 - **Edit** what the pointer is on: change it, move it or remove it. You and the agent work on the same report. What you have typed stays while the agent works on the rest. The report has its own undo.
 - **Charts and numbers follow each run.** Text does not. If its numbers were not written for the last run, the report says so, and the agent can correct them.
 - **Click a time in a chart** to see what drives that moment.
@@ -166,7 +190,7 @@ Open the **Agent** tab beside the network and write what you want. For example:
 
 - **You decide on its changes.** The agent works on a copy first. A bar above the views sums up what it proposes, and the map and the schematic in *Input* mark it: green is new, amber is changed, red goes away. **Apply** makes the changes as one step for undo, **Discard** drops them. If the agent has more to do, such as optimizing, it goes on after you apply.
 - You can edit meanwhile. The proposal follows your changes, and says so if a part no longer fits.
-- Opening another network, taking back a change of yours and overwriting a file need your confirmation.
+- Opening another network, taking back a change of yours and overwriting a file need your confirmation. When you save the open file yourself, it does not ask.
 - Without **Preview changes first**, its changes happen at once. You can undo them.
 - It sees what you have selected, and can do everything in the GUI that you can do. For example: *Show the results on the map*, *Select Munich and zoom in*, *Show the costs by country as a table and save it*, or *Sort the lines by length*.
 - What is yours to decide stays yours: it can ask to apply its changes or to turn the preview off, but you confirm it.
@@ -309,7 +333,9 @@ export default defineFeature({
 });
 ```
 
-In the component, `act("scale_loads", { factor: 1.1 })` calls the action. Its button gets `data-agent="scale_loads"`, see [the golden rule](#the-golden-rule). The slots are listed in `core/panels.ts`. Add the id of the panel to `src/pypsa_gui/core/panels.py`, so that the agent can open it. Tests go to `tests/features/<name>/`.
+In the component, `act("scale_loads", { factor: 1.1 })` calls the action. Its button gets `data-agent="scale_loads"`, see [the golden rule](#the-golden-rule). The slots are listed in `core/panels.ts`. With `keys: "Mod+L"`, keys open it. Add the id of the panel to `src/pypsa_gui/core/panels.py`, so that the agent can open it. Tests go to `tests/features/<name>/`.
+
+Offer a button in the command palette, too, with `useCommands([{ title: "Scale loads", section: "Network", run }])`. It can have `keys`. The line above says how the agent does the same, as for a control: `// data-agent: scale_loads`.
 
 The look is in `shell/theme.css`: colours, corners and shadows. Colours on the map are in `core/colors.ts`, and those of the component types in the catalogue.
 
@@ -360,11 +386,11 @@ Use the browser for daily work. To check the desktop window without building an 
 - The GUI does not offer new storage units, because PyPSA is going to replace them with stores. Existing ones can be edited.
 - A link or process gets a third bus only through the agent, with `bus2`. After that, the inspector shows it too.
 - Scenarios and investment periods cannot be added or removed one by one. Only undo takes them all away again.
-- Results show one investment period at a time, and one scenario.
+- Only *Statistics* and the charts of a report compare scenarios and investment periods. All other views show one of each.
 - Custom constraints lose comments in their YAML. Python code for linopy (`extra_functionality`) is not supported.
 - A number that a custom constraint reads from a component is the same in all scenarios.
 - The results do not show the shadow price of a custom constraint yet. An explanation counts its effect as part of the cost of a unit.
-- A report has no maps yet, and no scenarios side by side: it shows the chosen one.
+- A report has no maps yet. Only its charts compare scenarios and investment periods.
 - Undo goes back 50 steps. A new change ends redo.
 - Solver options that could write files are refused. Options are supported for HiGHS and Gurobi.
 - The conversation with the agent ends when the server stops.

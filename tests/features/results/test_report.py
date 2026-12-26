@@ -237,3 +237,26 @@ def test_a_colour_is_no_address(session: Session) -> None:
     for own in ("#123456", "teal", "rgb(1, 2, 3)"):
         n.carriers.loc["wind", "color"] = own
         assert carriers.color(n, "wind") == own
+
+
+def test_a_chart_compares_scenarios(call: Any, session: Session) -> None:
+    n = pypsa.Network(snapshots=range(2))
+    n.add("Bus", "b")
+    n.add("Load", "l", bus="b", p_set=10)
+    n.add("Generator", "g", bus="b", p_nom=50, marginal_cost=5)
+    n.set_scenarios({"low": 0.5, "high": 0.5})
+    session.replace_network(n, None)
+    run(session)
+    chart = {"kind": "chart", "metric": "total_cost"}
+    cases = {"scenarios": ["low", "high"], "difference": "scenario"}
+    report = call("edit_report", add=[chart, chart | {"cases": cases}])
+    assert report["blocks"][0]["cases"] is None
+    assert report["blocks"][1]["cases"]["scenarios"] == ["low", "high"]
+    with pytest.raises(ActionError, match="medium"):
+        call("edit_report", add=[chart | {"cases": {"scenarios": ["medium"]}}])
+    with pytest.raises(ActionError, match="only for a chart"):
+        call("edit_report", add=[{"kind": "numbers", "cases": cases}])
+    # What it shows is kept, whatever the statistics compare.
+    call("save_network", path="a.nc")
+    call("load_network", path="a.nc")
+    assert call("get_report")["blocks"] == report["blocks"]

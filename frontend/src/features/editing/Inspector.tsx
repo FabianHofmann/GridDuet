@@ -6,6 +6,7 @@ import { act, choose, deleteSelected, inputsVersion, loadSchema, select, showErr
 import { editedScenario } from "../../core/parts";
 import { CATALOGUE, isBranch, isBusAttribute } from "../../core/catalogue";
 import {
+  INSPECTOR,
   editDraft,
   endDraft,
   needsBuses,
@@ -13,6 +14,7 @@ import {
   takenNames,
   type Draft,
 } from "../../core/draft";
+import { useFocusRequest } from "../../core/opened";
 import type { Attribute, ComponentType, Item, Ref } from "../../core/generated";
 import { useShortcut } from "../../ui/shortcuts";
 import { TypeDot } from "../../ui/TypeDot";
@@ -23,7 +25,16 @@ import "./editing.css";
 
 type Value = Attribute["default"];
 
-export function Inspector() {
+/** Put the cursor into the first field, or on the tab if there is none. */
+function focusField(): boolean {
+  const field =
+    document.querySelector<HTMLElement>("aside :is(input, select, textarea):enabled") ??
+    document.querySelector<HTMLElement>(".right [role=tab][data-open=true]");
+  field?.focus();
+  return true;
+}
+
+export function Inspector({ visible }: { visible: boolean }) {
   const draft = useStore((s) => s.draft);
   const selection = useStore((s) => s.session!.selection);
   const scenario = useStore((s) => s.session!.parts.scenario);
@@ -39,10 +50,13 @@ export function Inspector() {
     if (key === "Delete" && !draft) void deleteSelected();
   });
 
-  if (draft) return <Editor key={`new ${draft.type}`} type={draft.type} draft={draft} />;
+  // The editor does it itself, once it has loaded its fields.
+  useFocusRequest(INSPECTOR, focusField, visible && !draft && !only);
+
+  if (draft) return <Editor key={`new ${draft.type}`} type={draft.type} draft={draft} visible={visible} />;
   // What is typed belongs to one scenario.
   if (only)
-    return <Editor key={`${scenario} ${only.type} ${only.name}`} type={only.type} name={only.name} />;
+    return <Editor key={`${scenario} ${only.type} ${only.name}`} type={only.type} name={only.name} visible={visible} />;
   return (
     <aside aria-label="Inspector">
       {selection.length === 0 ? (
@@ -229,7 +243,8 @@ function hintFor(type: ComponentType): string | null {
 }
 
 /** Shows an existing component by its name, or a new one with a draft. */
-function Editor({ type, name, draft }: { type: ComponentType; name?: string; draft?: Draft }) {
+function Editor(props: { type: ComponentType; name?: string; draft?: Draft; visible: boolean }) {
+  const { type, name, draft, visible } = props;
   const schema = useStore((s) => s.schemas[type]);
   const version = useStore((s) => inputsVersion(s.session!));
   const items = useStore((s) => s.items);
@@ -254,7 +269,9 @@ function Editor({ type, name, draft }: { type: ComponentType; name?: string; dra
     };
   }, [type, name, version]);
 
-  if (!schema || (name !== undefined && !item)) return <aside aria-label="Inspector" />;
+  const isLoading = !schema || (name !== undefined && !item);
+  useFocusRequest(INSPECTOR, focusField, visible && !isLoading);
+  if (!schema || isLoading) return <aside aria-label="Inspector" />;
 
   const edit = (attribute: string, value: string | boolean) =>
     draft

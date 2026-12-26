@@ -4,7 +4,7 @@ import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { useQuestion } from "../../core/ask";
 import type { Entry } from "../../core/generated";
-import { openPanel } from "../../core/opened";
+import { openPanel, useFocusRequest } from "../../core/opened";
 import { act, useStore } from "../../core/store";
 import { inBlocks } from "./conversation";
 import { useConversation } from "./useConversation";
@@ -41,6 +41,15 @@ export default function ChatPanel({ visible }: { visible: boolean }) {
     field.current.style.height = "auto";
     field.current.style.height = `${field.current.scrollHeight + 2}px`;
   }, [text, visible]);
+
+  useFocusRequest(
+    "agent",
+    () => {
+      field.current?.focus();
+      return true;
+    },
+    visible,
+  );
 
   const send = (message: string) => {
     if (!message.trim() || working || !conversation?.connected) return;

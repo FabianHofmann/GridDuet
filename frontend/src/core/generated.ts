@@ -286,7 +286,10 @@ export type Analysis = {
   other_units: Array<string>;
   energy_carriers: Array<string>;
   is_sum: boolean;
+  cases: Array<string>;
+  relative_to: string | null;
   total: number | "inf" | "-inf" | null;
+  totals: Array<number | "inf" | "-inf" | null>;
   parts: Array<GroupKey>;
   groups: Array<AnalysisGroup>;
   left_out: number;
@@ -303,6 +306,7 @@ export type AnalysisGroup = {
   key: string;
   label: string;
   color: string;
+  case: string;
   total: number | "inf" | "-inf" | null;
   values: Array<number | "inf" | "-inf" | null>;
   place: Array<number> | null;
@@ -317,6 +321,8 @@ export type AnalysisOverTime = {
   other_units: Array<string>;
   energy_carriers: Array<string>;
   is_sum: boolean;
+  cases: Array<string>;
+  relative_to: string | null;
   positions: Array<number>;
   snapshots: Array<string>;
   shares: Array<number>;
@@ -365,6 +371,7 @@ export type Block = {
   group_by: string | null;
   split_by: string | null;
   where: Record<string, Array<string>> | null;
+  cases: ShownCases | null;
   part: string | null;
   is_stale: boolean;
 };
@@ -379,6 +386,7 @@ export type BlockChange = {
   group_by?: string | null;
   split_by?: string | null;
   where?: Record<string, Array<string>> | null;
+  cases?: Cases | null;
   part?: string | null;
   id: string;
 };
@@ -425,6 +433,14 @@ export type CarrierRow = {
   capital_cost: number | "inf" | "-inf" | null;
   operating_cost: number | "inf" | "-inf" | null;
   market_value: number | "inf" | "-inf" | null;
+};
+
+export type Cases = {
+  scenarios?: Array<string>;
+  expected?: boolean;
+  periods?: Array<number>;
+  total?: boolean;
+  difference?: "scenario" | "period" | null;
 };
 
 export type Change = {
@@ -639,6 +655,7 @@ export type FindResultComponentsArgs = {
   metric?: "energy_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "total_cost" | "capital_cost" | "fixed_cost" | "operating_cost" | "revenue" | "market_value" | "price" | "demand" | "available_energy" | "installed_capacity" | "installed_storage" | "expansion_limit" | "availability" | "marginal_cost" | "investment_cost" | "installed_cost" | null;
   components?: Array<Shown> | null;
   groups?: Record<string, Array<string>> | null;
+  cases?: Cases | null;
   step?: string | null;
 };
 
@@ -668,6 +685,7 @@ export type GetAnalysisArgs = {
   where?: Record<string, Array<string>> | null;
   components?: Array<Shown> | null;
   limit?: number;
+  cases?: Cases | null;
   step?: string | null;
 };
 
@@ -685,6 +703,7 @@ export type GetAnalysisOverTimeArgs = {
   count?: number | null;
   points?: number;
   sort?: boolean;
+  cases?: Cases | null;
   step?: string | null;
 };
 
@@ -704,6 +723,7 @@ export type GetDayPatternArgs = {
   where?: Record<string, Array<string>> | null;
   components?: Array<Shown> | null;
   columns?: number;
+  cases?: Cases | null;
   step?: string | null;
 };
 
@@ -793,6 +813,7 @@ export type Grouping = {
   key: string;
   label: string;
   is_place: boolean;
+  is_case: boolean;
   values: Array<Choice>;
 };
 
@@ -886,6 +907,7 @@ export type MetricChoice = {
   over_time: boolean;
   group_by: string;
   by_composite: boolean;
+  adds_up_over_periods: boolean;
   note: string;
 };
 
@@ -914,6 +936,7 @@ export type NewBlock = {
   group_by?: string | null;
   split_by?: string | null;
   where?: Record<string, Array<string>> | null;
+  cases?: Cases | null;
   part?: string | null;
   kind: "text" | "setup" | "numbers" | "chart" | "explanation";
 };
@@ -969,6 +992,7 @@ export type Parts = {
   periods: Array<Period>;
   scenario: string | null;
   period: number | null;
+  cases: ShownCases;
 };
 
 export type Pending = {
@@ -1097,6 +1121,7 @@ export type ResultsInfo = {
   periods: Array<number>;
   scenario: string | null;
   period: number | null;
+  cases: ShownCases;
 };
 
 export type Run = {
@@ -1254,6 +1279,14 @@ export type SetupSummary = {
   limits: Array<SetupLimit>;
 };
 
+export type ShowCasesArgs = {
+  scenarios?: Array<string> | null;
+  expected?: boolean;
+  periods?: Array<number> | null;
+  total?: boolean;
+  difference?: "scenario" | "period" | null;
+};
+
 export type ShowConstraintsArgs = {
   override?: string | null;
   search?: string;
@@ -1267,11 +1300,6 @@ export type ShowOverviewArgs = {
   drawing?: "map" | "schematic" | null;
   snapshot?: number | null;
   span?: "All" | "Year" | "Month" | "Week" | "Day";
-};
-
-export type ShowPartArgs = {
-  scenario?: string | null;
-  period?: number | null;
 };
 
 export type ShowStatisticsArgs = {
@@ -1304,6 +1332,14 @@ export type ShowTimeSeriesArgs = {
 export type Shown = {
   type: ComponentType | "Composite";
   name: string;
+};
+
+export type ShownCases = {
+  scenarios: Array<string>;
+  expected: boolean;
+  periods: Array<number>;
+  total: boolean;
+  difference: "scenario" | "period" | null;
 };
 
 export type SnapshotState = {
@@ -1357,6 +1393,7 @@ export type TimePart = {
   key: string;
   label: string;
   color: string;
+  case: string;
   values: Array<number | "inf" | "-inf" | null>;
   mean: number | "inf" | "-inf" | null;
 };
@@ -1482,9 +1519,9 @@ export interface Actions {
   set_scenarios: { arguments: SetScenariosArgs; result: Parts };
   set_solver_settings: { arguments: SetSolverSettingsArgs; result: ViewRequest };
   set_voice: { arguments: SetVoiceArgs; result: ViewRequest | Waiting };
+  show_cases: { arguments: ShowCasesArgs; result: Parts };
   show_constraints: { arguments: ShowConstraintsArgs; result: ViewRequest };
   show_overview: { arguments: ShowOverviewArgs; result: ViewRequest };
-  show_part: { arguments: ShowPartArgs; result: Parts };
   show_statistics: { arguments: ShowStatisticsArgs; result: ViewRequest };
   show_table: { arguments: ShowTableArgs; result: ViewRequest };
   show_time_series: { arguments: ShowTimeSeriesArgs; result: ViewRequest };

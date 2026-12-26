@@ -185,14 +185,14 @@ def test_one_scenario_and_period_at_a_time(unsolved: Any) -> None:
     unsolved("set_investment_periods", years=[2030, 2040])
     assert "gas" not in totals(unsolved, "installed_capacity")
     before = totals(unsolved, "demand")
-    unsolved("show_part", period=2040)
+    unsolved("show_cases", periods=[2040])
     assert totals(unsolved, "installed_capacity")["gas"] == 90
     assert totals(unsolved, "demand") == pytest.approx(before)
     unsolved("set_scenarios", weights={"low": 0.5, "high": 0.5})
     load: Any = {"type": "Load", "name": "FR town", "values": {"p_set": 500}}
     unsolved("update_components", components=[load], scenario="high")
     assert totals(unsolved, "demand") == pytest.approx(before)
-    unsolved("show_part", scenario="high")
+    unsolved("show_cases", scenarios=["high"])
     found = totals(unsolved, "demand", group_by="bus")
     assert found["FR"] == pytest.approx(500 * HOURS.sum())
 

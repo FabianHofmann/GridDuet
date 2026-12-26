@@ -27,6 +27,7 @@ const EMPTY: Omit<Content, "kind"> = {
   group_by: null,
   split_by: null,
   where: null,
+  cases: null,
   part: null,
 };
 const USUAL = "Write a report about this network: the setup, what the results say, and what drives them.";

@@ -5,6 +5,7 @@ from typing import Annotated, Any, Literal
 from pydantic import Field
 
 from pypsa_gui.core.grid import ActionError
+from pypsa_gui.core.parts import Cases
 from pypsa_gui.core.registry import action
 from pypsa_gui.core.session import Session, ViewRequest
 from pypsa_gui.features.results.actions import check_chart, require_all, require_moment
@@ -17,7 +18,7 @@ from pypsa_gui.features.results.report.report import (
 from pypsa_gui.features.results.report.setup import SetupSummary, summarize
 from pypsa_gui.features.results.statistics import main_kind
 
-ONLY_CHART = ("metric", "group_by", "split_by", "where", "part")
+ONLY_CHART = ("metric", "group_by", "split_by", "where", "cases", "part")
 
 
 @action()
@@ -55,14 +56,19 @@ def check(s: Session, block: dict[str, Any]) -> None:
             raise ActionError(f"`{given[0]}` is only for a chart.")
     if kind != "explanation" and block["snapshot"] is not None:
         raise ActionError("`snapshot` is only for an explanation.")
-    shown = NewBlock.model_validate(block).components
+    content = NewBlock.model_validate(block)
+    shown = content.components
     require_all(s, shown)
     if kind == "chart":
         if block["metric"] is None:
             raise ActionError("A chart needs a `metric`, as in show_statistics.")
         names = ("metric", "chart", "group_by", "split_by", "where")
         check_chart(
-            s, shown or [], part=block["part"], **{name: block[name] for name in names}
+            s,
+            shown or [],
+            cases=content.cases or Cases(),
+            part=block["part"],
+            **{name: block[name] for name in names},
         )
     elif kind in {"numbers", "explanation"} and s.results is None:
         raise ActionError("There are no results yet. Call optimize first.")

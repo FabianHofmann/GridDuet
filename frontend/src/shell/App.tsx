@@ -2,6 +2,8 @@ import { useEffect } from "react";
 import { hasToken } from "../core/api";
 import { useFollowAgent } from "../core/opened";
 import { connect, useStore } from "../core/store";
+import { CommandPalette } from "./CommandPalette";
+import { useKeys } from "./useKeys";
 import { BottomPanel } from "./BottomPanel";
 import { RightArea } from "./RightArea";
 import { MainArea } from "./MainArea";
@@ -13,6 +15,7 @@ export function App() {
   useEffect(() => (hasToken ? connect() : undefined), []);
 
   useFollowAgent();
+  useKeys();
 
   const unsaved = session?.network.unsaved_changes;
   const title = session?.network.name || "Unnamed network";
@@ -39,11 +42,14 @@ export function App() {
           <button data-agent="page" onClick={() => useStore.setState({ error: null })}>Close</button>
         </div>
       )}
-      <Slot name="left" />
+      <div className="left">
+        <Slot name="left" />
+      </div>
       <MainArea />
       <RightArea />
       <BottomPanel />
       <Slot name="overlay" />
+      <CommandPalette />
     </div>
   );
 }
