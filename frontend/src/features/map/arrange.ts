@@ -28,12 +28,19 @@ export interface Branch extends Connection {
   elements: Element[];
   items: Item[];
 }
+/** A bus with what is attached to it. */
+export interface Site {
+  element: Element;
+  attached: Element[];
+}
 export interface Drawn {
   buses: Bus[];
   /** The drawn bus of each bus. */
   byName: Map<string, Bus>;
   badges: Badge[];
   branches: Branch[];
+  /** Everything at each place, by its position. No bus is left out, and nothing is grouped. */
+  sites: Map<string, Site[]>;
   distance: number;
   unplaced: number;
 }
@@ -84,12 +91,23 @@ export function arrange(drawing: Sketch): Drawn {
     else members.forEach((spot, rank) => add([spot], rank, position));
   }
 
+  const siteOf = new Map<string, Site>(placed.map(({ id, element }) => [id, { element, attached: [] }]));
+  const sites = Map.groupBy(siteOf.values(), ({ element }) =>
+    byName.get(element.type === "Composite" ? compositeId(element.name) : element.name)!.position.join(),
+  );
   const atBus = new Map<Bus, Set<Element>>(buses.map((bus) => [bus, new Set()]));
-  for (const [id, host] of beside) byName.set(id, byName.get(host)!);
-  for (const [id, elements] of at)
-    for (const element of elements) atBus.get(byName.get(id)!)?.add(element);
-  for (const { id, element } of spots)
-    if (beside.has(id)) atBus.get(byName.get(id)!)!.add(element);
+  const attach = (id: string, element: Element) => {
+    const [bus, site] = [byName.get(id), siteOf.get(id)];
+    if (!bus || !site) return;
+    atBus.get(bus)!.add(element);
+    if (!site.attached.includes(element)) site.attached.push(element);
+  };
+  for (const [id, host] of beside) {
+    byName.set(id, byName.get(host)!);
+    siteOf.set(id, siteOf.get(host)!);
+  }
+  for (const [id, elements] of at) for (const element of elements) attach(id, element);
+  for (const { id, element } of spots) if (beside.has(id)) attach(id, element);
   // A branch between two buses at the same place, like a transformer, has no length.
   const branches: Connection[] = [];
   const degree = new Map<string, number>();
@@ -101,7 +119,7 @@ export function arrange(drawing: Sketch): Drawn {
     if (!from || !to || isBeside) continue;
     for (const { name } of [from, to]) degree.set(name, (degree.get(name) ?? 0) + 1);
     if (from.position.join() !== to.position.join()) branches.push(branch);
-    else atBus.get(from)!.add(branch.element);
+    else attach(branch.from, branch.element);
   }
 
   const badges: Badge[] = [];
@@ -122,6 +140,7 @@ export function arrange(drawing: Sketch): Drawn {
       const elements = siblings(b).map(({ element }) => element);
       return { ...b, elements, items: elements.flatMap(({ items }) => items) };
     }),
+    sites,
     distance: usualDistance(buses),
     unplaced: spots.length - points.size,
   };

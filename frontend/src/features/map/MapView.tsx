@@ -23,6 +23,7 @@ import { inWords } from "../../ui/exchange";
 import { Tip } from "../../ui/Tip";
 import {
   badgeOffset,
+  clickRadius,
   declutter,
   dotRadius,
   outline,
@@ -32,6 +33,7 @@ import {
 import { arrange, badgeWidth, type Badge, type Branch, type Bus, type Drawn } from "./arrange";
 import { amountOf, rateOf } from "../../core/units";
 import { fading, layered } from "./fading";
+import { SiteCard, useSiteCard } from "./SiteCard";
 import "./map.css";
 
 const INK: Rgb = [44, 37, 33];
@@ -41,8 +43,16 @@ const FONT = "Figtree Variable, system-ui, sans-serif";
 const ZOOM_STEP = 0.25;
 /** In pixels. */
 const SHORTEST_ARROW = 36;
+/** How far a click may be from a thin line, in pixels. */
+const TOLERANCE = 4;
 
 const whole = (value: number) => value.toLocaleString(undefined, { maximumFractionDigits: 0 });
+
+interface Description {
+  name: string;
+  /** What the results or a comparison say about it. */
+  facts: string[];
+}
 
 function describe(
   elements: Element[],
@@ -54,22 +64,34 @@ function describe(
 ) {
   const amountAt = (bus: unknown) =>
     amountOf(byName.get(String(bus))?.items.find(({ name }) => name === bus)?.values.unit);
-  const lines = elements.slice(0, 10).map(({ name, kind, items: [item] }) => {
+  const lines = elements.slice(0, 10).map(({ name, kind, items: [item] }): Description => {
     if (kind !== undefined)
-      return [`${kind} ${name}`, ...(exchanges.get(name) ?? []).map(inWords)].join(", ");
-    if (!item) return name;
-    const parts = [`${item.type} ${item.name}`];
+      return { name: `${kind} ${name}`, facts: (exchanges.get(name) ?? []).map(inWords) };
+    if (!item) return { name, facts: [] };
+    const facts: string[] = [];
+    const described = { name: `${item.type} ${item.name}`, facts };
     const change = changed?.(item);
-    if (change) return [...parts, change.text].join(", ");
+    if (change) return { ...described, facts: [change.text] };
     const flow = isBranch(item.type) ? flows.get(item.name) : undefined;
-    if (flow?.loading != null) parts.push(`${whole(flow.loading * 100)} % loaded`);
-    if (flow?.power) parts.push(`${whole(Math.abs(flow.power))} ${rateOf(amountAt(item.values.bus0))}`);
+    if (flow?.loading != null) facts.push(`${whole(flow.loading * 100)} % loaded`);
+    if (flow?.power) facts.push(`${whole(Math.abs(flow.power))} ${rateOf(amountAt(item.values.bus0))}`);
     const price = item.type === "Bus" ? prices.get(item.name) : null;
-    if (price != null) parts.push(`${price.toFixed(2)} per ${amountOf(item.values.unit)}`);
-    return parts.join(", ");
+    if (price != null) facts.push(`${price.toFixed(2)} per ${amountOf(item.values.unit)}`);
+    return described;
   });
-  if (elements.length > lines.length) lines.push(`and ${elements.length - lines.length} more`);
+  if (elements.length > lines.length)
+    lines.push({ name: `and ${elements.length - lines.length} more`, facts: [] });
   return lines;
+}
+
+/** The event of the browser. The one that deck.gl hands on comes from the map and only wraps it. */
+const mouseOf = ({ srcEvent }: { srcEvent: unknown }) =>
+  (srcEvent as { originalEvent?: MouseEvent }).originalEvent ?? (srcEvent as MouseEvent);
+
+/** Whether there is more at a place than its one dot, so that a list of it helps. */
+function hasMore({ sites }: Drawn, place: string) {
+  const [first, ...others] = sites.get(place) ?? [];
+  return others.length > 0 || (first?.attached.length ?? 0) > 0;
 }
 
 /** What flows through a branch. A composite can have the name of one, but is none. */
@@ -103,6 +125,8 @@ export default function MapView({ withResults = false }: PanelProps) {
   const fitted = useRef<number>(null);
   /** What is under the pointer, and where that is in the window. */
   const [hovered, setHovered] = useState<{ elements: Element[]; x: number; y: number } | null>(null);
+  /** Everything at the bus under the pointer, to click it more easily. */
+  const card = useSiteCard();
   const fit = useRef(() => {});
   const moved = useRef(false);
   const viewport = withResults ? "map with results" : "map";
@@ -137,8 +161,9 @@ export default function MapView({ withResults = false }: PanelProps) {
     // data-agent: select create_components
     const layers = new MapboxOverlay({
       layers: [],
+      pickingRadius: TOLERANCE,
       onClick: (info: PickingInfo<Bus | Badge | Branch>, event) => {
-        const { ctrlKey, metaKey } = event.srcEvent as MouseEvent;
+        const { ctrlKey, metaKey } = mouseOf(event);
         const { object, coordinate } = info;
         if (!object && coordinate && useStore.getState().draft?.type === "Bus") {
           const [x, y] = coordinate.map((value) => value.toFixed(4)) as [string, string];
@@ -148,9 +173,19 @@ export default function MapView({ withResults = false }: PanelProps) {
         const bus = host?.type === "Bus" ? host.items[0] : undefined;
         pickDrawn(object?.elements ?? [], ctrlKey || metaKey, bus);
       },
-      onHover: ({ object, x, y, coordinate }: PickingInfo<Bus | Badge | Branch>) => {
+      onHover: ({ object, x, y, coordinate }: PickingInfo<Bus | Badge | Branch>, event) => {
         const { left, top } = container.current!.getBoundingClientRect();
+        view.getCanvas().style.cursor = object ? "pointer" : "";
         setHovered(object ? { elements: object.elements, x: left + x, y: top + y } : null);
+        const bus = object && ("bus" in object ? object.bus : "position" in object ? object : undefined);
+        const place = bus?.position.join();
+        const isPressed = mouseOf(event).buttons > 0;
+        if (!bus || !place || isPressed || useStore.getState().draft || !hasMore(drawnNow.current, place))
+          card.leave();
+        else {
+          const at = view.project(bus.position);
+          card.point({ place, elements: object.elements, x: left + at.x, y: top + at.y });
+        }
         // Only while a line is drawn, because each change draws the map again.
         if (draftBuses(useStore.getState().draft).length === 1)
           setPointer((coordinate as Point | undefined) ?? null);
@@ -159,7 +194,7 @@ export default function MapView({ withResults = false }: PanelProps) {
     view.addControl(layers);
     // data-agent: look_at.open_composites
     view.on("dblclick", (event) => {
-      const { object } = layers.pickObject({ ...event.point, radius: 2 }) ?? {};
+      const { object } = layers.pickObject({ ...event.point, radius: TOLERANCE }) ?? {};
       const [only, ...others] = (object as Bus | Badge | Branch | undefined)?.elements ?? [];
       if (only?.type !== "Composite" || others.length > 0) return;
       // Instead of zooming in.
@@ -175,6 +210,7 @@ export default function MapView({ withResults = false }: PanelProps) {
     });
     view.on("movestart", ({ originalEvent }) => {
       setHovered(null);
+      card.close();
       if (originalEvent) moved.current = true;
     });
     view.on("moveend", () => {
@@ -192,7 +228,14 @@ export default function MapView({ withResults = false }: PanelProps) {
   }, []);
 
   // It may be gone after a change, or have another name.
-  useEffect(() => setHovered(null), [drawn]);
+  useEffect(() => {
+    setHovered(null);
+    card.close();
+  }, [drawn]);
+  // While something new is drawn, a click gives it a bus.
+  useEffect(() => {
+    if (draft) card.close();
+  }, [draft]);
 
   const radius = dotRadius(drawn.distance, zoom);
   const visible = useMemo(() => {
@@ -271,6 +314,7 @@ export default function MapView({ withResults = false }: PanelProps) {
     const newBus: Point[] = x && y ? [[Number(x), Number(y)]] : [];
 
     overlay.current?.setProps({
+      pickingRadius: draft?.type === "Bus" ? 0 : TOLERANCE,
       layers: [
         // Below all else, so that it hides nothing. A proposal has its own halo.
         new ScatterplotLayer<Bus>({
@@ -298,6 +342,17 @@ export default function MapView({ withResults = false }: PanelProps) {
           getRadius: (b) => outlineOf(b).radius + 6,
           getFillColor: (b) => [...KIND_COLORS[kindOf(b.items)!], 130],
           updateTriggers: { getFillColor: [kinds], getRadius: [selection, draft, radius] },
+        }),
+        // Not visible. Makes small dots easier to click, below all that can be seen, such as a
+        // short line. A new bus can be close to another one.
+        new ScatterplotLayer<Bus>({
+          id: "around-buses",
+          data: draft?.type === "Bus" ? [] : buses.filter(({ rank }) => rank === 0),
+          pickable: true,
+          radiusUnits: "pixels",
+          getPosition: (b) => b.position,
+          getRadius: clickRadius(radius, drawn.distance, zoom),
+          getFillColor: [0, 0, 0, 0],
         }),
         new LineLayer<Branch>({
           id: "lines",
@@ -487,11 +542,21 @@ export default function MapView({ withResults = false }: PanelProps) {
 
   return (
     <section className="view" aria-label="Map" data-drawing={draft !== null}>
-      <div ref={container} className="map" onPointerLeave={() => setHovered(null)} />
-      {hovered && (
+      <div ref={container} className="map" onPointerLeave={() => { setHovered(null); card.leave(); }} />
+      {card.shown && (
+        <SiteCard
+          {...card.shown}
+          sites={drawn.sites.get(card.shown.place) ?? []}
+          kinds={kinds}
+          factsOf={(element) => describe([element], flows, prices, exchanges, drawn.byName, changed)[0]!.facts}
+          onEnter={card.enter}
+          onLeave={card.exit}
+        />
+      )}
+      {hovered && !card.shown && (
         <Tip x={hovered.x} y={hovered.y}>
-          {describe(hovered.elements, flows, prices, exchanges, drawn.byName, changed).map((line) => (
-            <div key={line}>{line}</div>
+          {describe(hovered.elements, flows, prices, exchanges, drawn.byName, changed).map(({ name, facts }) => (
+            <div key={name}>{[name, ...facts].join(", ")}</div>
           ))}
         </Tip>
       )}
