@@ -48,6 +48,8 @@ export interface Panel {
   group?: Group;
   /** A `main` panel that draws the network. It can show the results, too. All of these share a tab. */
   isDrawing?: boolean;
+  /** A drawing that shows only buses with coordinates in degrees. */
+  needsCoordinates?: boolean;
   /** A `main` panel that needs the network above it, drawn with the results. */
   hasDrawing?: boolean;
   /** An `output` panel that also shows something before the first run. */

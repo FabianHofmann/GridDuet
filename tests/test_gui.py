@@ -342,6 +342,7 @@ def test_buses_in_metres_do_not_break_the_map(server: Any, page: Page) -> None:
     in_thread(use_tool, server, "new_network")
     metres = {"type": "Bus", "name": "Far", "values": {"x": 500100, "y": 5.9e6}}
     in_thread(use_tool, server, "create_components", components=[metres])
+    expect(schematic(page).get_by_text("Far", exact=True)).to_be_visible()
     draw_as(page, "Map")
     area = page.get_by_role("region", name="Map").first
     expect(area).to_contain_text("no coordinates in degrees")
@@ -663,6 +664,49 @@ def test_the_map_is_the_default(server: Any, page: Page) -> None:
     expect(schematic(page)).to_be_visible()
     draw_as(page, "Map")
     expect(map_view(page)).to_be_visible()
+
+
+def test_a_network_without_coordinates_starts_with_the_schematic(
+    server: Any, page: Page
+) -> None:
+    show = partial(in_thread, use_tool, server)
+    page.reload()
+    expect(map_view(page)).to_be_visible()
+    cities = server.session.document.id
+    # An untouched example would make room for the new network.
+    show("update_components", components=[{**MUNICH, "values": {"v_nom": 220}}])
+    show("new_network")
+    expect(page.get_by_role("banner")).to_contain_text("New network")
+    expect(map_view(page)).to_be_visible()  # It is empty, so a click can place a bus.
+    show("create_components", components=[{"type": "Bus", "name": "Nowhere"}])
+    expect(schematic(page).get_by_text("Nowhere", exact=True)).to_be_visible()
+    eventually(page, lambda: server.session.view.get("panel"), "schematic")
+    new = server.session.document.id
+
+    # To open its tab is no choice, so the other network still has the map.
+    page.get_by_role("tab", name="Table").click()
+    page.get_by_role("tab", name="Topology").click()
+    expect(schematic(page)).to_be_visible()
+    show("show_cases", networks=[cities])
+    expect(map_view(page)).to_be_visible()
+    show("show_cases", networks=[new])
+    expect(schematic(page)).to_be_visible()
+
+    # It does not change while one edits it.
+    placed = {"type": "Bus", "name": "Nowhere", "values": {"x": 9, "y": 50}}
+    show("update_components", components=[placed])
+    page.wait_for_timeout(500)
+    expect(schematic(page)).to_be_visible()
+
+    # A choice stays in each network.
+    show("show_cases", networks=[cities])
+    expect(map_view(page)).to_be_visible()
+    draw_as(page, "Schematic")
+    show("show_cases", networks=[new])
+    show("show_cases", networks=[cities])
+    expect(page.get_by_role("banner")).to_contain_text("Six German cities")
+    page.wait_for_timeout(500)
+    expect(schematic(page)).to_be_visible()
 
 
 def test_inputs_and_results_are_apart(server: Any, page: Page) -> None:

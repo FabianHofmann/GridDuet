@@ -12,6 +12,21 @@ export interface Places {
 
 export const coordinatesOf = ({ values }: Item): Point => [Number(values.x ?? 0), Number(values.y ?? 0)];
 
+/** A map needs degrees. Some networks have metres, or nothing. */
+export const isLocated = ({ values: { x, y } }: Item) =>
+  (x !== undefined || y !== undefined) &&
+  [x ?? 0, y ?? 0].every((value) => typeof value === "number") &&
+  x !== null &&
+  y !== null &&
+  Math.abs(Number(x ?? 0)) <= 180 &&
+  Math.abs(Number(y ?? 0)) <= 90;
+
+/** Whether a map would show nothing of the network, because no bus has a place there. */
+export function isOffTheMap(items: Item[]) {
+  const buses = items.filter(({ type }) => type === "Bus");
+  return buses.length > 0 && !buses.some(isLocated);
+}
+
 const mean = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length;
 
 /**

@@ -1,6 +1,6 @@
 import { grouped, markOf, parallel, type Connection, type Element, type Group } from "../../core/catalogue";
 import type { Item } from "../../core/generated";
-import { coordinatesOf, locate, type Point } from "../../core/places";
+import { coordinatesOf, isLocated, locate, type Point } from "../../core/places";
 import { compositeId, type Sketch } from "../../core/sketch";
 import { project, usualDistance, type Place } from "./declutter";
 
@@ -42,14 +42,6 @@ const badgeText = ({ type, elements }: Group) =>
   elements.length > 1 ? `${markOf(type).symbol} ${elements.length}` : markOf(type).symbol;
 export const badgeWidth = (text: string) => 14 + text.length * 8;
 
-/** A map needs degrees. Some networks have metres, or nothing. */
-const isLocated = ({ values: { x, y } }: Item) =>
-  (x !== undefined || y !== undefined) &&
-  [x ?? 0, y ?? 0].every((value) => typeof value === "number") &&
-  x !== null &&
-  y !== null &&
-  Math.abs(Number(x ?? 0)) <= 180 &&
-  Math.abs(Number(y ?? 0)) <= 90;
 const pointOf = (bus: Item) => (isLocated(bus) ? coordinatesOf(bus) : undefined);
 
 /** What the map draws, and where. */
