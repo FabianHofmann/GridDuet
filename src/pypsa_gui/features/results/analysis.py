@@ -540,7 +540,10 @@ class Painter:
 
 
 def choices(
-    known: Rows, colors: pypsa.Network, source: Source = "results"
+    known: Rows,
+    colors: pypsa.Network,
+    source: Source = "results",
+    chosen: list[Ref] | None = None,
 ) -> AnalysisChoices:
     rows = table(known)
     found: list[Grouping] = []
@@ -579,22 +582,32 @@ def choices(
             if info.source == source
         ],
         "groupings": found,
-        "main_bus_carrier": main_demand(known)
-        if isinstance(known, InputFacts)
-        else main_kind(known.n),
+        "main_bus_carrier": main_bus_carrier(known, chosen),
         "has_prices": known.has_prices,
         "snapshots": snapshots(known.n),
     }
 
 
-def main_demand(known: InputFacts) -> str:
-    """The kind of bus with the highest demand, as `main_kind` finds it in results."""
-    demand = known.demand.dropna()
+def main_bus_carrier(known: Rows, chosen: list[Ref] | None) -> str:
+    """The kind of bus with the highest demand, of all components or of some."""
+    among = None if chosen is None else known.rows[covered(known.rows, chosen)]
+    if isinstance(known, InputFacts):
+        return main_demand(known, among)
+    return main_kind(known.n, among)
+
+
+def main_demand(known: InputFacts, among: pd.DataFrame | None) -> str:
+    """Does for the inputs what `main_kind` does for the results."""
+    rows = known.rows if among is None else among
+    demand = known.demand.reindex(rows.index).dropna()
     if len(demand):
-        kinds = known.rows.bus_carrier.reindex(demand.index)
+        kinds = rows.bus_carrier.reindex(demand.index)
         return str(demand.groupby(kinds).sum().idxmax())
-    kinds = known.n.buses.carrier
-    return str(kinds.iloc[0]) if len(kinds) else ""
+    if among is None:
+        kinds = known.n.buses.carrier
+        return str(kinds.iloc[0]) if len(kinds) else ""
+    found, main = list(rows.bus_carrier), main_demand(known, None)
+    return main if main in found or not found else str(found[0])
 
 
 def is_sum(info: MetricInfo) -> bool:

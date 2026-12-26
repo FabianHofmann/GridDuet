@@ -1,8 +1,9 @@
 import { useEffect, useRef } from "react";
 import { create } from "zustand";
 import { useArea } from "./area";
-import { INPUT_METRICS, type Actions, type OpenPanelArgs, type PanelName, type ViewRequest } from "./generated";
-import { showError, useStore } from "./store";
+import { drawCarriers, reveal } from "./drawn";
+import { INPUT_METRICS, type Actions, type LookAtArgs, type OpenPanelArgs, type PanelName, type PlaceInSchematicArgs, type ViewRequest } from "./generated";
+import { inputsVersion, showError, useStore } from "./store";
 
 /** The actions of the agent that change only what the views show. */
 type ViewAction = {
@@ -55,16 +56,20 @@ export function useOpenRequest(
 export function useFollowAgent() {
   const requests = useStore((s) => s.session?.view_requests);
   const last = requests?.at(-1)?.id ?? 0;
+  /** What it asks for may be about a component that the page is still loading. */
+  const isLoaded = useStore((s) => s.session !== null && s.itemsVersion === inputsVersion(s.session));
   const known = useRef<number | null>(null);
   useEffect(() => {
     // It stays while the connection is lost, to catch up afterwards.
     if (!requests) return;
     const before = known.current;
-    known.current = last;
     // A smaller number comes from a server that has started again.
-    if (before === null || last < before) return;
+    const isStart = before === null || last < before;
+    if (!isStart && !isLoaded) return;
+    known.current = last;
+    if (isStart) return;
     requests.filter(({ id }) => id > before).forEach(follow);
-  }, [requests !== undefined, last]);
+  }, [requests !== undefined, last, isLoaded]);
 }
 
 /** Leave a field in the main area before it disappears. That saves what is typed in it. */
@@ -80,6 +85,16 @@ function follow({ action, arguments: given }: ViewRequest) {
     return openPanel(panel, size);
   }
   if (name === "show_overview" && given.drawing) useArea.setState({ drawing: String(given.drawing) });
+  // Before the view takes the request, so that it finds what it has to show.
+  if (name === "look_at") {
+    const { carriers, components } = given as unknown as LookAtArgs;
+    if (carriers) drawCarriers(carriers);
+    reveal(components ?? []);
+  }
+  if (name === "place_in_schematic") {
+    const { bus, beside } = given as unknown as PlaceInSchematicArgs;
+    reveal([bus, beside].map((name) => ({ type: "Bus", name })));
+  }
   ask(name, given);
   const isOfInputs = name === "show_statistics" && INPUT_METRICS.includes(String(given.metric));
   const panel = isOfInputs ? "input_statistics" : PANEL_OF[name];

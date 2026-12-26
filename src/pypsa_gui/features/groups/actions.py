@@ -325,11 +325,9 @@ def select_group(
     if add:
         known_refs = {(ref["type"], ref["name"]) for ref in s.selection}
         new = [r for r in selection if (r["type"], r["name"]) not in known_refs]
-        s.selection = [*s.selection, *new]
-        s.selected_group = None
+        s.choose([*s.selection, *new])
     else:
-        s.selection = selection
-        s.selected_group = {"group": group, "label": label}
+        s.choose(selection, {"group": group, "label": label})
     result: GroupSelection = {"selection": s.selection}
     if not found:
         result["note"] = f"Nothing belongs to the {group} '{label}'."

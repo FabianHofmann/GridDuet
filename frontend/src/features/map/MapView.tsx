@@ -21,7 +21,8 @@ import { keep, recall } from "../../core/kept";
 import { useFlows, type Flow } from "../../core/moment";
 import type { PanelProps } from "../../core/panels";
 import { draftBuses, editDraft, pick } from "../../core/draft";
-import { SIGNS, refKey as key, useShown, type Kind } from "../../core/preview";
+import { useDrawn } from "../../core/drawn";
+import { SIGNS, refKey as key, type Kind } from "../../core/preview";
 import { useStore } from "../../core/store";
 import { createMap, lookAt } from "../../ui/basemap";
 import { Tip } from "../../ui/Tip";
@@ -204,7 +205,7 @@ export default function MapView({ withResults = false }: PanelProps) {
   const moved = useRef(false);
   const viewport = withResults ? "map with results" : "map";
   const [zoom, setZoom] = useState(4.5);
-  const { items, kinds } = useShown(!withResults);
+  const { items, kinds } = useDrawn(!withResults);
   const itemsOf = useStore((s) => s.itemsOf);
   const { flows, prices, moment } = useFlows(withResults);
   const selection = useStore((s) => s.session!.selection);

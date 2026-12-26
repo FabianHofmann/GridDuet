@@ -404,6 +404,11 @@ export type ChangeManyArgs = {
   scenario?: string | null;
 };
 
+export type Charted = {
+  selection: Array<Selected>;
+  selected_group: SelectedGroup | null;
+};
+
 export type ChatUpdate = {
   conversation: number;
   working: boolean;
@@ -590,6 +595,7 @@ export type GetAnalysisArgs = {
 
 export type GetAnalysisChoicesArgs = {
   source?: "results" | "inputs";
+  components?: Array<Ref> | null;
   step?: string | null;
 };
 
@@ -782,6 +788,7 @@ export type LookAtArgs = {
   components?: Array<Ref> | null;
   zoom?: number | null;
   drawing?: "map" | "schematic" | null;
+  carriers?: Array<string> | null;
 };
 
 export type MetricChoice = {
@@ -990,6 +997,7 @@ export type Scenario = {
 
 export type SelectArgs = {
   components: Array<Ref>;
+  keep_charts?: boolean;
 };
 
 export type SelectGroupArgs = {
@@ -1020,6 +1028,7 @@ export type SessionState = {
   parts: Parts;
   selection: Array<Selected>;
   selected_group: SelectedGroup | null;
+  charted: Charted | null;
   optimization: Run | null;
   results: ResultsInfo | null;
   waiting_for_confirmation: Array<Pending>;

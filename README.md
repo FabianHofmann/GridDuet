@@ -58,6 +58,7 @@ To sign the macOS app, add these secrets to the repository: `APPLE_CERTIFICATE` 
 - **Table** edits all components of a type like a spreadsheet. You can paste a block of cells. The bar above it changes many components at once, for example to multiply all loads by 1.1: those you have selected, or else all that the filter shows.
 - **∿** opens a time series, with a chart. Paste values, or import a CSV file. In the table, one CSV file can set the series of many components: one column for each, with its name in the first row.
 - **Select many**: hold Ctrl or ⌘ and click, in the panel on the left or in the network. Or hold Shift and draw a box on the map or in the schematic to select its buses. In the inspector, a selection can grow to the same carrier, the same bus or the whole type. What is not selected fades.
+- **Energy carriers**: a network with many sectors is easier to read one at a time. The list above the drawing chooses which energy carriers the map, the schematic and the overview draw, with what is at them and the links between them. The numbers stay those of the whole network. Or ask the agent: *Draw only hydrogen and electricity*.
 - **Undo** and **Redo** work for your changes and for those of the agent. Press Ctrl+Z and Ctrl+Shift+Z.
 
 The sliders beside **Optimize** choose the solver, its method, a time limit and more. **Solver** shows its log while it runs, and **Cancel** stops it.
@@ -116,15 +117,15 @@ The main area has two groups. **Input** is what goes into the optimization: the 
 
 - **Overview** draws the network with its flows, as a map or a schematic, above the numbers. Colours show the loading, arrows the direction of flow. *Over time* has supply, demand and price: move the slider or click the chart to go to a moment. *By technology* and *By component* have energy, capacities, costs and what was earned.
 - **The overview follows the selection.** Select a bus, a group or any components, on the left or in the drawing, and all of its numbers are those of the selection. A bus stands for everything at it. With nothing selected, it shows the whole network.
-- **Statistics** answers most other questions with a chart. It does not follow the selection, so that you can click through a chart and still compare. A line above the chart says so, and also if the selection is not in the chart at all:
+- **Statistics** answers most other questions with a chart. It follows the selection, too, in *Input* and *Output*. A line above the chart says what it shows, or that the selection has nothing in it, and **Show the whole network** resets it:
 
 ![The statistics](docs/statistics.png)
 
 - **Pick a statistic** on the left, such as the energy balance, capacities, costs, revenue or prices.
 - **Pick a chart** from the list: bars, values over time, a duration curve, a pattern by day and hour, a map with a pie for each place, or a table that you can save as CSV.
 - **Group and split** by technology, component type, energy carrier, bus or component. If your buses have a column such as `country`, you can group by it too.
-- **Filter**, or press **Only the selection** above the chart to see just the components you have selected. A bus stands for everything at it.
-- **Click a bar, a pie or an entry of the legend** to select the components behind it.
+- **Filter** by any of these groups.
+- **Click a bar, a pie or an entry of the legend** to select the components behind it. The chart stays as it is, so that you can still compare. Press **Only the selection** to see just these.
 
 **Properties** shows the results of the selected component over time, below its inputs.
 

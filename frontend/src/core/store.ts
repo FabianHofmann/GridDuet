@@ -21,6 +21,8 @@ interface Store {
   items: Item[];
   /** The id of the network that `items` belong to. */
   itemsOf: number | null;
+  /** The inputs that `items` show, see `inputsVersion`. */
+  itemsVersion: string | null;
   results: ResultTables | null;
   /** Changes with each run and each opened network. */
   resultsId: number | null;
@@ -38,6 +40,7 @@ export const useStore = create<Store>(() => ({
   session: null,
   items: [],
   itemsOf: null,
+  itemsVersion: null,
   results: null,
   resultsId: null,
   preview: null,
@@ -68,9 +71,13 @@ export async function act<N extends ActionName>(
 
 export const sameRef = (a: Ref, b: Ref) => a.type === b.type && a.name === b.name;
 
-/** Select components. With `add`, add them to the selection, or remove them from it. */
-export function select(refs: Ref[], add = false) {
-  const current = get().session?.selection ?? [];
+/**
+ * Select components. With `add`, add them to the selection, or remove them from it. With
+ * `keepCharts`, the statistics keep what they show. Else they show only the selection.
+ */
+export function select(refs: Ref[], add = false, keepCharts = false) {
+  const before = get().session;
+  const current = before?.selection ?? [];
   const targets = refs.map(({ type, name }) => ({ type, name }));
   let components = targets;
   if (add) {
@@ -79,10 +86,16 @@ export function select(refs: Ref[], add = false) {
     components = allSelected ? others : [...others, ...targets];
   }
   set({ draft: null });
-  if (components.length === 0 && current.length === 0 && !get().session?.selected_group) return;
+  const isNothingNew = components.length === 0 && current.length === 0;
+  if (isNothingNew && !before?.selected_group && !before?.charted) return;
   // At once, because the next click may build on it before the server answers.
-  set(({ session }) => ({ session: session && { ...session, selection: components, selected_group: null } }));
-  void act("select", { components });
+  set(({ session }) => {
+    if (!session) return {};
+    const { selection, selected_group } = session;
+    const charted = keepCharts ? (session.charted ?? { selection, selected_group }) : null;
+    return { session: { ...session, selection: components, selected_group: null, charted } };
+  });
+  void act("select", { components, keep_charts: keepCharts });
 }
 
 /** The attributes can change with the network: a link with three buses adds some. */
@@ -126,7 +139,7 @@ async function receive(session: SessionState) {
       const { items } = await callAction("get_components", {
         limit: EVERYTHING,
       });
-      if (isCurrent()) set({ items, itemsOf: session.network.id });
+      if (isCurrent()) set({ items, itemsOf: session.network.id, itemsVersion: inputs });
     }
     const version = session.proposal?.version ?? null;
     if (version !== (previous?.proposal?.version ?? null) || (isNew && version !== null)) await loadPreview(version);

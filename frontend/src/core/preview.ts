@@ -1,13 +1,13 @@
 import { useMemo } from "react";
+import { refKey } from "./catalogue";
 import type { Change, Item, Preview, Ref } from "./generated";
 import { useStore } from "./store";
 
+export { refKey };
 export type Kind = Change["kind"];
 /** Tells the kinds apart without their colours. */
 export const SIGNS: Record<Kind, string> = { added: "+", changed: "~", removed: "−" };
 export type Kinds = Map<string, Kind>;
-
-export const refKey = ({ type, name }: Ref) => `${type}/${name}`;
 
 /**
  * The network as the agent proposes it. Removed components stay, so that the views can
