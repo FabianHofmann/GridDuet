@@ -1157,6 +1157,7 @@ def test_the_chat_clears_the_field_once_a_message_is_sent(page: Page) -> None:
     page.get_by_role("tab", name="Agent").click()
     field = page.get_by_label("Message to the agent")
     chat = page.get_by_role("log", name="Conversation")
+    expect(chat).to_contain_text("Ask about the network")
     for message in ("First question", "Second question"):
         field.press_sequentially(message)
         field.press("Enter")
@@ -1166,7 +1167,7 @@ def test_the_chat_clears_the_field_once_a_message_is_sent(page: Page) -> None:
 
     field.press_sequentially("Do it slowly")
     page.get_by_role("button", name="Send").click()
-    expect(page.get_by_role("button", name="Stop")).to_be_visible()
+    expect(chat).to_contain_text("One moment.")
     expect(field).to_have_value("", timeout=2_000)
     # What you write while the agent works is not sent, and stays.
     field.press_sequentially("Then this")
