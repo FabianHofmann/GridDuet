@@ -1097,6 +1097,14 @@ def test_what_changes_between_two_scenarios(server: Any, page: Page) -> None:
     expect(panel.get_by_label("Colour the network")).to_be_checked()
     legend = page.locator(".legend")
     expect(legend).to_contain_text("calm → wind", timeout=60_000)
+    # The network keeps clear of the legend, which is higher than that of the results.
+    bars = schematic(page).locator(".busbar")
+
+    def is_clear() -> bool:
+        tops = [box["y"] for bar in bars.all() if (box := bar.bounding_box())]
+        return min(tops) > legend.evaluate("e => e.getBoundingClientRect().bottom")
+
+    eventually(page, is_clear, True)
     expect(
         schematic(page).locator('.busbar[title^="mean price"]').first
     ).to_be_visible()

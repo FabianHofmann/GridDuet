@@ -17,11 +17,12 @@ export function useRoom(canvas: RefObject<HTMLElement | null>): Room {
   useLayoutEffect(() => {
     const drawing = canvas.current?.closest<HTMLElement>(".drawing");
     if (!drawing) return;
+    const floating = () => [...drawing.querySelectorAll("[data-floats]")];
     const measure = () => {
       const all = drawing.getBoundingClientRect();
       const most = Math.round(all.height * MOST);
       const found = { top: EDGE, bottom: EDGE };
-      for (const element of drawing.querySelectorAll("[data-floats]")) {
+      for (const element of floating()) {
         const box = element.getBoundingClientRect();
         if (box.height === 0) continue;
         const isAbove = box.top - all.top < all.bottom - box.bottom;
@@ -32,10 +33,24 @@ export function useRoom(canvas: RefObject<HTMLElement | null>): Room {
       setRoom((old) => (old.top === found.top && old.bottom === found.bottom ? old : found));
     };
     measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(drawing);
-    for (const element of drawing.querySelectorAll("[data-floats]")) observer.observe(element);
-    return () => observer.disconnect();
+    const sizes = new ResizeObserver(measure);
+    sizes.observe(drawing);
+    let watched = floating();
+    for (const element of watched) sizes.observe(element);
+    // Some come and go, such as a legend.
+    const content = new MutationObserver(() => {
+      const now = floating();
+      if (now.length === watched.length && now.every((element, at) => element === watched[at])) return;
+      for (const element of watched) if (!now.includes(element)) sizes.unobserve(element);
+      for (const element of now) if (!watched.includes(element)) sizes.observe(element);
+      watched = now;
+      measure();
+    });
+    content.observe(drawing, { childList: true, subtree: true });
+    return () => {
+      sizes.disconnect();
+      content.disconnect();
+    };
   }, []);
   return useMemo(
     () => ({ top: `${top}px`, right: `${EDGE}px`, bottom: `${bottom}px`, left: `${EDGE}px` }),

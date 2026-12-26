@@ -18,13 +18,14 @@ export function CompareCases() {
   );
   const networks = session?.networks ?? [];
   const chosen = before && after ? [before.network, after.network] : null;
-  /** Changes with what the answer depends on. Of the networks that are not chosen, it only lists the cases. */
+  /** Changes with what the answer depends on. It lists the cases of all networks, and those come from the last run. */
   const read = JSON.stringify([
     networks.map(({ id, state_id, results_id, scenarios, periods }) => [
       id,
       scenarios,
       periods,
-      ...(!chosen || chosen.includes(id) ? [state_id, results_id] : []),
+      results_id,
+      !chosen || chosen.includes(id) ? state_id : null,
     ]),
     chosen ? null : [compared, session?.network.id],
   ]);
