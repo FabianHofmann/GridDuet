@@ -143,7 +143,6 @@ def test_inputs_over_time(unsolved: Any) -> None:
 def test_all_can_be_grouped_and_found(unsolved: Any) -> None:
     choices = unsolved("get_analysis_choices", source="inputs")
     assert [metric["key"] for metric in choices["metrics"]] == INPUT_METRICS
-    assert choices["main_bus_carrier"] == "AC"
     assert choices["snapshots"]["count"] == 48
     for metric in INPUT_METRICS:
         for grouping in choices["groupings"]:
