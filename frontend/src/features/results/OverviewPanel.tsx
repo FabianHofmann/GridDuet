@@ -45,7 +45,7 @@ function Overview() {
   const [span, setSpan] = useKept<Span>("overview span", "All");
   /** The type of component that the agent talks about. */
   const [wanted, setWanted] = useState<{ type: ComponentType } | null>(null);
-  const { data } = useResult("get_statistics", { components: chosen.refs });
+  const data = useResult("get_statistics", { components: chosen.refs }).data as Statistics | null;
   // From the results, because what is at a bus may have changed since.
   const { data: behind } = useResult("find_result_components", { components: chosen.refs ?? [] });
   const isChosen = useMemo(() => {

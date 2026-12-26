@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING, Literal
 
 PANELS: dict[str, str] = {
     "schematic": "the Overview of Input: single-line diagram of buses and branches, "
-    "above key numbers of the inputs. See get_input_summary",
+    "above key numbers of the inputs. See get_statistics",
     "map": "the same Overview of Input, with the network at its coordinates",
     "components": "a table of all components of one type with their inputs. See "
     "show_table",

@@ -24,7 +24,8 @@ export function InputOverview() {
 
 function Summary() {
   const chosen = useChosen();
-  const { data } = useResult("get_input_summary", { components: chosen.refs });
+  const found = useResult("get_statistics", { components: chosen.refs, source: "inputs" });
+  const data = found.data as InputSummary | null;
   if (!data) return null;
   return (
     <section className="panel overview" aria-label="Overview of the inputs">

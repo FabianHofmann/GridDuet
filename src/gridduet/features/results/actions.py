@@ -268,34 +268,35 @@ def select_shown(s: Session, components: list[Shown]) -> None:
 
 @action()
 def get_statistics(
-    s: Session, components: Chosen = None, step: Step = None
-) -> Statistics:
-    """Sum up the last optimization by carrier: start here to explain a result.
+    s: Session,
+    components: Chosen = None,
+    step: Step = None,
+    source: Annotated[
+        Source, Field(description="`inputs` needs no optimization")
+    ] = "results",
+) -> Statistics | InputSummary:
+    """Sum up the network by technology: start here to describe it or explain a result.
 
-    Gives capacities, energy, curtailment, costs and market values of each carrier,
-    and the mean price for each kind of bus. `total_cost` includes the capital cost of
-    existing capacity, which the objective leaves out.
+    For the last optimization, it gives capacities, energy, curtailment, costs and
+    market values of each carrier, and the mean price for each kind of bus. `total_cost`
+    includes the capital cost of existing capacity, which the objective leaves out.
+
+    With the source `inputs`, it gives the numbers below the drawing in the Overview of
+    Input: how many components there are of each type, installed capacity, storage and
+    demand, and capacities and costs by technology. Components that are not active or
+    not built in the shown period count there, but have no capacity. A composite counts
+    with all of its parts.
     """
+    if source == "inputs":
+        if step is not None:
+            raise ActionError("Inputs have no `step`.")
+        require_all(s, components)
+        known = input_facts(s.period_inputs, s.state_id)
+        return cast(InputSummary, summary(known, s.inputs, components))
     results, head = solved(s, step)
     require_known(s, results, components)
     found = statistics.statistics(results, s.inputs, components)
     return cast(Statistics, head | found)
-
-
-@action()
-def get_input_summary(s: Session, components: Chosen = None) -> InputSummary:
-    """Sum up the inputs: start here to describe a network. Needs no optimization.
-
-    Gives the number of components of each type, the installed capacity, storage and
-    demand, and capacities and costs by technology. These are the numbers below the
-    drawing in the Overview of Input, which follows the selection. A composite counts
-    with all of its parts. With investment periods, it is about the shown one.
-    The numbers of components include those that are not active or not built yet, which
-    have no capacity here.
-    """
-    require_all(s, components)
-    known = input_facts(s.period_inputs, s.state_id)
-    return cast(InputSummary, summary(known, s.inputs, components))
 
 
 @action()

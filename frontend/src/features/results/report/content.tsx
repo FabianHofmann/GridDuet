@@ -79,7 +79,7 @@ export function Shows({ block, at, onPart }: { block: Content; at: number | null
 }
 
 function Numbers({ components }: { components: Shown[] | null }) {
-  const { data } = useResult("get_statistics", { components });
+  const data = useResult("get_statistics", { components }).data as Statistics | null;
   return data && <Figures data={data} isWhole={!components?.length} />;
 }
 

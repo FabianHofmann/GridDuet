@@ -796,10 +796,6 @@ export type GetGroupsArgs = {
   label?: string | null;
 };
 
-export type GetInputSummaryArgs = {
-  components?: Array<Shown> | null;
-};
-
 export type GetOverridesArgs = {
 };
 
@@ -838,6 +834,7 @@ export type GetStateArgs = {
 export type GetStatisticsArgs = {
   components?: Array<Shown> | null;
   step?: string | null;
+  source?: "results" | "inputs";
 };
 
 export type GroupInfo = {
@@ -1619,7 +1616,6 @@ export interface Actions {
   get_dispatch: { arguments: GetDispatchArgs; result: Dispatch };
   get_formulation: { arguments: GetFormulationArgs; result: Formulation };
   get_groups: { arguments: GetGroupsArgs; result: Groups };
-  get_input_summary: { arguments: GetInputSummaryArgs; result: InputSummary };
   get_overrides: { arguments: GetOverridesArgs; result: Overrides };
   get_proposal: { arguments: GetProposalArgs; result: Preview | null };
   get_report: { arguments: GetReportArgs; result: Report | null };
@@ -1628,7 +1624,7 @@ export interface Actions {
   get_snapshot: { arguments: GetSnapshotArgs; result: SnapshotState };
   get_solver_log: { arguments: GetSolverLogArgs; result: SolverLog };
   get_state: { arguments: GetStateArgs; result: SessionState };
-  get_statistics: { arguments: GetStatisticsArgs; result: Statistics };
+  get_statistics: { arguments: GetStatisticsArgs; result: Statistics | InputSummary };
   import_time_series: { arguments: ImportTimeSeriesArgs; result: Imported };
   list_files: { arguments: ListFilesArgs; result: Array<string> };
   list_solvers: { arguments: ListSolversArgs; result: Array<string> };
