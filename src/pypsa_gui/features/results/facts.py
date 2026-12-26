@@ -41,6 +41,8 @@ Quantity = Literal[
     "marginal_cost",
 ]
 """The last four are inputs, see `inputs.py`."""
+MONEY = ("price", "marginal_cost")
+"""They count with the hours of the objective, see `hours_of`."""
 STORED = {"Store": "e", "StorageUnit": "state_of_charge"}
 SERIES = {"price": {"Bus": "marginal_price"}, "stored": STORED}
 OPERATING_COSTS = (

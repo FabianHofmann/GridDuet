@@ -477,6 +477,20 @@ def test_prices_and_market_values_are_those_of_pypsa(
     assert found == pytest.approx(prices.to_dict(), rel=1e-4, abs=1e-3)
 
 
+def test_a_varying_cost_counts_like_money(uneven: Any, session: Session) -> None:
+    n = session.network
+    cost = pd.Series(np.arange(72.0), n.snapshots)
+    values = {"marginal_cost": cost.tolist()}
+    gas = {"type": "Generator", "name": "Munich gas", "values": values}
+    uneven("update_components", components=[gas])
+    expected = np.average(cost, weights=n.snapshot_weightings.objective)
+    where = {"name": ["Munich gas"]}
+    ask = {"metric": "marginal_cost", "where": where}
+    assert uneven("get_analysis", **ask)["total"] == pytest.approx(expected)
+    found = uneven("get_analysis_over_time", **ask)
+    assert found["parts"][0]["mean"] == pytest.approx(expected)
+
+
 def test_composites_are_those_of_pypsa(uneven: Any, session: Session) -> None:
     """What goes round inside cancels out in the sum of PyPSA."""
     n = session.results

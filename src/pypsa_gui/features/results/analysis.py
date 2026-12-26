@@ -17,6 +17,7 @@ from pypsa_gui.core.session import Selected, Snapshots, snapshots
 from pypsa_gui.features.results import carriers, units
 from pypsa_gui.features.results.facts import (
     GRID,
+    MONEY,
     Direction,
     Quantity,
     Rows,
@@ -824,7 +825,7 @@ def over_time(
     found, measured = series_of(known, metric, split_by, where, chosen)
     window = slice(start, None if count is None else start + count)
     values = found.to_numpy()[window] * scale_of(info)
-    hours = hours_of(n, is_price=metric == "price").to_numpy()[window]
+    hours = hours_of(n, is_price=metric in MONEY).to_numpy()[window]
     means = hours @ values / hours.sum()
     first = np.arange(len(hours))
     shares: list[float] = []
@@ -908,7 +909,7 @@ def day_pattern(
     if part is not None:
         clock = n.snapshots.strftime("%H:%M")
         # Some days stand for more days than others.
-        hours = hours_of(n, is_price=metric == "price")
+        hours = hours_of(n, is_price=metric in MONEY)
         # Unknown prices count neither in the sum nor in the hours.
         hours = hours.where(found[part].notna())
         cells = [np.asarray(clock), column]
