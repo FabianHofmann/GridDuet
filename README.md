@@ -172,6 +172,10 @@ The numbers are those of PyPSA's own `n.statistics`, and the agent reads the sam
 
 With investment periods, costs are those of one year in the period. PyPSA multiplies them by the weight of the period, which has its length and discount.
 
+### What a scenario or a period changes
+
+Press **What changes?** under *Cases*, or open **Changes** on the right, to compare two scenarios or two periods. It says what differs in the inputs, and then what follows from it: the total cost and which technology it comes from, supply, capacities, prices and what sets them, and which lines and links are full more or less often. A name leads to the component. **Colour the network by the change** shows on the map and in the schematic where the mean price and the mean use of the branches rise, in red, or fall, in blue. The × in the legend brings back the results. Before the first run, it compares only the inputs.
+
 ### Write a report
 
 The tab **Report** in *Output* holds a report about the network. Let the agent write it, start with a summary, or put it together on your own.
@@ -306,6 +310,10 @@ To add a statistic, add a property to `Facts` and an entry to `METRICS` in `feat
 ### Explanations
 
 An explanation is calculated, not written by a model, so the user and the agent get the same one, with `explain_result`. `features/results/explain/marginal.py` solves a small linear problem around the solution at one moment: what would serve one more MWh at a bus? It takes its costs from the prices of the run, so that the parts always add up to the price. `explain.py` puts that into sentences, each with the components it names.
+
+### Changes
+
+`features/results/changes/changes.py` compares two simple networks, each with one scenario and one period, and writes sentences like those of an explanation. The inputs are those of the run, which has kept them, so an edit after it does not mix causes and effects. `core/changes.ts` holds the answer for the panel and for the colours of the drawings. Prices have a scale of their own for each unit, or those of CO2 would hide those of electricity.
 
 ### The report
 

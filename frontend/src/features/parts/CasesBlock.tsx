@@ -3,6 +3,8 @@ import { caseChoices, countOf, pickCase } from "../../core/cases";
 import { setOnlyShown, useOnlyShown } from "../../core/parts";
 import { act, useStore } from "../../core/store";
 import { PartsDialog } from "./PartsDialog";
+import { openPanel } from "../../core/opened";
+import { GitCompareArrows } from "lucide-react";
 import "./parts.css";
 
 const HINT = "Click to show it, or with Ctrl to compare it with the others in the statistics";
@@ -65,6 +67,16 @@ export function CasesBlock() {
         <p className="muted none">
           {isComparing ? "Compared in Statistics" : "Only in Statistics"}. Other views show {shown}.
         </p>
+      )}
+      {(scenarios.length > 1 || periods.length > 1) && (
+        <button
+          data-agent="open_panel.panel explain_changes"
+          className="link what-changes"
+          title="See what differs between two cases, and why"
+          onClick={() => openPanel("changes")}
+        >
+          <GitCompareArrows /> What changes?
+        </button>
       )}
       {editable !== null && (
         <div className="edited" role="group" aria-label="Edits change">

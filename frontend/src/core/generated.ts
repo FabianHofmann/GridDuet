@@ -266,7 +266,7 @@ export const CATALOGUE = {
 
 export type ComponentType = keyof typeof CATALOGUE;
 
-export type PanelName = "schematic" | "map" | "table" | "input_statistics" | "composites" | "constraints" | "overview" | "statistics" | "report" | "inspector" | "explain" | "agent" | "log" | "solver" | "terminal" | "proposal";
+export type PanelName = "schematic" | "map" | "table" | "input_statistics" | "composites" | "constraints" | "overview" | "statistics" | "report" | "inspector" | "explain" | "changes" | "agent" | "log" | "solver" | "terminal" | "proposal";
 
 export const INPUT_METRICS: readonly string[] = ["demand", "available_energy", "installed_capacity", "installed_storage", "expansion_limit", "availability", "marginal_cost", "investment_cost", "installed_cost"];
 
@@ -607,6 +607,14 @@ export type Effect = {
   effect: "adds" | "changes" | "removes";
 };
 
+export type ElementChange = {
+  type: ComponentType;
+  name: string;
+  before: number | "inf" | "-inf" | null;
+  after: number | "inf" | "-inf" | null;
+  unit: string | null;
+};
+
 export type Entry = {
   id: number;
   kind: "human" | "agent" | "step" | "note" | "error";
@@ -628,11 +636,28 @@ export type Exchange = {
   unit: string;
 };
 
+export type ExplainChangesArgs = {
+  before?: OneCase | null;
+  after?: OneCase | null;
+  limit?: number;
+};
+
 export type ExplainResultArgs = {
   components?: Array<Shown> | null;
   snapshot?: number | null;
   bus_carrier?: string | null;
   step?: string | null;
+};
+
+export type ExplainedChanges = {
+  topics: Array<TopicChanges>;
+  elements: Array<ElementChange>;
+  note: string;
+  before: OneCase;
+  after: OneCase;
+  choices: Array<OneCase>;
+  has_results: boolean;
+  outdated: boolean;
 };
 
 export type Explanation = {
@@ -945,6 +970,11 @@ export type NewNetworkArgs = {
   template?: "empty" | "example";
   start?: string;
   hours?: number;
+};
+
+export type OneCase = {
+  scenario?: string | null;
+  period?: number | null;
 };
 
 export type OpenPanelArgs = {
@@ -1287,6 +1317,12 @@ export type ShowCasesArgs = {
   difference?: "scenario" | "period" | null;
 };
 
+export type ShowChangesArgs = {
+  before?: OneCase | null;
+  after?: OneCase | null;
+  draw?: boolean;
+};
+
 export type ShowConstraintsArgs = {
   override?: string | null;
   search?: string;
@@ -1398,6 +1434,12 @@ export type TimePart = {
   mean: number | "inf" | "-inf" | null;
 };
 
+export type TopicChanges = {
+  topic: "inputs" | "costs" | "supply" | "capacity" | "prices" | "grid";
+  findings: Array<Finding>;
+  left_out: number;
+};
+
 export type UndoArgs = {
 };
 
@@ -1477,6 +1519,7 @@ export interface Actions {
   edit_composite: { arguments: EditCompositeArgs; result: Record<string, unknown> };
   edit_group: { arguments: EditGroupArgs; result: Record<string, unknown> };
   edit_report: { arguments: EditReportArgs; result: Report };
+  explain_changes: { arguments: ExplainChangesArgs; result: ExplainedChanges };
   explain_result: { arguments: ExplainResultArgs; result: Explanation };
   export_report: { arguments: ExportReportArgs; result: ViewRequest };
   find_result_components: { arguments: FindResultComponentsArgs; result: Array<Selected> };
@@ -1520,6 +1563,7 @@ export interface Actions {
   set_solver_settings: { arguments: SetSolverSettingsArgs; result: ViewRequest };
   set_voice: { arguments: SetVoiceArgs; result: ViewRequest | Waiting };
   show_cases: { arguments: ShowCasesArgs; result: Parts };
+  show_changes: { arguments: ShowChangesArgs; result: ViewRequest };
   show_constraints: { arguments: ShowConstraintsArgs; result: ViewRequest };
   show_overview: { arguments: ShowOverviewArgs; result: ViewRequest };
   show_statistics: { arguments: ShowStatisticsArgs; result: ViewRequest };

@@ -48,6 +48,8 @@ no web.
   see now, so that you can change a part of it and keep the rest.
 - If they ask why something is as it is, call explain_result and follow the causes that
   it names, from component to component. The panel `explain` shows them the same.
+- If they ask what a scenario or a period changes, call explain_changes and tell the
+  causes first. show_changes colours the map by the change.
 - If they ask for a report, write it into the panel `report`: start_report, then
   edit_report with your text between its blocks, then open_panel. Say there what the
   question is, what the results answer and what drives them. Tell them in one or two

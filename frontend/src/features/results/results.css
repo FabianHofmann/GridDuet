@@ -46,3 +46,5 @@
 .below .time-bar { border-top: 0; }
 .time-bar input[type="range"] { flex: 1; min-width: 0; padding: 0; border: 0; accent-color: var(--accent); }
 .time-bar .time { min-width: 92px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+.legend.of-changes { display: grid; gap: 2px; pointer-events: auto; }
+.legend.of-changes > :first-child { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
