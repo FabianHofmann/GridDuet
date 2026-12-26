@@ -10,10 +10,11 @@ from typing import Any
 import pypsa
 import pytest
 from fake_speech import FakeSpeech
-from PIL import Image
+from PIL import Image, ImageColor
 from playwright.sync_api import Page, expect, sync_playwright
 
 from gridduet.core import registry
+from gridduet.core.catalogue import CATALOGUE
 from gridduet.core.panels import PANELS
 from gridduet.transport.server import FRONTEND
 
@@ -36,6 +37,8 @@ def page(server: Any) -> Iterator[Page]:
         problems: list[str] = []
         page.on("pageerror", lambda error: problems.append(str(error)))
         page.goto(f"{server.url}/#token={server.access.human_token}")
+        # The app starts with the map. The schematic has elements that tests can find.
+        draw_as(page, "Schematic")
         expect(schematic(page).get_by_text("Berlin", exact=True)).to_be_visible()
         yield page
         browser.close()
@@ -442,9 +445,12 @@ def test_a_crowded_bus_groups_its_components(server: Any, page: Page) -> None:
 
 
 def test_buses_in_metres_do_not_break_the_map(server: Any, page: Page) -> None:
+    page.reload()
+    expect(map_view(page)).to_be_visible()
     in_thread(use_tool, server, "new_network")
     metres = {"type": "Bus", "name": "Far", "values": {"x": 500100, "y": 5.9e6}}
     in_thread(use_tool, server, "create_components", components=[metres])
+    expect(schematic(page).get_by_text("Far", exact=True)).to_be_visible()
     draw_as(page, "Map")
     area = page.get_by_role("region", name="Map").first
     expect(area).to_contain_text("no coordinates in degrees")
@@ -746,6 +752,102 @@ def test_an_energy_carrier_is_selected_on_the_left(server: Any, page: Page) -> N
     expect(mixed).to_have_count(0)
 
 
+def test_the_map_is_the_default(server: Any, page: Page) -> None:
+    page.reload()
+    expect(map_view(page)).to_be_visible()
+    expect(switch(page, "Map")).to_have_attribute("aria-pressed", "true")
+    eventually(page, lambda: server.session.view.get("panel"), "map")
+
+    # The agent gets the same when it does not choose.
+    in_thread(use_tool, server, "optimize")
+    in_thread(use_tool, server, "get_state", wait=50)
+    in_thread(use_tool, server, "show_overview")
+    tab = page.get_by_role("tab", name="Output")
+    expect(tab).to_have_attribute("aria-selected", "true")
+    expect(map_view(page)).to_be_visible()
+    expect(schematic(page)).to_have_count(0)
+    eventually(page, lambda: server.session.view.get("drawing"), "map")
+
+    # Both can still choose the schematic.
+    in_thread(use_tool, server, "show_overview", drawing="schematic")
+    expect(schematic(page)).to_be_visible()
+    draw_as(page, "Map")
+    expect(map_view(page)).to_be_visible()
+
+
+def test_a_network_without_coordinates_starts_with_the_schematic(
+    server: Any, page: Page
+) -> None:
+    show = partial(in_thread, use_tool, server)
+    page.reload()
+    expect(map_view(page)).to_be_visible()
+    cities = server.session.document.id
+    # An untouched example would make room for the new network.
+    show("update_components", components=[{**MUNICH, "values": {"v_nom": 220}}])
+    show("new_network")
+    expect(page.get_by_role("banner")).to_contain_text("New network")
+    expect(map_view(page)).to_be_visible()  # It is empty, so a click can place a bus.
+    show("create_components", components=[{"type": "Bus", "name": "Nowhere"}])
+    expect(schematic(page).get_by_text("Nowhere", exact=True)).to_be_visible()
+    eventually(page, lambda: server.session.view.get("panel"), "schematic")
+    new = server.session.document.id
+
+    # To open its tab is no choice, so the other network still has the map.
+    page.get_by_role("tab", name="Components").click()
+    page.get_by_role("tab", name="Overview").click()
+    expect(schematic(page)).to_be_visible()
+    show("show_cases", networks=[cities])
+    expect(map_view(page)).to_be_visible()
+    show("show_cases", networks=[new])
+    expect(schematic(page)).to_be_visible()
+
+    # It does not change while one edits it.
+    placed = {"type": "Bus", "name": "Nowhere", "values": {"x": 9, "y": 50}}
+    show("update_components", components=[placed])
+    page.wait_for_timeout(500)
+    expect(schematic(page)).to_be_visible()
+
+    # A map that is chosen stays, too. To go back to the usual drawing is no choice.
+    draw_as(page, "Map")
+    show("update_components", components=[{**placed, "values": {"x": 10}}])
+    page.wait_for_timeout(500)
+    expect(map_view(page)).to_be_visible()
+    draw_as(page, "Schematic")
+
+    # A choice stays in each network.
+    show("show_cases", networks=[cities])
+    expect(map_view(page)).to_be_visible()
+    draw_as(page, "Schematic")
+    show("show_cases", networks=[new])
+    show("show_cases", networks=[cities])
+    expect(page.get_by_role("banner")).to_contain_text("Six German cities")
+    page.wait_for_timeout(500)
+    expect(schematic(page)).to_be_visible()
+
+
+def test_a_proposal_without_coordinates_is_seen(server: Any, page: Page) -> None:
+    show = partial(in_thread, use_tool, server)
+    page.reload()
+    expect(map_view(page)).to_be_visible()
+    show("new_network")
+    expect(page.get_by_role("banner")).to_contain_text("New network")
+    server.session.preview = True
+    bar = page.get_by_role("region", name="Proposed changes")
+    nowhere = {"type": "Bus", "name": "Nowhere"}
+    for answer, drawing in (("Discard", map_view), ("Apply", schematic)):
+        show("create_components", components=[nowhere])
+        expect(schematic(page).get_by_text("Nowhere", exact=True)).to_be_visible()
+        bar.get_by_role("button", name=answer).click()
+        expect(bar).to_be_hidden()
+        if answer == "Apply":  # The list on the left has only what is real.
+            expect(listed(page, "Bus", "Nowhere")).to_be_visible()
+        expect(drawing(page)).to_be_visible()
+
+    # An empty network has the map again.
+    page.get_by_role("button", name="Undo").click()
+    expect(map_view(page)).to_be_visible()
+
+
 def test_inputs_and_results_are_apart(server: Any, page: Page) -> None:
     results = page.get_by_role("tab", name="Output")
     legend = page.get_by_text("Highest loading")
@@ -1045,9 +1147,11 @@ def test_what_changes_between_two_networks(server: Any, page: Page) -> None:
     wind = {"type": "Generator", "name": "Hamburg wind"}
     solar = {"type": "Generator", "name": "Munich solar"}
     more = {**wind, "values": {"p_nom": 9000}}
-    # First, because only the update tells the page that something has changed.
-    in_thread(server.session.document.network.remove, "Generator", solar["name"])
     show("update_components", components=[more])
+    # As an action, so that the page knows.
+    show("delete_components", components=[solar])
+    page.get_by_role("button", name="Confirm").click()
+    expect(page.get_by_role("dialog", name="Confirmation")).to_have_count(0)
     show("optimize")
     show("get_state", wait=50)
 
@@ -1504,7 +1608,7 @@ def test_a_new_bus_is_placed_on_the_map(page: Page) -> None:
     canvas = page.get_by_role("region", name="Map").locator("canvas").first
     canvas.click(position={"x": 20, "y": 200})
     expect(form.get_by_label("x", exact=True)).to_have_value(
-        re.compile(r"^\d+\.\d{4}$")
+        re.compile(r"^-?\d+\.\d{4}$")
     )
     form.get_by_role("button", name="Create").click()
     expect(form.get_by_role("heading", name="Bus New bus")).to_be_visible()
@@ -1917,8 +2021,13 @@ def test_the_agent_looks_at_buses(server: Any, page: Page) -> None:
     page.wait_for_timeout(300)
     show("look_at")
     assert at("Berlin")["y"] < at("Munich")["y"] < at("Hamburg")["y"]
-    show("look_at", components=[MUNICH], drawing="map")
+    # However close, what it looks at is in the middle.
+    show("look_at", components=[MUNICH], drawing="map", zoom=50)
     expect(map_view(page)).to_be_visible()
+    page.wait_for_timeout(700)
+    box = map_view(page).bounding_box()
+    page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    expect(page.get_by_role("tooltip")).to_have_text(re.compile("^Bus Munich"))
 
 
 def test_energy_carriers_to_draw(server: Any, page: Page) -> None:
@@ -2057,6 +2166,35 @@ def test_no_bus_is_behind_the_buttons(
         assert lowest < legend["y"]
 
 
+@pytest.mark.parametrize("size", [(1500, 950), (1100, 620), (900, 950)])
+def test_no_bus_of_the_map_is_behind_the_buttons(
+    server: Any, page: Page, size: tuple[int, int]
+) -> None:
+    page.set_viewport_size({"width": size[0], "height": size[1]})
+    in_thread(use_tool, server, "optimize")
+    expect(page.get_by_role("status")).to_contain_text("Solved", timeout=60_000)
+    draw_as(page, "Map")
+    blue_of_buses = ImageColor.getrgb(CATALOGUE["Bus"].color)
+    hamburg = {"type": "Bus", "name": "Hamburg"}
+    for tab in ("Input", "Output"):
+        page.get_by_role("tab", name=tab).click()
+        for components in ([], [hamburg, MUNICH]):
+            in_thread(use_tool, server, "look_at", components=components)
+            page.wait_for_timeout(1000)
+            area = map_view(page).bounding_box()
+            above = page.locator(".corner").bounding_box()
+            image = Image.open(BytesIO(page.screenshot())).convert("RGB")
+            # Hamburg is the northernmost bus. Nothing else here has this colour.
+            blue = [
+                y
+                for y in range(int(area["y"]), int(area["y"] + area["height"]))
+                for x in range(int(area["x"]), int(area["x"] + area["width"]))
+                if image.getpixel((x, y)) == blue_of_buses
+            ]
+            name_height = 20
+            assert min(blue) > above["y"] + above["height"] + name_height
+
+
 def test_a_proposal_marks_a_folded_composite(server: Any, page: Page) -> None:
     server.session.preview = True
     tank = {"type": "Store", "name": "Hamburg storage tank", "values": {"e_nom": 7}}
@@ -2185,10 +2323,10 @@ def test_the_agent_catches_up_after_a_lost_connection(server: Any, page: Page) -
 
     page.route_web_socket(re.compile("/ws/events"), pass_on)
     page.reload()
-    expect(schematic(page).get_by_text("Berlin", exact=True)).to_be_visible()
-    sockets[-1].close()
-    registry.call(server.session, "open_panel", {"panel": "map"}, "agent")
     expect(map_view(page)).to_be_visible()
+    sockets[-1].close()
+    registry.call(server.session, "open_panel", {"panel": "schematic"}, "agent")
+    expect(schematic(page).get_by_text("Berlin", exact=True)).to_be_visible()
 
 
 def test_the_agent_changes_the_solver_settings(server: Any, page: Page) -> None:
@@ -2287,6 +2425,7 @@ def test_marks_go_away_with_the_proposal_while_offline(server: Any, page: Page) 
 
     page.route_web_socket(re.compile("/ws/events"), pass_on)
     page.reload()
+    draw_as(page, "Schematic")
     card = schematic(page).locator(".busbar", has_text="Bremen")
     in_thread(use_tool, server, "create_components", components=[BREMEN])
     expect(card).to_be_visible()

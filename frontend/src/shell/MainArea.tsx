@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { useArea } from "../core/area";
+import { chooseDrawing, setUsualDrawing, useArea } from "../core/area";
 import { useCommands, type Command } from "../core/commands";
 import { INSPECTOR } from "../core/draft";
 import { withKeys } from "../core/keys";
 import { goTo, leaveField, lookAt, openPanel, useOpened, useOpenRequest } from "../core/opened";
 import type { Group, Panel } from "../core/panels";
+import { isOffTheMap } from "../core/places";
 import { useResultsReady, useStore } from "../core/store";
 import { useTold } from "../core/view";
 import { CarrierChoice } from "./CarrierChoice";
@@ -28,18 +29,34 @@ const keysOf = (panel: Panel) => {
 const titleOf = (panel: Panel) => (panel.isDrawing ? "Overview" : panel.title);
 const find = (id: string | null | undefined) => PANELS.find((panel) => panel.id === id);
 
+/**
+ * The first drawing is the default, except for a network without coordinates. That is decided
+ * when a network has its first buses, so that the drawing does not change while one edits it.
+ */
+const usual = new Map<number, string | null>();
+const DEFAULT = DRAWINGS[0]?.id ?? null;
 // Other features ask for it before any panel was opened.
-useArea.setState({ drawing: DRAWINGS[0]?.id ?? null });
+setUsualDrawing(DEFAULT);
+useStore.subscribe(({ items, itemsOf, preview }, before) => {
+  if (itemsOf === null || (items === before.items && preview === before.preview)) return;
+  const hasBuses = items.some(({ type }) => type === "Bus");
+  if (!hasBuses) usual.delete(itemsOf);
+  if (!usual.has(itemsOf)) {
+    // What the agent proposes for an empty network has to be seen, too.
+    const shown = hasBuses ? items : [...items, ...(preview?.items ?? [])];
+    const fits = DRAWINGS.find((panel) => !panel.needsCoordinates || !isOffTheMap(shown));
+    if (!hasBuses) return setUsualDrawing(fits?.id ?? DEFAULT);
+    usual.set(itemsOf, fits?.id ?? DEFAULT);
+  }
+  setUsualDrawing(usual.get(itemsOf) ?? DEFAULT);
+});
 
 function show(panel: Panel) {
   const group = panel.group!;
   const { group: before, open } = useArea.getState();
   if (before !== group || open[group] !== panel.id) leaveField();
-  useArea.setState(({ open, drawing }) => ({
-    group,
-    open: { ...open, [group]: panel.id },
-    drawing: panel.isDrawing ? panel.id : drawing,
-  }));
+  useArea.setState(({ open }) => ({ group, open: { ...open, [group]: panel.id } }));
+  if (panel.isDrawing) chooseDrawing(panel.id);
 }
 
 /** Whether the open view shows the network, so that it can move to something. */
@@ -94,7 +111,7 @@ export function MainArea() {
       title: `Draw the network as a ${panel.title.toLowerCase()}`,
       section: "View",
       isDisabled: panel === drawing && isNetworkDrawn(),
-      run: () => (isNetworkDrawn() ? useArea.setState({ drawing: panel.id }) : goTo(panel.id)),
+      run: () => (isNetworkDrawn() ? chooseDrawing(panel.id) : goTo(panel.id)),
     })),
     {
       title: hasSelection ? "Zoom to the selection" : "Zoom to the whole network",
@@ -116,7 +133,7 @@ export function MainArea() {
     if (!next && !place_in_schematic?.length) return;
     const wanted = (next ? find(next.drawing) : find("schematic")) ?? drawing;
     if (!wanted) return;
-    if (isDrawn || open?.isDrawing) useArea.setState({ drawing: wanted.id });
+    if (isDrawn || open?.isDrawing) chooseDrawing(wanted.id);
     else show(wanted);
   }, [requests, isReady]);
 
@@ -177,7 +194,7 @@ export function MainArea() {
                     data-agent="open_panel.panel show_overview.drawing"
                     key={id}
                     aria-pressed={id === drawing.id}
-                    onClick={() => useArea.setState({ drawing: id })}
+                    onClick={() => chooseDrawing(id)}
                   >
                     {title}
                   </button>

@@ -29,10 +29,12 @@ def open_panel(
 ) -> ViewRequest:
     """Open a panel in the GUI of the human.
 
-    The views have two groups: Input with its Overview, as a schematic or a map, the
+    The views have two groups: Input with its Overview, as a map or a schematic, the
     components in a table, composites, constraints and statistics of the inputs. Output
     has the overview, the statistics of the results, what changes between two
     cases, and the report.
+    The human first sees the map, or the schematic if no bus has coordinates in degrees
+    at the start.
     To show results on the map, use show_overview. To highlight components, use select.
     """
     if size is not None and panel not in SIZED:
