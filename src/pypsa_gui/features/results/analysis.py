@@ -79,6 +79,8 @@ class MetricInfo:
     """Another attribute to divide by, after both were summed up."""
     at_buses: bool = False
     """A component has a value at each of its buses, and not only one."""
+    by_end: bool = False
+    """A component has one value, which depends on the bus where it counts."""
     types: tuple[str, ...] | None = None
     """The only component types that have it."""
     without: tuple[str, ...] = ()
@@ -324,6 +326,8 @@ class Analysis(Head):
     unit: str
     other_units: list[str]
     """What is counted in these is left out, because it cannot be added."""
+    energy_carriers: list[str]
+    """The labels of those with energy in here. A chart may add them up."""
     is_sum: bool
     total: Amount
     parts: list[GroupKey]
@@ -344,6 +348,7 @@ class AnalysisOverTime(Head):
     label: str
     unit: str
     other_units: list[str]
+    energy_carriers: list[str]
     is_sum: bool
     positions: list[int]
     """The number of the first snapshot that each value stands for."""
@@ -358,6 +363,7 @@ class DayPattern(Head):
     label: str
     unit: str
     other_units: list[str]
+    energy_carriers: list[str]
     parts: list[GroupKey]
     """All parts there are, the largest first."""
     part: str | None
@@ -450,7 +456,8 @@ def pick(
     else:
         named = where.get("type", [])
         hidden = rows.type.isin([t for t in info.without if t not in named])
-        hidden &= ~(component_of(rows).isin(refs) & ~at_chosen_bus(rows, chosen))
+        names = component_of(rows)
+        hidden &= ~names.isin(refs) | names.isin(between_chosen_buses(rows, chosen))
         hidden &= ~rows.composite.isin(composites)
         if as_one:
             hidden &= ~rows.crosses
@@ -466,6 +473,8 @@ def pick(
     if info.at_buses:
         return with_input(known, info, rows)
     rows = rows[~component_of(rows).duplicated()]
+    if info.by_end:
+        return with_input(known, info, rows)
     # The value itself is known for the first port.
     ports = [first_port(known.n, type_) for type_ in rows.type]
     index = pd.MultiIndex.from_arrays(
@@ -481,44 +490,40 @@ def with_input(known: Rows, info: MetricInfo, rows: pd.DataFrame) -> pd.DataFram
     return rows[getattr(known, info.values).reindex(rows.index).notna()]
 
 
-def at_chosen_bus(rows: pd.DataFrame, chosen: list[Shown] | None) -> pd.Series:
-    """Which components came with a bus, as all of an energy carrier does.
+def between_chosen_buses(
+    rows: pd.DataFrame, chosen: list[Shown] | None
+) -> pd.MultiIndex:
+    """Components with all of their buses in a selection, as in an energy carrier.
 
-    The bus alone and the bus with all that is attached to it must show the same.
+    The buses alone and with all that is attached to them must show the same.
     """
     names = component_of(rows)
     buses = [ref.name for ref in chosen or [] if ref.type == "Bus"]
-    return pd.Series(names.isin(names[rows.bus.isin(buses)]), index=rows.index)
+    kinds = [ref.name for ref in chosen or [] if ref.type == "Carrier"]
+    is_outside = ~(rows.bus.isin(buses) | rows.bus_carrier.isin(kinds))
+    return cast(pd.MultiIndex, names.difference(names[is_outside]))
 
 
-def only_bus_carrier(
-    known: Rows, where: Where | None, chosen: list[Shown] | None
-) -> bool:
-    """Whether all that is shown is at one kind of bus, by filter or by selection."""
-    if where and "bus_carrier" in where:
-        return len(where["bus_carrier"]) == 1
-    if not any(ref.type == "Bus" for ref in chosen or []):
-        return False
-    rows = known.rows
-    return bool(rows[covered(rows, chosen or [])].bus_carrier.nunique() == 1)
-
-
-def resolve(
-    known: Rows, metric: str, where: Where | None, chosen: list[Shown] | None
-) -> MetricInfo:
+def resolve(metric: str, where: Where | None, chosen: list[Shown] | None) -> MetricInfo:
     """The metric as the filter needs it.
 
     For one kind of bus, capacities are those that reach it: for hydrogen, what an
-    electrolysis gives and not what it takes. PyPSA does the same.
+    electrolysis gives and not what it takes. PyPSA does the same. For a selection, a
+    component still counts only once, at the first of its buses that is in there.
     """
     info = METRICS[metric]
-    at_ports = {
-        "capacity": "capacity_at_ports",
-        "installed_capacity": "installed_at_ports",
-        "expansion_limit": "limit_at_ports",
+    ends = {
+        "capacity": ("capacity_at_ports", "capacity_by_end"),
+        "installed_capacity": ("installed_at_ports", "installed_by_end"),
+        "expansion_limit": ("limit_at_ports", "limit_by_end"),
     }
-    if metric in at_ports and only_bus_carrier(known, where, chosen):
-        return replace(info, values=at_ports[metric], at_buses=True)
+    if metric not in ends:
+        return info
+    at_ports, by_end = ends[metric]
+    if len((where or {}).get("bus_carrier", [])) == 1:
+        return replace(info, values=at_ports, at_buses=True)
+    if chosen is not None:
+        return replace(info, values=by_end, by_end=True)
     return info
 
 
@@ -530,6 +535,8 @@ class Counted:
     amount: str
     others: list[str]
     """What the rows that were left out count."""
+    kinds: list[str]
+    """The energy carriers of the rows, if these are amounts of energy."""
 
 
 def counted(known: Rows, info: MetricInfo, rows: pd.DataFrame) -> Counted:
@@ -538,13 +545,17 @@ def counted(known: Rows, info: MetricInfo, rows: pd.DataFrame) -> Counted:
     Money can be added up anyway. A share, such as the capacity in use, has no unit.
     """
     if units.adapt(info.unit, "") == info.unit:
-        return Counted(rows, units.ENERGY, [])
+        return Counted(rows, units.ENERGY, [], [])
     values = getattr(known, info.values).reindex(rows.index)
     amounts = known.rows.unit.reindex(rows.index).fillna(units.ENERGY)
     used = amounts[values.notna() & (values != 0)]
     amount = units.preferred(used if len(used) else amounts)
     others = sorted(set(used) - {amount})
-    return Counted(rows[amounts == amount], amount, others)
+    kinds: list[str] = []
+    if info.theme == "Energy":
+        shown = rows.bus_carrier.reindex(used.index[used == amount])
+        kinds = [carriers.label(known.n, "", kind) for kind in sorted(set(shown))]
+    return Counted(rows[amounts == amount], amount, others, kinds)
 
 
 class Painter:
@@ -664,7 +675,7 @@ def analyze(
     chosen: list[Shown] | None,
     limit: int,
 ) -> Json:
-    info = resolve(known, metric, where, chosen)
+    info = resolve(metric, where, chosen)
     check(known, group_by, split_by)
     picked = pick(known, info, where, chosen, group_by, split_by)
     picked = by_composite(metric, picked, group_by, split_by)
@@ -729,6 +740,7 @@ def analyze(
         "label": info.label,
         "unit": units.adapt(info.unit, found.amount),
         "other_units": found.others,
+        "energy_carriers": found.kinds,
         "is_sum": is_sum(info),
         "total": to_json(float(whole.iloc[0]) * scale) if len(whole) else None,
         "parts": Painter(known, colors, split_by)(parts)
@@ -842,6 +854,7 @@ def over_time(
         "label": info.label,
         "unit": units.adapt(time_unit(info), measured.amount),
         "other_units": measured.others,
+        "energy_carriers": measured.kinds,
         "is_sum": is_sum(info),
         "positions": first.tolist(),
         "snapshots": [snapshot_label(n.snapshots[i]) for i in first.tolist()],
@@ -916,6 +929,7 @@ def day_pattern(
         "label": info.label,
         "unit": units.adapt(time_unit(info), measured.amount),
         "other_units": measured.others,
+        "energy_carriers": measured.kinds,
         "parts": parts,
         "part": part,
         "days": [str(day.date()) for day in known_days[::size]],
@@ -937,7 +951,7 @@ def members(
     where the chart counted it.
     """
     info = (
-        resolve(known, metric, where, chosen)
+        resolve(metric, where, chosen)
         if metric
         else MetricInfo("", "Energy", "", "", at_buses=True)
     )

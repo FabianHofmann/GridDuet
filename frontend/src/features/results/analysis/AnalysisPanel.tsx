@@ -13,10 +13,10 @@ import { BarChart } from "./BarChart";
 import { DayPatternView, TimeView } from "./TimeViews";
 import { Filter } from "./Filter";
 import { number, scaleOf, show } from "./numbers";
-import { Key, NOTHING, OtherUnits, Tooltip, useEmpty, type OnPick, type OnTip, type ShownTip, type Tip } from "./parts";
+import { AddedUp, Key, NOTHING, OtherUnits, Tooltip, useEmpty, type OnPick, type OnTip, type ShownTip, type Tip } from "./parts";
 import { pickInChart, useScope } from "./scope";
 import { SelectionNote } from "./SelectionNote";
-import { follow, groupingsOf, isMixed, partOf, questionOf, resolve, restart, useChange, useSetup, VIEWS, type Resolved, type View } from "./state";
+import { follow, groupingsOf, partOf, questionOf, resolve, restart, useChange, useSetup, VIEWS, type Resolved, type View } from "./state";
 import { useTold } from "../../../core/view";
 import { InputTimeBar } from "./InputTimeBar";
 import { AnalysisTable, saveCsv } from "./AnalysisTable";
@@ -142,7 +142,7 @@ function Analysis({ choices, only }: { choices: AnalysisChoices; only: Shown[] |
       <Metrics choices={choices} current={setup.metric.key} />
       <div className="analysis-main">
         <Controls choices={choices} setup={setup} />
-        {!isUnknown && <SelectionNote setup={setup} isEmpty={isEmpty} isMixed={isMixed(setup, choices)} />}
+        {!isUnknown && <SelectionNote setup={setup} isEmpty={isEmpty} />}
         {isUnknown ? (
           <p className="muted">
             Unknown. A run finds no prices if units are on or off, or built as a whole.
@@ -341,6 +341,7 @@ function Comparison(props: {
         )}
         {setup.metric.note && <span className="muted">({setup.metric.note})</span>}
         <OtherUnits units={data.other_units} />
+        <AddedUp data={data} by={[groupBy, splitBy]} />
         {data.left_out > 0 && !isMap && (
           <span className="muted">“Other” sums up the {data.left_out} smallest groups</span>
         )}

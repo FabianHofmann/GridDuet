@@ -125,23 +125,6 @@ export function resolve(setup: Setup, choices: AnalysisChoices) {
 }
 export type Resolved = ReturnType<typeof resolve>;
 
-const ENERGY: Metric[] = [
-  "energy_balance",
-  "supply",
-  "withdrawal",
-  "curtailment",
-  "demand",
-  "available_energy",
-];
-
-/** Tells if a chart of the whole network adds up different energies, such as power and heat. */
-export function isMixed({ metric, view, groupBy, splitBy }: Resolved, choices: AnalysisChoices) {
-  const kinds = choices.groupings.find(({ key }) => key === "bus_carrier")!.values;
-  const canSplit = view === "bars" || view === "table";
-  const isApart = view !== "map" && (groupBy === "bus_carrier" || (canSplit && splitBy === "bus_carrier"));
-  return kinds.length > 1 && ENERGY.includes(metric.key) && !isApart;
-}
-
 const MOST_BARS = 25;
 const MOST_ROWS = 500;
 /** Every place is on the map. */

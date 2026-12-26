@@ -1,5 +1,6 @@
 from typing import Any
 
+import pypsa
 import pytest
 
 from pypsa_gui.core.grid import ActionError
@@ -104,17 +105,51 @@ def test_a_selected_energy_carrier_has_its_own_numbers(call: Any, session: Any) 
     for kind in ("AC", "heat", "hydrogen"):
         call("select_group", group="bus_carrier", label=kind)
         buses = [ref for ref in session.selection if ref["type"] == "Bus"]
-        for metric in METRICS:
+        # PyPSA counts capacities as negative where a link takes power, see below.
+        capacities = {"capacity", "installed_capacity", "expansion_limit"}
+        for metric in METRICS.keys() - capacities:
             wanted = totals(metric, where={"bus_carrier": [kind]})
             assert totals(metric, components=session.selection) == wanted, metric
             assert totals(metric, components=buses) == wanted, metric
-    # What a heat pump gives, and not the power that it takes.
-    assert totals("capacity", components=[buses[0] | {"name": "warmth"}]) == {
-        "heat pump": 150
-    }
-    # A line that is selected on its own counts as before.
-    line = [{"type": "Line", "name": "Berlin-Munich"}]
-    assert list(totals("capacity", components=line)) == ["Line"]
+
+
+def test_the_capacity_of_a_selection(call: Any, session: Any) -> None:
+    n = pypsa.Network(snapshots=range(2))
+    n.add("Bus", ["a", "b", "c"], carrier="AC")
+    n.add("Bus", "warmth", carrier="heat")
+    n.add("Generator", "gas", bus="a", carrier="gas", p_nom=500, marginal_cost=1)
+    n.add("Load", ["b load", "c load"], bus=["b", "c"], p_set=10)
+    n.add("Load", "homes", bus="warmth", p_set=30)
+    n.add("Line", "b-c", bus0="b", bus1="c", x=0.1, s_nom=60)
+    dc = {"p_nom_extendable": True, "p_nom_min": 100, "capital_cost": 1}
+    n.add("Link", "a-b", bus0="a", bus1="b", carrier="DC", **dc)
+    pump = {"carrier": "heat pump", "efficiency": 3, "p_nom": 50}
+    n.add("Link", "pump", bus0="a", bus1="warmth", **pump)
+    session.replace_network(n, None)
+    call("optimize")
+    call.wait_for_run()
+
+    def capacity(*refs: str, metric: str = "capacity") -> dict[str, Any]:
+        pairs = [ref.split("/") for ref in refs]
+        components = [{"type": type_, "name": name} for type_, name in pairs]
+        found = call("get_analysis", metric=metric, components=components)
+        return {g["key"]: pytest.approx(g["total"]) for g in found["groups"]}
+
+    # A link counts once, also between two buses, and with what it gives to the second.
+    everything = {"gas": 500, "DC": 100, "heat pump": 50}
+    assert capacity("Bus/a") == everything
+    assert capacity("Bus/a", "Bus/b", "Bus/c") == everything
+    assert capacity("Carrier/AC") == everything
+    assert capacity("Bus/b") == {"DC": 100}
+    assert capacity("Bus/warmth") == capacity("Carrier/heat") == {"heat pump": 150}
+    assert capacity("Link/pump") == {"heat pump": 50}
+    limits = capacity("Bus/a", "Bus/b", metric="expansion_limit")
+    assert limits == {"DC": "inf"}
+    # A line shows if it was selected, but not if it came with its buses.
+    assert capacity("Line/b-c") == {"Line": 60}
+    assert capacity("Bus/a", "Line/b-c") == everything | {"Line": 60}
+    assert capacity("Bus/b", "Line/b-c") == {"DC": 100, "Line": 60}
+    assert capacity("Bus/b", "Bus/c", "Line/b-c") == {"DC": 100}
 
 
 def test_solver_settings_are_checked(call: Any, session: Any) -> None:

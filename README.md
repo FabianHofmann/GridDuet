@@ -128,7 +128,7 @@ The main area has two groups. **Input** is what goes into the optimization: the 
 - **Pick a statistic** on the left, such as the energy balance, capacities, costs, revenue or prices.
 - **Pick a chart** from the list: bars, values over time, a duration curve, a pattern by day and hour, a map with a pie for each place, or a table that you can save as CSV.
 - **Group and split** by technology, component type, energy carrier, bus or component. If your buses have a column such as `country`, you can group by it too.
-- **Filter** by any of these groups. To see one energy carrier, select it in the panel on the left. Without a selection, a chart adds up all of them, unless you group or split by energy carrier.
+- **Filter** by any of these groups. To see one energy carrier, select it in the panel on the left. A chart that adds up several of them says so. Group or split by energy carrier to tell them apart.
 - **Click a bar, a pie or an entry of the legend** to select the components behind it. The chart stays as it is, so that you can still compare. Press **Only the selection** to see just these.
 
 **Properties** shows the results of the selected component over time, below its inputs.

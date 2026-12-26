@@ -20,6 +20,7 @@ from pypsa_gui.features.results.facts import (
     Quantity,
     Rows,
     active,
+    by_end,
     series_product,
 )
 
@@ -117,6 +118,10 @@ class InputFacts(Rows):
         return finite(self._statistic("installed_capacity", at_port="all"))
 
     @cached_property
+    def installed_by_end(self) -> pd.Series:
+        return by_end(self.installed, self.installed_at_ports)
+
+    @cached_property
     def installed_storage(self) -> pd.Series:
         return finite(self._statistic("installed_capacity", storage=True))
 
@@ -143,6 +148,10 @@ class InputFacts(Rows):
             index = pd.MultiIndex.from_product([[type_], of_type.index, [port]])
             found.append(pd.Series((of_type * share).to_numpy(float), index=index))
         return self._joined(found)
+
+    @cached_property
+    def limit_by_end(self) -> pd.Series:
+        return by_end(self.expansion_limit, self.limit_at_ports)
 
     @cached_property
     def investment_cost(self) -> pd.Series:

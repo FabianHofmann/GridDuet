@@ -613,18 +613,20 @@ def test_an_energy_carrier_is_selected_on_the_left(server: Any, page: Page) -> N
     area = page.get_by_role("region", name="Statistics")
     note = area.get_by_role("note", name="Selection")
     expect(area.get_by_label("Energy carrier")).to_have_count(0)
-    expect(note).to_contain_text("all energy carriers added up")
+    mixed = area.get_by_text("Adds up AC and hydrogen")
+    expect(mixed).to_be_visible()
     bars = area.get_by_role("figure").get_by_role("button")
     expect(bars.filter(has_text="wind")).to_have_count(1)
     tree = explorer(page).get_by_role("region", name="Energy carrier")
     tree.get_by_role("button", name="hydrogen", exact=True).click()
     expect(note).to_contain_text("Only hydrogen")
     expect(bars).to_have_count(1)
+    expect(mixed).to_have_count(0)
     # Side by side, they are not added up.
     note.get_by_role("button", name="Show the whole network").click()
     area.get_by_label("Group by").select_option("bus_carrier")
     expect(bars).to_have_count(2)
-    expect(note).not_to_contain_text("added up")
+    expect(mixed).to_have_count(0)
 
 
 def test_inputs_and_results_are_apart(server: Any, page: Page) -> None:

@@ -277,6 +277,7 @@ export type Analysis = {
   label: string;
   unit: string;
   other_units: Array<string>;
+  energy_carriers: Array<string>;
   is_sum: boolean;
   total: number | "inf" | "-inf" | null;
   parts: Array<GroupKey>;
@@ -307,6 +308,7 @@ export type AnalysisOverTime = {
   label: string;
   unit: string;
   other_units: Array<string>;
+  energy_carriers: Array<string>;
   is_sum: boolean;
   positions: Array<number>;
   snapshots: Array<string>;
@@ -483,6 +485,7 @@ export type DayPattern = {
   label: string;
   unit: string;
   other_units: Array<string>;
+  energy_carriers: Array<string>;
   parts: Array<GroupKey>;
   part: string | null;
   days: Array<string>;
