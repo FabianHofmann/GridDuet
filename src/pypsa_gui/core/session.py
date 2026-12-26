@@ -433,7 +433,10 @@ class Session:
 
     def start_proposal(self) -> Proposal:
         self.proposal = Proposal(
-            next(self._proposal_ids), self.state_id, self.network.copy(), self.state_id
+            next(self._proposal_ids),
+            self.state_id,
+            parts.copy_network(self.network),
+            self.state_id,
         )
         return self.proposal
 
@@ -479,7 +482,7 @@ class Session:
         network.meta = {k: v for k, v in network.meta.items() if k != NOTES}
         self.solved = network if network.is_solved else None
         self._results = []
-        self.network = network.copy() if network.is_solved else network
+        self.network = parts.copy_network(network) if network.is_solved else network
         if self.solved is not None:
             grid.drop_results(self.network)
         self.network_id += 1
