@@ -10,6 +10,7 @@ export default defineFeature({
       order: 30,
       component: lazy(() => import("./TerminalPanel")),
       keepAlive: true,
+      takesFocus: true,
     },
   ],
 });

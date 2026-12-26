@@ -1,6 +1,7 @@
 import { Layers, Plus, X } from "lucide-react";
 import { useRef, useState } from "react";
 import type { Parts } from "../../core/generated";
+import { useCommands } from "../../core/commands";
 import { act, useStore } from "../../core/store";
 import { discountRate } from "./discount";
 import "./parts.css";
@@ -10,6 +11,12 @@ export function PartsDialog() {
   const parts = useStore((s) => s.session!.parts);
   const dialog = useRef<HTMLDialogElement>(null);
   const [opened, setOpened] = useState(0);
+  const open = () => {
+    setOpened(opened + 1);
+    dialog.current?.showModal();
+  };
+  // data-agent: set_scenarios set_investment_periods
+  useCommands([{ title: "Scenarios and investment periods …", section: "Network", run: open }]);
   return (
     <>
       <button
@@ -17,10 +24,7 @@ export function PartsDialog() {
         className="quiet icon"
         aria-label="Scenarios and periods"
         title="Scenarios and investment periods"
-        onClick={() => {
-          setOpened(opened + 1);
-          dialog.current?.showModal();
-        }}
+        onClick={open}
       >
         <Layers />
       </button>

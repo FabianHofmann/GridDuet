@@ -9,16 +9,20 @@ const isUnchangedCell = (target: Element) =>
   target.dataset.cell !== undefined &&
   target.value === target.defaultValue;
 
-/** Call a function for keys that are not meant for a field, a dialog or the terminal. */
+/** Whether a key is meant for a field, a dialog or the terminal. */
+export const isTyping = ({ target, ctrlKey, metaKey }: KeyboardEvent): boolean =>
+  target instanceof Element &&
+  target.closest(TYPING) !== null &&
+  !((ctrlKey || metaKey) && isUnchangedCell(target));
+
+/**
+ * Call a function for keys that are not meant for something else. Keys that a user has to
+ * know belong to a command instead, see `core/commands.ts`.
+ */
 export function useShortcut(handle: (event: KeyboardEvent) => void) {
   useEffect(() => {
     const listen = (event: KeyboardEvent) => {
-      const { target, ctrlKey, metaKey } = event;
-      const isTyping =
-        target instanceof Element &&
-        target.closest(TYPING) &&
-        !((ctrlKey || metaKey) && isUnchangedCell(target));
-      if (!isTyping && !document.querySelector("dialog[open]")) handle(event);
+      if (!isTyping(event) && !document.querySelector("dialog[open]")) handle(event);
     };
     // data-agent: caller
     window.addEventListener("keydown", listen);

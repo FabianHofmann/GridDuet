@@ -5,7 +5,15 @@ import { SeriesEditor } from "./SeriesEditor";
 
 export default defineFeature({
   panels: [
-    { id: "inspector", title: "Properties", slot: "right", order: 10, component: Inspector },
+    {
+      id: "inspector",
+      title: "Properties",
+      slot: "right",
+      order: 10,
+      keys: "Mod+E",
+      takesFocus: true,
+      component: Inspector,
+    },
     {
       id: "table",
       title: "Table",

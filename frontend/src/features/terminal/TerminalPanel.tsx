@@ -3,16 +3,19 @@ import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { useEffect, useRef, useState } from "react";
 import { openSocket } from "../../core/api";
+import { useFocusRequest } from "../../core/opened";
 import "./terminal.css";
 
 export default function TerminalPanel({ visible }: { visible: boolean }) {
   const container = useRef<HTMLDivElement>(null);
+  const current = useRef<Terminal>(null);
   const [round, setRound] = useState(0);
   const [ended, setEnded] = useState(false);
 
   useEffect(() => {
     let active = true;
     const terminal = new Terminal({ fontSize: 13, cursorBlink: true, theme: { background: "#2a2320" } });
+    current.current = terminal;
     const fit = new FitAddon();
     terminal.loadAddon(fit);
     terminal.open(container.current!);
@@ -42,6 +45,14 @@ export default function TerminalPanel({ visible }: { visible: boolean }) {
       terminal.dispose();
     };
   }, [round]);
+  useFocusRequest(
+    "terminal",
+    () => {
+      current.current?.focus();
+      return true;
+    },
+    visible,
+  );
 
   return (
     <div className="terminal" hidden={!visible}>

@@ -55,6 +55,12 @@ export function useInside(group: string, label: string): Inside | null {
   return inside;
 }
 
+/** The groups that every network has. PyPSA calls both of them carriers. */
+export const BUILT_IN: Record<string, { title: string; hint: string }> = {
+  bus_carrier: { title: "Energy carrier", hint: "What the buses carry, such as electricity or hydrogen" },
+  carrier: { title: "Technology", hint: "The carrier of generators, links and all else that is no bus" },
+};
+
 /** Select all that belongs to a label. With `add`, add it to the selection, or take it out. */
 export const selectGroup = (group: string, label: string, add = false) =>
   choose({ groups: [{ group, label }], mode: add ? "toggle" : "replace" });

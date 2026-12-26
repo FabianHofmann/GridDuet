@@ -1,9 +1,11 @@
 import { Boxes, Pencil, Plus, Search, Table2, Tag } from "lucide-react";
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import { CATALOGUE, COMPONENT_TYPES, GROUP_TYPES } from "../../core/catalogue";
-import { startDraft } from "../../core/draft";
+import { useCommands } from "../../core/commands";
+import { INSPECTOR, startDraft } from "../../core/draft";
 import type { ComponentType, CompositeTypeInfo, Item } from "../../core/generated";
-import { openPanel } from "../../core/opened";
+import { withKeys } from "../../core/keys";
+import { goTo, openPanel } from "../../core/opened";
 import { chooseListed, useStore } from "../../core/store";
 import { useTold } from "../../core/view";
 import { TypeDot } from "../../ui/TypeDot";
@@ -14,13 +16,18 @@ import { GroupList } from "./GroupList";
 import { Menu } from "./Menu";
 import { edit, onlyGroup, useEditing, useGroups, useIsWhole } from "../../core/groups";
 import { useOnly, usePage, useReveal } from "./lists";
+import { moveInList } from "./moveInList";
 import "./explorer.css";
+
+/** The keys that go to this panel. */
+const FIND = "Mod+F";
 
 export function Explorer() {
   const items = useStore((s) => s.items);
   const network = useStore((s) => s.session!.network);
   const [query, setQuery] = useState("");
   const groups = useGroups();
+  const find = useRef<HTMLInputElement>(null);
   const editing = useEditing((s) => s.editing);
   useTold("explorer", { find: query, editing });
   const wanted = query.trim().toLowerCase();
@@ -34,6 +41,34 @@ export function Explorer() {
   // Buses are the second level of the energy carriers, so they need no list of their own.
   const shown = groups?.groups.filter(({ name, type, total }) => type === null || (name !== "bus" && total > 0));
   const composites = groups?.composite_types ?? [];
+  const addable = COMPONENT_TYPES.filter((type) => !CATALOGUE[type].outdated);
+  // data-agent: get_components get_groups create_components edit_group edit_composite define_composite
+  useCommands([
+    {
+      title: "Groups and components",
+      section: "Go to",
+      words: "find search explorer",
+      keys: [FIND],
+      run: () => find.current?.select(),
+    },
+    ...[...addable, ...GROUP_TYPES].map((type) => ({
+      title: `Add ${type}`,
+      section: "Add" as const,
+      words: "new create",
+      run: () => {
+        startDraft(type);
+        goTo(INSPECTOR);
+      },
+    })),
+    { title: "Add group …", section: "Add", words: "new create", run: () => edit({ kind: "group" }) },
+    ...composites.map(({ name }) => ({
+      title: `Add ${name} …`,
+      section: "Add" as const,
+      words: "new create composite",
+      run: () => edit({ kind: "composite", type: name }),
+    })),
+    { title: "Add composite type …", section: "Add", words: "new create", run: () => edit({ kind: "type" }) },
+  ]);
   const isSearching = wanted !== "";
   const list = (type: ComponentType) => (
     <TypeList
@@ -47,11 +82,18 @@ export function Explorer() {
   const exists = (type: ComponentType) => network.counts[type] > 0;
 
   return (
-    <nav aria-label="Groups and components" key={network.id}>
+    <nav
+      aria-label="Groups and components"
+      key={network.id}
+      data-agent="page get_groups.label"
+      onKeyDown={moveInList}
+    >
       <div className="search">
         <Search />
         <input
           data-agent="get_components select"
+          ref={find}
+          title={withKeys("Find a component", FIND)}
           type="search"
           placeholder="Find"
           aria-label="Find a component"
@@ -84,7 +126,7 @@ export function Explorer() {
         title="Components"
         menu={
           <Menu label="Add to the components">
-            {COMPONENT_TYPES.filter((type) => !CATALOGUE[type].outdated).map((type) => (
+            {addable.map((type) => (
               <AddType key={type} type={type} />
             ))}
             {composites.map(({ name }) => (

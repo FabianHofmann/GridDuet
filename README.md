@@ -63,6 +63,26 @@ To sign the macOS app, add these secrets to the repository: `APPLE_CERTIFICATE` 
 
 The sliders beside **Optimize** choose the solver, its method, a time limit and more. **Solver** shows its log while it runs, and **Cancel** stops it.
 
+## Keyboard
+
+Press **Ctrl+K** for the command palette, a small window that finds all commands and components as you type. Enter runs a command. For a component, it selects it and zooms to it, and Ctrl+Enter adds it to the selection. On a Mac, use ⌘ instead of Ctrl.
+
+| Keys | |
+| --- | --- |
+| Ctrl+K, Ctrl+P or Ctrl+Shift+P | Command palette |
+| Ctrl+1 to Ctrl+5 | *Input*: Topology, Table, Statistics, Composites, Constraints |
+| Ctrl+6, Ctrl+7 | *Output*: Overview, Statistics |
+| Ctrl+F | Groups and components. The arrows move in the lists, → opens a line and ← folds it. Enter selects, and Ctrl+Enter adds to the selection |
+| Ctrl+E | Properties |
+| Ctrl+I | Agent |
+| Ctrl+J | Open or fold the panel at the bottom |
+| F | Zoom to the selection, or to the whole network |
+| Ctrl+Shift+Enter | Optimize |
+| Ctrl+O, Ctrl+S, Ctrl+Shift+S | Open, Save, Save as |
+| Ctrl+Z, Ctrl+Shift+Z | Undo, Redo |
+
+The terminal keeps its own keys. On Linux, leave it with Ctrl+Shift+P. In the browser, these keys replace those of the browser, for example to go to another tab.
+
 ## Groups and composites
 
 The panel on the left has two blocks. A line opens to show what is in it, and **+** adds something.
@@ -156,7 +176,7 @@ Open the **Agent** tab beside the network and write what you want. For example:
 
 - **You decide on its changes.** The agent works on a copy first. A bar above the views sums up what it proposes, and the map and the schematic in *Input* mark it: green is new, amber is changed, red goes away. **Apply** makes the changes as one step for undo, **Discard** drops them. If the agent has more to do, such as optimizing, it goes on after you apply.
 - You can edit meanwhile. The proposal follows your changes, and says so if a part no longer fits.
-- Opening another network, taking back a change of yours and overwriting a file need your confirmation.
+- Opening another network, taking back a change of yours and overwriting a file need your confirmation. When you save the open file yourself, it does not ask.
 - Without **Preview changes first**, its changes happen at once. You can undo them.
 - It sees what you have selected, and can do everything in the GUI that you can do. For example: *Show the results on the map*, *Select Munich and zoom in*, *Show the costs by country as a table and save it*, or *Sort the lines by length*.
 - What is yours to decide stays yours: it can ask to apply its changes or to turn the preview off, but you confirm it.
@@ -295,7 +315,9 @@ export default defineFeature({
 });
 ```
 
-In the component, `act("scale_loads", { factor: 1.1 })` calls the action. Its button gets `data-agent="scale_loads"`, see [the golden rule](#the-golden-rule). The slots are listed in `core/panels.ts`. Add the id of the panel to `src/pypsa_gui/core/panels.py`, so that the agent can open it. Tests go to `tests/features/<name>/`.
+In the component, `act("scale_loads", { factor: 1.1 })` calls the action. Its button gets `data-agent="scale_loads"`, see [the golden rule](#the-golden-rule). The slots are listed in `core/panels.ts`. With `keys: "Mod+L"`, keys open it. Add the id of the panel to `src/pypsa_gui/core/panels.py`, so that the agent can open it. Tests go to `tests/features/<name>/`.
+
+Offer a button in the command palette, too, with `useCommands([{ title: "Scale loads", section: "Network", run }])`. It can have `keys`. The line above says how the agent does the same, as for a control: `// data-agent: scale_loads`.
 
 The look is in `shell/theme.css`: colours, corners and shadows. Colours on the map are in `core/colors.ts`, and those of the component types in the catalogue.
 
