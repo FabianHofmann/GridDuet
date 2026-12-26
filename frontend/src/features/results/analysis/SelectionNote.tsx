@@ -7,6 +7,8 @@ export function SelectionNote({ setup, isEmpty }: { setup: Resolved; isEmpty: bo
   const { shown, picked } = useScope();
   const { metric, filters } = setup;
   const label = metric.label[0]!.toLowerCase() + metric.label.slice(1);
+  // What is stored and used again cancels out, which does not mean that there is nothing.
+  const isZero = metric.key === "energy_balance";
   return (
     <p className="selection-note" role="note" aria-label="Selection">
       {shown.refs === null ? (
@@ -14,7 +16,7 @@ export function SelectionNote({ setup, isEmpty }: { setup: Resolved; isEmpty: bo
       ) : (
         <span className={isEmpty ? "scope-chip warning" : "scope-chip"}>
           <span>
-            {isEmpty ? `No ${label} for ` : "Only "}
+            {!isEmpty ? "Only " : isZero ? "By these groups, the energy balance is zero for " : `No ${label} for `}
             <strong>{shown.name}</strong>
             {isEmpty && filters > 0 && " with this filter"}
           </span>

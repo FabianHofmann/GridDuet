@@ -625,6 +625,12 @@ def test_an_energy_carrier_is_selected_on_the_left(server: Any, page: Page) -> N
     expect(note).to_contain_text("Only hydrogen")
     expect(bars).to_have_count(1)
     expect(mixed).to_have_count(0)
+    # What is stored and used again cancels out, unless each component is apart.
+    show("show_statistics", metric="energy_balance")
+    expect(note).to_contain_text("the energy balance is zero for hydrogen")
+    area.get_by_label("Group by").select_option("name")
+    expect(bars).to_have_count(2)
+    show("show_statistics", metric="supply")
     # Side by side, they are not added up.
     note.get_by_role("button", name="Show the whole network").click()
     area.get_by_label("Group by").select_option("bus_carrier")
