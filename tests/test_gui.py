@@ -53,7 +53,7 @@ def map_view(page: Page) -> Any:
 def draw_as(page: Page, name: str) -> None:
     """Draw the network in the open view as a map or as a schematic."""
     if not switch(page, name).is_visible():
-        page.get_by_role("tab", name="Topology").click()
+        page.get_by_role("tab", name="Overview").click()
     switch(page, name).click()
 
 
@@ -675,10 +675,42 @@ def test_inputs_and_results_are_apart(server: Any, page: Page) -> None:
     expect(page.get_by_role("img", name="Supply and demand")).to_be_visible()
     # New components belong to the input.
     add(page, "Line")
-    expect(page.get_by_role("tab", name="Topology")).to_have_attribute(
+    expect(page.get_by_role("tab", name="Overview")).to_have_attribute(
         "aria-selected", "true"
     )
     expect(schematic(page)).to_be_visible()
+
+
+def test_the_overview_of_the_inputs(server: Any, page: Page) -> None:
+    overview = page.get_by_role("region", name="Overview of the inputs")
+    expect(overview.get_by_text("Whole network")).to_be_visible()
+    capacity = overview.locator("div").filter(
+        has=page.get_by_text("Generators", exact=True)
+    )
+    expect(capacity.last).to_contain_text("21.0 GW")
+    technologies = overview.get_by_role("table", name="Technologies")
+    expect(technologies.get_by_role("row", name="lignite")).to_contain_text("5,500 MW")
+
+    # It follows the selection and each edit, also those of the agent.
+    in_thread(use_tool, server, "select", components=[MUNICH])
+    expect(overview.get_by_text("Munich", exact=True)).to_be_visible()
+    expect(technologies.get_by_role("row", name="lignite")).to_have_count(0)
+    gas = {"type": "Generator", "name": "Munich gas"}
+    larger = gas | {"values": {"p_nom": 1234}}
+    in_thread(use_tool, server, "update_components", components=[larger])
+    row = technologies.get_by_role("row", name="gas")
+    expect(row).to_contain_text("1,234 MW")
+    # Only what is in the selection.
+    row.get_by_role("button").click()
+    eventually(page, lambda: server.session.selection, [gas])
+    overview.get_by_role("button", name="Show the whole network").click()
+    eventually(page, lambda: server.session.selection, [])
+
+    overview.get_by_role("button", name="8 lines", exact=True).click()
+    expect(page.get_by_role("tab", name="Components")).to_have_attribute(
+        "aria-selected", "true"
+    )
+    expect(page.get_by_label("Component type")).to_have_value("Line")
 
 
 def test_views_remember_what_the_user_did(server: Any, page: Page) -> None:
@@ -774,7 +806,7 @@ def test_the_map_stays_where_the_user_left_it(server: Any, page: Page) -> None:
     moved = place()
     assert abs(moved[0] - start[0]) > 0.2
     page.get_by_role("tab", name="Components").click()
-    page.get_by_role("tab", name="Topology").click()
+    page.get_by_role("tab", name="Overview").click()
     page.wait_for_timeout(1500)
     assert place() == pytest.approx(moved, abs=0.02)
 
@@ -1515,7 +1547,7 @@ def test_the_agent_opens_panels(server: Any, page: Page) -> None:
     def is_open(name: str) -> None:
         if name in {"Map", "Schematic"}:
             expect(switch(page, name)).to_have_attribute("aria-pressed", "true")
-            name = "Topology"
+            name = "Overview"
         tab = page.get_by_role("tab", name=name, exact=True)
         expect(tab).to_have_attribute("aria-selected", "true")
 

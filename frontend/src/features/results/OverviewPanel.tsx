@@ -7,10 +7,11 @@ import { setPlaying, showMoment } from "../../core/moment";
 import { select, useResultsReady, useStore } from "../../core/store";
 import { useTold } from "../../core/view";
 import { format, formatShort, readable } from "../../ui/scale";
-import { nameOf, type Chosen } from "./chosen";
+import { nameOf } from "./chosen";
 import { ComponentTables } from "./ComponentTables";
 import { DispatchChart } from "./DispatchChart";
 import { Figures } from "./Figures";
+import { Scope } from "./Scope";
 import type { Span } from "./spans";
 import { TimeBar } from "./TimeBar";
 import { useChosen } from "./useChosen";
@@ -69,7 +70,10 @@ function Overview() {
   if (!data) return null;
   return (
     <div className="panel overview">
-      <Totals data={data} chosen={chosen} />
+      <div className="totals">
+        <Scope chosen={chosen} />
+        <Figures data={data} isWhole={!chosen.refs} />
+      </div>
       {data.missing.length > 0 && (
         <p className="warning" role="note">
           {nameOf(data.missing)} {data.missing.length === 1 ? "is" : "are"} not part of these results.
@@ -101,28 +105,6 @@ function Overview() {
       ) : (
         <ComponentTables wanted={wanted} isChosen={isChosen} />
       )}
-    </div>
-  );
-}
-
-function Totals({ data, chosen }: { data: Statistics; chosen: Chosen }) {
-  return (
-    <div className="totals">
-      <div className="scope">
-        <strong title={chosen.name}>{chosen.name}</strong>
-        {chosen.refs ? (
-          <button
-            data-agent="select show_overview.components"
-            className="link"
-            onClick={() => select([])}
-          >
-            Show the whole network
-          </button>
-        ) : (
-          <small>Select something to see only that</small>
-        )}
-      </div>
-      <Figures data={data} isWhole={!chosen.refs} />
     </div>
   );
 }

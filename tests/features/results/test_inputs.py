@@ -215,3 +215,72 @@ def test_show_them(unsolved: Any, session: Session) -> None:
         unsolved("show_statistics", metric="demand", chart="time", snapshot=30)
     with pytest.raises(ActionError, match="no values over time"):
         unsolved("show_statistics", metric="installed_capacity", chart="time")
+
+
+def test_the_inputs_in_a_few_numbers(unsolved: Any) -> None:
+    found = unsolved("get_input_summary")
+    counts = {each["type"]: each["count"] for each in found["counts"]}
+    expected = {"Bus": 3, "Line": 1, "Link": 1, "Generator": 3, "Load": 4, "Store": 1}
+    assert counts == expected
+    assert found["generation"] == [{"unit": "MW", "amount": 290}]
+    assert found["storage"] == [{"unit": "MWh", "amount": 100}]
+    [demand] = found["demand"]
+    # What is not active has no demand.
+    assert demand["amount"] == pytest.approx(HOURS @ (112 + np.arange(48)))
+    assert demand["peak"] == pytest.approx(112 + 47)
+    assert (found["snapshots"], found["hours"]) == (48, pytest.approx(HOURS.sum()))
+
+    rows = {(row["type"], row["carrier"]): row for row in found["technologies"]}
+    # Generators come first, and the grid at the end.
+    first, *_, last = rows
+    assert (first, last) == (("Generator", "wind"), ("Line", "AC"))
+    wind, gas = rows["Generator", "wind"], rows["Generator", "gas"]
+    assert (wind["count"], wind["capacity"]) == (2, 200)
+    assert (wind["expansion_limit"], gas["expansion_limit"]) == (700, None)
+    assert wind["availability"] == pytest.approx(HOURS @ WIND / HOURS.sum())
+    assert (wind["marginal_cost"], gas["availability"]) == (pytest.approx(2), None)
+    assert rows["Store", "battery"]["capacity_unit"] == "MWh"
+
+
+def test_the_inputs_of_a_selection(unsolved: Any) -> None:
+    bus = [{"type": "Bus", "name": "DE heat"}]
+    found = unsolved("get_input_summary", components=bus)
+    counts = {each["type"]: each["count"] for each in found["counts"]}
+    assert counts == {"Bus": 1, "Link": 1, "Load": 1}
+    assert found["generation"] == []
+    assert found["demand"][0]["peak"] == 47
+    one = [{"type": "Generator", "name": "DE gas"}]
+    found = unsolved("get_input_summary", components=one)
+    assert found["counts"] == [{"type": "Generator", "count": 1}]
+    with pytest.raises(ActionError):
+        unsolved("get_input_summary", components=[{"type": "Bus", "name": "Atlantis"}])
+
+
+def test_the_inputs_count_all_parts_of_a_composite(call: Any) -> None:
+    storage = [{"type": "Composite", "name": "Hamburg storage"}]
+    found = call("get_input_summary", components=storage)
+    counts = {each["type"]: each["count"] for each in found["counts"]}
+    # The bus inside, but not Hamburg.
+    assert counts == {"Bus": 1, "Link": 2, "Store": 1}
+
+
+def test_the_inputs_of_other_units_are_apart(call: Any, session: Session) -> None:
+    n = pypsa.Network()
+    n.add("Bus", "power", carrier="AC")
+    n.add("Bus", "carbon", carrier="CO2", unit="t_co2")
+    n.add("Generator", "plant", bus="power", p_nom=5.0)
+    n.add("Generator", "shedding", bus="power", p_nom=np.inf)
+    n.add("Store", "tank", bus="carbon", e_nom=70.0)
+    n.add("Store", "battery", bus="power", e_nom=3.0)
+    session.replace_network(n, None)
+    found = call("get_input_summary")
+    assert found["generation"] == [{"unit": "MW", "amount": 5}]
+    storage = [{"unit": "t", "amount": 70}, {"unit": "MWh", "amount": 3}]
+    assert found["storage"] == storage
+    assert found["demand"] == []
+
+
+def test_the_inputs_of_an_empty_network(call: Any, session: Session) -> None:
+    session.replace_network(pypsa.Network(), None)
+    found = call("get_input_summary")
+    assert (found["counts"], found["technologies"]) == ([], [])

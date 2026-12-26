@@ -558,6 +558,13 @@ export type DeleteComponentsArgs = {
   components: Array<Ref>;
 };
 
+export type Demand = {
+  unit: string;
+  amount: number | "inf" | "-inf" | null;
+  peak: number | "inf" | "-inf" | null;
+  peak_unit: string;
+};
+
 export type DescribeTypeArgs = {
   type: ComponentType;
 };
@@ -789,6 +796,10 @@ export type GetGroupsArgs = {
   label?: string | null;
 };
 
+export type GetInputSummaryArgs = {
+  components?: Array<Shown> | null;
+};
+
 export type GetOverridesArgs = {
 };
 
@@ -879,6 +890,31 @@ export type Imported = {
   imported: Array<string>;
   ignored: Array<string>;
   matched_by: "time" | "order";
+};
+
+export type InputRow = {
+  type: ComponentType;
+  carrier: string;
+  label: string;
+  color: string;
+  count: number;
+  capacity: number | "inf" | "-inf" | null;
+  expansion_limit: number | "inf" | "-inf" | null;
+  capacity_unit: string | null;
+  availability: number | "inf" | "-inf" | null;
+  marginal_cost: number | "inf" | "-inf" | null;
+  investment_cost: number | "inf" | "-inf" | null;
+  unit: string;
+};
+
+export type InputSummary = {
+  counts: Array<TypeCount>;
+  generation: Array<Size>;
+  storage: Array<Size>;
+  demand: Array<Demand>;
+  snapshots: number;
+  hours: number | "inf" | "-inf" | null;
+  technologies: Array<InputRow>;
 };
 
 export type Inside = {
@@ -1418,6 +1454,11 @@ export type ShownCases = {
   difference: "network" | "scenario" | "period" | null;
 };
 
+export type Size = {
+  unit: string;
+  amount: number | "inf" | "-inf" | null;
+};
+
 export type SnapshotState = {
   outdated: boolean;
   objective: number | "inf" | "-inf" | null;
@@ -1478,6 +1519,11 @@ export type TopicChanges = {
   topic: "inputs" | "costs" | "supply" | "capacity" | "prices" | "grid";
   findings: Array<Finding>;
   left_out: number;
+};
+
+export type TypeCount = {
+  type: ComponentType;
+  count: number;
 };
 
 export type UndoArgs = {
@@ -1573,6 +1619,7 @@ export interface Actions {
   get_dispatch: { arguments: GetDispatchArgs; result: Dispatch };
   get_formulation: { arguments: GetFormulationArgs; result: Formulation };
   get_groups: { arguments: GetGroupsArgs; result: Groups };
+  get_input_summary: { arguments: GetInputSummaryArgs; result: InputSummary };
   get_overrides: { arguments: GetOverridesArgs; result: Overrides };
   get_proposal: { arguments: GetProposalArgs; result: Preview | null };
   get_report: { arguments: GetReportArgs; result: Report | null };

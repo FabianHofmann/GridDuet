@@ -39,6 +39,7 @@ from gridduet.features.results.explain.explain import Explained, explain
 from gridduet.features.results.facts import Rows, covered, facts
 from gridduet.features.results.inputs import input_facts
 from gridduet.features.results.statistics import Dispatch, SnapshotState, Statistics
+from gridduet.features.results.summary import InputSummary, summary
 from gridduet.features.results.tables import (
     Head,
     ResultSeries,
@@ -279,6 +280,20 @@ def get_statistics(
     require_known(s, results, components)
     found = statistics.statistics(results, s.inputs, components)
     return cast(Statistics, head | found)
+
+
+@action()
+def get_input_summary(s: Session, components: Chosen = None) -> InputSummary:
+    """Sum up the inputs: start here to describe a network. Needs no optimization.
+
+    Gives the number of components of each type, the installed capacity, storage and
+    demand, and capacities and costs by technology. These are the numbers below the
+    drawing in the Overview of Input, which follows the selection. A composite counts
+    with all of its parts. With investment periods, it is about the shown one.
+    """
+    require_all(s, components)
+    known = input_facts(s.period_inputs, s.state_id)
+    return cast(InputSummary, summary(known, s.inputs, components))
 
 
 @action()
