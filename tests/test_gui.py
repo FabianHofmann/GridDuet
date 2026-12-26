@@ -2312,12 +2312,11 @@ def test_saving_with_keys_takes_what_is_typed(server: Any, page: Page) -> None:
     cell = page.get_by_label("p_nom of Berlin lignite")
     cell.fill("12")
     page.keyboard.press("Control+s")
-    # As with the button, the user confirms that the file is overwritten.
-    page.get_by_role("button", name="Confirm").click()
     # Before reading the file here, because two threads must not use NetCDF at once.
     eventually(page, lambda: server.session.dirty, False)
     saved = pypsa.Network(server.session.workspace / "typed.nc")
     assert saved.generators.p_nom["Berlin lignite"] == 12
+    expect(cell).to_be_focused()
 
 
 def test_keys_save_a_cell_once(server: Any, page: Page) -> None:

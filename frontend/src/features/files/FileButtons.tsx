@@ -3,7 +3,7 @@ import { useRef, useState, type FormEvent } from "react";
 import { callAction } from "../../core/api";
 import { useCommands } from "../../core/commands";
 import { withKeys } from "../../core/keys";
-import { act, showError, useStore } from "../../core/store";
+import { act, settled, showError, useStore } from "../../core/store";
 import "./files.css";
 
 export function FileButtons() {
@@ -34,11 +34,18 @@ export function FileButtons() {
     } else void run("new_network", { template: "empty", hours: Number(data.get("hours")) });
   };
 
-  const save = () => (network.path ? run("save_network") : show("save"));
-  const saveWithKeys = () => {
+  const save = async () => {
+    if (!network.path) return show("save");
+    // What was typed a moment ago belongs to the file. If it was refused, the user sees why.
+    if (await settled()) await run("save_network");
+  };
+  const saveWithKeys = async () => {
     // Fields take what is typed when the cursor leaves them, as it does for a click on a button.
-    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-    return save();
+    const field = document.activeElement;
+    if (!(field instanceof HTMLElement)) return save();
+    field.blur();
+    await save();
+    if (document.activeElement === document.body && !document.querySelector("dialog[open]")) field.focus();
   };
   // data-agent: new_network load_network save_network
   useCommands([

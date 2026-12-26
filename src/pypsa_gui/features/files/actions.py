@@ -83,6 +83,9 @@ def save_path(s: Session, path: str | None) -> str:
 
 def confirm_overwrite(s: Session, path: str | None) -> str | None:
     target = save_path(s, path)
+    is_own = s.path is not None and s.file(target) == s.file(s.path)
+    if is_own and s.actor == "human":
+        return None
     return f"Overwrite the file '{target}'." if s.file(target).exists() else None
 
 
@@ -94,8 +97,8 @@ def confirm_overwrite(s: Session, path: str | None) -> str | None:
 def save_network(s: Session, path: str | None = None) -> Json:
     """Save the network to a file in the workspace folder, by default to its own.
 
-    Results are saved too if they are up to date. Overwriting a file needs a
-    confirmation.
+    Results are saved too if they are up to date. The human has to confirm that you
+    overwrite a file.
     """
     file = s.file(save_path(s, path))
     file.parent.mkdir(parents=True, exist_ok=True)

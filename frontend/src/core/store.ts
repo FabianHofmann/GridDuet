@@ -56,10 +56,19 @@ const { getState: get, setState: set } = useStore;
 export const showError = (error: unknown) =>
   set({ error: error instanceof Error ? error.message : String(error) });
 
-export async function act<N extends ActionName>(
-  name: N,
-  ...args: Arguments<N>
-): Promise<boolean> {
+const running = new Set<Promise<boolean>>();
+
+/** Do an action, and show the error if it fails. */
+export function act<N extends ActionName>(name: N, ...args: Arguments<N>): Promise<boolean> {
+  const done = tryTo(name, ...args);
+  running.add(done);
+  return done.finally(() => running.delete(done));
+}
+
+/** Wait for the actions that the server has not answered yet. False if one of them fails. */
+export const settled = async () => (await Promise.all(running)).every(Boolean);
+
+async function tryTo<N extends ActionName>(name: N, ...args: Arguments<N>): Promise<boolean> {
   try {
     await callAction(name, ...args);
     set({ error: null });
