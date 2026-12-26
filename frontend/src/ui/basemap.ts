@@ -50,12 +50,11 @@ const NAME = 24;
 
 /** The space around what is shown, clear of what floats over the map, see `useRoom`. */
 export function paddingOf(room: { top: string; bottom: string }, height: number): Padding {
-  // In a low map, something has to be left between both, or it would not move at all.
-  return {
-    ...PADDING,
-    top: Math.min(height * 0.5, Math.max(PADDING.top, parseFloat(room.top) + NAME)),
-    bottom: Math.min(height * 0.4, Math.max(PADDING.bottom, parseFloat(room.bottom))),
-  };
+  const needed = Math.max(PADDING.top, parseFloat(room.top) + NAME, parseFloat(room.bottom));
+  // The same on both sides, so that zooming in on something keeps it in the middle. In a low
+  // map, something has to be left between both, or it would not move at all.
+  const both = Math.min(height * 0.45, needed);
+  return { ...PADDING, top: both, bottom: both };
 }
 
 /** Show these points, closer or farther by a factor. Without points, only the zoom changes. */

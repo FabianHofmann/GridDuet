@@ -905,7 +905,10 @@ def test_what_changes_between_two_networks(server: Any, page: Page) -> None:
     solar = {"type": "Generator", "name": "Munich solar"}
     more = {**wind, "values": {"p_nom": 9000}}
     show("update_components", components=[more])
-    in_thread(server.session.document.network.remove, "Generator", solar["name"])
+    # As an action, so that the page knows.
+    show("delete_components", components=[solar])
+    page.get_by_role("button", name="Confirm").click()
+    expect(page.get_by_role("dialog", name="Confirmation")).to_have_count(0)
     show("optimize")
     show("get_state", wait=50)
 
@@ -1692,8 +1695,13 @@ def test_the_agent_looks_at_buses(server: Any, page: Page) -> None:
     page.wait_for_timeout(300)
     show("look_at")
     assert at("Berlin")["y"] < at("Munich")["y"] < at("Hamburg")["y"]
-    show("look_at", components=[MUNICH], drawing="map")
+    # However close, what it looks at is in the middle.
+    show("look_at", components=[MUNICH], drawing="map", zoom=50)
     expect(map_view(page)).to_be_visible()
+    page.wait_for_timeout(700)
+    box = map_view(page).bounding_box()
+    page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    expect(page.get_by_role("tooltip")).to_have_text(re.compile("^Bus Munich"))
 
 
 def test_energy_carriers_to_draw(server: Any, page: Page) -> None:
