@@ -201,7 +201,7 @@ def attempt(
     session: Session, act: Action, kwargs: Json, before: Any
 ) -> tuple[Any, str]:
     """Run an action. If it fails, restore the network and log it."""
-    selection = session.copy_selection()
+    kept = session.before_renames()
     session.renames = []
     summary = act.name
     try:
@@ -210,7 +210,7 @@ def attempt(
     except Exception as error:
         if before is not None:
             session.network = before
-            session.chosen, session.charted = selection
+            session.go_back(kept)
         session.record(act.name, "failed", f"{summary}: {error}")
         if isinstance(error, ActionError):
             raise
@@ -221,7 +221,7 @@ def propose(session: Session, act: Action, kwargs: Json) -> Any:
     """Make a change of the agent on a copy, for the human to look at."""
     is_new = session.proposal is None
     proposal = session.proposal or session.start_proposal()
-    selection = session.copy_selection()
+    kept = session.before_renames()
     try:
         with session.on_draft(proposal):
             before = copy_network(session.network)
@@ -232,7 +232,7 @@ def propose(session: Session, act: Action, kwargs: Json) -> Any:
             session.proposal = None
         raise
     finally:
-        session.chosen, session.charted = selection
+        session.go_back(kept)
     proposal.steps.append(
         ProposedStep(act.name, kwargs, summary, before, renames=session.renames)
     )
@@ -255,7 +255,7 @@ def follow_network(session: Session) -> None:
         old.title,
         old.then,
     )
-    selection = session.copy_selection()
+    kept = session.before_renames()
     with session.on_draft(new):
         for step in old.steps:
             before = copy_network(session.network)
@@ -272,7 +272,7 @@ def follow_network(session: Session) -> None:
                 replace(step, before=before, problem=problem, renames=session.renames)
             )
         session.mark_changed()
-    session.chosen, session.charted = selection
+    session.go_back(kept)
     new.follow(session.network)
     session.proposal = new
     session.forget_apply()

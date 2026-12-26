@@ -18,6 +18,7 @@ const PANEL_OF: Partial<Record<ViewAction, PanelName>> = {
   show_overview: "overview",
   show_statistics: "statistics",
   show_constraints: "constraints",
+  export_report: "report",
 };
 
 /** Each request of these counts. Of the others, only the last one does. */
@@ -33,11 +34,36 @@ export const useOpened = create<{
   openings: Opening[];
   /** What the agent wants to see in the views, until one of them takes it. */
   requests: Requests;
-}>(() => ({ openings: [], requests: {} }));
+  /** The panel that the user has opened with keys, until the cursor is there. */
+  focus: { panel: string } | null;
+}>(() => ({ openings: [], requests: {}, focus: null }));
 
 /** Bring a panel to the front, from anywhere, by its id. */
 export const openPanel = (panel: string, size?: Opening["size"]) =>
-  useOpened.setState(({ openings }) => ({ openings: [...openings, { panel, size }] }));
+  useOpened.setState(({ openings }) => ({ openings: [...openings, { panel, size }], focus: null }));
+
+/** Open a panel for a user with a keyboard: the cursor goes there, too. */
+export function goTo(panel: string) {
+  openPanel(panel);
+  // A new object, because the same keys may be pressed again.
+  const focus = { panel };
+  useOpened.setState({ focus });
+  // Whatever could not be loaded until then must not take the cursor away later.
+  setTimeout(() => useOpened.getState().focus === focus && useOpened.setState({ focus: null }), 3000);
+}
+
+/**
+ * Put the cursor into a panel that `goTo` has opened, once `ready`. What `focus` returns says
+ * if that is done. If not, the tab of the panel gets it.
+ */
+export function useFocusRequest(panel: string | undefined, focus: () => boolean, ready = true) {
+  const wanted = useOpened((s) => s.focus);
+  useEffect(() => {
+    // Another part of the page may have done it a moment ago.
+    if (!ready || panel === undefined || useOpened.getState().focus?.panel !== panel) return;
+    if (focus()) useOpened.setState({ focus: null });
+  }, [wanted, panel, ready]);
+}
 
 /** Call a function when one of these panels should open. */
 export function useOpenRequest(
@@ -89,7 +115,10 @@ function partsOf(shown: Shown[]): Ref[] {
   );
 }
 
-function follow({ action, arguments: asked }: ViewRequest) {
+/** Move and zoom the drawing to these, or to the whole network, as `look_at` of the agent does. */
+export const lookAt = (components: Shown[]) => follow({ action: "look_at", arguments: { components } });
+
+function follow({ action, arguments: asked }: Omit<ViewRequest, "id">) {
   let given = asked;
   const name = action as ViewAction;
   if (name === "open_panel") {

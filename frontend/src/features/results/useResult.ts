@@ -1,12 +1,16 @@
 import { useEffect, useState } from "react";
 import { callAction, type ActionName, type Arguments } from "../../core/api";
 import type { Actions } from "../../core/generated";
-import { inputsVersion, showError, useStore } from "../../core/store";
-import { useSource } from "./source";
+import { inputsVersion, useStore } from "../../core/store";
+import { useProblem, useSource } from "./source";
+
+/** How many answers the views wait for. A file of the page must not come before them. */
+export const loading = { count: 0 };
 
 /** Call a reading action, and again when its arguments, or the results or inputs that it reads, change. */
 export function useResult<N extends ActionName>(name: N, ...args: Arguments<N>) {
   const source = useSource();
+  const onProblem = useProblem();
   const read = useStore((s) =>
     source === "results" ? s.results : `${inputsVersion(s.session!)}/${s.session!.parts.period}`,
   );
@@ -17,6 +21,7 @@ export function useResult<N extends ActionName>(name: N, ...args: Arguments<N>) 
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     let current = true;
+    loading.count += 1;
     callAction(name, ...args)
       .then((next) => {
         if (!current) return;
@@ -29,7 +34,10 @@ export function useResult<N extends ActionName>(name: N, ...args: Arguments<N>) 
         // Old numbers would look like an answer to the new question.
         setData(null);
         setFailed(true);
-        showError(error);
+        onProblem(error);
+      })
+      .finally(() => {
+        loading.count -= 1;
       });
     return () => {
       current = false;

@@ -17,6 +17,7 @@ PANELS: dict[str, str] = {
     "show_overview",
     "statistics": "charts and maps of the results, as the human left them. See "
     "show_statistics",
+    "report": "the report about the network and its results. See get_report",
     "inspector": "Properties: inputs and results of the selected component. It covers "
     "the chat",
     "explain": "what drives the results of the selection, at the time that the "

@@ -8,16 +8,11 @@ import { act, chooseListed, select, useStore } from "../../core/store";
 import { TypeDot } from "../../ui/TypeDot";
 import { AddButton } from "./AddButton";
 import { Fold } from "./Fold";
-import { edit, useInside, usePicked } from "../../core/groups";
+import { BUILT_IN, edit, useInside, usePicked } from "../../core/groups";
 import { useOnly, usePage, useReveal } from "./lists";
 
 /** Shorter lists of groups start open. */
 const SHORT = 12;
-/** The groups that every network has. PyPSA calls both of them carriers. */
-const BUILT_IN: Record<string, { title: string; hint: string }> = {
-  bus_carrier: { title: "Energy carrier", hint: "What the buses carry, such as electricity or hydrogen" },
-  carrier: { title: "Technology", hint: "The carrier of generators, links and all else that is no bus" },
-};
 
 const text = (value: unknown) => (typeof value === "string" ? value : "");
 const indent = (depth: number) => ({ "--depth": depth }) as CSSProperties;

@@ -1,23 +1,26 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { callAction } from "../../../core/api";
-import { INPUT_METRICS, type AnalysisChoices, type Ref, type Shown, type ShowStatisticsArgs } from "../../../core/generated";
+import { INPUT_METRICS, type AnalysisChoices, type Ref, type Shown, type ShownCases, type ShowStatisticsArgs } from "../../../core/generated";
+import { caseChoices } from "../../../core/cases";
 import { setPlaying, showMoment } from "../../../core/moment";
 import { useRequest } from "../../../core/opened";
-import { chooseInChart, useResultsReady, useStore } from "../../../core/store";
+import { act, chooseInChart, useResultsReady, useStore } from "../../../core/store";
 import { chosenOf } from "../chosen";
 import { SourceContext, useSource, type Source } from "../source";
 import { spans, type Span } from "../spans";
 import { TimeBar } from "../TimeBar";
 import { useResult } from "../useResult";
 import { BarChart } from "./BarChart";
+import { casesOf, isSame, references, isCompared } from "./compared";
 import { DayPatternView, TimeView } from "./TimeViews";
 import { Filter } from "./Filter";
 import { number, scaleOf, show } from "./numbers";
-import { AddedUp, Key, NOTHING, OtherUnits, Tooltip, useEmpty, type OnPick, type OnTip, type ShownTip, type Tip } from "./parts";
+import { AddedUp, Key, NOTHING, OtherUnits, RelativeTo, Tooltip, useEmpty, type OnPick, type OnTip, type ShownTip, type Tip } from "./parts";
 import { useScope } from "./scope";
 import { SelectionNote } from "./SelectionNote";
 import { follow, groupingsOf, partOf, questionOf, resolve, restart, useChange, useSetup, VIEWS, type Resolved, type View } from "./state";
 import { useTold } from "../../../core/view";
+import { AddToReport } from "../report/AddToReport";
 import { InputTimeBar } from "./InputTimeBar";
 import { AnalysisTable, saveCsv } from "./AnalysisTable";
 import "./analysis.css";
@@ -31,6 +34,8 @@ const NEEDS_PRICES = ["price", "revenue", "market_value"];
 const NOT_OF_STORES: string[] = ["capacity", "capacity_added", "installed_capacity"];
 const NEEDS_EXPANSION = ["expansion_limit", "investment_cost"];
 const ACCENT = "var(--accent)";
+/** More of them would fill the line above the chart. */
+const MOST_TOTALS = 4;
 
 export default function AnalysisPanel() {
   return <Statistics source="results" />;
@@ -66,7 +71,8 @@ function Panel() {
     }
     if (!request.save_csv) return;
     const resolved = resolve(setup, await callAction("get_analysis_choices", { source }));
-    const question = questionOf(resolved, only);
+    const { cases } = caseChoices(useStore.getState().session!, !isInput);
+    const question = questionOf(resolved, only, casesOf(cases, "table", resolved.metric).cases);
     saveCsv(await callAction("get_analysis", question), question.split_by !== null);
   };
   const isReady = useResultsReady();
@@ -93,6 +99,8 @@ function Analysis({ choices, only }: { choices: AnalysisChoices; only: Shown[] |
   const isInput = useSource() === "inputs";
   const chosen = useSetup();
   const setup = resolve(chosen, choices);
+  const wanted = useStore((s) => caseChoices(s.session!, !isInput).cases);
+  const { cases, note } = casesOf(wanted, setup.view, setup.metric);
   const [tip, setTip] = useState<ShownTip | null>(null);
   const onTip = useCallback<OnTip>(
     (event: { clientX: number; clientY: number } | null, content?: Tip) =>
@@ -103,7 +111,6 @@ function Analysis({ choices, only }: { choices: AnalysisChoices; only: Shown[] |
   useEffect(() => setTip(null), [chosen, only]);
   const [isEmpty, setEmpty] = useState(false);
 
-  const isTime = ["time", "duration", "days"].includes(setup.view);
   // The sorted values of a part of the time begin at the chosen moment.
   const usesTime = setup.view === "time" || (setup.view === "duration" && chosen.span !== "All");
   useTold("statistics", {
@@ -118,8 +125,51 @@ function Analysis({ choices, only }: { choices: AnalysisChoices; only: Shown[] |
     // Results share a moment, which the bar below them tells.
     ...(isInput && usesTime && chosen.span !== "All" ? { snapshot: chosen.at } : {}),
   });
+  const isUnknown = isUnpriced(setup, choices);
+
+  return (
+    <>
+      <Metrics choices={choices} current={setup.metric.key} />
+      <div className="analysis-main">
+        <Controls choices={choices} setup={setup} only={only} cases={cases} />
+        {!isUnknown && <SelectionNote setup={setup} isEmpty={isEmpty} />}
+        {note && !isUnknown && <p className="muted" role="note" aria-label="Cases">{note}.</p>}
+        <ChartView
+          choices={choices}
+          setup={setup}
+          only={only}
+          wanted={wanted}
+          hint="Click a time to see it in the overview, too"
+          onTip={onTip}
+          onEmpty={setEmpty}
+        />
+        {usesTime && (isInput ? <InputTimeBar snapshots={choices.snapshots} /> : <TimeBar />)}
+      </div>
+      <Tooltip tip={tip} />
+    </>
+  );
+}
+
+const isUnpriced = (setup: Resolved, choices: AnalysisChoices) =>
+  NEEDS_PRICES.includes(setup.metric.key) && !choices.has_prices;
+
+/** One chart, as its choices describe it. */
+export function ChartView(props: {
+  choices: AnalysisChoices;
+  setup: Resolved;
+  only: Shown[] | null;
+  /** The scenarios and periods, as far as the chart has room for them. */
+  wanted: ShownCases;
+  /** What a click on a time does. */
+  hint: string;
+  onMoment?: () => void;
+  onTip: OnTip;
+  onEmpty: (isEmpty: boolean) => void;
+}) {
+  const { choices, setup, only, wanted, hint, onMoment, onTip, onEmpty } = props;
+  const { view } = setup;
+  const { cases, problem } = casesOf(wanted, view, setup.metric);
   const filter = { where: setup.where, components: only };
-  const isUnknown = NEEDS_PRICES.includes(setup.metric.key) && !choices.has_prices;
 
   /** Select the components behind a mark. The rest of the small groups has no name. */
   const pickBy = (groupBy: string, splitBy: string | null): OnPick => {
@@ -128,48 +178,32 @@ function Analysis({ choices, only }: { choices: AnalysisChoices; only: Shown[] |
       if (group !== null) groups[groupBy] = [group];
       if (part !== null && splitBy) groups[splitBy] = [part];
       if (Object.values(groups).flat().includes(OTHER)) return;
-      const question = { metric: setup.metric.key, ...filter, groups };
+      const question = { metric: setup.metric.key, ...filter, cases: { ...cases, difference: null }, groups };
       chooseInChart(async () => (await callAction("find_result_components", question)) as Ref[], add);
     };
   };
 
-  return (
-    <>
-      <Metrics choices={choices} current={setup.metric.key} />
-      <div className="analysis-main">
-        <Controls choices={choices} setup={setup} />
-        {!isUnknown && <SelectionNote setup={setup} isEmpty={isEmpty} />}
-        {isUnknown ? (
-          <p className="muted">
-            Unknown. A run finds no prices if units are on or off, or built as a whole.
-          </p>
-        ) : setup.view === "days" ? (
-          <DayPatternView
-            setup={setup}
-            filter={filter}
-            snapshots={choices.snapshots}
-            onTip={onTip}
-            onEmpty={setEmpty}
-          />
-        ) : isTime ? (
-          <TimeView
-            key={setup.view}
-            setup={setup}
-            filter={filter}
-            snapshots={choices.snapshots}
-            isSorted={setup.view === "duration"}
-            onPick={pickBy(setup.groupBy, null)}
-            onTip={onTip}
-            onEmpty={setEmpty}
-          />
-        ) : (
-          <Comparison setup={setup} filter={filter} pickBy={pickBy} onTip={onTip} onEmpty={setEmpty} />
-        )}
-        {usesTime && (isInput ? <InputTimeBar snapshots={choices.snapshots} /> : <TimeBar />)}
-      </div>
-      <Tooltip tip={tip} />
-    </>
-  );
+  if (problem) return <p className="muted">{problem}</p>;
+  if (isUnpriced(setup, choices))
+    return (
+      <p className="muted">
+        Unknown. A run finds no prices if units are on or off, or built as a whole.
+      </p>
+    );
+  const time = { setup, filter, cases, snapshots: choices.snapshots, onTip, onEmpty };
+  if (view === "days") return <DayPatternView {...time} />;
+  if (view === "time" || view === "duration")
+    return (
+      <TimeView
+        key={view}
+        {...time}
+        isSorted={view === "duration"}
+        hint={hint}
+        onMoment={onMoment}
+        onPick={pickBy(setup.groupBy, null)}
+      />
+    );
+  return <Comparison setup={setup} filter={filter} cases={cases} pickBy={pickBy} onTip={onTip} onEmpty={onEmpty} />;
 }
 
 /** The key that the server gives to what it sums up. */
@@ -200,13 +234,16 @@ function Metrics({ choices, current }: { choices: AnalysisChoices; current: stri
   );
 }
 
-function Controls({ choices, setup }: { choices: AnalysisChoices; setup: Resolved }) {
+function Controls(props: { choices: AnalysisChoices; setup: Resolved; only: Shown[] | null; cases: ShownCases }) {
+  const { choices, setup, only, cases } = props;
   const change = useChange();
-  const { span } = useSetup();
+  const chosen = useSetup();
+  const { span } = chosen;
   const { snapshots } = choices;
   const { view, metric } = setup;
   const isMap = view === "map";
-  const options = groupingsOf(metric, choices).filter(({ is_place }) => is_place || !isMap);
+  const options = groupingsOf(metric, choices).filter(({ is_place, is_case }) => is_place || (!isMap && !(is_case && view === "days")));
+  const subtracted = references(cases);
   const canSplit = metric.is_sum && ["bars", "table", "map"].includes(view);
   const group = isMap ? setup.place : setup.groupBy;
   const names = spans(snapshots).map(([name]) => name);
@@ -261,12 +298,30 @@ function Controls({ choices, setup }: { choices: AnalysisChoices; setup: Resolve
             >
               <option value="">Nothing</option>
               {options
-                .filter(({ key }) => key !== group)
+                .filter(({ key, is_case }) => key !== group && !is_case)
                 .map(({ key, label }) => (
                   <option key={key} value={key}>
                     {label}
                   </option>
                 ))}
+            </select>
+          </label>
+        )}
+        {subtracted.length > 0 && (
+          <label>
+            Compare
+            <select
+              data-agent="show_cases.difference"
+              aria-label="Compare"
+              value={cases.difference ?? ""}
+              onChange={(e) => void act("show_cases", { difference: (e.target.value || null) as ShownCases["difference"] })}
+            >
+              <option value="">values</option>
+              {subtracted.map(({ key, name }) => (
+                <option key={key} value={key}>
+                  difference to {name}
+                </option>
+              ))}
             </select>
           </label>
         )}
@@ -288,6 +343,20 @@ function Controls({ choices, setup }: { choices: AnalysisChoices; setup: Resolve
             </select>
           </label>
         )}
+        <AddToReport
+          disabled={isMap ? "The report has no maps yet. Choose another chart" : undefined}
+          block={{
+            kind: "chart",
+            metric: metric.key,
+            chart: view === "map" ? "bars" : view,
+            group_by: group,
+            split_by: canSplit && !isMap && setup.splitBy !== group ? setup.splitBy : null,
+            where: setup.where,
+            components: only,
+            cases: isCompared(cases) ? cases : null,
+            part: view === "days" ? partOf(chosen, only) : null,
+          }}
+        />
       </div>
     </div>
   );
@@ -301,14 +370,15 @@ export interface ChartFilter {
 function Comparison(props: {
   setup: Resolved;
   filter: ChartFilter;
+  cases: ShownCases;
   pickBy: (groupBy: string, splitBy: string | null) => OnPick;
   onTip: OnTip;
   onEmpty: (isEmpty: boolean) => void;
 }) {
-  const { setup, filter, pickBy, onTip, onEmpty } = props;
+  const { setup, filter, cases, pickBy, onTip, onEmpty } = props;
   const [focus, setFocus] = useState<string | null>(null);
   const isMap = setup.view === "map";
-  const question = questionOf(setup, filter.components);
+  const question = questionOf(setup, filter.components, cases);
   const { group_by: groupBy, split_by: splitBy } = question;
   const { data, isCurrent } = useResult("get_analysis", question);
   useEmpty(data && isCurrent ? data.groups.length === 0 : false, onEmpty);
@@ -318,7 +388,8 @@ function Comparison(props: {
   const isSplit = splitBy !== null && data.metric === setup.metric.key;
   const onPick = pickBy(groupBy, splitBy);
   const isEmpty = data.groups.length === 0;
-  const { factor, unit } = scaleOf([number(data.total)], data.unit);
+  const isComparing = data.cases.length > 1;
+  const { factor, unit } = scaleOf(data.totals.map(number), data.unit);
   const sums = data.parts.map((_, i) =>
     data.groups.reduce((sum, { values }) => sum + (number(values[i]) ?? 0), 0),
   );
@@ -330,12 +401,20 @@ function Comparison(props: {
     <div className="analysis-chart" data-waiting={isWaiting}>
       <header>
         <h2>{data.label}</h2>
-        {hasTotal && (
+        <RelativeTo name={data.relative_to} />
+        {hasTotal && data.cases.length <= MOST_TOTALS && (
           <span className="muted">
-            {data.is_sum ? "Total" : "Mean"} {show(number(data.total), factor)} {unit}
+            {data.is_sum ? "Total" : "Mean"}{" "}
+            {isComparing
+              ? data.cases.map((name, i) => `${name}: ${show(number(data.totals[i]), factor)}`).join(" · ")
+              : show(number(data.total), factor)}{" "}
+            {unit}
           </span>
         )}
         {setup.metric.note && <span className="muted">({setup.metric.note})</span>}
+        {isComparing && !isEmpty && data.relative_to === null && data.groups.some((group) => group.case !== "") && isSame(data.groups) && (
+          <span className="muted">The same in all cases</span>
+        )}
         <OtherUnits units={data.other_units} />
         <AddedUp data={data} by={[groupBy, splitBy]} />
         {data.left_out > 0 && !isMap && (
@@ -346,7 +425,9 @@ function Comparison(props: {
         <p className="muted">
           {NEEDS_EXPANSION.includes(data.metric)
             ? "No generator, link or process here can expand. Filter by component type to see lines and transformers. Stores are not in this chart."
-            : !filter.components && NOTHING}
+            : data.relative_to !== null
+              ? "No difference."
+              : !filter.components && NOTHING}
           {NOT_OF_STORES.includes(data.metric) && !NEEDS_EXPANSION.includes(data.metric) && " Stores have a storage capacity instead."}
         </p>
       ) : (
@@ -376,11 +457,12 @@ function Comparison(props: {
           {isSplit && setup.view !== "table" && (
             <Key
               title={isMap ? "Technology" : "Split"}
-              unit={scale.unit}
+              unit={isComparing ? "" : scale.unit}
               hint="Select its components"
               entries={data.parts.map((part, i) => ({
                 ...part,
-                value: show(sums[i]!, scale.factor),
+                // The sum of several cases means nothing.
+                value: isComparing ? "" : show(sums[i]!, scale.factor),
               }))}
               onFocus={setFocus}
               onPick={(key, add) => onPick(null, key, add)}

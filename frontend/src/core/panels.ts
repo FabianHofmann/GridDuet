@@ -38,6 +38,10 @@ export interface Panel {
   order: number;
   /** Wrap it in `lazy` to load its code only when it is shown. */
   component: ReactComponent<PanelProps>;
+  /** Keys that open it, such as `Mod+I`. The tabs of `main` have numbers. */
+  keys?: string;
+  /** It calls `useFocusRequest` to say where the cursor goes when keys open it. Else that is its tab. */
+  takesFocus?: boolean;
   /** Keep a `bottom` panel alive while another tab is open. It must hide itself. */
   keepAlive?: boolean;
   /** Where a `main` panel belongs. */
@@ -46,6 +50,8 @@ export interface Panel {
   isDrawing?: boolean;
   /** A `main` panel that needs the network above it, drawn with the results. */
   hasDrawing?: boolean;
+  /** An `output` panel that also shows something before the first run. */
+  worksWithoutResults?: boolean;
 }
 
 /** The default export of `features/<name>/index.ts`. */

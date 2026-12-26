@@ -5,7 +5,7 @@ follow from them. A group that gets another member while it is selected has it s
 """
 
 from collections.abc import Callable, Iterable
-from typing import Literal, TypedDict
+from typing import Any, Literal, TypedDict
 
 import pypsa
 
@@ -164,6 +164,19 @@ def rename(old: Selection, change: Rename) -> None:
         is_of = kind in (one["group"], groups.BUILT_IN.get(one["group"]))
         if is_of and one["label"] == name:
             one["label"] = new_name
+
+
+def rename_in(value: Any, change: Rename) -> Any:
+    """A copy of any JSON in which components and composites have their new name."""
+    kind, name, new_name = change
+    if isinstance(value, list):
+        return [rename_in(one, change) for one in value]
+    if not isinstance(value, dict):
+        return value
+    of_kind = groups.COMPOSITE_TYPE if kind == groups.COMPOSITE else kind
+    if (value.get("type"), value.get("name")) == (of_kind, name):
+        return value | {"name": new_name}
+    return {key: rename_in(one, change) for key, one in value.items()}
 
 
 def reverse(renames: list[Rename]) -> list[Rename]:

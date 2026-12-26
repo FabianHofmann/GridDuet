@@ -225,7 +225,7 @@ def test_links_and_parts_of_networks(call: Any, session: Session) -> None:
     n.optimize(solver_name="highs", log_to_console=False, multi_investment_periods=True)
     n.model.solver_model = None
     session.replace_network(n, None)
-    call("show_part", period=2040)
+    call("show_cases", periods=[2040])
     pump = [{"type": "Link", "name": "pump"}]
     found = call("explain_result", components=pump, snapshot=0)
     assert "gives all it can, 10 MW" in about(found, "pump")
@@ -317,3 +317,16 @@ def test_an_unknown_energy_carrier_is_an_error(call: Any, session: Session) -> N
     solve(session, mesh())
     with pytest.raises(ActionError, match="nonsense"):
         call("explain_result", bus_carrier="nonsense")
+
+
+def test_power_and_prices_have_their_own_hours(call: Any, session: Session) -> None:
+    """As in the statistics, where these columns differ."""
+    n = pypsa.Network(snapshots=range(2))
+    n.snapshot_weightings["objective"] = [1.0, 9.0]
+    n.add("Bus", "b", carrier="AC")
+    n.add("Load", "l", bus="b", p_set=[100.0, 50.0])
+    n.add("Generator", "g", bus="b", p_nom=100, marginal_cost=10)
+    use = solve(session, n).statistics.capacity_factor(components="Generator").iloc[0]
+    assert use == pytest.approx(0.75)
+    found = call("explain_result", components=[{"type": "Generator", "name": "g"}])
+    assert "uses 75 % of its capacity" in about(found, "g")

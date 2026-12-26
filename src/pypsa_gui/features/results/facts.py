@@ -225,6 +225,21 @@ class Rows:
             table[region] = buses[region].fillna("").to_numpy(object)
         return table.set_index(KEY, drop=False).rename_axis(["_type", "_name", "_port"])
 
+    @cached_property
+    def shown_carrier(self) -> pd.Series:
+        """The carriers that the user sees.
+
+        Loads and lines often have the carrier of their bus, or none. A chart that calls
+        both of them "AC" would add them up.
+        """
+        rows = self.rows
+        carrier = rows.carrier.fillna("").astype(object)
+        plain = (carrier == "") | (
+            rows.type.isin(("Load", *GRID)) & (carrier == rows.bus_carrier)
+        )
+        names = rows.type.where(rows.type != "Load", "Demand")
+        return carrier.mask(plain & (rows.type != "Bus"), names)
+
     def _statistic(self, name: str, **options: Any) -> pd.Series:
         """One of PyPSA's statistics for each row, and NaN where it has none."""
         values = getattr(self.n.statistics, name)(

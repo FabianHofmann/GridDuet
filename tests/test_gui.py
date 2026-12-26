@@ -511,7 +511,7 @@ def test_the_inputs_of_one_day_and_one_period(server: Any, page: Page) -> None:
     assert server.session.view["statistics"]["snapshot"] == 48
 
     show("set_investment_periods", years=[2030, 2040])
-    choice = page.get_by_role("group", name="Inputs of")
+    choice = page.get_by_role("group", name="Period")
     choice.get_by_role("button", name="2040").click()
     expect(choice.get_by_role("button", name="2040")).to_have_attribute(
         "aria-pressed", "true"
@@ -854,6 +854,125 @@ def test_explain_what_drives_a_result(server: Any, page: Page) -> None:
     chat = page.get_by_role("log", name="Conversation")
     expect(chat).to_contain_text("Selected in the GUI: ")
     expect(chat.get_by_text(question).first).to_be_visible()
+
+
+def test_a_report_by_hand_and_by_the_agent(
+    server: Any, page: Page, tmp_path: Any
+) -> None:
+    in_thread(use_tool, server, "optimize")
+    in_thread(use_tool, server, "get_state", wait=50)
+    in_thread(use_tool, server, "open_panel", panel="report")
+    page.get_by_role("button", name="Start with a summary").click()
+    report = page.get_by_role("region", name="Report", exact=True)
+    block = partial(report.get_by_role, "region")
+    expect(block(name="Setup")).to_contain_text("7 buses and 8 lines")
+    expect(block(name="Results at a glance")).to_contain_text("Total cost")
+    expect(block(name="The highest price")).to_contain_text("sets the price")
+    expect(block(name="Costs").get_by_role("button", name="wind")).to_be_visible()
+
+    # Text, by the user and then by the agent.
+    tools = page.get_by_role("toolbar", name="Report")
+    tools.get_by_role("button", name="Text").click()
+    report.get_by_label("Title", exact=True).fill("Answer")
+    report.get_by_label("Text", exact=True).fill("The price is **41**.")
+    report.get_by_role("button", name="Save", exact=True).click()
+    answer = block(name="Answer")
+    expect(answer.locator("strong")).to_have_text("41")
+    id_ = server.session.notes["report"]["blocks"][-1]["id"]
+    change = [{"id": id_, "text": "The price is **42**. ![x](https://a.b/c.png)"}]
+    in_thread(use_tool, server, "edit_report", change=change)
+    expect(answer.locator("strong")).to_have_text("42")
+    expect(answer.locator("img")).to_have_count(0)
+    answer.hover()
+    answer.get_by_role("button", name="Move up").click()
+    names = report.locator(".report-block")
+    expect(names.nth(-2)).to_have_attribute("aria-label", "Answer")
+    names.last.hover()
+    names.last.get_by_role("button", name="Remove").click()
+    expect(names.last).to_have_attribute("aria-label", "Answer")
+    tools.get_by_role("button", name="Undo in the report").click()
+    expect(names.last).to_have_attribute("aria-label", "The highest price")
+
+    # A click on a time leads to what drives it.
+    chart = block(name="Supply and demand over time").get_by_role("img")
+    chart.click(position={"x": 60, "y": 60})
+    expect(page.locator(".explain").last).to_contain_text("06-01 00:00")
+    expect(page.get_by_role("tab", name="Explain")).to_have_attribute(
+        "aria-selected", "true"
+    )
+
+    # The file stands alone.
+    with page.expect_download() as download:
+        in_thread(use_tool, server, "export_report", format="html")
+    file = tmp_path / "report.html"
+    download.value.save_as(file)
+    html = file.read_text()
+    assert "http://127.0.0.1" not in html
+    assert "<button" not in html
+    assert "<script" not in html
+    assert page.context.browser
+    alone = page.context.browser.new_page()
+    alone.goto(file.as_uri())
+    expect(alone.get_by_role("heading", name="Answer")).to_be_visible()
+    expect(alone.get_by_role("img", name="Energy balance over time")).to_be_visible()
+    alone.close()
+
+    # What the statistics show can go into it, too.
+    in_thread(use_tool, server, "show_statistics", metric="price", chart="duration")
+    statistics = page.get_by_role("region", name="Statistics", exact=True)
+    statistics.get_by_role("button", name="Add to report").click()
+    statistics.get_by_role("button", name="Added. Open the report").click()
+    expect(block(name="Price", exact=True)).to_be_visible()
+
+
+def test_what_is_typed_in_the_report_stays(
+    server: Any, page: Page, tmp_path: Any
+) -> None:
+    # There is a report before the first run, too.
+    in_thread(use_tool, server, "start_report", template="empty")
+    text = {"kind": "text", "title": "Old", "text": "Old text"}
+    in_thread(use_tool, server, "edit_report", add=[text])
+    in_thread(use_tool, server, "open_panel", panel="report")
+    report = page.get_by_role("region", name="Report", exact=True)
+    old = report.get_by_role("region", name="Old")
+    old.hover()
+    old.get_by_role("button", name="Edit").click()
+    title = report.get_by_label("Title", exact=True)
+    title.fill("Mine")
+
+    # The agent changes the same block, and the human looks elsewhere.
+    id_ = server.session.notes["report"]["blocks"][0]["id"]
+    change = [{"id": id_, "text": "New text"}]
+    in_thread(use_tool, server, "edit_report", change=change)
+    page.get_by_role("tab", name="Input", exact=True).click()
+    page.get_by_role("tab", name="Output", exact=True).click()
+    expect(title).to_have_value("Mine")
+
+    # A file has the last change, and not the form.
+    add = [{"kind": "text", "title": "Last", "text": "The end"}]
+    in_thread(use_tool, server, "edit_report", add=add)
+    with page.expect_download() as download:
+        in_thread(use_tool, server, "export_report", format="html")
+    file = tmp_path / "report.html"
+    download.value.save_as(file)
+    html = file.read_text()
+    assert "The end" in html
+    assert "New text" in html
+    assert "<form" not in html
+
+    report.get_by_role("button", name="Save", exact=True).click()
+    mine = report.get_by_role("region", name="Mine")
+    expect(mine).to_contain_text("New text")
+    expect(title).to_have_count(0)
+
+    # What the agent removes meanwhile is saved as a new block.
+    mine.hover()
+    mine.get_by_role("button", name="Edit").click()
+    report.get_by_label("Text", exact=True).fill("Kept")
+    in_thread(use_tool, server, "edit_report", remove=[id_])
+    expect(mine).to_have_count(0)
+    report.get_by_role("button", name="Save", exact=True).click()
+    expect(mine).to_contain_text("Kept")
 
 
 def test_another_network_shows_its_own_results(server: Any, page: Page) -> None:
@@ -1862,12 +1981,63 @@ def test_scenarios_and_periods(server: Any, page: Page) -> None:
 
     page.get_by_role("button", name="Optimize").click()
     page.get_by_role("tab", name="Output").click()
-    period = page.get_by_role("group", name="Results of")
+    period = page.get_by_role("group", name="Period")
     period.get_by_role("button", name="2040").click()
     expect(period.get_by_role("button", name="2040")).to_have_attribute(
         "aria-pressed", "true"
     )
     expect(page.get_by_role("slider", name="Snapshot")).to_have_attribute("max", "23")
+
+
+def test_compare_scenarios_and_periods(server: Any, page: Page) -> None:
+    show = partial(in_thread, use_tool, server)
+    call = partial(registry.call, server.session, actor="human")
+    call("set_scenarios", {"weights": {"calm": 0.5, "windy": 0.5}})
+    call("set_investment_periods", {"years": [2030, 2040]})
+    show("optimize")
+    show("get_state", wait=50)
+    show("show_statistics", metric="supply")
+    area = page.get_by_role("region", name="Statistics")
+    bars = area.get_by_role("figure").get_by_role("button")
+    expect(bars.first).to_have_accessible_name(re.compile(r"^\w+ [\d.]+$"))
+
+    # A click with Ctrl adds a scenario, which only the statistics show.
+    scenario = page.get_by_role("group", name="Scenario")
+    windy = scenario.get_by_role("button", name="windy")
+    windy.click(modifiers=["Control"])
+    expect(windy).to_have_attribute("aria-pressed", "true")
+    expect(bars.first).to_have_accessible_name(re.compile(r"calm [\d.]+$"))
+    expect(bars.nth(1)).to_have_accessible_name(re.compile(r"windy [\d.]+$"))
+    cases = page.get_by_role("region", name="Cases")
+    expect(cases).to_contain_text("Other views show calm, 2030.")
+    assert server.session.cases.scenarios == ["calm", "windy"]
+    assert server.session.scenario == "calm"
+
+    area.get_by_label("Compare", exact=True).select_option("scenario")
+    expect(area.get_by_text("Difference to calm", exact=True)).to_be_visible()
+    area.get_by_label("Compare", exact=True).select_option("")
+    area.get_by_label("Chart").select_option("time")
+    for name in ("calm", "windy"):
+        expect(
+            area.get_by_role("img", name=f"Supply over time, {name}")
+        ).to_be_visible()
+
+    # The agent chooses the same, and what the human sees follows.
+    show("show_cases", periods=[2040, 2030], total=True, scenarios=[], expected=True)
+    period = page.get_by_role("group", name="Period")
+    expect(period.get_by_role("button", name="All", exact=True)).to_have_attribute(
+        "aria-pressed", "true"
+    )
+    expect(windy).to_have_attribute("aria-pressed", "false")
+    expect(area.get_by_role("img", name="Supply over time, 2040")).to_be_visible()
+    area.get_by_label("Chart").select_option("table")
+    expect(area.get_by_role("columnheader", name="All periods")).to_be_visible()
+
+    # A plain click goes back to one of them.
+    windy.click()
+    period.get_by_role("button", name="2030").click()
+    expect(area.get_by_role("columnheader", name="Supply")).to_be_visible()
+    assert (server.session.scenario, server.session.period) == ("windy", 2030)
 
 
 def test_typed_values_stay_in_their_scenario(server: Any, page: Page) -> None:
@@ -2240,3 +2410,241 @@ parameters: {generators_cap: {description: x, dims: [generator], missing: absent
     field.press("Tab")
     page.wait_for_timeout(500)
     assert len(server.session.undo_steps) == steps
+
+
+def palette(page: Page) -> Any:
+    return page.get_by_role("dialog", name="Commands")
+
+
+def test_keys_go_to_the_panels(server: Any, page: Page) -> None:
+    keys = page.keyboard
+    message = page.get_by_label("Message to the agent")
+    keys.press("Control+i")
+    expect(message).to_be_focused()
+    message.fill("Hello")
+
+    # From within a field, to a tab that has the cursor then.
+    for key, name in [("2", "Table"), ("6", "Overview"), ("7", "Statistics")]:
+        keys.press(f"Control+{key}")
+        tab = page.get_by_role("tab", name=name, exact=True)
+        expect(tab).to_have_attribute("aria-selected", "true")
+        expect(tab).to_be_focused()
+        expect(tab).to_have_attribute("title", f"{name} (Ctrl+{key})")
+    expect(message).to_have_value("Hello")
+    keys.press("Control+1")
+    expect(schematic(page)).to_be_visible()
+
+    # Without a selection, the properties have no field.
+    keys.press("Control+e")
+    expect(page.get_by_role("tab", name="Properties")).to_be_focused()
+    # That is done, so the cursor does not move once there is a field.
+    page.get_by_role("tab", name="Agent").click()
+    in_thread(use_tool, server, "select", components=[MUNICH])
+    page.get_by_role("tab", name="Properties").click()
+    expect(page.get_by_role("heading", name="Bus Munich")).to_be_visible()
+    page.wait_for_timeout(300)
+    expect(page.locator("aside :focus")).to_have_count(0)
+    in_thread(use_tool, server, "select", components=[MUNICH])
+    expect(page.get_by_role("heading", name="Bus Munich")).to_be_visible()
+    keys.press("Control+e")
+    expect(page.locator("aside :focus")).to_have_count(1)
+
+    keys.press("Control+j")
+    log = page.get_by_role("tab", name="Log", exact=True)
+    expect(log).to_have_attribute("aria-selected", "true")
+    keys.press("Control+j")
+    expect(log).to_have_attribute("aria-selected", "false")
+
+
+def test_the_agent_opens_a_panel_without_the_cursor(server: Any, page: Page) -> None:
+    page.keyboard.press("Control+2")
+    page.keyboard.press("Control+i")
+    message = page.get_by_label("Message to the agent")
+    expect(message).to_be_focused()
+    in_thread(use_tool, server, "open_panel", panel="composites")
+    in_thread(use_tool, server, "open_panel", panel="table")
+    tab = page.get_by_role("tab", name="Table", exact=True)
+    expect(tab).to_have_attribute("aria-selected", "true")
+    expect(message).to_be_focused()
+
+
+def test_arrows_move_in_the_panel_on_the_left(server: Any, page: Page) -> None:
+    keys = page.keyboard
+    keys.press("Control+f")
+    field = page.get_by_label("Find a component")
+    expect(field).to_be_focused()
+    keys.type("Munich")
+    munich = listed(page, "Bus", "Munich")
+    expect(munich).to_be_visible()
+    for _ in range(30):
+        keys.press("ArrowDown")
+        if munich.evaluate("e => e === document.activeElement"):
+            break
+    expect(munich).to_be_focused()
+    keys.press("Enter")
+    eventually(page, lambda: server.session.selection, [MUNICH])
+
+    # Like a click with Ctrl, and without a run.
+    berlin = listed(page, "Bus", "Berlin")
+    field.fill("Berlin")
+    berlin.focus()
+    keys.press("Control+Enter")
+    both = [MUNICH, {"type": "Bus", "name": "Berlin"}]
+    eventually(page, lambda: server.session.selection, both)
+    assert server.session.run is None
+
+    keys.press("Control+f")
+    keys.press("Delete")
+    expect(field).to_have_value("")
+    assert server.session.selection == both
+    fold = explorer(page).get_by_role("region", name="Line", exact=True)
+    toggle = fold.locator(".toggle")
+    toggle.focus()
+    keys.press("ArrowRight")
+    expect(toggle).to_have_attribute("aria-expanded", "true")
+    keys.press("ArrowLeft")
+    expect(toggle).to_have_attribute("aria-expanded", "false")
+
+
+def test_the_palette_runs_commands(server: Any, page: Page) -> None:
+    keys = page.keyboard
+    for key in ["k", "p", "Shift+p"]:
+        keys.press(f"Control+{key}")
+        expect(palette(page)).to_be_visible()
+        keys.press(f"Control+{key}")
+        expect(palette(page)).to_have_count(0)
+
+    page.get_by_role("button", name="Find", exact=False).first.click()
+    entries = palette(page).get_by_role("option")
+    # There is nothing to undo or to cancel yet.
+    expect(entries.filter(has_text="Undo")).to_have_count(0)
+    expect(entries.filter(has_text="Input: Table")).to_contain_text("Ctrl+2")
+    keys.type("solve")
+    expect(entries.first).to_have_text("Solver")
+    keys.press("Escape")
+    expect(palette(page)).to_have_count(0)
+
+    keys.press("Control+k")
+    keys.type("compos")
+    keys.press("Enter")
+    tab = page.get_by_role("tab", name="Composites", exact=True)
+    expect(tab).to_have_attribute("aria-selected", "true")
+    expect(tab).to_be_focused()
+
+    keys.press("Control+k")
+    keys.type("nothing like this")
+    expect(palette(page)).to_contain_text("Nothing fits")
+    keys.press("Enter")
+    expect(palette(page)).to_be_visible()
+    keys.press("Escape")
+
+    # Held a little longer, the keys do not close it again.
+    keys.down("Control")
+    keys.down("k")
+    keys.down("k")
+    keys.up("k")
+    keys.up("Control")
+    expect(palette(page)).to_be_visible()
+    keys.press("Escape")
+
+    keys.press("Control+Shift+Enter")
+    expect(page.locator(".groups .new")).to_be_visible(timeout=60_000)
+    assert server.session.results is not None
+
+
+def test_the_palette_opens_again_at_once(page: Page) -> None:
+    page.keyboard.press("Control+k")
+    expect(palette(page)).to_be_visible()
+    # Escape and the keys, with nothing between them, as in a page that is busy.
+    page.evaluate(
+        """() => {
+            document.querySelector("dialog.palette").requestClose();
+            const keys = { key: "k", ctrlKey: true, bubbles: true, cancelable: true };
+            document.body.dispatchEvent(new KeyboardEvent("keydown", keys));
+        }"""
+    )
+    page.wait_for_timeout(300)
+    expect(palette(page)).to_be_visible()
+
+
+def test_the_palette_finds_components(server: Any, page: Page) -> None:
+    keys = page.keyboard
+    keys.press("Control+k")
+    keys.type("munich")
+    expect(palette(page).get_by_role("option").first).to_contain_text("Munich")
+    keys.press("Enter")
+    eventually(page, lambda: server.session.selection, [MUNICH])
+    keys.press("Control+k")
+    keys.type("berlin load")
+    keys.press("Control+Enter")
+    load = {"type": "Load", "name": "Berlin load"}
+    eventually(page, lambda: server.session.selection, [MUNICH, load])
+
+    # In the table, it selects and stays there.
+    keys.press("Control+2")
+    keys.press("Control+k")
+    keys.type("hamburg")
+    keys.press("Enter")
+    eventually(page, lambda: len(server.session.selection), 1)
+    tab = page.get_by_role("tab", name="Table", exact=True)
+    expect(tab).to_have_attribute("aria-selected", "true")
+
+
+def test_saving_with_keys_takes_what_is_typed(server: Any, page: Page) -> None:
+    page.keyboard.press("Control+Shift+s")
+    dialog = page.get_by_role("dialog").filter(has_text="Save as")
+    dialog.get_by_label("File name").fill("typed.nc")
+    dialog.get_by_role("button", name="Save").click()
+    eventually(page, lambda: server.session.dirty, False)
+
+    page.keyboard.press("Control+2")
+    page.get_by_label("Component type").select_option("Generator")
+    cell = page.get_by_label("p_nom of Berlin lignite")
+    cell.fill("12")
+    page.keyboard.press("Control+s")
+    generators = server.session.network.generators
+    eventually(page, lambda: generators.p_nom["Berlin lignite"], 12)
+    # Before reading the file here, because two threads must not use NetCDF at once.
+    eventually(page, lambda: server.session.dirty, False)
+    saved = pypsa.Network(server.session.workspace / "typed.nc")
+    assert saved.generators.p_nom["Berlin lignite"] == 12
+    expect(cell).to_be_focused()
+
+
+def test_keys_save_a_cell_once(server: Any, page: Page) -> None:
+    page.keyboard.press("Control+2")
+    page.get_by_label("Component type").select_option("Generator")
+    page.get_by_label("name of Berlin lignite").fill("Berlin coal")
+    page.keyboard.press("Control+k")
+    expect(palette(page)).to_be_visible()
+    renamed = page.get_by_label("name of Berlin coal")
+    expect(renamed).to_have_count(1)
+    page.wait_for_timeout(500)
+    expect(page.get_by_role("alert")).to_have_count(0)
+
+
+def test_a_command_to_add_goes_to_the_form(page: Page) -> None:
+    page.keyboard.press("Control+2")
+    page.get_by_label("Component type").select_option("Generator")
+    cell = page.get_by_label("p_nom of Berlin lignite")
+    value = cell.input_value()
+    cell.focus()
+    page.keyboard.press("Control+k")
+    page.keyboard.type("add bus")
+    page.keyboard.press("Enter")
+    expect(page.locator("aside :focus")).to_have_count(1)
+    expect(cell).to_have_value(value)
+
+
+def test_the_terminal_keeps_its_keys(page: Page) -> None:
+    page.keyboard.press("Control+k")
+    page.keyboard.type("terminal")
+    page.keyboard.press("Enter")
+    expect(page.locator(".xterm textarea")).to_be_focused()
+    page.keyboard.press("Control+k")
+    page.wait_for_timeout(300)
+    expect(palette(page)).to_have_count(0)
+    page.keyboard.press("Control+Shift+p")
+    expect(palette(page)).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(page.locator(".xterm textarea")).to_be_focused()

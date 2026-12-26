@@ -34,9 +34,9 @@ const PASSIVE =
 /** Components of packages that take input without a handler. */
 const FOREIGN = { "@xyflow/react": ["ReactFlow", "Controls"] };
 /** Calls that listen to input beside JSX. */
-const LISTENERS = new Set(["useShortcut", "MapboxOverlay", "createMap", "addEventListener"]);
+const LISTENERS = new Set(["useShortcut", "useCommands", "MapboxOverlay", "createMap", "addEventListener"]);
 /** The files that define these. */
-const DEFINED_IN = { useShortcut: "shortcuts.ts", createMap: "basemap.ts" };
+const DEFINED_IN = { useShortcut: "shortcuts.ts", useCommands: "commands.ts", createMap: "basemap.ts" };
 
 const parse = (path, text = readFileSync(path, "utf8")) => {
   const { program, comments, errors } = parseSync(path, text);

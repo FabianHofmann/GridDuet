@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { useCommands } from "../core/commands";
 import { useOpenRequest } from "../core/opened";
 import { useTold } from "../core/view";
 import { panelsIn } from "./features";
-import { Show, Slot } from "./Slot";
+import { Show, Slot, openCommands, tabTitle, useTabFocus } from "./Slot";
 
 const PANELS = panelsIn("right");
 
@@ -17,13 +18,25 @@ export function RightArea() {
   useOpenRequest((id) => PANELS.some((panel) => panel.id === id), show);
 
   useTold("beside", open);
+  const tabs = useRef<HTMLDivElement>(null);
+  useTabFocus(PANELS.find(({ id }) => id === open), tabs);
+  // data-agent: open_panel.panel
+  useCommands(openCommands(PANELS));
 
   return (
     <section className="right">
-      <div className="tabs" role="tablist" aria-label="Beside the network">
-        {PANELS.map(({ id, title }) => (
-          <button data-agent="open_panel.panel" key={id} role="tab" aria-selected={id === open} onClick={() => show(id)}>
-            {title}
+      <div ref={tabs} className="tabs" role="tablist" aria-label="Beside the network">
+        {PANELS.map((panel) => (
+          <button
+            data-agent="open_panel.panel"
+            key={panel.id}
+            role="tab"
+            aria-selected={panel.id === open}
+            data-open={panel.id === open}
+            title={tabTitle(panel)}
+            onClick={() => show(panel.id)}
+          >
+            {panel.title}
           </button>
         ))}
       </div>

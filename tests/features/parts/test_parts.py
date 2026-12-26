@@ -54,11 +54,11 @@ def test_values_change_in_one_scenario_or_in_all(small: Any) -> None:
     assert small("get_state")["parts"]["scenario"] == "calm"
     edit(small, "l", values={"p_set": [1, 2, 3]}, scenario="windy")
     assert value(small, "Load", "l", "p_set") == 5
-    small("show_part", scenario="windy")
+    small("show_cases", scenarios=["windy"])
     assert value(small, "Load", "l", "p_set") == [1, 2, 3]
     small("change_many", type="Load", attribute="p_set", change="multiply", value=2)
     assert value(small, "Load", "l", "p_set") == [2, 4, 6]
-    small("show_part", scenario="calm")
+    small("show_cases", scenarios=["calm"])
     assert value(small, "Load", "l", "p_set") == 10
     small("undo")
     assert value(small, "Load", "l", "p_set") == 5
@@ -73,7 +73,7 @@ def test_components_are_the_same_in_all_scenarios(small: Any, session: Session) 
     component = {"type": "Bus", "name": "c", "new_name": "e"}
     small("update_components", components=[component])
     for scenario in HALVES:
-        small("show_part", scenario=scenario)
+        small("show_cases", scenarios=[scenario])
         assert value(small, "Link", "k", "bus1") == "e"
         assert value(small, "Link", "k", "efficiency2") == 0.4
     with pytest.raises(ActionError, match="already exists"):
@@ -92,7 +92,7 @@ def test_results_of_each_scenario(small: Any) -> None:
     objective = 0.25 * 3 * 100 + 0.75 * 3 * (200 + 1000)
     assert state["results"]["objective"] == pytest.approx(objective)
     assert small("get_statistics")["prices"][0]["price"] == pytest.approx(20)
-    small("show_part", scenario="windy")
+    small("show_cases", scenarios=["windy"])
     assert small("get_state")["results"]["id"] != state["results"]["id"]
     found = small("get_statistics")
     assert found["prices"][0]["price"] == pytest.approx(50)
@@ -109,7 +109,7 @@ def test_scenarios_survive_a_file(small: Any) -> None:
     state = small("get_state")
     assert [s["weight"] for s in state["parts"]["scenarios"]] == [0.25, 0.75]
     assert state["results"] is not None
-    small("show_part", scenario="windy")
+    small("show_cases", scenarios=["windy"])
     assert value(small, "Load", "l", "p_set") == 7
 
 
@@ -142,7 +142,7 @@ def test_a_generator_exists_only_in_its_lifetime(small: Any) -> None:
     assert state["results"]["snapshots"]["count"] == 3
     assert small("get_dispatch")["demand"] == pytest.approx([1, 2, 3])
     assert small("get_statistics")["prices"][0]["price"] == pytest.approx(20)
-    small("show_part", period=2040)
+    small("show_cases", periods=[2040])
     assert small("get_dispatch")["demand"] == pytest.approx([4, 5, 6])
     found = small("get_statistics")
     assert found["prices"][0]["price"] == pytest.approx(50)
@@ -159,7 +159,7 @@ def test_periods_and_scenarios_together(small: Any) -> None:
     small("set_scenarios", weights=HALVES)
     edit(small, "l", values={"p_set": [1, 1, 1, 2, 2, 2]}, scenario="windy")
     solve(small)
-    small("show_part", scenario="windy", period=2040)
+    small("show_cases", scenarios=["windy"], periods=[2040])
     assert small("get_dispatch")["demand"] == pytest.approx([2, 2, 2])
     small("get_analysis", metric="supply")
     small("get_snapshot", index=2)
@@ -204,7 +204,7 @@ def test_the_example_with_scenarios(small: Any) -> None:
     small("new_network", template="example")
     small("set_scenarios", weights=HALVES)
     before = small("get_state")["network"]["counts"]
-    small("show_part", scenario="windy")
+    small("show_cases", scenarios=["windy"])
     small(
         "change_many", type="Generator", attribute="p_nom", change="multiply", value=2
     )
@@ -253,7 +253,7 @@ def test_the_agent_looks_into_its_own_scenarios(small: Any, session: Session) ->
     edit(small, "l", actor="agent", values={"p_set": 9}, scenario="windy")
     found = small("get_components", actor="agent", type="Load", scenario="windy")
     assert found["items"][0]["values"]["p_set"] == 9
-    small("show_part", actor="agent", scenario="windy")
+    small("show_cases", actor="agent", scenarios=["windy"])
     found = small("get_components", actor="agent", type="Load")
     assert found["items"][0]["values"]["p_set"] == 9
 
@@ -267,14 +267,14 @@ def test_a_series_at_the_default_overrides_the_value_of_others(small: Any) -> No
     solve(small)
     prices = []
     for scenario in HALVES:
-        small("show_part", scenario=scenario)
+        small("show_cases", scenarios=[scenario])
         prices.append(small("get_statistics")["prices"][0]["price"])
     assert prices == pytest.approx([50, 20])
     small("save_network", path="default.nc")
     small("load_network", path="default.nc")
-    small("show_part", scenario="calm")
+    small("show_cases", scenarios=["calm"])
     assert value(small, "Generator", "cheap", "p_max_pu") == 0.4
-    small("show_part", scenario="windy")
+    small("show_cases", scenarios=["windy"])
     assert value(small, "Generator", "cheap", "p_max_pu") is None  # The default.
 
 
@@ -283,7 +283,7 @@ def test_a_value_that_is_not_set_is_no_series(small: Any) -> None:
     values = {"p_set": [1, 2, 3]}
     edit(small, "cheap", "Generator", values=values, scenario="windy")
     assert value(small, "Generator", "cheap", "p_set") is None
-    small("show_part", scenario="windy")
+    small("show_cases", scenarios=["windy"])
     assert value(small, "Generator", "cheap", "p_set") == [1, 2, 3]
 
 
@@ -301,6 +301,6 @@ def test_results_keep_their_scenarios_after_undo(small: Any) -> None:
     solve(small)
     small("undo")
     assert small("get_state")["parts"]["scenarios"] == []
-    small("show_part", scenario="windy")
+    small("show_cases", scenarios=["windy"])
     results = small("get_state")["results"]
     assert (results["scenario"], results["scenarios"]) == ("windy", ["calm", "windy"])

@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import { useArea } from "../core/area";
+import { useCommands, type Command } from "../core/commands";
 import { INSPECTOR } from "../core/draft";
-import { leaveField, openPanel, useOpened, useOpenRequest } from "../core/opened";
+import { withKeys } from "../core/keys";
+import { goTo, leaveField, lookAt, openPanel, useOpened, useOpenRequest } from "../core/opened";
 import type { Group, Panel } from "../core/panels";
 import { useResultsReady, useStore } from "../core/store";
 import { useTold } from "../core/view";
 import { CarrierChoice } from "./CarrierChoice";
 import { CompositeChoice } from "./CompositeChoice";
 import { panelsIn } from "./features";
-import { Show, Slot } from "./Slot";
+import { Show, Slot, useTabFocus } from "./Slot";
 
 const PANELS = panelsIn("main");
 const DRAWINGS = PANELS.filter((panel) => panel.isDrawing);
@@ -17,6 +19,13 @@ const panelsOf = (group: Group) => PANELS.filter((panel) => panel.group === grou
 /** The drawings share one tab, and a switch in the view chooses between them. */
 const tabsOf = (group: Group) =>
   panelsOf(group).filter((panel) => !panel.isDrawing || panel === DRAWINGS[0]);
+/** The tabs have the numbers 1 to 9 as keys, in the order in which they stand there. */
+const NUMBERED = (Object.keys(GROUPS) as Group[]).flatMap(tabsOf).slice(0, 9);
+const keysOf = (panel: Panel) => {
+  const index = NUMBERED.indexOf(panel);
+  return index < 0 ? undefined : `Mod+${index + 1}`;
+};
+const titleOf = (panel: Panel) => (panel.isDrawing ? "Topology" : panel.title);
 const find = (id: string | null | undefined) => PANELS.find((panel) => panel.id === id);
 
 // Other features ask for it before any panel was opened.
@@ -33,6 +42,28 @@ function show(panel: Panel) {
   }));
 }
 
+/** Whether the open view shows the network, so that it can move to something. */
+export function isNetworkDrawn() {
+  const { group, open } = useArea.getState();
+  const chosen = find(open[group]) ?? panelsOf(group)[0];
+  if (group === "output" && !useStore.getState().results) return false;
+  return Boolean(chosen?.isDrawing || chosen?.hasDrawing);
+}
+
+const tabCommands = (drawing: Panel | undefined): Command[] =>
+  (Object.keys(GROUPS) as Group[]).flatMap((group) =>
+    tabsOf(group).map((panel) => {
+      const keys = keysOf(panel);
+      return {
+        title: `${GROUPS[group]}: ${titleOf(panel)}`,
+        section: "Go to",
+        words: "open show view tab",
+        ...(keys && { keys: [keys] }),
+        run: () => goTo((panel.isDrawing && drawing ? drawing : panel).id),
+      };
+    }),
+  );
+
 export function MainArea() {
   const area = useArea();
   const { group } = area;
@@ -40,7 +71,7 @@ export function MainArea() {
   const drawing = find(area.drawing);
   const chosen = find(area.open[group]) ?? panelsOf(group)[0];
   const open = chosen?.isDrawing ? drawing : chosen;
-  const isMissing = group === "output" && !results;
+  const isMissing = group === "output" && !results && !open?.worksWithoutResults;
   useOpenRequest(
     (id) => find(id) !== undefined,
     (id) => show(find(id)!),
@@ -53,6 +84,27 @@ export function MainArea() {
 
   const isDrawn = open?.hasDrawing && !isMissing;
   useTold("panel", open?.id);
+  const tabs = useRef<HTMLDivElement>(null);
+  useTabFocus(open, tabs);
+  const hasSelection = useStore((s) => s.session!.selection.length > 0);
+  // data-agent: open_panel.panel show_overview.drawing look_at.components
+  useCommands([
+    ...tabCommands(drawing),
+    ...DRAWINGS.map((panel): Command => ({
+      title: `Draw the network as a ${panel.title.toLowerCase()}`,
+      section: "View",
+      isDisabled: panel === drawing && isNetworkDrawn(),
+      run: () => (isNetworkDrawn() ? useArea.setState({ drawing: panel.id }) : goTo(panel.id)),
+    })),
+    {
+      title: hasSelection ? "Zoom to the selection" : "Zoom to the whole network",
+      section: "View",
+      words: "fit center find",
+      keys: ["F"],
+      notInFields: true,
+      run: () => lookAt(useStore.getState().session!.selection),
+    },
+  ]);
   useTold("drawing", isDrawn ? drawing?.id : null);
   // If no view here takes a request, open one that does. It gets the request then.
   const requests = useOpened((s) => s.requests);
@@ -70,7 +122,7 @@ export function MainArea() {
 
   return (
     <main>
-      <div className="tabs">
+      <div className="tabs" ref={tabs}>
         <div className="groups" role="tablist" aria-label="Input or output">
           {(Object.keys(GROUPS) as Group[]).map((key) => (
             <button
@@ -92,9 +144,11 @@ export function MainArea() {
               key={panel.id}
               role="tab"
               aria-selected={panel === open || Boolean(panel.isDrawing && open?.isDrawing)}
+              data-open={panel === open || Boolean(panel.isDrawing && open?.isDrawing)}
+              title={withKeys(titleOf(panel), keysOf(panel))}
               onClick={() => show(panel.isDrawing && drawing ? drawing : panel)}
             >
-              {panel.isDrawing ? "Topology" : panel.title}
+              {titleOf(panel)}
             </button>
           ))}
         </div>
