@@ -16,6 +16,7 @@ from pypsa_gui.core.catalogue import CATALOGUE
 from pypsa_gui.core.grid import components
 from pypsa_gui.features.results.facts import (
     GRID,
+    MONEY,
     Direction,
     Quantity,
     Rows,
@@ -23,6 +24,7 @@ from pypsa_gui.features.results.facts import (
     by_end,
     series_product,
 )
+from pypsa_gui.features.results.tables import hours_of
 
 
 def finite(values: pd.Series) -> pd.Series:
@@ -82,7 +84,7 @@ class InputFacts(Rows):
 
     def _over_hours(self, quantity: Quantity, is_mean: bool) -> pd.Series:
         """The sum or the mean over time. Some snapshots stand for more hours."""
-        hours = self.n.snapshot_weightings.generators.to_numpy(float)
+        hours = hours_of(self.n, is_price=quantity in MONEY).to_numpy(float)
         found = []
         for type_, series in self.series(quantity).items():
             values = hours @ series.to_numpy()
