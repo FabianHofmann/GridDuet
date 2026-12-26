@@ -294,9 +294,9 @@ class Session:
                 self._results.append(self._results.pop(i))
                 return self._results[-1][2]
         found = (
-            parts.results(n, scenario, None)
+            parts.scenario_results(n, scenario)
             if period is None
-            else parts.one_period(self.results_of(n, scenario, None), period)
+            else parts.period_results(self.results_of(n, scenario, None), period)
         )
         # An expected value and a total need all of them each time.
         all_parts = (len(parts.scenarios(n)) + 1) * (len(parts.periods(n)) + 1)

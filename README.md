@@ -137,6 +137,13 @@ The main area has two groups. **Input** is what goes into the optimization: the 
 
 **Properties** shows the results of the selected component over time, below its inputs.
 
+### What drives a result
+
+Click a point in a chart that looks odd, then press **Explain**. The panel on the right says what sets the price at that moment: which units would serve one more MWh, what each adds to the price, and which full lines keep cheaper supply away. For a selected component it first says why it runs as it does, for example why wind is curtailed, or when a battery gives back what it stores now, and why it has its capacity. With no moment chosen, it sums up the whole period.
+
+- **Follow the causes.** Each name in the text is a link that selects the component, and the explanation follows. **Back** returns.
+- **Ask the agent** in the same panel. It starts from the same explanation, and can go on from there.
+
 The panel at the bottom says what the app is doing: the **Log** of all changes, the **Solver** and the **Terminal**.
 
 Units come from the column `unit` of the buses, and are MWh without one. So carbon is in tonnes, if its buses have a unit such as `t_co2`. A chart adds up one unit only, and says so if it leaves out another.
@@ -266,6 +273,10 @@ The code has three layers in the backend and four in the frontend. Each may use 
 
 To add a statistic, add a property to `Facts` and an entry to `METRICS` in `features/results/analysis.py`. It then appears in *Statistics*, and the agent can ask for it. A statistic of the inputs belongs to `InputFacts` in `features/results/inputs.py` instead, and its entry has `source="inputs"`.
 
+### Explanations
+
+An explanation is calculated, not written by a model, so the user and the agent get the same one, with `explain_result`. `features/results/explain/marginal.py` solves a small linear problem around the solution at one moment: what would serve one more MWh at a bus? It takes its costs from the prices of the run, so that the parts always add up to the price. `explain.py` puts that into sentences, each with the components it names.
+
 ### Add a feature
 
 Write an action in `src/pypsa_gui/features/<name>/actions.py`, beside an empty `__init__.py`:
@@ -342,7 +353,7 @@ Use the browser for daily work. To check the desktop window without building an 
 - Only *Statistics* compares scenarios and investment periods. All other views show one of each.
 - Custom constraints lose comments in their YAML. Python code for linopy (`extra_functionality`) is not supported.
 - A number that a custom constraint reads from a component is the same in all scenarios.
-- The results do not show the shadow price of a custom constraint yet.
+- The results do not show the shadow price of a custom constraint yet. An explanation counts its effect as part of the cost of a unit.
 - Undo goes back 50 steps. A new change ends redo.
 - Solver options that could write files are refused. Options are supported for HiGHS and Gurobi.
 - The conversation with the agent ends when the server stops.

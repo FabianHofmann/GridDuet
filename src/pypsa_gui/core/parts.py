@@ -152,17 +152,32 @@ def one_period(n: pypsa.Network, period: int | None) -> pypsa.Network:
     return part
 
 
-def results(
-    n: pypsa.Network, scenario: str | None, period: int | None
-) -> pypsa.Network:
-    """One part of a solved network."""
+def scenario_results(n: pypsa.Network, scenario: str | None) -> pypsa.Network:
+    """One scenario of a solved network."""
     part = one_scenario(n, scenario)
     if part is not n:
         # The solver sees the cost of a scenario times its probability.
         weight = next(s["weight"] for s in scenarios(n) if s["name"] == scenario)
         prices = part.c.buses.dynamic["marginal_price"]
         part.c.buses.dynamic["marginal_price"] = prices / (weight or math.nan)
-    return one_period(part, period)
+        divide_duals(part, weight)
+    return part
+
+
+def period_results(n: pypsa.Network, period: int) -> pypsa.Network:
+    """One investment period of a solved network, or of one scenario of it."""
+    part = one_period(n, period)
+    if part is not n:
+        # The solver sees its cost times its weight. Prices are free of it already.
+        divide_duals(part, float(n.investment_period_weightings.objective[period]))
+    return part
+
+
+def divide_duals(n: pypsa.Network, weight: float) -> None:
+    """The value of each limit over time, without a weight that the solver sees."""
+    for c in n.components:
+        for attr in [attr for attr in c.dynamic if attr.startswith("mu_")]:
+            c.dynamic[attr] = c.dynamic[attr] / (weight or math.nan)
 
 
 def fit(

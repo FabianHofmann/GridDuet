@@ -27,6 +27,7 @@ from pypsa_gui.features.results.analysis import (
     Source,
 )
 from pypsa_gui.features.results.cases import Comparison, compare
+from pypsa_gui.features.results.explain.explain import Explained, explain
 from pypsa_gui.features.results.facts import Rows, covered, facts
 from pypsa_gui.features.results.inputs import input_facts
 from pypsa_gui.features.results.statistics import Dispatch, SnapshotState, Statistics
@@ -254,6 +255,41 @@ def get_snapshot(
     """Get flows and prices at one moment, the highest loadings and prices first."""
     results, head = solved(s, step)
     return cast(SnapshotState, head | statistics.snapshot_state(results, index, limit))
+
+
+class Explanation(Head, Explained):
+    """What drives a result."""
+
+
+@action()
+def explain_result(
+    s: Session,
+    components: Chosen = None,
+    snapshot: Annotated[
+        int | None,
+        Field(ge=0, description="Number of a snapshot. By default the whole period"),
+    ] = None,
+    bus_carrier: Annotated[
+        str | None,
+        Field(description="Of the price, by default the one with the highest demand"),
+    ] = None,
+    step: Step = None,
+) -> Explanation:
+    """Find out why: what sets a price, and why something runs, stops or was built.
+
+    For a bus, a load or nothing, it traces the price: which units would serve one more
+    MWh there, whose costs add up to exactly that price, and which full lines keep
+    cheaper supply away. For other components it also says why they run as they do: cost
+    against price, curtailment, full lines, when storage charges and why, and for the
+    whole period what pays for their capacity. The human sees the same in the panel
+    `explain`, for what is selected at the time that the overview shows. Use this before
+    you give a reason for any result, and do not guess one.
+    """
+    results, head = solved(s, step)
+    require_known(s, results, components)
+    chosen = [c for c in components or [] if c.type != "GlobalConstraint"] or None
+    found = explain(results, s.inputs, chosen, bus_carrier, snapshot)
+    return cast(Explanation, head | found)
 
 
 Where = Annotated[

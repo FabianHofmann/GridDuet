@@ -19,6 +19,8 @@ PANELS: dict[str, str] = {
     "show_statistics",
     "inspector": "Properties: inputs and results of the selected component. It covers "
     "the chat",
+    "explain": "what drives the results of the selection, at the time that the "
+    "overview shows. See explain_result. It covers the chat",
     "agent": "the chat with you",
     "log": "what the human and the agent did",
     "solver": "log of the solver",
@@ -26,7 +28,7 @@ PANELS: dict[str, str] = {
     "proposal": "details of your proposed changes, value by value",
 }
 #: They are empty until there are results.
-RESULTS = {"overview", "statistics"}
+RESULTS = {"overview", "statistics", "explain"}
 #: Panels at the bottom, which have a size.
 BOTTOM = {"log", "solver", "terminal"}
 
