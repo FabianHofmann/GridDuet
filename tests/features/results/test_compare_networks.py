@@ -1,0 +1,286 @@
+"""Statistics of several networks side by side."""
+
+from typing import Any
+
+import pytest
+
+from pypsa_gui.core.grid import ActionError
+
+HOURS = 3
+
+
+def solve(call: Any) -> None:
+    call("optimize")
+    call.wait_for_run()
+    assert call.session.run.status == "solved"
+
+
+@pytest.fixture
+def both(call: Any) -> tuple[Any, int, int]:
+    """Demand is 5 MW. In "Base" coal serves it for 20, in "Exit" gas for 50."""
+    base = call("new_network", hours=HOURS)["id"]
+    call("rename_network", network=base, name="Base")
+    bus = {"bus": "b"}
+    call(
+        "create_components",
+        components=[
+            {"type": "Carrier", "name": "coal"},
+            {"type": "Bus", "name": "b"},
+            {"type": "Load", "name": "l", "values": {**bus, "p_set": 5}},
+            {
+                "type": "Generator",
+                "name": "old",
+                "values": {**bus, "carrier": "coal", "p_nom": 10, "marginal_cost": 20},
+            },
+        ],
+    )
+    solve(call)
+    exit_ = call("duplicate_network", name="Exit")["id"]
+    call.confirm(
+        call("delete_components", components=[{"type": "Generator", "name": "old"}])
+    )
+    call(
+        "create_components",
+        components=[
+            {
+                "type": "Carrier",
+                "name": "gas",
+                "values": {"color": "#123456", "nice_name": "Fossil gas"},
+            },
+            {
+                "type": "Generator",
+                "name": "new",
+                "values": {**bus, "carrier": "gas", "p_nom": 10, "marginal_cost": 50},
+            },
+        ],
+    )
+    solve(call)
+    return call, base, exit_
+
+
+def read(found: Any) -> dict[tuple[str, str], Any]:
+    return {(g["label"], g["case"]): g["total"] for g in found["groups"]}
+
+
+def test_networks_stand_side_by_side(both: Any) -> None:
+    call, base, exit_ = both
+    call("show_cases", networks=[base, exit_])
+    found = call("get_analysis", metric="supply")
+    assert found["cases"] == ["Base", "Exit"]
+    assert found["totals"] == pytest.approx([15, 15])
+    values = read(found)
+    assert values["coal", "Base"] == pytest.approx(15)
+    assert values["coal", "Exit"] is None
+    # The shown network does not know this carrier, but the other one does.
+    assert values["Fossil gas", "Exit"] == pytest.approx(15)
+    colors = {g["label"]: g["color"] for g in found["groups"]}
+    assert colors["Fossil gas"] == "#123456"
+    assert found["notes"] == []
+
+
+def test_the_first_network_is_the_reference(both: Any) -> None:
+    call, base, exit_ = both
+    call("show_cases", networks=[base, exit_], difference="network")
+    found = call("get_analysis", metric="operating_cost")
+    assert (found["relative_to"], found["cases"]) == ("Base", ["Exit"])
+    assert found["total"] == pytest.approx(15 * 50 - 15 * 20)
+    assert read(found) == {
+        ("coal", ""): pytest.approx(-300),
+        ("Fossil gas", ""): pytest.approx(750),
+    }
+    over_time = call("get_analysis_over_time", metric="supply")
+    values = {part["label"]: part["values"] for part in over_time["parts"]}
+    assert values["coal"] == pytest.approx([-5] * HOURS)
+
+
+def test_grouped_by_network_all_of_them_show(both: Any) -> None:
+    call, *_ = both
+    found = call("get_analysis", metric="supply", group_by="network")
+    assert [g["label"] for g in found["groups"]] == ["Exit", "Base"]
+    choices = call("get_analysis_choices")["groupings"]
+    assert "network" in {g["key"] for g in choices if g["is_case"]}
+
+
+def test_a_network_without_results_is_named(both: Any) -> None:
+    call, base, _ = both
+    empty = call("new_network")["id"]
+    call("rename_network", network=empty, name="Empty")
+    call("show_cases", networks=[base, empty])
+    found = call("get_analysis", metric="supply")
+    assert found["cases"] == [""]
+    assert found["notes"] == ["'Empty' has no results yet"]
+    cases = {"networks": [empty]}
+    with pytest.raises(ActionError, match="no results"):
+        call("get_analysis", metric="supply", cases=cases)
+    found = call("get_analysis", metric="demand", cases={"networks": [base, empty]})
+    assert found["cases"] == ["Base", "Empty"]
+
+
+def test_another_run_does_not_change_the_kept_one(both: Any) -> None:
+    call, _, exit_ = both
+    kept = call("duplicate_network", name="Before", last_run=True)["id"]
+    cost = {"type": "Generator", "name": "new", "values": {"marginal_cost": 80}}
+    call("update_components", components=[cost])
+    solve(call)
+    call("show_cases", networks=[kept, exit_], difference="network")
+    found = call("get_analysis", metric="operating_cost")
+    assert found["total"] == pytest.approx(15 * 30)
+
+
+def test_a_network_without_scenarios_stands_for_itself(both: Any) -> None:
+    call, base, exit_ = both
+    call("set_scenarios", weights={"calm": 0.5, "peak": 0.5})
+    demand = {"type": "Load", "name": "l", "values": {"p_set": 8}}
+    call("update_components", components=[demand], scenario="peak")
+    solve(call)
+    call("show_cases", networks=[base, exit_], scenarios=["calm", "peak"])
+    found = call("get_analysis", metric="supply")
+    assert found["cases"] == ["Base", "Exit, calm", "Exit, peak"]
+    assert found["totals"] == pytest.approx([15, 15, 24])
+    call("show_cases", difference="network")
+    found = call("get_analysis", metric="supply")
+    assert found["cases"] == ["calm", "peak"]
+    assert found["totals"] == pytest.approx([0, 9], abs=1e-6)
+    # The other way round there are two of them to subtract, and no one says which.
+    call("show_cases", networks=[exit_, base], difference="network")
+    for name in ("get_analysis", "get_analysis_over_time"):
+        with pytest.raises(ActionError, match="no single case to subtract from Base"):
+            call(name, metric="supply")
+    # In any order, the difference between scenarios is that of the network with some.
+    call("show_cases", networks=[base, exit_], difference="scenario")
+    assert call("get_analysis", metric="supply")["totals"] == pytest.approx([9])
+    call("get_analysis_over_time", metric="supply")
+    call("show_cases", networks=[exit_, base], difference="scenario")
+    found = call("get_analysis", metric="supply")
+    assert found["cases"] == ["Exit, peak"]
+    assert found["totals"] == pytest.approx([9])
+    assert found["notes"] == [
+        "Left out, because there is no single case to subtract: Base"
+    ]
+
+
+def test_a_missing_scenario_is_named(both: Any) -> None:
+    call, _, exit_ = both
+    call("set_scenarios", weights={"calm": 0.5, "peak": 0.5})
+    call("show_cases", networks=[exit_])
+    other = call("duplicate_network", name="Other")["id"]
+    call("new_network", hours=HOURS)
+    call("set_scenarios", weights={"wet": 0.5, "dry": 0.5})
+    third = call("get_state")["network"]["id"]
+    cases = {"networks": [other, third], "scenarios": ["calm"]}
+    found = call("get_analysis", metric="demand", cases=cases)
+    assert found["notes"] == ["'New network' has no scenario 'calm'"]
+
+
+def test_groups_have_other_members_in_each_network(both: Any) -> None:
+    call, base, exit_ = both
+    call("show_cases", networks=[base, exit_])
+    carriers = [{"group": "carrier", "label": name} for name in ("coal", "gas")]
+    chosen = [{"type": "Generator", "name": "old"}]
+    found = call("get_analysis", metric="supply", components=chosen, in_groups=carriers)
+    assert found["totals"] == pytest.approx([15, 15])
+    behind = call(
+        "find_result_components",
+        metric="supply",
+        groups={"network": [str(exit_)], "carrier": ["gas"]},
+    )
+    assert behind == [{"type": "Generator", "name": "new"}]
+
+
+def test_a_group_has_no_members_that_left_it(both: Any) -> None:
+    call, base, _ = both
+    call("show_cases", networks=[base])
+    switched = call("duplicate_network", name="Switched")["id"]
+    change = {"type": "Generator", "name": "old", "values": {"carrier": "gas"}}
+    call("update_components", components=[change])
+    call("show_cases", networks=[base, switched], difference="network")
+    question = {
+        "metric": "installed_capacity",
+        "components": [{"type": "Generator", "name": "old"}],
+    }
+    groups = [{"group": "carrier", "label": "coal"}]
+    found = call("get_analysis", **question, in_groups=groups)
+    assert found["totals"] == pytest.approx([-10])
+    # Picked on its own, it is the same component in both.
+    assert call("get_analysis", **question)["totals"] == pytest.approx([0])
+
+
+def test_the_first_wanted_scenario_is_the_reference(both: Any) -> None:
+    call, base, _ = both
+    call("show_cases", networks=[base])
+    ids = []
+    for names in (["y", "z"], ["x", "y"]):
+        ids.append(call("duplicate_network", name=" and ".join(names))["id"])
+        call("set_scenarios", weights=dict.fromkeys(names, 0.5))
+        demand = {"type": "Load", "name": "l", "values": {"p_set": 9}}
+        call("update_components", components=[demand], scenario="y")
+        call("show_cases", networks=[base])
+    cases = {"networks": ids, "scenarios": ["x", "y"], "difference": "scenario"}
+    found = call("get_analysis", metric="demand", cases=cases)
+    assert found["relative_to"] == "x"
+    assert found["totals"] == pytest.approx([4 * HOURS])
+    assert "Left out" in found["notes"][-1]
+
+
+def test_a_filter_for_composites_can_find_none(both: Any) -> None:
+    call, base, _ = both
+    other = call("new_network", template="example")["id"]
+    solve(call)
+    found = call(
+        "get_analysis",
+        metric="supply",
+        where={"composite": ["Hamburg storage"]},
+        cases={"networks": [base, other]},
+    )
+    assert found["totals"][0] is None
+    assert found["totals"][1] > 0
+
+
+def test_all_periods_beside_a_network_without_any_say_so(both: Any) -> None:
+    call, base, _ = both
+    call("show_cases", networks=[base])
+    planned = call("duplicate_network", name="Planned")["id"]
+    call("set_investment_periods", years=[2030, 2040], last_period_years=20)
+    cases = {"networks": [base, planned], "total": True, "difference": "network"}
+    found = call("get_analysis", metric="demand", cases=cases)
+    assert found["totals"] == pytest.approx([15 * 30 - 15])
+    assert found["notes"] == [
+        "The networks cover different numbers of years (Base: 1, Planned: 30)"
+    ]
+
+
+def test_other_hours_are_said_and_do_not_meet_over_time(both: Any) -> None:
+    call, base, _ = both
+    longer = call("new_network", hours=5)["id"]
+    call("rename_network", network=longer, name="Longer")
+    call(
+        "create_components",
+        components=[
+            {"type": "Bus", "name": "b"},
+            {"type": "Load", "name": "l", "values": {"bus": "b", "p_set": 5}},
+        ],
+    )
+    cases = {"networks": [base, longer]}
+    found = call("get_analysis", metric="demand", cases=cases)
+    assert found["totals"] == pytest.approx([15, 25])
+    assert found["notes"] == [
+        "The networks cover different numbers of hours (Base: 3, Longer: 5)"
+    ]
+    with pytest.raises(ActionError, match="cannot be compared over time"):
+        call("get_analysis_over_time", metric="demand", cases=cases)
+    sorted_ = call("get_analysis_over_time", metric="demand", cases=cases, sort=True)
+    assert [part["mean"] for part in sorted_["parts"]] == pytest.approx([5, 5])
+
+
+def test_a_report_stays_with_its_network(both: Any) -> None:
+    call, base, exit_ = both
+    call("start_report", template="empty")
+    chart = {"kind": "chart", "metric": "supply"}
+    for block in [
+        chart | {"cases": {"networks": [base, exit_]}},
+        chart | {"group_by": "network"},
+    ]:
+        with pytest.raises(ActionError, match="one network"):
+            call("edit_report", add=[block])
+    call("show_cases", networks=[base])
+    assert call("get_report") is None

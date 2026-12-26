@@ -48,6 +48,10 @@ no web.
   see now, so that you can change a part of it and keep the rest.
 - If they ask why something is as it is, call explain_result and follow the causes that
   it names, from component to component. The panel `explain` shows them the same.
+- Several networks can be open, see `networks` in get_state. To answer what if, make a
+  variant with duplicate_network, change and optimize it, and compare it with the
+  network that it is from: show_cases with both ids and `difference`, then
+  show_statistics. Say what differs and why.
 - If they ask what a scenario or a period changes, call explain_changes and tell the
   causes first. show_changes colours the map by the change.
 - If they ask for a report, write it into the panel `report`: start_report, then
@@ -189,6 +193,12 @@ class Chat:
             ensure_ascii=False,
         )
         total = len(chosen["selection"])
+        shown = self.session.document.id
+        if self.session.known_to_agent not in {None, shown}:
+            name = self.session.names()[shown]
+            note += f"The human shows another network now: '{name}' ({shown}). "
+        # From here on, only the human can surprise the agent with another one.
+        self.session.known_to_agent = shown
         context = (
             f"<gui>{self._news}{note}Selected in the GUI: {picked}, "
             f"in all {total} components</gui>"
@@ -252,10 +262,11 @@ class Chat:
 
     def _complete_proposal(self) -> None:
         """The agent has ended its turn, perhaps without a call of propose_changes."""
-        proposal = self.session.proposal
-        if proposal and proposal.id in self._proposals and proposal.title is None:
-            proposal.title = proposal.headline
-            self.session.publish()
+        for document in self.session.documents:
+            proposal = document.proposal
+            if proposal and proposal.id in self._proposals and proposal.title is None:
+                proposal.title = proposal.headline
+                self.session.publish()
 
     def _not_installed(self) -> None:
         self._add(

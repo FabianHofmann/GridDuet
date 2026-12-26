@@ -44,11 +44,12 @@ def test_a_failed_step_stops_the_run_and_keeps_earlier_results(
 
 def test_a_stopped_run_leaves_no_files(call: Any, session: Session) -> None:
     call("optimize")
-    process = session._process
+    process = session.document.process
     assert process is not None
     folder: Path = process.folder
     call("new_network")
-    assert session.run is None
+    assert process.folder.exists()
+    call.confirm(call("close_network", network=session.documents[0].id))
     deadline = time.monotonic() + 10
     while folder.exists():
         assert time.monotonic() < deadline

@@ -1,5 +1,6 @@
 import { Plus } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import "./Menu.css";
 
 /** A plus that opens a list of what can be added. A click on one of them closes it. */
 export function Menu({ label, children }: { label: string; children: ReactNode }) {

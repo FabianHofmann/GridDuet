@@ -12,7 +12,7 @@ import { byCase } from "./compared";
 import { Heatmap } from "./Heatmap";
 import { LinesChart } from "./LinesChart";
 import { number, scaleOf, show } from "./numbers";
-import { AddedUp, Key, NOTHING, OtherUnits, RelativeTo, useEmpty, type OnPick, type OnTip } from "./parts";
+import { AddedUp, Key, NOTHING, Notes, OtherUnits, RelativeTo, useEmpty, type OnPick, type OnTip } from "./parts";
 import { partOf, useChange, useSetup, type Resolved } from "./state";
 
 /** More points than this cannot be seen, so the server averages them. */
@@ -165,6 +165,7 @@ function Chart(props: Picking & {
               : <>{unit}<span data-screen>. {hint}</span></>}
         </span>
         {note && <span className="muted">({note})</span>}
+        <Notes notes={data.notes} />
         <OtherUnits units={data.other_units} />
         <AddedUp data={data} by={[splitBy]} />
       </header>

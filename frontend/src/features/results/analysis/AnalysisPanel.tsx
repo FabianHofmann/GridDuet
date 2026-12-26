@@ -1,7 +1,8 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { callAction } from "../../../core/api";
-import { INPUT_METRICS, type AnalysisChoices, type Ref, type Shown, type ShownCases, type ShowStatisticsArgs } from "../../../core/generated";
+import { INPUT_METRICS, type AnalysisChoices, type GroupRef, type Ref, type SessionState, type Shown, type ShownCases, type ShowStatisticsArgs } from "../../../core/generated";
 import { caseChoices } from "../../../core/cases";
+import { refKey } from "../../../core/catalogue";
 import { setPlaying, showMoment } from "../../../core/moment";
 import { useRequest } from "../../../core/opened";
 import { act, chooseInChart, useResultsReady, useStore } from "../../../core/store";
@@ -11,11 +12,11 @@ import { spans, type Span } from "../spans";
 import { TimeBar } from "../TimeBar";
 import { useResult } from "../useResult";
 import { BarChart } from "./BarChart";
-import { casesOf, isSame, references, isCompared } from "./compared";
+import { casesOf, isSame, ofOneNetwork, references, isCompared } from "./compared";
 import { DayPatternView, TimeView } from "./TimeViews";
 import { Filter } from "./Filter";
 import { number, scaleOf, show } from "./numbers";
-import { AddedUp, Key, NOTHING, OtherUnits, RelativeTo, Tooltip, useEmpty, type OnPick, type OnTip, type ShownTip, type Tip } from "./parts";
+import { AddedUp, Key, NOTHING, Notes, OtherUnits, RelativeTo, Tooltip, useEmpty, type OnPick, type OnTip, type ShownTip, type Tip } from "./parts";
 import { useScope } from "./scope";
 import { SelectionNote } from "./SelectionNote";
 import { follow, groupingsOf, partOf, questionOf, resolve, restart, useChange, useSetup, VIEWS, type Resolved, type View } from "./state";
@@ -55,7 +56,8 @@ function Panel() {
   const network = useStore((s) => s.session!.network.id);
   const setup = useSetup();
   useEffect(() => {
-    if (setup.network !== network) restart(source, network);
+    if (setup.network !== network)
+      restart(source, network, (id) => useStore.getState().session!.networks.some((one) => one.id === id));
   }, [network, setup.network]);
   const take = async (request: ShowStatisticsArgs) => {
     // Not the selection, which may belong to the next request once a file is ready.
@@ -73,7 +75,8 @@ function Panel() {
     const resolved = resolve(setup, await callAction("get_analysis_choices", { source }));
     const { cases } = caseChoices(useStore.getState().session!, !isInput);
     const question = questionOf(resolved, only, casesOf(cases, "table", resolved.metric).cases);
-    saveCsv(await callAction("get_analysis", question), question.split_by !== null);
+    const in_groups = groupsIn(useStore.getState().session!, only, cases);
+    saveCsv(await callAction("get_analysis", { ...question, in_groups }), question.split_by !== null);
   };
   const isReady = useResultsReady();
   useRequest("show_statistics", take, {
@@ -99,8 +102,11 @@ function Analysis({ choices, only }: { choices: AnalysisChoices; only: Shown[] |
   const isInput = useSource() === "inputs";
   const chosen = useSetup();
   const setup = resolve(chosen, choices);
-  const wanted = useStore((s) => caseChoices(s.session!, !isInput).cases);
-  const { cases, note } = casesOf(wanted, setup.view, setup.metric);
+  const session = useStore((s) => s.session!);
+  const wanted = caseChoices(session, !isInput).cases;
+  const networks = useStore((s) => s.session!.networks);
+  const { cases, note } = casesOf(wanted, setup.view, setup.metric, networks);
+  const inGroups = groupsIn(session, only, cases);
   const [tip, setTip] = useState<ShownTip | null>(null);
   const onTip = useCallback<OnTip>(
     (event: { clientX: number; clientY: number } | null, content?: Tip) =>
@@ -139,6 +145,7 @@ function Analysis({ choices, only }: { choices: AnalysisChoices; only: Shown[] |
           setup={setup}
           only={only}
           wanted={wanted}
+          inGroups={inGroups}
           hint="Click a time to see it in the overview, too"
           onTip={onTip}
           onEmpty={setEmpty}
@@ -153,6 +160,10 @@ function Analysis({ choices, only }: { choices: AnalysisChoices; only: Shown[] |
 const isUnpriced = (setup: Resolved, choices: AnalysisChoices) =>
   NEEDS_PRICES.includes(setup.metric.key) && !choices.has_prices;
 
+/** The groups that were picked as a whole, if the chart compares several networks. */
+const groupsIn = ({ charted, selected_groups }: SessionState, only: Shown[] | null, { networks }: ShownCases) =>
+  only && networks.length > 1 ? (charted ? charted.selected_groups : selected_groups) : null;
+
 /** One chart, as its choices describe it. */
 export function ChartView(props: {
   choices: AnalysisChoices;
@@ -160,16 +171,18 @@ export function ChartView(props: {
   only: Shown[] | null;
   /** The scenarios and periods, as far as the chart has room for them. */
   wanted: ShownCases;
+  /** What is selected as a whole, which can have other members in another network. */
+  inGroups?: GroupRef[] | null;
   /** What a click on a time does. */
   hint: string;
   onMoment?: () => void;
   onTip: OnTip;
   onEmpty: (isEmpty: boolean) => void;
 }) {
-  const { choices, setup, only, wanted, hint, onMoment, onTip, onEmpty } = props;
+  const { choices, setup, only, wanted, inGroups = null, hint, onMoment, onTip, onEmpty } = props;
   const { view } = setup;
   const { cases, problem } = casesOf(wanted, view, setup.metric);
-  const filter = { where: setup.where, components: only };
+  const filter = { where: setup.where, components: only, in_groups: inGroups };
 
   /** Select the components behind a mark. The rest of the small groups has no name. */
   const pickBy = (groupBy: string, splitBy: string | null): OnPick => {
@@ -179,7 +192,12 @@ export function ChartView(props: {
       if (part !== null && splitBy) groups[splitBy] = [part];
       if (Object.values(groups).flat().includes(OTHER)) return;
       const question = { metric: setup.metric.key, ...filter, cases: { ...cases, difference: null }, groups };
-      chooseInChart(async () => (await callAction("find_result_components", question)) as Ref[], add);
+      chooseInChart(async () => {
+        const found = (await callAction("find_result_components", question)) as Ref[];
+        // Another network can have components that the shown one has not.
+        const known = new Set(useStore.getState().items.map(refKey));
+        return found.filter((ref) => known.has(refKey(ref)));
+      }, add);
     };
   };
 
@@ -243,7 +261,8 @@ function Controls(props: { choices: AnalysisChoices; setup: Resolved; only: Show
   const { view, metric } = setup;
   const isMap = view === "map";
   const options = groupingsOf(metric, choices).filter(({ is_place, is_case }) => is_place || (!isMap && !(is_case && view === "days")));
-  const subtracted = references(cases);
+  const networks = useStore((s) => s.session!.networks);
+  const subtracted = references(cases, networks);
   const canSplit = metric.is_sum && ["bars", "table", "map"].includes(view);
   const group = isMap ? setup.place : setup.groupBy;
   const names = spans(snapshots).map(([name]) => name);
@@ -344,7 +363,13 @@ function Controls(props: { choices: AnalysisChoices; setup: Resolved; only: Show
           </label>
         )}
         <AddToReport
-          disabled={isMap ? "The report has no maps yet. Choose another chart" : undefined}
+          disabled={
+            isMap
+              ? "The report has no maps yet. Choose another chart"
+              : cases.networks.length > 1 || group === "network"
+                ? "The report is about one network. Show only that one"
+                : undefined
+          }
           block={{
             kind: "chart",
             metric: metric.key,
@@ -353,7 +378,7 @@ function Controls(props: { choices: AnalysisChoices; setup: Resolved; only: Show
             split_by: canSplit && !isMap && setup.splitBy !== group ? setup.splitBy : null,
             where: setup.where,
             components: only,
-            cases: isCompared(cases) ? cases : null,
+            cases: isCompared(cases) ? ofOneNetwork(cases) : null,
             part: view === "days" ? partOf(chosen, only) : null,
           }}
         />
@@ -365,6 +390,7 @@ function Controls(props: { choices: AnalysisChoices; setup: Resolved; only: Show
 export interface ChartFilter {
   where: Resolved["where"];
   components: Shown[] | null;
+  in_groups: GroupRef[] | null;
 }
 
 function Comparison(props: {
@@ -378,7 +404,7 @@ function Comparison(props: {
   const { setup, filter, cases, pickBy, onTip, onEmpty } = props;
   const [focus, setFocus] = useState<string | null>(null);
   const isMap = setup.view === "map";
-  const question = questionOf(setup, filter.components, cases);
+  const question = { ...questionOf(setup, filter.components, cases), in_groups: filter.in_groups };
   const { group_by: groupBy, split_by: splitBy } = question;
   const { data, isCurrent } = useResult("get_analysis", question);
   useEmpty(data && isCurrent ? data.groups.length === 0 : false, onEmpty);
@@ -415,6 +441,7 @@ function Comparison(props: {
         {isComparing && !isEmpty && data.relative_to === null && data.groups.some((group) => group.case !== "") && isSame(data.groups) && (
           <span className="muted">The same in all cases</span>
         )}
+        <Notes notes={data.notes} />
         <OtherUnits units={data.other_units} />
         <AddedUp data={data} by={[groupBy, splitBy]} />
         {data.left_out > 0 && !isMap && (

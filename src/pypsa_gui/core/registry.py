@@ -12,12 +12,13 @@ from typing import Any, Literal, TypedDict, get_type_hints
 
 from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError, create_model
 
+from pypsa_gui.core.document import UndoStep
 from pypsa_gui.core.grid import ActionError, Json
 from pypsa_gui.core.parts import copy_network
 from pypsa_gui.core.proposal import Proposal, ProposedStep
 from pypsa_gui.core.runs import Actor
 from pypsa_gui.core.selection import reverse
-from pypsa_gui.core.session import Pending, Session, UndoStep, now
+from pypsa_gui.core.session import Pending, Session, now
 
 Confirm = Callable[..., str | None]
 
@@ -44,6 +45,9 @@ class Action:
     works_on_draft: bool
     wait: Callable[..., None] | None
     on_draft: Callable[..., Any] | None
+    any_network: bool
+    shows_network: bool
+    about: Callable[..., int] | None
 
     @property
     def read_only(self) -> bool:
@@ -60,6 +64,9 @@ def action(
     works_on_draft: bool = True,
     wait: Callable[..., None] | None = None,
     on_draft: Callable[..., Any] | None = None,
+    any_network: bool = False,
+    shows_network: bool = False,
+    about: Callable[..., int] | None = None,
 ) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
     """Register a function as an action.
 
@@ -69,6 +76,10 @@ def action(
     Without `works_on_draft`, the agent cannot use it while its changes are a proposal.
     With `confirm`, it waits for the human whenever that returns a reason.
     `on_draft` runs instead while changes of the agent wait, and only on those.
+    With `any_network`, its arguments say which network it is about. With
+    `shows_network`, its result says which one is shown from then on. The agent cannot
+    use any other action on a network that it does not know of.
+    `about` finds the network that a confirmation is about, if not the shown one.
     `wait` runs first, and does not keep others from using the session meanwhile.
     """
 
@@ -95,6 +106,9 @@ def action(
             works_on_draft=works_on_draft,
             wait=wait,
             on_draft=on_draft,
+            any_network=any_network or shows_network,
+            shows_network=shows_network,
+            about=about,
         )
         return fn
 
@@ -122,13 +136,18 @@ def call(session: Session, name: str, arguments: Json, actor: Actor) -> Any:
         act.wait(session, **kwargs)
     if act.read_only:
         with session.lock:
+            check_network(session, act, actor)
             if actor == "agent" and session.proposal:
                 with session.on_draft(session.proposal):
-                    return act.result.dump_python(act.run(session, **kwargs))
-            return act.result.dump_python(act.run(session, **kwargs))
+                    result = act.result.dump_python(act.run(session, **kwargs))
+            else:
+                result = act.result.dump_python(act.run(session, **kwargs))
+            note_network(session, act, actor)
+            return result
     try:
         with session.lock:
             session.actor = actor
+            check_network(session, act, actor)
             if actor == "agent" and (session.preview or session.proposal):
                 if act.edits_network:
                     return propose(session, act, kwargs)
@@ -148,22 +167,55 @@ def call(session: Session, name: str, arguments: Json, actor: Actor) -> Any:
                     )
             reason = act.confirm(session, **kwargs) if act.confirm else None
             if reason:
-                return ask(session, act, arguments, reason)
-            return execute(session, act, kwargs)
+                return ask(session, act, arguments, kwargs, reason)
+            result = execute(session, act, kwargs)
+            note_network(session, act, actor)
+            return result
     finally:
         session.publish()
 
 
-def ask(session: Session, act: Action, arguments: Json, reason: str) -> Waiting:
-    request = (session.actor, act.name, arguments)
+def check_network(session: Session, act: Action, actor: Actor) -> None:
+    """The human can show another network while the agent works on one."""
+    if actor != "agent":
+        return
+    shown, known = session.document.id, session.known_to_agent
+    if known in {None, shown} or act.any_network:
+        return
+    names = session.names()
+    before = f"'{names[known]}' ({known})" if known in names else "the one before"
+    raise ActionError(
+        f"Nothing was done: the human now shows the network '{names[shown]}' ({shown}) "
+        f"instead of {before}. Call get_state to go on with it, or show_cases with "
+        "`networks` to go back."
+    )
+
+
+def note_network(session: Session, act: Action, actor: Actor) -> None:
+    """Remember which network the agent knows to be shown, once it was told."""
+    if actor == "agent" and (act.shows_network or not act.any_network):
+        session.known_to_agent = session.document.id
+
+
+def ask(
+    session: Session, act: Action, arguments: Json, kwargs: Json, reason: str
+) -> Waiting:
+    network = act.about(session, **kwargs) if act.about else session.document.id
+    request = (session.actor, act.name, arguments, network)
     for old in session.pending.values():
-        if (old.actor, old.action, old.arguments) == request:
+        if (old.actor, old.action, old.arguments, old.network) == request:
             old.reason = reason
             pending = old
             break
     else:
         pending = Pending(
-            uuid.uuid4().hex[:8], now(), session.actor, act.name, arguments, reason
+            uuid.uuid4().hex[:8],
+            now(),
+            session.actor,
+            act.name,
+            arguments,
+            reason,
+            network,
         )
         session.pending[pending.id] = pending
         session.record(act.name, "waiting", reason)
@@ -285,24 +337,32 @@ def resolve(session: Session, confirmation_id: str, approve: bool) -> Any:
             pending = session.pending.get(confirmation_id)
             if pending is None:
                 raise ActionError("This confirmation does not exist any more.")
-            act = ACTIONS[pending.action]
             session.actor = pending.actor
-            if not approve:
-                del session.pending[confirmation_id]
-                session.record(act.name, "denied", pending.reason)
-                return {"status": "denied"}
-            kwargs = validate(act, pending.arguments)
-            assert act.confirm is not None
-            try:
-                reason = act.confirm(session, **kwargs)
-            except ActionError as error:
-                del session.pending[confirmation_id]
-                session.record(act.name, "failed", str(error))
-                raise
-            if reason and reason != pending.reason:
-                pending.reason = reason
-                raise ActionError("The network changed. Read the request again.")
-            del session.pending[confirmation_id]
-            return execute(session, act, kwargs)
+            if ACTIONS[pending.action].any_network:
+                return decide(session, pending, approve)
+            # The human may look at another network meanwhile.
+            with session.at(pending.network):
+                return decide(session, pending, approve)
     finally:
         session.publish()
+
+
+def decide(session: Session, pending: Pending, approve: bool) -> Any:
+    act = ACTIONS[pending.action]
+    if not approve:
+        del session.pending[pending.id]
+        session.record(act.name, "denied", pending.reason)
+        return {"status": "denied"}
+    kwargs = validate(act, pending.arguments)
+    assert act.confirm is not None
+    try:
+        reason = act.confirm(session, **kwargs)
+    except ActionError as error:
+        del session.pending[pending.id]
+        session.record(act.name, "failed", str(error))
+        raise
+    if reason and reason != pending.reason:
+        pending.reason = reason
+        raise ActionError("The network changed. Read the request again.")
+    del session.pending[pending.id]
+    return execute(session, act, kwargs)

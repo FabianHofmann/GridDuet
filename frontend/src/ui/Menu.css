@@ -1,0 +1,24 @@
+.menu { position: relative; }
+.menu-list {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 10;
+  width: 190px;
+  padding: 5px;
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: 0 8px 30px #3a240f33;
+}
+.menu-list button {
+  display: flex;
+  justify-content: flex-start;
+  gap: 9px;
+  width: 100%;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  text-align: left;
+}
+.menu-list button svg { width: 13px; height: 13px; margin: 0 -2px; color: var(--accent); }

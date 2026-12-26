@@ -28,8 +28,14 @@ const START: Constraints = { network: null, open: null, drafts: {}, search: "", 
 /** It stays while another tab is open. */
 export const useConstraints = create<Constraints>(() => START);
 
+/** What was open in the other networks, with the drafts there. */
+const others = new Map<number | null, Constraints>();
+
 export const enter = (network: number) => {
-  if (useConstraints.getState().network !== network) useConstraints.setState({ ...START, network });
+  const now = useConstraints.getState();
+  if (now.network === network) return;
+  others.set(now.network, now);
+  useConstraints.setState(others.get(network) ?? { ...START, network });
 };
 
 export const show = (open: Open) => useConstraints.setState({ open });

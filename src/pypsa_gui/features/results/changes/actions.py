@@ -65,7 +65,7 @@ def both_cases(
         raise ActionError(
             "There is only one case. Add a scenario or an investment period to compare."
         )
-    chosen = s.compared_in(n)
+    chosen = s.compared_in({s.document.id: n})
     names, years = [*chosen.scenarios] or [None], [*chosen.periods] or [None]
     compared = [
         OneCase(scenario=scenario, period=period)
@@ -120,9 +120,9 @@ def explain_changes(
     first, second, choices = both_cases(s, before, after)
     solved = s.solved
     networks = [
-        s.inputs_of(case.scenario, case.period)
+        s.document.inputs_of(case.scenario, case.period)
         if solved is None
-        else s.results_of(solved, case.scenario, case.period)
+        else s.document.results_of(solved, case.scenario, case.period)
         for case in (first, second)
     ]
     found = changes.explain_changes(

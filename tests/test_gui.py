@@ -2039,6 +2039,53 @@ def test_scenarios_and_periods(server: Any, page: Page) -> None:
     expect(page.get_by_role("slider", name="Snapshot")).to_have_attribute("max", "23")
 
 
+def test_compare_networks(server: Any, page: Page) -> None:
+    show = partial(in_thread, use_tool, server)
+    show("optimize")
+    show("get_state", wait=50)
+    show("show_statistics", metric="supply")
+    area = page.get_by_role("region", name="Statistics")
+    networks = page.get_by_role("group", name="Network")
+    rows = networks.get_by_role("listitem")
+    expect(rows).to_have_count(1)
+    first = server.session.document
+
+    # The copy is shown, and gets a name that fits.
+    page.get_by_role("button", name="Add a network to compare").click()
+    page.get_by_role("button", name="Duplicate this network").click()
+    expect(rows).to_have_count(2)
+    expect(rows.nth(1)).to_have_attribute("data-shown", "true")
+    # The chart stays as it was.
+    expect(area.get_by_role("heading", name="Supply")).to_be_visible()
+    rows.nth(1).hover()
+    rows.nth(1).get_by_role("button", name="Rename").click()
+    page.keyboard.type("Coal exit")
+    page.keyboard.press("Enter")
+    expect(page.get_by_role("banner")).to_contain_text("Coal exit")
+
+    # A click with Ctrl compares it with the other one, which stays in the views.
+    base = rows.nth(0).get_by_role("button").first
+    base.click(modifiers=["Control"])
+    expect(base).to_have_attribute("aria-pressed", "true")
+    bars = area.get_by_role("figure").get_by_role("button")
+    expect(bars.first).to_have_accessible_name(re.compile(r"Coal exit [\d.]+$"))
+    expect(page.get_by_role("banner")).to_contain_text("Coal exit")
+    assert server.session.cases.networks == [server.session.document.id, first.id]
+    area.get_by_label("Compare", exact=True).select_option("network")
+    expect(area.get_by_text("Difference to Coal exit", exact=True)).to_be_visible()
+
+    # The agent does the same, and closing one ends the comparison.
+    show("show_cases", networks=[first.id])
+    expect(rows.nth(0)).to_have_attribute("data-shown", "true")
+    expect(area.get_by_label("Compare", exact=True)).to_have_count(0)
+    rows.nth(1).hover()
+    rows.nth(1).get_by_role("button", name="Close").click()
+    dialog = page.get_by_role("dialog", name="Confirmation")
+    expect(dialog).to_contain_text("Close 'Coal exit'")
+    dialog.get_by_role("button", name="Confirm").click()
+    expect(rows).to_have_count(1)
+
+
 def test_compare_scenarios_and_periods(server: Any, page: Page) -> None:
     show = partial(in_thread, use_tool, server)
     call = partial(registry.call, server.session, actor="human")

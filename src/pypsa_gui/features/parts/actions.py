@@ -19,21 +19,35 @@ def current(s: Session) -> Parts:
 
 def name_cases(
     s: Session,
+    networks: list[int] | None = None,
     scenarios: list[str] | None = None,
     expected: bool = False,
     periods: list[int] | None = None,
     total: bool = False,
-    **_: object,
+    difference: parts.Dimension | None = None,
 ) -> str:
-    names = [*(scenarios or []), *(["the expected value"] if expected else [])]
-    years = [*map(str, periods or []), *(["all years"] if total else [])]
-    verb = "Compare" if max(len(names), len(years)) > 1 else "Show"
-    return f"{verb} {' in '.join(', '.join(x) for x in (names, years) if x)}"
+    known = s.names()
+    chosen = [
+        [f"'{known.get(id_, id_)}'" for id_ in networks or []],
+        [*(scenarios or []), *(["the expected value"] if expected else [])],
+        [*map(str, periods or []), *(["all years"] if total else [])],
+    ]
+    if not any(chosen):
+        return "Show differences" if difference else "Show the values"
+    verb = "Compare" if max(map(len, chosen)) > 1 else "Show"
+    return f"{verb} {' in '.join(', '.join(names) for names in chosen if names)}"
 
 
-@action(summary=name_cases)
+@action(summary=name_cases, shows_network=True)
 def show_cases(
     s: Session,
+    networks: Annotated[
+        list[int] | None,
+        Field(
+            description="Ids of `networks` in get_state. The first one is shown, and "
+            "all tools work on it from then on. It is the reference"
+        ),
+    ] = None,
     scenarios: Annotated[
         list[str] | None,
         Field(description="The first one is shown everywhere and is the reference"),
@@ -58,30 +72,38 @@ def show_cases(
     difference: Annotated[
         parts.Dimension | None,
         Field(
-            description="Show how much each one differs from the first scenario, or "
-            "from the first period. By default the values themselves"
+            description="Show how much each one differs from the first network, "
+            "scenario or period. By default the values themselves"
         ),
     ] = None,
 ) -> Parts:
-    """Choose the scenarios and investment periods that the human sees.
+    """Choose the networks, scenarios and investment periods that the human sees.
 
-    get_state lists them in `parts`. All views and tools show the first scenario and the
-    first period. With more of them, the statistics compare all pairs, see
-    show_statistics. Without `scenarios` and `expected`, the scenarios stay as they are,
-    and so do the periods. Costs are those of one year in the period, without its
-    discounted weight.
+    get_state lists them in `networks`. All views and tools show the first of each. With
+    more, the statistics compare all of their combinations, see show_statistics. What is
+    not given stays as it is. The scenarios and periods apply to each network that has
+    them, and a network without any stands for itself. Costs are those of one year in
+    the period, without its discounted weight.
     """
-    draft = s.proposal.network if s.proposal else None
-    networks = [n for n in (s.network, s.solved, draft) if n is not None]
     wanted = Cases(
+        networks=networks if networks is not None else s.cases.networks,
         scenarios=scenarios or [],
         expected=expected,
         periods=periods or [],
         total=total,
         difference=difference,
     )
-    require_cases(networks, wanted)
-    before = (s.scenario, s.period)
+    chosen = [s.require_network(id_) for id_ in dict.fromkeys(wanted.networks)]
+    wanted.networks = [document.id for document in chosen]
+    require_cases(
+        [
+            n
+            for d in chosen or [s.document]
+            for n in (d.network, d.solved, d.proposal.network if d.proposal else None)
+            if n is not None
+        ],
+        wanted,
+    )
     if scenarios is None and not expected:
         wanted.scenarios, wanted.expected = s.cases.scenarios, s.cases.expected
     if periods is None and not total:
@@ -89,11 +111,14 @@ def show_cases(
     if difference is not None and parts.count(wanted)[difference] < 2:
         raise ActionError(f"Choose at least two {difference}s to see a difference.")
     require_few(wanted)
+    before = (s.scenario, s.period)
     s.cases = wanted
     s.scenario = scenarios[0] if scenarios else s.scenario
     s.period = periods[0] if periods else s.period
+    if chosen:
+        s.show_network(chosen[0])
     if (s.scenario, s.period) != before:
-        s.results_id += 1
+        s.forget_shown_results()
     return current(s)
 
 

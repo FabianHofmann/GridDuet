@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { pickCase } from "../src/core/cases";
-import type { AnalysisChoices, ShownCases } from "../src/core/generated";
-import { byCase, casesOf, isSame, references } from "../src/features/results/analysis/compared";
+import { caseChoices, pickCase } from "../src/core/cases";
+import type { AnalysisChoices, OpenNetwork, SessionState, ShownCases } from "../src/core/generated";
+import { byCase, casesOf, isSame, ofOneNetwork, references } from "../src/features/results/analysis/compared";
 
 type Metric = AnalysisChoices["metrics"][number];
 const supply = { label: "Supply", adds_up_over_periods: true } as Metric;
 const capacity = { label: "Capacity", adds_up_over_periods: false } as Metric;
-const both: ShownCases = { scenarios: ["calm", "windy"], expected: true, periods: [2030, 2040], total: true, difference: null };
+const both: ShownCases = { networks: [1], scenarios: ["calm", "windy"], expected: true, periods: [2030, 2040], total: true, difference: null };
 
 test("a click shows one case, and with Ctrl it joins the others", () => {
   assert.deepEqual(pickCase(["calm", "windy"], "calm", false), ["calm"]);
@@ -34,7 +34,7 @@ test("the same values in all cases are noticed", () => {
 
 test("a map has room for one case and says which", () => {
   const { cases, note } = casesOf(both, "map", supply);
-  assert.deepEqual(cases, { scenarios: ["calm"], expected: false, periods: [2030], total: false, difference: null });
+  assert.deepEqual(cases, { networks: [1], scenarios: ["calm"], expected: false, periods: [2030], total: false, difference: null });
   assert.match(note!, /calm, 2030/);
 });
 
@@ -46,4 +46,30 @@ test("a difference needs something to subtract", () => {
 test("the parts of a chart belong to their cases", () => {
   const parts = [{ case: "calm", key: 1 }, { case: "windy", key: 1 }, { case: "calm", key: 2 }];
   assert.deepEqual(byCase(parts).map(([name, { length }]) => [name, length]), [["calm", 2], ["windy", 1]]);
+});
+
+test("the values of other networks can be subtracted from those of the first", () => {
+  const networks = [
+    { id: 1, name: "Base" },
+    { id: 2, name: "Coal exit" },
+  ] as OpenNetwork[];
+  const several = { ...both, networks: [2, 1] };
+  assert.deepEqual(references(several, networks)[0], { key: "network", name: "Coal exit" });
+  assert.match(casesOf(several, "map", supply, networks).note!, /Coal exit, calm, 2030/);
+  assert.deepEqual(ofOneNetwork({ ...several, difference: "network" }), { ...both, networks: [], difference: null });
+});
+
+test("a network without results stays chosen", () => {
+  const cases: ShownCases = { networks: [1, 2], scenarios: [], expected: false, periods: [], total: false, difference: "network" };
+  const network = { name: "", path: null, scenarios: [], periods: [] };
+  const session = {
+    network: { id: 1 },
+    networks: [{ ...network, id: 1 }, { ...network, id: 2, scenarios: ["calm"] }],
+    parts: { scenarios: [], periods: [], scenario: null, period: null, cases },
+    results: { scenarios: [], periods: [], cases: { ...cases, networks: [1], difference: null } },
+  } as unknown as SessionState;
+  const found = caseChoices(session, true);
+  assert.deepEqual(found.cases, cases);
+  // Its scenarios have no results to show.
+  assert.deepEqual(found.scenarios, []);
 });

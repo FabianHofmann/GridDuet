@@ -55,6 +55,8 @@ def main() -> None:
         call("create_components", components=[bus, load, line])
         series = "\n".join(["Kiel load", *["7.5"] * 24])
         call("import_time_series", type="Load", attribute="p_set", csv=series)
+        # Some actions compare cases, so there have to be two.
+        call("set_scenarios", weights={"low": 0.5, "high": 0.5})
         optimize()
         call("save_network", path="check.nc")
         call("load_network", path="check.nc")

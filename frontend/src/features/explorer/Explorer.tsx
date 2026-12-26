@@ -13,7 +13,7 @@ import { Dialogs } from "./Dialogs";
 import { AddButton } from "./AddButton";
 import { Fold } from "./Fold";
 import { GroupList } from "./GroupList";
-import { Menu } from "./Menu";
+import { Menu } from "../../ui/Menu";
 import { edit, onlyGroup, useEditing, useGroups, useIsWhole } from "../../core/groups";
 import { useOnly, usePage, useReveal } from "./lists";
 import { moveInList } from "./moveInList";

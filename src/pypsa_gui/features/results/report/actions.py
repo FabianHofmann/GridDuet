@@ -57,6 +57,11 @@ def check(s: Session, block: dict[str, Any]) -> None:
     if kind != "explanation" and block["snapshot"] is not None:
         raise ActionError("`snapshot` is only for an explanation.")
     content = NewBlock.model_validate(block)
+    if content.group_by == "network" or (content.cases and content.cases.networks):
+        # Their ids are gone with the session, and the others are not in this file.
+        raise ActionError(
+            "A report belongs to one network. It cannot compare it with others."
+        )
     shown = content.components
     require_all(s, shown)
     if kind == "chart":

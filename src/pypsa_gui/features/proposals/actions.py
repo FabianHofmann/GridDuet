@@ -6,12 +6,13 @@ from pydantic import Field
 
 from pypsa_gui.core import grid, overrides
 from pypsa_gui.core.catalogue import CATALOGUE
+from pypsa_gui.core.document import UndoStep
 from pypsa_gui.core.grid import ActionError, Item, Json
 from pypsa_gui.core.overrides import ProposedOverride, ProposedValue
 from pypsa_gui.core.proposal import Change, Proposal, ProposalInfo
 from pypsa_gui.core.registry import action
 from pypsa_gui.core.selection import reverse
-from pypsa_gui.core.session import Session, UndoStep
+from pypsa_gui.core.session import Session
 
 MOST_NAMES = 10
 """In a confirmation. The bar with the proposal shows all of them."""

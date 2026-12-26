@@ -59,6 +59,14 @@ export const OtherUnits = ({ units }: { units: string[] }) =>
 export const RelativeTo = ({ name }: { name: string | null }) =>
   name !== null && <strong className="relative">Difference to {name}</strong>;
 
+/** What to know about the networks that a chart compares. */
+export const Notes = ({ notes }: { notes: string[] }) =>
+  notes.map((note) => (
+    <span key={note} className="muted" role="note">
+      {note}
+    </span>
+  ));
+
 /** Groups that have a single energy carrier each. */
 const APART: (string | null)[] = ["bus_carrier", "bus"];
 

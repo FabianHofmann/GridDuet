@@ -74,8 +74,12 @@ export function useSetup<T>(read?: (setup: Setup) => T) {
 }
 /** Changes the choices of the tab that asks for it. */
 export const useChange = () => useOwn().setState as (changes: Partial<Setup>) => void;
-export const restart = (source: Source, network: number) =>
-  SETUPS[source].setState({ ...FIRST[source], network });
+/** Another network starts anew, unless the user only goes from one open network to the next. */
+export const restart = (source: Source, network: number, isOpen: (network: number) => boolean) => {
+  const before = SETUPS[source].getState();
+  const isNext = before.network !== null && isOpen(before.network);
+  SETUPS[source].setState({ ...(isNext ? { ...before, part: null } : FIRST[source]), network });
+};
 
 /** The chosen part, unless it was a part of something else. */
 export const partOf = ({ part }: Setup, only: Shown[] | null) =>

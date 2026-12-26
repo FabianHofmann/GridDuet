@@ -13,7 +13,7 @@ import { useChosen } from "../useChosen";
 import { loading } from "../useResult";
 import { BlockForm } from "./BlockForm";
 import { isOfInputs, Prose, Shows, usualTitle, type Content } from "./content";
-import { changeForm, changesOf, closeForm, openForm, useForms } from "./forms";
+import { changeForm, changesOf, closeForm, formKey, openForm, useForms } from "./forms";
 import { print, saveHtml } from "./save";
 import "../results.css";
 import "./report.css";
@@ -35,11 +35,7 @@ const USUAL = "Write a report about this network: the setup, what the results sa
 
 export default function ReportPanel() {
   const network = useStore((s) => s.session!.network.id);
-  const isOwn = useForms((s) => s.network === network);
-  useEffect(() => {
-    if (!isOwn) useForms.setState({ network, forms: {} });
-  }, [isOwn]);
-  return isOwn && <Loaded key={network} />;
+  return <Loaded key={network} />;
 }
 
 /** The report, or null without one. It is read again whenever somebody changes it. */
@@ -140,7 +136,10 @@ function Page({ report }: { report: Report }) {
   const page = useRef<HTMLElement>(null);
   const forms = useForms((s) => s.forms);
   // Also those of blocks that somebody has removed since.
-  const drafts = Object.entries(forms).filter(([key]) => !blocks.some(({ id }) => id === key));
+  const network = useStore((s) => s.session!.network.id);
+  const drafts = Object.entries(forms).filter(
+    ([, form]) => form.network === network && !blocks.some(({ id }) => id === form.id),
+  );
   const [isBriefing, setBriefing] = useState(false);
   const { refs } = useChosen();
   const hasResults = useStore((s) => s.results !== null);
@@ -185,7 +184,7 @@ function Page({ report }: { report: Report }) {
     [order[index], order[index + by]] = [order[index + by]!, order[index]!];
     return act("edit_report", { order });
   };
-  const start = (content: Partial<Content> & Pick<Content, "kind">) => openForm(null, { ...EMPTY, ...content });
+  const start = (content: Partial<Content> & Pick<Content, "kind">) => openForm(network, null, { ...EMPTY, ...content });
   const formOf = (key: string, isNew: boolean) => {
     const form = forms[key]!;
     return (
@@ -196,7 +195,7 @@ function Page({ report }: { report: Report }) {
         onSave={async () => {
           if (isNew) return add(form.now);
           const changes = changesOf(form);
-          return Object.keys(changes).length === 0 || act("edit_report", { change: [{ id: key, ...changes }] });
+          return Object.keys(changes).length === 0 || act("edit_report", { change: [{ id: form.id!, ...changes }] });
         }}
         onClose={() => closeForm(key)}
       />
@@ -258,11 +257,11 @@ function Page({ report }: { report: Report }) {
             <Fragment key={block.id}>
               <BlockView
                 block={block}
-                onEdit={() => openForm(block.id, contentOf(block))}
+                onEdit={() => openForm(network, block.id, contentOf(block))}
                 onUp={i > 0 ? () => move(i, -1) : null}
                 onDown={i < blocks.length - 1 ? () => move(i, 1) : null}
               />
-              {forms[block.id] && formOf(block.id, false)}
+              {forms[formKey(network, block.id)] && formOf(formKey(network, block.id), false)}
             </Fragment>
           ))}
           {drafts.map(([key]) => formOf(key, true))}

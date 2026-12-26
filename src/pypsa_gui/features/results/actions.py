@@ -1,6 +1,7 @@
 """Read the results of the last run, and sum up the inputs."""
 
 from collections.abc import Iterable
+from dataclasses import replace
 from typing import Annotated, Literal, cast
 
 import pandas as pd
@@ -9,10 +10,11 @@ from pydantic import Field
 
 from pypsa_gui.core import grid, groups, parts, selection
 from pypsa_gui.core.catalogue import CATALOGUE, ComponentType
+from pypsa_gui.core.document import Document
 from pypsa_gui.core.grid import ActionError
 from pypsa_gui.core.panels import Drawing
 from pypsa_gui.core.parts import Cases, Dimension
-from pypsa_gui.core.refs import Shown, label
+from pypsa_gui.core.refs import GroupRef, Shown, label
 from pypsa_gui.core.registry import action
 from pypsa_gui.core.selection import Selected, Selection
 from pypsa_gui.core.session import Session, ViewRequest, require_cases
@@ -26,7 +28,13 @@ from pypsa_gui.features.results.analysis import (
     Metric,
     Source,
 )
-from pypsa_gui.features.results.cases import Comparison, compare
+from pypsa_gui.features.results.cases import (
+    Compared,
+    Comparison,
+    Read,
+    compare,
+    members_of,
+)
 from pypsa_gui.features.results.explain.explain import Explained, explain
 from pypsa_gui.features.results.facts import Rows, covered, facts
 from pypsa_gui.features.results.inputs import input_facts
@@ -63,62 +71,122 @@ def solved(s: Session, step: str | None) -> tuple[pypsa.Network, Head]:
     return s.shown_results(results), head
 
 
+def networks_of(
+    s: Session, source: Source, step: str | None
+) -> dict[int, pypsa.Network]:
+    """What there is to compare: all open networks, or those with results."""
+    if source == "inputs":
+        return {d.id: d.network for d in s.documents}
+    found = {
+        d.id: d.solved if step is None else d.step_results.get(step)
+        for d in s.documents
+    }
+    return {id_: n for id_, n in found.items() if n is not None}
+
+
 def compared(
     s: Session,
     source: Source,
     step: str | None,
     cases: Cases | None = None,
+    in_groups: list[GroupRef] | None = None,
     *,
     by: Iterable[str | None] = (),
     single: bool = False,
 ) -> tuple[Comparison, Head]:
     """What the charts sum up, for each case. The inputs are there before any run.
 
-    `by` is what the chart is grouped by. Grouped by scenarios or periods, it compares
-    all of them if no others were chosen. `single` is for what shows one case.
+    `by` is what the chart is grouped by. Grouped by networks, scenarios or periods, it
+    compares all of them if no others were chosen. `single` is for what shows one case.
     """
-    head: Head = {"outdated": False, "objective": None}
-    if source == "results":
-        n, head = solved_in_all(s, step)
-    elif step is not None:
+    if source == "inputs" and step is not None:
         raise ActionError("Inputs have no `step`.")
-    else:
-        n = s.network
+    networks = networks_of(s, source, step)
+    chosen = (cases or s.cases).networks or [s.document.id]
+    if "network" in by and len(chosen) < 2:
+        everything = [document.id for document in s.documents]
+        chosen = list(dict.fromkeys([*chosen, *everything]))
+        cases = (cases or s.cases).model_copy(update={"networks": chosen})
+    documents = [s.require_network(id_) for id_ in chosen]
+    if not any(id_ in networks for id_ in chosen):
+        # Says what is missing.
+        solved_in_all(s, step)
+        raise ActionError("These networks have no results. Optimize them first.")
+    names = s.names()
+    notes = [
+        f"'{names[d.id]}' has no results yet" for d in documents if d.id not in networks
+    ]
     if cases is not None:
         # The views may show what is gone. What someone asks for must be there.
-        require_cases([n], cases)
-    wanted = s.compared_in(n, cases)
+        require_cases([networks[id_] for id_ in chosen if id_ in networks], cases)
+    wanted = s.compared_in(networks, cases)
+    used = [s.require_network(id_) for id_ in wanted.networks]
     difference = (cases or s.cases).difference
     count = parts.count(wanted)
-    scenario, period = s.shown_in(n)
     if "scenario" in by and count["scenario"] == 1:
-        names = [each["name"] for each in parts.scenarios(n)]
+        known = [each["name"] for d in used for each in parts.scenarios(networks[d.id])]
         # The reference is the first one.
-        reference = [*wanted.scenarios, scenario or ""][:1]
-        first = reference if difference == "scenario" else []
-        wanted.scenarios = list(dict.fromkeys([*first, *names]))
+        shown = s.shown_in(networks[used[0].id])[0] or known[0]
+        first = [*wanted.scenarios, shown][:1] if difference == "scenario" else []
+        wanted.scenarios = list(dict.fromkeys([*first, *known]))
     if "period" in by and count["period"] == 1:
-        years = [each["year"] for each in parts.periods(n)]
-        start = [*wanted.periods, period or 0][:1] if difference == "period" else []
+        years = sorted(
+            each["year"] for d in used for each in parts.periods(networks[d.id])
+        )
+        year = s.shown_in(networks[used[0].id])[1] or years[0]
+        start = [*wanted.periods, year][:1] if difference == "period" else []
         wanted.periods = list(dict.fromkeys([*start, *years]))
     if difference is not None and parts.count(wanted)[difference] > 1:
         wanted.difference = difference
     if single:
-        wanted = parts.first(wanted)
+        wanted, used = parts.first(wanted), used[:1]
+    head: Head = {"outdated": False, "objective": None}
+    if source == "results":
+        head = {
+            "outdated": any(document.results_outdated for document in used),
+            "objective": grid.to_json(networks[used[0].id].objective),
+        }
 
-    def read(scenario: str | None, period: int | None) -> tuple[Rows, pypsa.Network]:
-        if source == "results":
-            part = s.results_of(n, scenario, period)
-            return facts(part), part
-        part = s.inputs_of(scenario, period)
-        return input_facts(part, s.state_id), part
+    def reader(document: Document) -> Read:
+        n = networks[document.id]
 
-    return compare(wanted, parts.scenarios(n), parts.periods(n), read), head
+        def read(
+            scenario: str | None, period: int | None
+        ) -> tuple[Rows, pypsa.Network]:
+            if source == "results":
+                part = document.results_of(n, scenario, period)
+                return facts(part), part
+            part = document.inputs_of(scenario, period)
+            return input_facts(part, document.state_id), part
+
+        return read
+
+    found = [Compared(str(d.id), names[d.id], networks[d.id], reader(d)) for d in used]
+    home = s.document.id
+    if all(document.id == home for document in used):
+        # The selection has all of their members already.
+        in_groups = None
+    own = members_of(s.inputs, in_groups or ())
+    if s.results is not None:
+        own |= members_of(s.results, in_groups or ())
+    comparison = replace(
+        compare(wanted, found, in_groups or (), notes),
+        home=str(home),
+        own_members=frozenset(own),
+    )
+    return comparison, head
 
 
-def dimensions(n: pypsa.Network) -> list[Dimension]:
-    found: list[Dimension] = ["scenario"] if n.has_scenarios else []
-    return [*found, "period"] if n.has_periods else found
+def dimensions(s: Session, source: Source, step: str | None) -> list[Dimension]:
+    """What the shown networks can be compared by."""
+    networks = networks_of(s, source, step)
+    chosen = s.compared_in(networks).networks
+    found: list[Dimension] = ["network"] if len(networks) > 1 else []
+    if any(networks[id_].has_scenarios for id_ in chosen):
+        found.append("scenario")
+    if any(networks[id_].has_periods for id_ in chosen):
+        found.append("period")
+    return found
 
 
 @action()
@@ -300,11 +368,18 @@ Where = Annotated[
         "that `group_by` takes. Group by one of them to see its values"
     ),
 ]
-Compared = Annotated[
+ToCompare = Annotated[
     Cases | None,
     Field(
-        description="Scenarios and periods to compare, by default those of the human, "
-        "see show_cases"
+        description="Networks, scenarios and periods to compare, by default those "
+        "of the human, see show_cases"
+    ),
+]
+InGroups = Annotated[
+    list[GroupRef] | None,
+    Field(
+        description="With several networks: also all that belongs to these groups in "
+        "each of them, where it can have other names"
     ),
 ]
 GroupBy = Annotated[
@@ -312,7 +387,8 @@ GroupBy = Annotated[
     Field(
         description="carrier, type, bus_carrier, bus, name, or a column of the "
         "buses that groups them, such as country. For energy and money also "
-        "composite, which leaves out all else. scenario or period compares these"
+        "composite, which leaves out all else. network, scenario or period "
+        "compares these"
     ),
 ]
 
@@ -326,9 +402,9 @@ def get_analysis_choices(
     step: Step = None,
 ) -> AnalysisChoices:
     """List what get_analysis can show: metrics, groupings and values to filter by."""
-    found, _ = compared(s, source, step, single=True)
-    n = s.network if source == "inputs" else solved_in_all(s, step)[0]
-    return analysis.choices(found.known, s.inputs, source, dimensions(n))
+    found, _ = compared(s, source, step)
+    known = found.each_network
+    return analysis.choices(known, s.inputs, source, dimensions(s, source, step))
 
 
 @action()
@@ -344,7 +420,8 @@ def get_analysis(
     limit: Annotated[
         int, Field(ge=1, description="Sum up all but the largest groups")
     ] = 20,
-    cases: Compared = None,
+    in_groups: InGroups = None,
+    cases: ToCompare = None,
     step: Step = None,
 ) -> Analysis:
     """Compare a statistic between groups, such as costs by country and carrier.
@@ -364,12 +441,15 @@ def get_analysis(
     expansion_limit and investment_cost what cannot expand, and stores. The cost of a
     link is for 1 MW that it takes.
 
-    With several scenarios or periods, each group has one entry for each `case`. They
-    are never added up, except as `expected` and `total` of `cases`. Capacities have no
+    With several networks, scenarios or periods, each group has one entry for each
+    `case`, and `notes` says what to know about them, such as different hours. They are
+    never added up, except as `expected` and `total` of `cases`. Capacities have no
     `total`, and those that an optimization chose are the same in all scenarios. A
     missing value is null.
     """
-    rows, head = compared(s, METRICS[metric].source, step, cases, by=[group_by])
+    rows, head = compared(
+        s, METRICS[metric].source, step, cases, in_groups, by=[group_by]
+    )
     found = analysis.analyze(
         rows, s.inputs, metric, group_by, split_by, where, components, limit
     )
@@ -391,16 +471,19 @@ def get_analysis_over_time(
     sort: Annotated[
         bool, Field(description="Duration curves: each part from high to low")
     ] = False,
-    cases: Compared = None,
+    in_groups: InGroups = None,
+    cases: ToCompare = None,
     step: Step = None,
 ) -> AnalysisOverTime:
     """Follow energy_balance, supply, withdrawal, stored_energy or price over time.
 
     Or of the inputs, without a run: demand, available_energy, availability or
-    marginal_cost. With several scenarios or periods, each part has one entry for each
-    `case`. `split_by` scenario or period gives one line for each.
+    marginal_cost. With several networks, scenarios or periods, each part has one entry
+    for each `case`. `split_by` with one of these gives one line for each.
     """
-    rows, head = compared(s, METRICS[metric].source, step, cases, by=[split_by])
+    rows, head = compared(
+        s, METRICS[metric].source, step, cases, in_groups, by=[split_by]
+    )
     found = analysis.over_time(
         rows,
         s.inputs,
@@ -429,15 +512,16 @@ def get_day_pattern(
     columns: Annotated[
         int, Field(ge=1, le=400, description="Average more days to this many")
     ] = 12,
-    cases: Compared = None,
+    in_groups: InGroups = None,
+    cases: ToCompare = None,
     step: Step = None,
 ) -> DayPattern:
     """Show how one part changes over the day and the year: rows are times of day.
 
-    It has one scenario and period, by default the first that the human compares.
+    It has one case, by default the first that the human compares.
     """
     source = METRICS[metric].source
-    rows, head = compared(s, source, step, cases, single=cases is None)
+    rows, head = compared(s, source, step, cases, in_groups, single=cases is None)
     found = analysis.day_pattern(
         rows,
         s.inputs,
@@ -463,7 +547,8 @@ def find_result_components(
         dict[str, list[str]] | None,
         Field(description="The groups of the chart, by what it is grouped by"),
     ] = None,
-    cases: Compared = None,
+    in_groups: InGroups = None,
+    cases: ToCompare = None,
     step: Step = None,
 ) -> list[Selected]:
     """Find the components behind a group of an analysis, for example to select them.
@@ -475,6 +560,7 @@ def find_result_components(
         METRICS[metric].source if metric else "results",
         step,
         cases,
+        in_groups,
         by=groups or {},
     )
     return analysis.members(rows, metric, where, components, groups)
@@ -627,7 +713,6 @@ def check_chart(
 ) -> str:
     """Say what is wrong with a chart before the human sees it, and give its groups."""
     info = METRICS[metric]
-    n = s.network if info.source == "inputs" else solved_in_all(s, None)[0]
     group = group_by or ("bus" if chart == "map" else info.group_by)
     single = chart in {"map", "days"}
     rows, _ = compared(s, info.source, None, cases, by=[group], single=single)
@@ -649,13 +734,13 @@ def check_chart(
             raise ActionError("With duration, `snapshot` needs a `span`.")
     if split_by is not None and not analysis.is_sum(info):
         raise ActionError(f"'{metric}' is no sum, so it cannot be split.")
-    if group in {"scenario", "period"} and chart in {"map", "days"}:
-        raise ActionError(f"The chart '{chart}' shows one scenario and period.")
+    if group in {"network", "scenario", "period"} and chart in {"map", "days"}:
+        raise ActionError(f"The chart '{chart}' shows one case.")
     if split_by == group:
         raise ActionError("`split_by` must differ from `group_by`.")
-    groupings = analysis.choices(rows.known, s.inputs, info.source, dimensions(n))[
-        "groupings"
-    ]
+    groupings = analysis.choices(
+        rows.each_network, s.inputs, info.source, dimensions(s, info.source, None)
+    )["groupings"]
     if chart == "map" and group not in {g["key"] for g in groupings if g["is_place"]}:
         raise ActionError(f"'{group}' is no place on the map. Try `bus`.")
     for key, values in (where or {}).items():
@@ -723,8 +808,8 @@ def show_statistics(
     Like the overview, it shows only what is selected, where a bus stands for everything
     at it. But a click of the human on a mark of the chart selects what is behind it
     without changing the chart. `components` of `view` in get_state has what it shows.
-    Bars, table, time and duration compare the scenarios and periods of show_cases, so
-    choose them first. Map and days show the first of them.
+    Bars, table, time and duration compare the networks, scenarios and periods of
+    show_cases, so choose them first. Map and days show the first of them.
     Metrics of the inputs, see get_analysis, need no results. They open in Input.
     To read the numbers yourself, use get_analysis or get_analysis_over_time.
     """

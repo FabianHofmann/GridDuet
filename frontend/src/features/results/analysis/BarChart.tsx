@@ -29,10 +29,11 @@ export function BarChart({ data, isSplit, plain, focus, onPick, onTip }: Props) 
   const high = rows.reduce((most, row) => Math.max(most, row.high), 0);
   const { factor, unit } = scaleOf([low, high], data.unit);
   const span = high - low;
-  const marks = ticks(low / factor, (span > 0 ? high : low + 1) / factor, 5);
+  const isComparing = data.groups.some((group) => group.case !== "");
+  // The names of the cases and the key leave less room for the numbers of the axis.
+  const marks = ticks(low / factor, (span > 0 ? high : low + 1) / factor, isComparing && isSplit ? 2 : 5);
   const [first, last] = [marks[0]! * factor, marks.at(-1)! * factor];
   const at = (value: number) => ((value - first) / (last - first)) * 100;
-  const isComparing = data.groups.some((group) => group.case !== "");
 
   return (
     <div className="bars" data-comparing={isComparing} role="figure" aria-label={`${data.label} by group`}>

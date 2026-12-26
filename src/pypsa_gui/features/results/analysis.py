@@ -20,7 +20,6 @@ from pypsa_gui.core.session import Selected, Snapshots, snapshots
 from pypsa_gui.features.results import carriers, units
 from pypsa_gui.features.results.cases import (
     DIMENSIONS,
-    LABELS,
     Comparison,
     Weighting,
     add_up,
@@ -348,9 +347,12 @@ class Analysis(Head):
     """The labels of those with energy in here. A chart may add them up."""
     is_sum: bool
     cases: list[str]
-    """The scenarios and periods that it compares, or the one that it shows."""
+    """The networks, scenarios and periods that it compares, or the one that it
+    shows."""
     relative_to: str | None
     """What was subtracted, if these are differences."""
+    notes: list[str]
+    """What to know about the comparison, such as a network without results."""
     total: Amount
     """Null for several cases, because their sum means nothing."""
     totals: list[Amount]
@@ -378,9 +380,12 @@ class AnalysisOverTime(Head):
     energy_carriers: list[str]
     is_sum: bool
     cases: list[str]
-    """The scenarios and periods that it compares, or the one that it shows."""
+    """The networks, scenarios and periods that it compares, or the one that it
+    shows."""
     relative_to: str | None
     """What was subtracted, if these are differences."""
+    notes: list[str]
+    """What to know about the comparison, such as a network without results."""
     positions: list[int]
     """The number of the first snapshot that each value stands for."""
     snapshots: list[str]
@@ -415,16 +420,22 @@ BY_COMPOSITE = {
 """The metrics of a composite as a whole. The capacities of its parts do not add up."""
 
 
-def groupings(known: Rows) -> dict[str, str]:
-    """What rows can be grouped by, with a label."""
+def groupings(networks: Sequence[Rows]) -> dict[str, str]:
+    """What rows can be grouped by, with a label. All networks must know the region."""
+    regions = [
+        region
+        for region in networks[0].regions
+        if all(region in known.regions for known in networks[1:])
+    ]
+    has_composites = any((known.rows.composite != "").any() for known in networks)
     return {
         "carrier": "Technology",
         "type": "Component type",
         "bus_carrier": "Energy carrier",
-        **{region: region.replace("_", " ").capitalize() for region in known.regions},
+        **{region: region.replace("_", " ").capitalize() for region in regions},
         "bus": "Bus",
         "name": "Component",
-        **({"composite": "Composite"} if (known.rows.composite != "").any() else {}),
+        **({"composite": "Composite"} if has_composites else {}),
     }
 
 
@@ -433,8 +444,8 @@ def table(known: Rows) -> pd.DataFrame:
     return known.rows.assign(carrier=known.shown_carrier)
 
 
-def check(known: Rows, *keys: str | None) -> None:
-    names = groupings(known)
+def check(networks: Sequence[Rows], *keys: str | None) -> None:
+    names = groupings(networks)
     for key in keys:
         if key is not None and key not in names:
             raise ActionError(f"Cannot group by '{key}'. Choose from {list(names)}.")
@@ -465,7 +476,6 @@ def pick(
     too. So a line that connects it to the network brings what the composite supplies.
     """
     where = where or {}
-    check(known, *where)
     rows = table(known)
     refs = [(ref.type, ref.name) for ref in chosen or []]
     composites = [ref.name for ref in chosen or [] if ref.type == "Composite"]
@@ -593,9 +603,15 @@ def counted(info: MetricInfo, picked: list[tuple[Rows, pd.DataFrame]]) -> Counte
 class Painter:
     """Labels and colours of the groups of one kind."""
 
-    def __init__(self, known: Rows, colors: pypsa.Network, key: str) -> None:
-        self.n, self.colors, self.key = known.n, colors, key
-        self.known = known
+    def __init__(
+        self, networks: Sequence[Rows], colors: pypsa.Network, key: str
+    ) -> None:
+        self.networks, self.colors, self.key = networks, colors, key
+
+    def owner(self, carrier: str, first: Sequence[pypsa.Network] = ()) -> pypsa.Network:
+        """The first network that has the carrier."""
+        ns = [*first, *(known.n for known in self.networks)]
+        return next((n for n in ns if carrier in n.carriers.index), ns[0])
 
     def __call__(self, names: list[str]) -> list[GroupKey]:
         return [
@@ -607,13 +623,14 @@ class Painter:
         if name == REST:
             return "Other"
         if self.key in {"carrier", "bus_carrier"}:
-            return carriers.label(self.n, "", name) or "No carrier"
+            return carriers.label(self.owner(name), "", name) or "No carrier"
         return name or "None"
 
     def paint(self, names: list[str]) -> list[str]:
         if self.key in {"carrier", "bus_carrier"}:
             found = [
-                PLAIN.get(name) or carriers.color(self.colors, name) for name in names
+                PLAIN.get(name) or carriers.color(self.owner(name, [self.colors]), name)
+                for name in names
             ]
         elif self.key == "type":
             found = [
@@ -622,7 +639,13 @@ class Painter:
             ]
         else:
             # The same group keeps its colour with another filter, if colours suffice.
-            everything = sorted(set(self.known.rows[self.key].dropna().astype(str)))
+            everything = sorted(
+                {
+                    str(name)
+                    for known in self.networks
+                    for name in known.rows[self.key].dropna().unique()
+                }
+            )
             palette = carriers.PALETTE
             order = everything if len(everything) <= len(palette) else names
             place = {name: i for i, name in enumerate(order)}
@@ -634,14 +657,15 @@ class Painter:
 
 
 def choices(
-    known: Rows,
+    networks: Sequence[Rows],
     colors: pypsa.Network,
     source: Source = "results",
     dimensions: Sequence[Dimension] = (),
 ) -> AnalysisChoices:
-    rows = table(known)
+    known, names_of = networks[0], groupings(networks)
+    rows = pd.concat([table(each) for each in networks], ignore_index=True)
     found: list[Grouping] = []
-    for key, label in groupings(known).items():
+    for key, label in names_of.items():
         is_place = key == "bus" or key in known.regions
         counted = rows
         if key not in {"bus_carrier", "bus", *known.regions}:
@@ -653,7 +677,7 @@ def choices(
             values = [
                 cast(Choice, {**group, "components": int(count)})
                 for group, count in zip(
-                    Painter(known, colors, key)(names), counts, strict=True
+                    Painter(networks, colors, key)(names), counts, strict=True
                 )
             ]
             values.sort(key=lambda value: value["label"].lower())
@@ -694,7 +718,7 @@ def choices(
             if info.source == source
         ],
         "groupings": found,
-        "has_prices": known.has_prices,
+        "has_prices": any(each.has_prices for each in networks),
         "snapshots": snapshots(known.n),
     }
 
@@ -711,6 +735,11 @@ def adds_up_over_periods(info: MetricInfo) -> bool:
     return not is_sum(info) or (info.theme != "Capacity" and info.values != "stored")
 
 
+def grows_with_time(info: MetricInfo) -> bool:
+    """Whether a longer time gives larger values."""
+    return is_sum(info) and info.theme != "Capacity" and info.values != "stored"
+
+
 def weighting_of(info: MetricInfo) -> Weighting:
     """The optimization discounts money, and the energy of each year counts the same."""
     return "objective" if info.theme == "Money" and is_sum(info) else "years"
@@ -722,9 +751,9 @@ def require_cases(
     """Leave out the sum of all periods where it means nothing, or say so."""
     for key in keys:
         if key in DIMENSIONS and not any(compared.keys(cast(Dimension, key))):
-            raise ActionError(f"The network has no {key}s.")
+            raise ActionError(f"There are no {key}s.")
     if adds_up_over_periods(info) and not over_time:
-        return compared
+        return compared.say_left_out()
     left = compared.without_total()
     if not left.cases:
         raise ActionError(
@@ -732,7 +761,7 @@ def require_cases(
             if over_time
             else f"{info.label} does not add up over the periods. Compare them instead."
         )
-    return left
+    return left.say_left_out()
 
 
 def scale_of(info: MetricInfo) -> float:
@@ -764,13 +793,16 @@ def analyze(
         raise ActionError(
             f"Each {split_by} is a whole and no part of a sum. Use it in `group_by`."
         )
+    everywhere = compared.each_network
     dimension = cast(Dimension, group_by) if group_by in DIMENSIONS else None
     key = None if dimension else group_by
-    check(known, key, split_by)
+    check(everywhere, key, split_by, *(where or {}))
     picked = [
         (each, by_composite(metric, rows, key, split_by))
         for each in compared.sources
-        for rows in [pick(each, info, where, chosen, key, split_by)]
+        for rows in [
+            pick(each, info, where, compared.chosen_in(each, chosen), key, split_by)
+        ]
     ]
     found = counted(info, picked)
     split = split_by if is_sum(info) else None
@@ -834,7 +866,7 @@ def analyze(
     scale = scale_of(info)
     cells = compared.subtract(combined("group", "part"), fill) * scale
     totals = compared.subtract(combined("group"), fill) * scale
-    painted = [] if dimension else Painter(known, colors, group_by)(names)
+    painted = [] if dimension else Painter(everywhere, colors, group_by)(names)
     places = locate(known, group_by, names)
     whole = compared.subtract(combined(), fill) * scale
     totals_of = [to_json(float(whole[i].get(0, np.nan))) for i in compared.shown]
@@ -842,7 +874,7 @@ def analyze(
     shown = compared.shown
     if dimension:
         # The cases of each group stay together.
-        keys = [case.key(dimension) for case in compared.cases]
+        keys = [case.of(dimension) for case in compared.cases]
         shown = sorted(shown, key=lambda i: keys.index(keys[i]))
     for (k, name), i in product(enumerate(names), shown):
         group = paint_case(compared, dimension, i) if dimension else painted[k]
@@ -874,9 +906,13 @@ def analyze(
         "is_sum": is_sum(info),
         "cases": compared.names(),
         "relative_to": compared.relative_to,
+        "notes": [
+            *compared.notes,
+            *(compared.differing_lengths() if grows_with_time(info) else []),
+        ],
         "total": totals_of[0] if len(totals_of) == 1 else None,
         "totals": totals_of,
-        "parts": Painter(known, colors, split)(parts)
+        "parts": Painter(everywhere, colors, split)(parts)
         if split
         else [{"key": "", "label": info.label, "color": ACCENT} for _ in parts],
         "groups": groups,
@@ -910,10 +946,10 @@ def sum_rows(
 
 
 def paint_case(compared: Comparison, dimension: Dimension, index: int) -> GroupKey:
-    """A scenario or a period as a group of a chart."""
-    key = compared.cases[index].key(dimension)
+    """A network, a scenario or a period as a group of a chart."""
+    key = compared.cases[index].of(dimension)
     color = compared.paint(dimension, key)
-    return {"key": key, "label": LABELS.get(key, key), "color": color}
+    return {"key": key, "label": compared.title(dimension, key), "color": color}
 
 
 def locate(known: Rows, key: str, names: list[str]) -> dict[str, list[float]]:
@@ -936,17 +972,16 @@ def series_of(
     chosen: list[Shown] | None,
 ) -> tuple[list[str], list[pd.DataFrame], Counted]:
     """The parts, the largest first, their series in each case, and what was counted."""
-    require_same_times(compared)
     info = METRICS[metric]
     if info.over_time is None:
         available = [key for key, each in METRICS.items() if each.over_time]
         raise ActionError(f"'{metric}' has no values over time. Only {available} do.")
     key = None if split_by in DIMENSIONS else split_by
-    check(compared.known, key)
+    check(compared.each_network, key, *(where or {}))
     picked = [
         (each, by_composite(metric, rows, key))
         for each in compared.sources
-        for rows in [pick(each, info, where, chosen, key)]
+        for rows in [pick(each, info, where, compared.chosen_in(each, chosen), key)]
     ]
     measured = counted(info, picked)
     parts = [
@@ -1010,22 +1045,28 @@ def series_of(
         order,
         [
             each.reindex(columns=order, fill_value=fill).set_axis(
-                compared.known.n.snapshots
+                case.known.n.snapshots
             )
-            for each in cases
+            for each, case in zip(cases, compared.cases, strict=True)
         ],
         measured,
     )
 
 
-def require_same_times(compared: Comparison) -> None:
+def has_same_times(compared: Comparison) -> bool:
     """The periods can have snapshots of different years, but as many and as long."""
     weightings = [known.n.snapshot_weightings.to_numpy() for known in compared.sources]
-    if any(not np.array_equal(weightings[0], each) for each in weightings[1:]):
-        raise ActionError(
-            "The periods have different snapshots, so they cannot be compared over "
-            "time. Show one of them."
-        )
+    return all(np.array_equal(weightings[0], each) for each in weightings[1:])
+
+
+def differing_times(compared: Comparison) -> list[str]:
+    """What stands at the same place of a chart can be of another day."""
+    first: dict[str, pd.Index] = {}
+    for case in compared.cases:
+        times = case.known.n.snapshots
+        if not first.setdefault(case.of("period"), times).equals(times):
+            return ["The networks have different dates, those of the first are shown"]
+    return []
 
 
 def over_time(
@@ -1045,6 +1086,12 @@ def over_time(
         raise ActionError(f"There are only {len(n.snapshots)} snapshots.")
     info = METRICS[metric]
     compared = require_cases(info, compared, split_by, over_time=True)
+    is_same = has_same_times(compared)
+    if not is_same and not (is_sorted and compared.difference is None):
+        raise ActionError(
+            "The snapshots of the cases differ, so they cannot be compared over time. "
+            "Compare their totals or sorted values, or show one of them."
+        )
     names, cases, measured = series_of(compared, metric, split_by, where, chosen)
     shown = compared.shown
     # One column for each part in each case.
@@ -1054,24 +1101,51 @@ def over_time(
         else cases[i].to_numpy() - cases[first].to_numpy()
         for i in shown
     ]
-    found = np.stack(tables, axis=2).reshape(len(n.snapshots), -1)
     window = slice(start, None if count is None else start + count)
-    values = found[window] * scale_of(info)
-    hours = hours_of(n, is_price=metric in MONEY).to_numpy()[window]
-    means = hours @ values / hours.sum()
+    tables = [table[window] * scale_of(info) for table in tables]
+    lengths = [
+        hours_of(compared.cases[i].known.n, is_price=metric in MONEY).to_numpy()[window]
+        for i in shown
+    ]
+    if not all(map(len, lengths)):
+        raise ActionError("Some of the cases have no snapshot there.")
+
+    def side_by_side(tables: list[np.ndarray]) -> np.ndarray:
+        return np.stack(tables, axis=2).reshape(len(tables[0]), -1)
+
+    means = side_by_side(
+        [
+            (hours @ table / hours.sum())[None, :]
+            for table, hours in zip(tables, lengths, strict=True)
+        ]
+    )[0]
+    hours = lengths[0]
     first_of = np.arange(len(hours))
     shares: list[float] = []
     if is_sorted:
-        values, shares = duration(values, hours, points)
+        fewest = min(points, *map(len, lengths))
+        shares = np.linspace(0, 1, fewest).tolist()
+        values = side_by_side(
+            [
+                duration(table, hours, shares)
+                for table, hours in zip(tables, lengths, strict=True)
+            ]
+        )
         first_of = first_of[:0]
-    elif len(hours) > points:
-        size = -(-len(hours) // points)
-        first_of = first_of[::size]
-        weights = np.add.reduceat(hours, first_of)
-        values = np.add.reduceat(values * hours[:, None], first_of) / weights[:, None]
+    else:
+        values = side_by_side(tables)
+        if len(hours) > points:
+            size = -(-len(hours) // points)
+            first_of = first_of[::size]
+            weights = np.add.reduceat(hours, first_of)
+            values = (
+                np.add.reduceat(values * hours[:, None], first_of) / weights[:, None]
+            )
     first_of = first_of + start
     dimension = cast(Dimension, split_by) if split_by in DIMENSIONS else None
-    painted = [] if dimension else Painter(compared.known, colors, split_by)(names)
+    painted = (
+        [] if dimension else Painter(compared.each_network, colors, split_by)(names)
+    )
     parts = [
         (paint_case(compared, dimension, i) if dimension else painted[k], i)
         for k in range(len(names))
@@ -1087,6 +1161,7 @@ def over_time(
         "is_sum": is_sum(info) and dimension is None,
         "cases": compared.names(),
         "relative_to": compared.relative_to,
+        "notes": [*compared.notes, *([] if is_sorted else differing_times(compared))],
         "positions": first_of.tolist(),
         "snapshots": [snapshot_label(n.snapshots[i]) for i in first_of.tolist()],
         "shares": shares,
@@ -1107,19 +1182,15 @@ def time_unit(info: MetricInfo) -> str:
     return "MW" if is_power else info.unit
 
 
-def duration(
-    values: np.ndarray, hours: np.ndarray, points: int
-) -> tuple[np.ndarray, list[float]]:
-    """Each column from its highest to its lowest value."""
-    count = min(points, len(hours)) if len(hours) > 1 else 1
-    shares = np.linspace(0, 1, count)
-    result = np.empty((count, values.shape[1]))
+def duration(values: np.ndarray, hours: np.ndarray, shares: list[float]) -> np.ndarray:
+    """Each column from its highest to its lowest value, at these shares of the time."""
+    result = np.empty((len(shares), values.shape[1]))
     for i in range(values.shape[1]):
         order = np.argsort(-values[:, i], kind="stable")
         reached = np.cumsum(hours[order]) / hours.sum()
-        at = np.searchsorted(reached, shares - 1e-9)
+        at = np.searchsorted(reached, np.asarray(shares) - 1e-9)
         result[:, i] = values[order[np.minimum(at, len(order) - 1)], i]
-    return result, shares.tolist()
+    return result
 
 
 def day_pattern(
@@ -1134,13 +1205,13 @@ def day_pattern(
 ) -> Json:
     compared = require_cases(METRICS[metric], compared, over_time=True)
     if len(compared.cases) > 1 or split_by in DIMENSIONS:
-        raise ActionError("A day pattern shows one scenario and period at a time.")
+        raise ActionError("A day pattern shows one case at a time.")
     n = compared.known.n
     if not isinstance(n.snapshots, pd.DatetimeIndex):
         raise ActionError("The snapshots have no dates, so there are no days.")
     info = METRICS[metric]
     names, (found,), measured = series_of(compared, metric, split_by, where, chosen)
-    parts = Painter(compared.known, colors, split_by)(names)
+    parts = Painter(compared.each_network, colors, split_by)(names)
     if part is None and names:
         part = names[0]
     if part is not None and part not in found.columns:
@@ -1199,12 +1270,16 @@ def members(
     for dimension in DIMENSIONS:
         wanted = marks.pop(dimension, None)
         if wanted is not None:
-            cases = tuple(case for case in cases if case.key(dimension) in wanted)
+            cases = tuple(case for case in cases if case.of(dimension) in wanted)
     if not cases:
         return []
-    sources = Comparison(cases).sources
-    check(compared.known, *marks)
-    picked = [(known, pick(known, info, where, chosen, *marks)) for known in sources]
+    compared = replace(compared, cases=cases)
+    sources = compared.sources
+    check(compared.each_network, *marks, *(where or {}))
+    picked = [
+        (known, pick(known, info, where, compared.chosen_in(known, chosen), *marks))
+        for known in sources
+    ]
     tables = []
     for known, rows in zip(sources, counted(info, picked).rows, strict=True):
         for key, values in marks.items():
