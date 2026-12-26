@@ -131,6 +131,7 @@ def test_before_a_run_there_are_only_the_inputs(two: Any) -> None:
     found = two("explain_changes", **FROM_TO)
     assert list(texts(found)) == ["inputs"]
     assert not found["has_results"]
+    assert found["note"].startswith("There are no results yet.")
     assert found["elements"] == []
     with pytest.raises(ActionError, match="no results"):
         two("show_changes", **FROM_TO)
@@ -249,3 +250,93 @@ def test_the_views_get_both_cases(solved: Any) -> None:
     assert asked["arguments"]["before"]["scenario"] == "today"
     assert asked["arguments"]["draw"]
     assert solved("show_changes", draw=False)["arguments"]["draw"] is False
+
+
+@pytest.fixture
+def networks(call: Any) -> Any:
+    """In "Exit", gas for 50 serves the 5 MW that coal serves for 20 in "Base"."""
+    base = call("new_network", hours=3)["id"]
+    call("rename_network", network=base, name="Base")
+    values = {"bus": "b", "p_nom": 10}
+    call(
+        "create_components",
+        components=[
+            {"type": "Carrier", "name": "coal"},
+            {"type": "Carrier", "name": "gas"},
+            {"type": "Bus", "name": "b"},
+            {"type": "Load", "name": "l", "values": {"bus": "b", "p_set": 5}},
+            {
+                "type": "Generator",
+                "name": "old",
+                "values": {**values, "carrier": "coal", "marginal_cost": 20},
+            },
+            {
+                "type": "Generator",
+                "name": "new",
+                "values": {**values, "carrier": "gas", "marginal_cost": 50},
+            },
+        ],
+    )
+    call("optimize")
+    call.wait_for_run()
+    exit_ = call("duplicate_network", name="Exit")["id"]
+    call.confirm(
+        call("delete_components", components=[{"type": "Generator", "name": "old"}])
+    )
+    return call, base, exit_
+
+
+def test_two_networks(networks: Any) -> None:
+    call, base, exit_ = networks
+    call("optimize")
+    call.wait_for_run()
+    found = call("explain_changes")
+    assert [found["before"]["network"], found["after"]["network"]] == [base, exit_]
+    said = texts(found)
+    assert said["inputs"] == ["old is gone."]
+    assert said["costs"][0] == "The total cost rises by 450 to 750 (+150 %)."
+    assert "The mean price in b rises by 30.00 to 50.00 (+150 %)." in said["prices"]
+    asked = call("show_changes", before={"network": exit_}, after={"network": base})
+    assert asked["arguments"]["before"]["network"] == exit_
+
+
+def test_a_network_without_results_has_only_its_inputs(networks: Any) -> None:
+    call, base, _ = networks
+    call("new_network", hours=3)
+    empty = call.session.document.id
+    found = call("explain_changes", before={"network": base}, after={"network": empty})
+    assert not found["has_results"]
+    assert "has no results yet" in found["note"]
+    assert list(texts(found)) == ["inputs"]
+    with pytest.raises(ActionError, match="no results"):
+        call("show_changes", before={"network": base}, after={"network": empty})
+
+
+def test_networks_go_before_scenarios(networks: Any) -> None:
+    """The first two cases differ in one way only."""
+    call, base, exit_ = networks
+    for id_ in (exit_, base):
+        call("show_cases", networks=[id_])
+        call("set_scenarios", weights={"calm": 0.5, "windy": 0.5})
+    call("show_cases", networks=[base, exit_], scenarios=["calm", "windy"])
+
+    def pair(**asked: Any) -> list[tuple[int, str]]:
+        found = call("explain_changes", **asked)
+        cases = found["before"], found["after"]
+        return [(case["network"], case["scenario"]) for case in cases]
+
+    # The results of these runs know no scenarios.
+    assert pair() == [(base, None), (exit_, None)]
+    for id_ in (base, exit_):
+        call("show_cases", networks=[id_])
+        call("optimize")
+        call.wait_for_run()
+    call("show_cases", networks=[base, exit_], scenarios=["calm", "windy"])
+    assert pair() == [(base, "calm"), (exit_, "calm")]
+    call(
+        "show_cases",
+        networks=[base, exit_],
+        scenarios=["calm", "windy"],
+        difference="scenario",
+    )
+    assert pair() == [(base, "calm"), (base, "windy")]

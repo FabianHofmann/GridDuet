@@ -1,6 +1,7 @@
 """Say in words what differs between two cases, from the inputs to the results.
 
-Both are simple networks, each with one scenario and one period. The sentences go from
+Both are simple networks, each with one scenario and one period. They can also be
+parts of different networks. The sentences go from
 the cause to its effects: inputs, costs, supply, capacities, prices and the grid. Before
 the first run, there are only the inputs.
 """
@@ -14,7 +15,7 @@ import numpy as np
 import pandas as pd
 import pypsa
 
-from pypsa_gui.core import proposal
+from pypsa_gui.core import overrides, proposal
 from pypsa_gui.core.catalogue import CATALOGUE, ComponentType
 from pypsa_gui.core.grid import Amount, components, to_json
 from pypsa_gui.features.results import units
@@ -76,6 +77,8 @@ class Side:
     n: pypsa.Network
     """The results, which also have the inputs that they come from."""
     period: int | None = None
+    whole: pypsa.Network | None = None
+    """The network that this is a part of. It has the custom constraints."""
 
     @cached_property
     def known(self) -> Facts:
@@ -118,9 +121,7 @@ def paired(before: pd.Series, after: pd.Series, fill: float | None = 0.0) -> Any
     return table.reindex(table.change.abs().sort_values(ascending=False).index)
 
 
-def explain_changes(
-    old: Side, new: Side, colors: pypsa.Network, is_solved: bool, limit: int
-) -> Changes:
+def explain_changes(old: Side, new: Side, is_solved: bool, limit: int) -> Changes:
     topics: list[tuple[Topic, list[Finding], int]] = [("inputs", *of_inputs(old, new))]
     if is_solved:
         kind = main_kind(new.n)
@@ -128,7 +129,7 @@ def explain_changes(
             ("costs", *of_costs(old, new)),
             ("supply", *of_supply(old, new, kind)),
             ("capacity", *of_capacity(old, new)),
-            ("prices", *of_prices(old, new, kind, colors)),
+            ("prices", *of_prices(old, new, kind)),
             ("grid", *of_grid(old, new)),
         ]
     return {
@@ -161,7 +162,8 @@ def of_inputs(before: Side, after: Side) -> tuple[list[Finding], int]:
             groups.setdefault(
                 ("changed", type_, carrier, value["attribute"]), []
             ).append((name, value["before"], value["after"]))
-    found = [(np.inf, each) for each in of_periods(before, after)]
+    causes = [*of_rules(before, after), *of_periods(before, after)]
+    found = [(np.inf, each) for each in causes]
     for (kind, type_, carrier, *attribute), given in groups.items():
         what = about(type_, carrier, [name for name, *_ in given])
         refs = [(type_, name) for name, *_ in given[:3]]
@@ -173,6 +175,13 @@ def of_inputs(before: Side, after: Side) -> tuple[list[Finding], int]:
         found.append((weight, finding(text, refs)))
     found.sort(key=lambda each: -each[0])
     return [each for _, each in found[:MOST_INPUTS]], max(0, len(found) - MOST_INPUTS)
+
+
+def of_rules(before: Side, after: Side) -> list[Finding]:
+    old, new = before.whole, after.whole
+    if old is None or new is None or old is new:
+        return []
+    return [finding(f"{text}.") for text in overrides.changes(old, new)]
 
 
 def of_periods(before: Side, after: Side) -> list[Finding]:
@@ -356,9 +365,7 @@ def mean_prices(side: Side) -> pd.Series:
     return prices[side.known.rows.type == "Bus"].droplevel([0, 2]).dropna()
 
 
-def of_prices(
-    before: Side, after: Side, kind: str, colors: pypsa.Network
-) -> tuple[list[Finding], int]:
+def of_prices(before: Side, after: Side, kind: str) -> tuple[list[Finding], int]:
     if not (before.known.has_prices and after.known.has_prices):
         return [], 0
     is_kind = after.n.buses.carrier == kind
@@ -387,7 +394,7 @@ def of_prices(
         )
         found.append(finding(text, refs))
     if found:
-        found += of_setters(before, after, colors)
+        found += of_setters(before, after)
     return found, 0
 
 
@@ -395,11 +402,11 @@ def with_sign(value: float) -> str:
     return f"{'+' if value > 0 else '-' if value < 0 else ''}{money(abs(value))}"
 
 
-def of_setters(before: Side, after: Side, colors: pypsa.Network) -> list[Finding]:
+def of_setters(before: Side, after: Side) -> list[Finding]:
     """What sets the price more or less often, which is why it changes."""
     shares = []
     for side in (before, after):
-        price = explain(side.n, colors, None, None, None)["price"]
+        price = explain(side.n, side.n, None, None, None)["price"]
         setters = price["setters"] if price else []
         keys = pd.MultiIndex.from_tuples(
             [(x["type"], x["name"]) for x in setters] or [("", "")]

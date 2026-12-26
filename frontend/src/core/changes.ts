@@ -1,7 +1,9 @@
 import { create } from "zustand";
 import { useMemo } from "react";
+import { caseChoices } from "./cases";
 import { scaleChange, type Rgb } from "./colors";
-import type { ElementChange, ExplainedChanges, OneCase, Ref } from "./generated";
+import type { ElementChange, ExplainedChanges, OneCase, Ref, SessionState } from "./generated";
+import { useStore } from "./store";
 
 /** What differs between two cases, for all views that show some of it. */
 export const useChanges = create<{
@@ -17,7 +19,18 @@ export const useChanges = create<{
 
 export const drawChanges = (isDrawn: boolean) => useChanges.setState({ isDrawn });
 
-export const nameOf = ({ scenario, period }: OneCase) => [scenario, period].filter((one) => one != null).join(", ");
+/** The name of its network counts only if several are open. */
+export function nameOf({ network, scenario, period }: OneCase) {
+  const { networks } = useStore.getState().session!;
+  const name = networks.length > 1 ? networks.find(({ id }) => id === network)?.name : null;
+  return [name, scenario, period].filter((one) => one != null).join(", ");
+}
+
+/** Whether there are two cases to compare. */
+export function hasCases(session: SessionState) {
+  const { scenarios, periods } = caseChoices(session, session.results !== null);
+  return session.networks.length > 1 || scenarios.length > 1 || periods.length > 1;
+}
 
 /** How a change reads in a tip: `use 20 % → 45 %`. */
 export interface DrawnChange {

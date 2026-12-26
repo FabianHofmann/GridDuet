@@ -1,5 +1,6 @@
 import { useArea } from "../../core/area";
 import { caseChoices, countOf, pickCase } from "../../core/cases";
+import { hasCases } from "../../core/changes";
 import { setOnlyShown, useOnlyShown } from "../../core/parts";
 import { act, useStore } from "../../core/store";
 import { NetworkList, NetworkMenu } from "./NetworkList";
@@ -71,7 +72,7 @@ export function CasesBlock() {
           {isComparing ? "Compared in Statistics" : "Only in Statistics"}. Other views show {shown}.
         </p>
       )}
-      {(scenarios.length > 1 || periods.length > 1) && (
+      {hasCases(session) && (
         <button
           data-agent="open_panel.panel explain_changes"
           className="link what-changes"

@@ -12,6 +12,7 @@ from pypsa_gui.core.session import Snapshots, snapshots
 from pypsa_gui.features.results import carriers, units
 from pypsa_gui.features.results.facts import active
 from pypsa_gui.features.results.inputs import input_facts
+from pypsa_gui.features.results.tables import hours_of
 
 SHOWN = ("Generator", "StorageUnit", "Store", "Link", "Process", "Line", "Transformer")
 
@@ -60,7 +61,7 @@ def summarize(n: pypsa.Network, state_id: int, colors: pypsa.Network) -> SetupSu
         found += technologies(n, type_, colors)
     return {
         "snapshots": snapshots(n),
-        "hours": to_json(float(n.snapshot_weightings.objective.sum())),
+        "hours": to_json(float(hours_of(n).sum())),
         "counts": {t: count for t in CATALOGUE if (count := len(existing(n, t)))},
         "demand": demand(n, state_id),
         "technologies": found,
@@ -124,7 +125,7 @@ def running_costs(
     varying = varying.loc[:, varying.columns.isin(names)]
     if not costs.any() and not varying.to_numpy().any():
         return None
-    hours = n.snapshot_weightings.objective.to_numpy(float)
+    hours = hours_of(n, True).to_numpy(float)
     if len(varying.columns) and hours.sum() > 0:
         costs[varying.columns] = hours @ varying.to_numpy(float) / hours.sum()
     return float(np.nan_to_num(costs.mean()))

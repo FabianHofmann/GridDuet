@@ -1,8 +1,8 @@
 import { ArrowLeftRight } from "lucide-react";
-import { useEffect } from "react";
-import { caseChoices } from "../../../core/cases";
-import { drawChanges, nameOf, useChanges } from "../../../core/changes";
-import type { ExplainedChanges, OneCase, TopicChanges } from "../../../core/generated";
+import { useEffect, useMemo } from "react";
+import { refKey } from "../../../core/catalogue";
+import { drawChanges, hasCases, nameOf, useChanges } from "../../../core/changes";
+import type { ExplainedChanges, Finding, OneCase, TopicChanges } from "../../../core/generated";
 import { openPanel } from "../../../core/opened";
 import { useStore } from "../../../core/store";
 import { Ask, Findings } from "../explain/ExplainPanel";
@@ -22,17 +22,16 @@ const TOPICS: Record<TopicChanges["topic"], string> = {
 export function ChangesPanel({ visible }: { visible: boolean }) {
   const session = useStore((s) => s.session!);
   const { data, isCurrent } = useChanges();
-  const { scenarios, periods } = caseChoices(session, session.results !== null);
-  const hasCases = scenarios.length > 1 || periods.length > 1;
+  const isPossible = hasCases(session);
   useEffect(() => {
-    usePanelOpen.setState({ isOpen: visible && hasCases });
+    usePanelOpen.setState({ isOpen: visible && isPossible });
     return () => usePanelOpen.setState({ isOpen: false });
-  }, [visible, hasCases]);
+  }, [visible, isPossible]);
   if (!visible) return null;
-  if (!hasCases)
+  if (!isPossible)
     return (
       <p className="explain muted">
-        Add a scenario or an investment period under Cases. Then this says what it changes, and why.
+        Open another network, or add a scenario or an investment period under Cases. Then this says what it changes, and why.
       </p>
     );
   if (!data) return null;
@@ -43,7 +42,7 @@ export function ChangesPanel({ visible }: { visible: boolean }) {
         {data.outdated && <span className="warning">outdated</span>}
       </header>
       <Choice data={data} />
-      {data.has_results ? <Draw /> : <p className="muted">Optimize the network to see the effects as well.</p>}
+      {data.has_results && session.results && <Draw />}
       <ChangesAnswer data={data} />
       <Ask
         about={`the change from ${nameOf(data.before)} to ${nameOf(data.after)}`}
@@ -106,6 +105,11 @@ function Draw() {
 
 /** The sentences, without anything to change or ask. */
 export function ChangesAnswer({ data: { topics, note } }: { data: ExplainedChanges }) {
+  const items = useStore((s) => s.items);
+  /** The other network can have components that this one has not. Those cannot be selected. */
+  const known = useMemo(() => new Set(items.map(refKey)), [items]);
+  const shown = (findings: Finding[]) =>
+    findings.map((each) => ({ ...each, components: each.components.filter((ref) => known.has(refKey(ref))) }));
   return (
     <>
       {note && <p className="muted">{note}</p>}
@@ -113,7 +117,7 @@ export function ChangesAnswer({ data: { topics, note } }: { data: ExplainedChang
       {topics.map(({ topic, findings, left_out }) => (
     <section key={topic}>
       <h3>{TOPICS[topic]}</h3>
-      <Findings findings={findings} />
+      <Findings findings={shown(findings)} />
       {left_out > 0 && <p className="muted">And {left_out.toLocaleString()} smaller {left_out === 1 ? "change" : "changes"}.</p>}
     </section>
       ))}

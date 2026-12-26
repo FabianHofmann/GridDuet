@@ -990,6 +990,7 @@ export type NewNetworkArgs = {
 };
 
 export type OneCase = {
+  network?: number | null;
   scenario?: string | null;
   period?: number | null;
 };

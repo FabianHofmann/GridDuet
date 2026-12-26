@@ -191,9 +191,9 @@ The numbers are those of PyPSA's own `n.statistics`, and the agent reads the sam
 
 With investment periods, costs are those of one year in the period. PyPSA multiplies them by the weight of the period, which has its length and discount.
 
-### What a scenario or a period changes
+### What changes between two cases
 
-Press **What changes?** under *Cases*, or open **Changes** on the right, to compare two scenarios or two periods. It says what differs in the inputs, and then what follows from it: the total cost and which technology it comes from, supply, capacities, prices and what sets them, and which lines and links are full more or less often. A name leads to the component. **Colour the network by the change** shows on the map and in the schematic where the mean price and the mean use of the branches rise, in red, or fall, in blue. The × in the legend brings back the results. Before the first run, it compares only the inputs.
+Press **What changes?** under *Cases*, or open **Changes** on the right, to compare two scenarios, two periods or two open networks. It says what differs in the inputs, custom constraints included, and then what follows from it: the total cost and which technology it comes from, supply, capacities, prices and what sets them, and which lines and links are full more or less often. A name leads to the component. **Colour the network by the change** shows on the map and in the schematic where the mean price and the mean use of the branches rise, in red, or fall, in blue. The × in the legend brings back the results. While one of both has no results, it compares only the inputs. The colours are drawn on the network that is shown, and what the other one does not have is pale.
 
 ### Write a report
 
@@ -340,7 +340,7 @@ An explanation is calculated, not written by a model, so the user and the agent 
 
 ### Changes
 
-`features/results/changes/changes.py` compares two simple networks, each with one scenario and one period, and writes sentences like those of an explanation. The inputs are those of the run, which has kept them, so an edit after it does not mix causes and effects. `core/changes.ts` holds the answer for the panel and for the colours of the drawings. Prices have a scale of their own for each unit, or those of CO2 would hide those of electricity.
+`features/results/changes/changes.py` compares two simple networks, each with one scenario and one period of an open network, and writes sentences like those of an explanation. The inputs are those of the run, which has kept them, so an edit after it does not mix causes and effects. `core/changes.ts` holds the answer for the panel and for the colours of the drawings. Prices have a scale of their own for each unit, or those of CO2 would hide those of electricity.
 
 ### The report
 
@@ -421,7 +421,7 @@ Use the browser for daily work. To check the desktop window without building an 
 - The GUI does not offer new storage units, because PyPSA is going to replace them with stores. Existing ones can be edited.
 - A link or process gets a third bus only through the agent, with `bus2`. After that, the inspector shows it too.
 - Scenarios and investment periods cannot be added or removed one by one. Only undo takes them all away again.
-- Only *Statistics* compares networks, and only it and the charts of a report compare scenarios and investment periods. All other views show one of each.
+- Only *Statistics* and **Changes** compare networks, and only they and the charts of a report compare scenarios and investment periods. All other views show one of each.
 - One optimization runs at a time, also with several open networks.
 - Custom constraints lose comments in their YAML. Python code for linopy (`extra_functionality`) is not supported.
 - A number that a custom constraint reads from a component is the same in all scenarios.
