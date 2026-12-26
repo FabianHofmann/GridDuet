@@ -732,6 +732,8 @@ def test_a_proposal_without_coordinates_is_seen(server: Any, page: Page) -> None
         expect(schematic(page).get_by_text("Nowhere", exact=True)).to_be_visible()
         bar.get_by_role("button", name=answer).click()
         expect(bar).to_be_hidden()
+        if answer == "Apply":  # The list on the left has only what is real.
+            expect(listed(page, "Bus", "Nowhere")).to_be_visible()
         expect(drawing(page)).to_be_visible()
 
     # An empty network has the map again.
