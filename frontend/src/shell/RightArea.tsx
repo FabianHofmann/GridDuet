@@ -1,7 +1,8 @@
-import { ChevronDown, ChevronUp, ChevronsDown, ChevronsUp } from "lucide-react";
+import { ChevronDown, ChevronUp, ChevronsDown, ChevronsUp, Sparkles } from "lucide-react";
 import { useRef, useState } from "react";
 import { useCommands } from "../core/commands";
 import { useOpenRequest } from "../core/opened";
+import { useStore } from "../core/store";
 import { useTold } from "../core/view";
 import { panelsIn } from "./features";
 import type { Size } from "./layout";
@@ -12,12 +13,14 @@ const PANELS = panelsIn("right");
 /** The talk with the agent, which is always visible. */
 const TALK = panelsIn("conversation");
 
-/** The agent, and above it a pane for what is selected. */
+/** The agent, and below it a pane for what is selected. */
 export function RightArea() {
   const [open, setOpen] = useState(PANELS[0]?.id);
   const [size, setSize] = useState<Size>("normal");
   const isFolded = size === "folded";
   const isTall = size === "tall";
+  /** Without anything in it, the pane leaves its room to the agent. */
+  const isEmpty = useStore((s) => s.session!.selection.length === 0 && s.draft === null) && open === "inspector";
   const show = (id: string) => {
     setOpen(id);
     setSize((old) => (old === "folded" ? "normal" : old));
@@ -52,7 +55,15 @@ export function RightArea() {
 
   return (
     <section className="right">
-      <section className="selection" data-size={size} aria-label="Selection">
+      <section className="talk" aria-label="Agent">
+        <h2>
+          <Sparkles /> Agent
+        </h2>
+        {TALK.map((panel) => (
+          <Show key={panel.id} panel={panel} />
+        ))}
+      </section>
+      <section className="selection" data-size={size} data-empty={isEmpty} aria-label="Selection">
         <div ref={tabs} className="tabs" role="tablist" aria-label="About the selection">
           {PANELS.map((panel) => (
             <button
@@ -76,7 +87,7 @@ export function RightArea() {
               title={isTall ? "Smaller" : "Larger"}
               onClick={() => setSize(isTall ? "normal" : "tall")}
             >
-              {isTall ? <ChevronsUp /> : <ChevronsDown />}
+              {isTall ? <ChevronsDown /> : <ChevronsUp />}
             </button>
           )}
           <button
@@ -86,7 +97,7 @@ export function RightArea() {
             title={isFolded ? "Open" : "Fold"}
             onClick={() => setSize(isFolded ? "normal" : "folded")}
           >
-            {isFolded ? <ChevronDown /> : <ChevronUp />}
+            {isFolded ? <ChevronUp /> : <ChevronDown />}
           </button>
         </div>
         {PANELS.map((panel) => {
@@ -100,9 +111,6 @@ export function RightArea() {
           );
         })}
       </section>
-      {TALK.map((panel) => (
-        <Show key={panel.id} panel={panel} />
-      ))}
     </section>
   );
 }

@@ -35,7 +35,7 @@ export default function ChatPanel({ visible }: { visible: boolean }) {
   useLayoutEffect(() => {
     if (isAtEnd.current && list.current) list.current.scrollTop = list.current.scrollHeight;
   }, [conversation, visible]);
-  // The pane above takes and gives room.
+  // The pane below takes and gives room.
   useEffect(() => {
     const { current } = list;
     if (!current) return;

@@ -60,11 +60,16 @@ header > button:not(.quiet) { margin-left: 8px; padding: 7px 16px; }
 }
 .left, main, .right { grid-row: 3; min-height: 0; }
 .right { display: flex; flex-direction: column; overflow: hidden auto; }
-/* What is selected is as high as it has to be, and leaves room for the agent. */
-.selection { flex: 0 1 auto; min-height: 48px; max-height: 55%; display: flex; flex-direction: column; border-bottom: 1px solid var(--line); }
-.selection[data-size="tall"] { max-height: none; }
+/* The agent is on top, and has at least half of the side unless the user wants it smaller. */
+.talk { flex: 1 0 auto; display: flex; flex-direction: column; }
+.talk > h2 { display: flex; align-items: center; gap: 8px; margin: 0; padding: 14px 14px 8px; }
+.talk > h2 svg { width: 18px; height: 18px; color: var(--accent); }
+/* Always of the same height for a selection, so that the message field above does not jump. */
+.selection { flex: 0 1 45%; min-height: 48px; display: flex; flex-direction: column; border-top: 1px solid var(--line); }
+.selection[data-size="tall"] { flex-basis: 100%; }
+.selection[data-size="folded"], .selection[data-empty="true"] { flex: none; }
 .selection > .tabs { flex: none; padding-bottom: 6px; }
-.beside { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: auto; scrollbar-width: thin; scrollbar-color: #dccfc0 transparent; }
+.beside { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: auto; scrollbar-width: thin; scrollbar-color: #dccfc0 transparent; }
 /* All of it scrolls together, and the buttons stay in view. */
 .beside > * { flex: none; max-height: none; overflow: visible; }
 .beside .actions { position: sticky; bottom: 0; flex-wrap: wrap; margin: 8px -14px 0; padding: 8px 14px 10px; background: var(--surface); }
@@ -121,6 +126,8 @@ main > .tabs { flex-wrap: wrap; }
 .drawing { container-type: inline-size; position: relative; flex: 11; min-height: 190px; overflow: hidden; }
 .drawing .unplaced { top: 52px; }
 .below { flex: 9; flex-direction: column; min-height: 280px; }
+/* Drawing is easier with more room, and these numbers need less. */
+.below.of-inputs { flex: 6; min-height: 200px; }
 .corner { position: absolute; top: 10px; right: 10px; z-index: 5; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; max-width: calc(100% - 20px); }
 .corner > button { border-color: transparent; border-radius: 10px; padding: 5px 12px; box-shadow: var(--shadow); white-space: nowrap; }
 .corner > .active { color: var(--accent-hover); font-weight: 600; }

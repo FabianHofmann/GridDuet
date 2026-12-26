@@ -3,6 +3,7 @@ import { defineFeature } from "../../core/panels";
 import { ChangesPanel } from "./changes/ChangesPanel";
 import { CompareCases } from "./changes/CompareCases";
 import { ExplainPanel } from "./explain/ExplainPanel";
+import { InputOverview } from "./InputOverview";
 import { Legend } from "./Legend";
 
 export default defineFeature({
@@ -21,7 +22,7 @@ export default defineFeature({
       title: "Statistics",
       slot: "main",
       group: "input",
-      order: 35,
+      order: 60,
       component: lazy(() => import("./analysis/InputAnalysisPanel")),
     },
     {
@@ -33,6 +34,17 @@ export default defineFeature({
       component: lazy(() => import("./analysis/AnalysisPanel")),
     },
     {
+      id: "changes",
+      title: "Changes",
+      slot: "main",
+      group: "output",
+      order: 35,
+      hasDrawing: true,
+      // Without results, it compares the inputs.
+      worksWithoutResults: true,
+      component: ChangesPanel,
+    },
+    {
       id: "report",
       title: "Report",
       slot: "main",
@@ -41,19 +53,9 @@ export default defineFeature({
       worksWithoutResults: true,
       component: lazy(() => import("./report/ReportPanel")),
     },
-    {
-      id: "changes",
-      title: "Changes",
-      slot: "main",
-      group: "output",
-      order: 50,
-      hasDrawing: true,
-      // Without results, it compares the inputs.
-      worksWithoutResults: true,
-      component: ChangesPanel,
-    },
     { id: "explain", title: "Results", slot: "right", order: 30, component: ExplainPanel },
     { id: "compare-cases", title: "Changes", slot: "overlay", order: 20, component: CompareCases },
+    { id: "input-summary", title: "Key numbers of the inputs", slot: "below-inputs", order: 10, component: InputOverview },
     { id: "legend", title: "Legend", slot: "main-status", order: 10, component: Legend },
   ],
 });
