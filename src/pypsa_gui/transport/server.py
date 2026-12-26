@@ -21,6 +21,7 @@ from pypsa_gui.transport.chat import Chat, serve_chat
 from pypsa_gui.transport.mcp import build_mcp
 from pypsa_gui.transport.security import WEBSOCKET_PROTOCOL, Access, Guard
 from pypsa_gui.transport.terminal import serve_terminal
+from pypsa_gui.transport.voice import Speech, serve_voice
 
 FRONTEND = Path(__file__).parents[1] / "static"
 LOG_ENTRIES_SHOWN = 200
@@ -37,6 +38,7 @@ def build_app(
     chat_command: Sequence[str],
 ) -> FastAPI:
     chat = Chat(session, chat_command)
+    speech = Speech()
     mcp_app = build_mcp(session).http_app(path="/", stateless_http=True)
 
     @asynccontextmanager
@@ -90,6 +92,11 @@ def build_app(
     async def talk(websocket: WebSocket) -> None:
         await websocket.accept(WEBSOCKET_PROTOCOL)
         await serve_chat(websocket, chat)
+
+    @app.websocket("/ws/voice")
+    async def voice(websocket: WebSocket) -> None:
+        await websocket.accept(WEBSOCKET_PROTOCOL)
+        await serve_voice(websocket, chat, speech)
 
     app.mount("/mcp", mcp_app)
     if FRONTEND.is_dir():

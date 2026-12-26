@@ -1089,6 +1089,15 @@ export type SetSolverSettingsArgs = {
   linearized_unit_commitment?: boolean;
 };
 
+export type SetVoiceArgs = {
+  listening?: boolean | null;
+  download?: boolean | null;
+  read_aloud?: boolean | null;
+  voice?: "F1" | "F2" | "F3" | "F4" | "F5" | "M1" | "M2" | "M3" | "M4" | "M5" | null;
+  speed?: number | null;
+  interrupt?: boolean | null;
+};
+
 export type ShowConstraintsArgs = {
   override?: string | null;
   search?: string;
@@ -1221,6 +1230,18 @@ export type ViewRequest = {
   arguments: Record<string, unknown>;
 };
 
+export type VoiceUpdate = {
+  status: "no_package" | "no_models" | "downloading" | "loading" | "ready" | "failed";
+  problem: string | null;
+  progress: number;
+  megabytes: number;
+  sample_rate: number;
+  hearing: boolean;
+  hushed: number;
+  recognizing: boolean;
+  held: string | null;
+};
+
 export type Waiting = {
   status: "waiting_for_confirmation";
   confirmation_id: string;
@@ -1291,6 +1312,7 @@ export interface Actions {
   set_preview: { arguments: SetPreviewArgs; result: Record<string, unknown> | Waiting };
   set_scenarios: { arguments: SetScenariosArgs; result: Parts };
   set_solver_settings: { arguments: SetSolverSettingsArgs; result: ViewRequest };
+  set_voice: { arguments: SetVoiceArgs; result: ViewRequest | Waiting };
   show_constraints: { arguments: ShowConstraintsArgs; result: ViewRequest };
   show_overview: { arguments: ShowOverviewArgs; result: ViewRequest };
   show_part: { arguments: ShowPartArgs; result: Parts };

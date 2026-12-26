@@ -1,6 +1,7 @@
 """Select groups, composites and components together, by hand and as the agent."""
 
 import os
+import re
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -133,9 +134,10 @@ def test_rows_of_the_table_are_selected(server: Any, page: Page) -> None:
 def test_results_name_the_items_and_the_agent_does_the_same(
     server: Any, page: Page
 ) -> None:
+    session = server.session
     in_thread(use_tool, server, "optimize")
-    # On a busy computer, a run can take longer than what `eventually` waits.
-    expect(page.get_by_role("status")).to_contain_text("Solved", timeout=60_000)
+    in_thread(use_tool, server, "get_state", wait=50)
+    assert session.run.status == "solved"
     lignite = {"group": "carrier", "label": "lignite"}
     in_thread(use_tool, server, "select", groups=[WIND, SOLAR])
     in_thread(use_tool, server, "select", groups=[lignite], mode="add")
@@ -183,3 +185,87 @@ def test_a_click_on_an_outdated_chart_keeps_the_selection(
         route.continue_()
     page.unroute("**/get_analysis")
     expect(solar).to_have_count(0)
+
+
+def test_a_second_click_on_the_left_selects_nothing(server: Any, page: Page) -> None:
+    session = server.session
+    gas = listed(page, "Generator", "Munich gas")
+    electricity = label(page, "Energy carrier", "AC")
+    for one in (electricity, label(page, "Technology", "wind"), gas):
+        one.click()
+        expect(one).to_have_attribute("aria-pressed", "true")
+        one.click()
+        expect(one).to_have_attribute("aria-pressed", "false")
+        assert session.selection == []
+        # A double-click counts as one.
+        one.click()
+        expect(one).to_have_attribute("aria-pressed", "true")
+        one.dispatch_event("click", {"detail": 2})
+        page.wait_for_timeout(300)
+        assert session.selection
+
+    # With more than that selected, the click selects only this.
+    electricity.click(modifiers=CTRL)
+    expect(items(page)).to_have_count(2)
+    gas.click()
+    expect(electricity).to_have_attribute("aria-pressed", "false")
+    assert [ref["name"] for ref in session.selection] == ["Munich gas"]
+
+
+def test_a_composite_picked_by_its_parts_is_unselected(server: Any, page: Page) -> None:
+    session = server.session
+    button = label(page, "hydrogen_storage", "Hamburg storage")
+    label(page, "hydrogen_storage", "hydrogen_storage 1").click()
+    button.click()
+    expect(button).to_have_attribute("aria-pressed", "true")
+    in_thread(use_tool, server, "select", components=session.selection)
+    assert session.chosen["selected_groups"] == []
+    expect(button).to_have_attribute("aria-pressed", "true")
+    button.click()
+    expect(button).to_have_attribute("aria-pressed", "false")
+    assert session.selection == []
+
+
+@pytest.mark.parametrize("late", ["answer", "news"])
+def test_fast_clicks_do_not_unselect(server: Any, page: Page, late: str) -> None:
+    if late == "news":
+
+        def pass_on(socket: Any) -> None:
+            upstream = socket.connect_to_server()
+
+            def later(message: Any) -> None:
+                page.wait_for_timeout(400)
+                socket.send(message)
+
+            upstream.on_message(later)
+
+        page.route_web_socket(re.compile("/ws/events"), pass_on)
+        page.reload()
+    else:
+
+        def answer(route: Any) -> None:
+            page.wait_for_timeout(300)
+            route.continue_()
+
+        page.route("**/select", answer)
+    gas = listed(page, "Generator", "Munich gas")
+    gas.click()
+    expect(gas).to_have_attribute("aria-pressed", "true")
+    label(page, "Technology", "wind").click()
+    gas.click()
+    page.wait_for_timeout(1500)
+    assert [ref["name"] for ref in server.session.selection] == ["Munich gas"]
+    expect(gas).to_have_attribute("aria-pressed", "true")
+
+
+def test_a_second_click_shows_the_whole_network_again(server: Any, page: Page) -> None:
+    show = partial(in_thread, use_tool, server)
+    show("optimize")
+    show("get_state", wait=50)
+    show("show_statistics", metric="supply")
+    note = page.get_by_role("region", name="Statistics").get_by_role("note")
+    hydrogen = label(page, "Energy carrier", "hydrogen")
+    hydrogen.click()
+    expect(note).to_contain_text("Only hydrogen")
+    hydrogen.click()
+    expect(note).to_contain_text("Shows the whole network.")
