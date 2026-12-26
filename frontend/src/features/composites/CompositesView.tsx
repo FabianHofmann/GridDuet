@@ -1,8 +1,7 @@
 import { Boxes, Pencil, Plus } from "lucide-react";
 import { useState } from "react";
-import { edit, selectGroup, useGroups } from "../../core/groups";
+import { edit, selectGroup, useGroups, usePicked } from "../../core/groups";
 import type { CompositeTypeInfo } from "../../core/generated";
-import { useStore } from "../../core/store";
 import { Diagram } from "./Diagram";
 import "./composites.css";
 
@@ -66,7 +65,7 @@ function Type({ type }: { type: CompositeTypeInfo }) {
 }
 
 function Composites({ type }: { type: CompositeTypeInfo }) {
-  const chosen = useStore((s) => s.session!.selected_group);
+  const picked = usePicked("composite");
   const [limit, setLimit] = useState(PAGE);
   const { composites, parameters } = type;
   if (composites.length === 0) return <p className="muted">There is no {type.name} in the network yet.</p>;
@@ -86,10 +85,10 @@ function Composites({ type }: { type: CompositeTypeInfo }) {
         </thead>
         <tbody>
           {composites.slice(0, limit).map(({ name, values, series, members }) => (
-            <tr key={name} aria-selected={chosen?.group === "composite" && chosen.label === name}>
+            <tr key={name} aria-selected={picked.has(name)}>
               <td>
                 <button
-                  data-agent="select_group"
+                  data-agent="select.groups"
                   className="link"
                   title={`Select its ${members.length} parts`}
                   onClick={(e) => selectGroup("composite", name, e.ctrlKey || e.metaKey)}

@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { callAction, openSocket, type ActionName, type Arguments } from "./api";
 import type { Draft } from "./draft";
 import type {
+  Actions,
   Attribute,
   ComponentType,
   Item,
@@ -71,32 +72,36 @@ export async function act<N extends ActionName>(
 
 export const sameRef = (a: Ref, b: Ref) => a.type === b.type && a.name === b.name;
 
+type Choice = Omit<Actions["select"]["arguments"], "keep_charts">;
+
+/** Clicks that the server has not answered yet, one after the other. */
+let choosing: Promise<unknown> = Promise.resolve();
+let waiting = 0;
+
 /**
- * Select components. With `add`, add them to the selection, or remove them from it. With
- * `keepCharts`, the statistics keep what they show. Else they show only the selection.
+ * Select components, groups and composites, or change what is selected. The server knows
+ * what belongs to a group, so it works out the rest. With `keepCharts`, the statistics keep
+ * what they show. Else they show only the selection.
  */
-export function select(refs: Ref[], add = false, keepCharts = false) {
-  const before = get().session;
-  const current = before?.selection ?? [];
-  const targets = refs.map(({ type, name }) => ({ type, name }));
-  let components = targets;
-  if (add) {
-    const others = current.filter((other) => !targets.some((ref) => sameRef(ref, other)));
-    const allSelected = others.length === current.length - targets.length;
-    components = allSelected ? others : [...others, ...targets];
-  }
+export function choose(choice: Choice, keepCharts = false) {
+  const { components = [], groups = [], mode = "replace" } = choice;
+  const singles = (components ?? []).map(({ type, name }) => ({ type, name }));
+  const isEmpty = singles.length === 0 && (groups ?? []).length === 0;
+  if (isEmpty && mode !== "replace") return;
   set({ draft: null });
-  const isNothingNew = components.length === 0 && current.length === 0;
-  if (isNothingNew && !before?.selected_group && !before?.charted) return;
-  // At once, because the next click may build on it before the server answers.
-  set(({ session }) => {
-    if (!session) return {};
-    const { selection, selected_group } = session;
-    const charted = keepCharts ? (session.charted ?? { selection, selected_group }) : null;
-    return { session: { ...session, selection: components, selected_group: null, charted } };
-  });
-  void act("select", { components, keep_charts: keepCharts });
+  const before = get().session;
+  const isNothing = !before?.selection.length && !before?.selected_groups.length && !before?.charted;
+  if (isEmpty && isNothing && waiting === 0) return;
+  // One after the other, because each click builds on the one before.
+  waiting += 1;
+  choosing = choosing
+    .then(() => act("select", { components: singles, groups, mode, keep_charts: keepCharts }))
+    .finally(() => (waiting -= 1));
 }
+
+/** Select components. With `add`, add them to the selection, or remove them from it. */
+export const select = (components: Ref[], add = false, keepCharts = false) =>
+  choose({ components, mode: add ? "toggle" : "replace" }, keepCharts);
 
 /** The attributes can change with the network: a link with three buses adds some. */
 export async function loadSchema(type: ComponentType) {

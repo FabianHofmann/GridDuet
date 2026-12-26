@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp } from "lucide-react";
+import { ArrowDown, ArrowUp, Check } from "lucide-react";
 import {
   useEffect,
   useLayoutEffect,
@@ -7,13 +7,14 @@ import {
   useState,
   type ClipboardEvent,
   type KeyboardEvent,
+  type MouseEvent,
 } from "react";
 import { flushSync } from "react-dom";
 import { CATALOGUE, COMPONENT_TYPES, GROUP_TYPES, isBusAttribute, TYPES } from "../../core/catalogue";
 import type { Attribute, ComponentType, Item, ShowTableArgs } from "../../core/generated";
 import { selectGroup } from "../../core/groups";
 import { leaveField, useRequest } from "../../core/opened";
-import { act, inputsVersion, loadSchema, useStore } from "../../core/store";
+import { act, choose, inputsVersion, loadSchema, select, useStore } from "../../core/store";
 import { editedScenario } from "../../core/parts";
 import { useTold } from "../../core/view";
 import { BulkBar } from "./BulkBar";
@@ -22,6 +23,8 @@ import { openSeries } from "./series";
 import "./table.css";
 
 const ROW = 32;
+/** The width of the column that selects rows. */
+const PICK = 28;
 /** Rows above and below the visible ones, so that scrolling shows no gaps. */
 const SPARE = 10;
 
@@ -217,6 +220,19 @@ function Grid({ type, columns, rows, chosen, sorting, onSort, onNote }: GridProp
     return () => observer.disconnect();
   }, []);
 
+  /** The row from which Shift+click selects a range. */
+  const anchor = useRef<string | null>(null);
+  const pickRow = (index: number, event: MouseEvent) => {
+    const add = event.ctrlKey || event.metaKey;
+    const start = event.shiftKey ? rows.findIndex((row) => row.name === anchor.current) : -1;
+    if (start >= 0) {
+      const range = rows.slice(Math.min(start, index), Math.max(start, index) + 1);
+      return choose({ components: range, mode: add ? "add" : "replace" });
+    }
+    anchor.current = rows[index]!.name;
+    select([rows[index]!], add);
+  };
+
   const only = chosen.size === 1 ? [...chosen][0] : null;
   useEffect(() => {
     const index = rows.findIndex((row) => row.name === only);
@@ -265,7 +281,7 @@ function Grid({ type, columns, rows, chosen, sorting, onSort, onNote }: GridProp
     if (cell?.type === "text") cell.select();
   };
 
-  const width = 200 + (columns.length - 1) * 128;
+  const width = PICK + 200 + (columns.length - 1) * 128;
   return (
     <div
       ref={box}
@@ -286,6 +302,7 @@ function Grid({ type, columns, rows, chosen, sorting, onSort, onNote }: GridProp
         ))}
       </datalist>
       <div className="grid-head" role="row" style={{ width }}>
+        <span className="pick" />
         {columns.map(({ name, unit, description, kind }) => (
           <button
             data-agent="show_table.sort_by show_table.descending"
@@ -313,7 +330,29 @@ function Grid({ type, columns, rows, chosen, sorting, onSort, onNote }: GridProp
               aria-rowindex={index + 2}
               data-selected={chosen.has(item.name)}
               style={{ top: index * ROW }}
+              data-agent="select"
+              onMouseDownCapture={(e) => {
+                // The cursor stays where it is.
+                if (e.ctrlKey || e.metaKey) e.preventDefault();
+              }}
+              onClickCapture={(e) => {
+                if (!(e.ctrlKey || e.metaKey) || (e.target as Element).closest(".pick")) return;
+                e.preventDefault();
+                e.stopPropagation();
+                pickRow(index, e);
+              }}
             >
+              <button
+                data-agent="select"
+                className="pick"
+                tabIndex={-1}
+                aria-label={`Select ${item.name}`}
+                aria-pressed={chosen.has(item.name)}
+                title="Select this row. Ctrl or ⌘ adds it, Shift selects all up to it"
+                onClick={(e) => pickRow(index, e)}
+              >
+                {chosen.has(item.name) ? <Check /> : null}
+              </button>
               {columns.map((attribute, column) => (
                 <Cell
                   // What is typed belongs to one scenario.
@@ -378,7 +417,7 @@ function Cell(props: {
       <span role="cell">
         {text && (
           <button
-            data-agent="select_group"
+            data-agent="select.groups"
             className="link composite"
             data-cell={id}
             title={`Select all parts of ${text}`}

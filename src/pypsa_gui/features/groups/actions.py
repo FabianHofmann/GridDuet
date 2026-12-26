@@ -15,7 +15,8 @@ from pypsa_gui.core.grid import ActionError, Json, Value
 from pypsa_gui.core.refs import Ref
 from pypsa_gui.core.refs import label as label_of
 from pypsa_gui.core.registry import action
-from pypsa_gui.core.session import Selected, Session
+from pypsa_gui.core.selection import Selected
+from pypsa_gui.core.session import Session
 from pypsa_gui.features.groups.composites import (
     EXAMPLE,
     CompositeTypeInfo,
@@ -95,11 +96,6 @@ class Groups(TypedDict):
     """A definition to start from, for define_composite. Empty if a label is given."""
 
 
-class GroupSelection(TypedDict):
-    selection: list[Selected]
-    note: NotRequired[str]
-
-
 @action()
 def get_groups(
     s: Session,
@@ -134,7 +130,7 @@ def get_groups(
     if label is not None:
         if group is None:
             raise ActionError("Give the group of the label.")
-        require_label(n, group, label)
+        groups.require_label(n, group, label)
         return {
             "groups": [],
             "inside": inside(s, group, label, limit),
@@ -293,54 +289,6 @@ def possible(n: Any) -> list[Column]:
     return list(found.values())
 
 
-@action(
-    summary=lambda s, group, label, add=False: (
-        f"Select everything in the {group} '{label}'"
-    )
-)
-def select_group(
-    s: Session,
-    group: Annotated[
-        str,
-        Field(
-            description="`bus_carrier` for an energy carrier with its buses and all "
-            "at them, `carrier` for a technology, `bus` for all at a bus, an added "
-            "group, or `composite` for all parts of one composite"
-        ),
-    ],
-    label: Annotated[str, Field(description="For example the name of a carrier")],
-    add: Annotated[
-        bool, Field(description="Keep what is selected, and add to it")
-    ] = False,
-) -> GroupSelection:
-    """Select all components of a group, which the human sees in every view."""
-    if group == groups.COMPOSITE:
-        known = groups.instances(s.network)
-        if label not in known:
-            raise ActionError(f"There is no composite '{label}'.")
-    else:
-        require_label(s.network, group, label)
-    found = groups.selected(s.network, group, label)
-    selection: list[Selected] = [{"type": t, "name": name} for t, name in found]
-    if add:
-        known_refs = {(ref["type"], ref["name"]) for ref in s.selection}
-        new = [r for r in selection if (r["type"], r["name"]) not in known_refs]
-        s.choose([*s.selection, *new])
-    else:
-        s.choose(selection, {"group": group, "label": label})
-    result: GroupSelection = {"selection": s.selection}
-    if not found:
-        result["note"] = f"Nothing belongs to the {group} '{label}'."
-    return result
-
-
-def require_label(n: Any, group: str, name: str) -> None:
-    if group not in groups.BUILT_IN:
-        groups.require(n, group)
-    if name not in groups.labels_of(n, group):
-        raise ActionError(f"The group '{group}' has no label '{name}'.")
-
-
 Rows = dict[str, dict[str, Any]]
 
 
@@ -399,7 +347,7 @@ def edit_group(
     elif keys is not None and groups.keys(n, name) != keys:
         raise ActionError("The keys of a group cannot change. Remove it first.")
     for old in [*(remove or []), *(rename or {})]:
-        require_label(n, name, old)
+        groups.require_label(n, name, old)
     if remove:
         others = [n.groups[g] for g in groups.custom(n) if name in n.groups[g].static]
         for other in others:
@@ -565,7 +513,7 @@ def assign_group(
         if label is not None:
             grid.require(n, "Carrier", label)
     elif label is not None:
-        require_label(n, group, label)
+        groups.require_label(n, group, label)
     else:
         groups.require(n, group)
     if group != "carrier" and (keys := groups.keys(n, group)):

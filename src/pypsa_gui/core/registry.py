@@ -201,7 +201,7 @@ def attempt(
     except Exception as error:
         if before is not None:
             session.network = before
-            session.selection, session.charted = selection
+            session.chosen, session.charted = selection
         session.record(act.name, "failed", f"{summary}: {error}")
         if isinstance(error, ActionError):
             raise
@@ -223,7 +223,7 @@ def propose(session: Session, act: Action, kwargs: Json) -> Any:
             session.proposal = None
         raise
     finally:
-        session.selection, session.charted = selection
+        session.chosen, session.charted = selection
     proposal.steps.append(ProposedStep(act.name, kwargs, summary, before))
     proposal.follow(session.network)
     session.forget_apply()
@@ -257,7 +257,7 @@ def follow_network(session: Session) -> None:
             # It stays in the list, because it may fit again after the next change.
             new.steps.append(replace(step, before=before, problem=problem))
         session.mark_changed()
-    session.selection, session.charted = selection
+    session.chosen, session.charted = selection
     new.follow(session.network)
     session.proposal = new
     session.forget_apply()

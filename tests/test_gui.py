@@ -305,7 +305,7 @@ def test_a_crowded_bus_groups_its_components(server: Any, page: Page) -> None:
     schematic(page).get_by_role("button", name="10 generators").click()
     form = page.get_by_role("complementary", name="Inspector")
     expect(form.get_by_role("heading", name="10 selected")).to_be_visible()
-    form.get_by_role("button", name="wind 3").click()
+    form.get_by_title("Generator: select only wind 3").click()
     expect(form.get_by_role("heading", name="Generator wind 3")).to_be_visible()
 
     # Both links can be reached, although they connect the same buses.
@@ -377,7 +377,9 @@ def test_the_overview_follows_the_selection(server: Any, page: Page) -> None:
     panel.get_by_role("button", name="By component").click()
     expect(panel.get_by_role("row", name="Munich gas")).to_be_visible()
     expect(panel.get_by_role("row", name="Berlin lignite")).to_have_count(0)
-    in_thread(use_tool, server, "select_group", group="carrier", label="lignite")
+    in_thread(
+        use_tool, server, "select", groups=[{"group": "carrier", "label": "lignite"}]
+    )
     expect(panel.get_by_text("lignite", exact=True)).to_be_visible()
     expect(panel.get_by_role("row", name="Berlin lignite")).to_be_visible()
     panel.get_by_role("button", name="By technology").click()
@@ -518,7 +520,7 @@ def test_the_statistics_follow_the_selection(server: Any, page: Page) -> None:
     expect(note).to_contain_text("Only Munich")
     expect(bars.filter(has_text="solar")).to_have_count(1)
     expect(bars.filter(has_text="lignite")).to_have_count(0)
-    show("select_group", group="carrier", label="lignite")
+    show("select", groups=[{"group": "carrier", "label": "lignite"}])
     expect(note).to_contain_text("Only lignite")
     expect(bars).to_have_count(1)
 
@@ -531,19 +533,19 @@ def test_the_statistics_follow_the_selection(server: Any, page: Page) -> None:
     # A click on the chart keeps it, until something else is selected.
     count = bars.count()
     bars.filter(has_text="lignite").locator(".bars-name").click()
-    expect(only).to_have_attribute("title", re.compile("2 components"))
+    expect(only).to_have_attribute("title", re.compile("Berlin lignite and"))
     expect(bars).to_have_count(count)
     page.wait_for_timeout(500)
     assert len(server.session.selection) == 2
     assert server.session.view["statistics"]["components"] is None
     only.click()
-    expect(note).to_contain_text("Only 2 components")
+    expect(note).to_contain_text("Only Berlin lignite and Cologne lignite")
     expect(bars).to_have_count(1)
     # The same selection counts if it is made on the left.
     everything.click()
     bars.filter(has_text="lignite").locator(".bars-name").click()
     expect(only).to_be_visible()
-    show("select_group", group="carrier", label="lignite")
+    show("select", groups=[{"group": "carrier", "label": "lignite"}])
     expect(note).to_contain_text("Only lignite")
     listed(page, "Bus", "Munich").click()
     expect(bars.filter(has_text="solar")).to_have_count(1)
@@ -1410,7 +1412,7 @@ def test_a_composite_is_one_element(server: Any, page: Page) -> None:
     # A click selects all of it, and a second one shows its parts.
     row.click()
     group = {"group": "composite", "label": "Hamburg storage"}
-    eventually(page, lambda: server.session.selected_group, group)
+    eventually(page, lambda: server.session.chosen["selected_groups"], [group])
     row.dblclick()
     expect(frame).to_have_count(1)
     expect(bars).to_have_count(7)
@@ -1485,7 +1487,7 @@ def test_composites_in_the_other_views(server: Any, page: Page) -> None:
     in_thread(use_tool, server, "show_table", type="Store", sort_by="composite")
     page.get_by_role("button", name="composite of Hamburg storage tank").click()
     group = {"group": "composite", "label": "Hamburg storage"}
-    eventually(page, lambda: server.session.selected_group, group)
+    eventually(page, lambda: server.session.chosen["selected_groups"], [group])
 
     # Results are about the whole, and the drawing says what it takes from its bus.
     in_thread(use_tool, server, "optimize")
@@ -1867,7 +1869,7 @@ def test_the_agent_adds_a_composite_and_shows_it(server: Any, page: Page) -> Non
     arguments = {"type": "hydrogen_storage", "name": "b", "values": {"bus": "Berlin"}}
     in_thread(use_tool, server, "edit_composite", **arguments)
     in_thread(use_tool, server, "open_panel", panel="composites")
-    in_thread(use_tool, server, "select_group", group="composite", label="b")
+    in_thread(use_tool, server, "select", groups=[{"group": "composite", "label": "b"}])
     view = page.get_by_role("region", name="Composites")
     row = view.get_by_role("row", name="Berlin")
     expect(row).to_have_attribute("aria-selected", "true")
@@ -1879,7 +1881,9 @@ def test_the_agent_selects_a_group(server: Any, page: Page) -> None:
     bus = {"type": "Bus", "name": "Munich"}
     arguments = {"group": "region", "label": "south", "components": [bus]}
     in_thread(use_tool, server, "assign_group", **arguments)
-    in_thread(use_tool, server, "select_group", group="region", label="south")
+    in_thread(
+        use_tool, server, "select", groups=[{"group": "region", "label": "south"}]
+    )
     south = listed(page, "region", "south")
     expect(south).to_have_attribute("aria-pressed", "true")
     heading = page.get_by_role("heading", name="5 selected")

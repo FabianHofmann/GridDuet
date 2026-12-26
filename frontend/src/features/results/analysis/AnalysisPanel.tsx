@@ -54,8 +54,9 @@ function Panel() {
   }, [network, setup.network]);
   const take = async (request: ShowStatisticsArgs) => {
     // Not the selection, which may belong to the next request once a file is ready.
+    const components = request.components ?? [];
     const only = chosenOf(
-      { selection: request.components ?? [], selected_group: null },
+      { selection: components, selected_groups: [], selected_components: components },
       useStore.getState().items,
     ).refs;
     const setup = follow(source, network, request, only);

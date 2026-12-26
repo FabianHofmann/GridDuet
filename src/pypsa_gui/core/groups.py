@@ -321,6 +321,15 @@ def instances(n: pypsa.Network) -> dict[str, tuple[str, list[Member]]]:
     return found
 
 
+def require_label(n: pypsa.Network, group: str, name: str) -> None:
+    if group == COMPOSITE:
+        return require_composite(n, name)
+    if group not in BUILT_IN:
+        require(n, group)
+    if name not in labels_of(n, group):
+        raise ActionError(f"The group '{group}' has no label '{name}'.")
+
+
 def require_composite(n: pypsa.Network, name: str) -> None:
     if name not in instances(n):
         raise ActionError(f"There is no composite '{name}'.")

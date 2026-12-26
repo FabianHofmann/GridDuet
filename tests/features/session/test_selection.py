@@ -1,0 +1,117 @@
+from typing import Any
+
+import pytest
+
+from pypsa_gui.core.grid import ActionError
+from pypsa_gui.core.session import Session
+
+WIND = {"group": "carrier", "label": "wind"}
+GAS = {"group": "carrier", "label": "gas"}
+AC = {"group": "bus_carrier", "label": "AC"}
+STORAGE = {"group": "composite", "label": "Hamburg storage"}
+MUNICH_GAS = {"type": "Generator", "name": "Munich gas"}
+FRANKFURT_GAS = {"type": "Generator", "name": "Frankfurt gas"}
+
+
+@pytest.fixture(autouse=True)
+def example(call: Any) -> None:
+    call("new_network", template="example")
+
+
+def picked(session: Session) -> tuple[list[Any], list[Any]]:
+    return session.chosen["selected_groups"], session.chosen["selected_components"]
+
+
+def names(session: Session) -> list[str]:
+    return sorted(ref["name"] for ref in session.selection)
+
+
+def test_a_mix_is_everything_in_any_item(call: Any, session: Session) -> None:
+    call("select", groups=[WIND, GAS], components=[MUNICH_GAS])
+    assert names(session) == ["Frankfurt gas", "Hamburg wind", "Munich gas"]
+    assert picked(session) == ([WIND, GAS], [MUNICH_GAS])
+
+
+def test_toggle_adds_an_item_and_takes_it_out(call: Any, session: Session) -> None:
+    call("select", groups=[WIND])
+    call("select", groups=[GAS], mode="toggle")
+    call("select", components=[MUNICH_GAS], mode="add")
+    call("select", groups=[GAS], mode="toggle")
+    # What was picked beside the group stays.
+    assert picked(session) == ([WIND], [MUNICH_GAS])
+    call("select", components=[MUNICH_GAS], mode="toggle")
+    call("select", groups=[WIND], mode="toggle")
+    assert session.selection == []
+
+
+def test_a_group_can_lose_a_member(call: Any, session: Session) -> None:
+    call("select", groups=[GAS, AC, WIND])
+    call("select", components=[MUNICH_GAS], mode="toggle")
+    # It was in two of them. The third stays whole.
+    assert session.chosen["selected_groups"] == [WIND]
+    assert "Munich gas" not in names(session)
+    assert "Frankfurt gas" in names(session)
+    # A group that is only a part of another one can go, too.
+    call("select", groups=[AC])
+    call("select", groups=[GAS], mode="remove")
+    assert not {"Munich gas", "Frankfurt gas"} & set(names(session))
+
+
+def test_a_composite_is_one_element(call: Any, session: Session) -> None:
+    call("select", groups=[STORAGE])
+    parts = list(session.selection)
+    call("select", components=parts)
+    call("select", groups=[STORAGE], mode="toggle")
+    assert session.selection == []
+    call("select", groups=[STORAGE], components=[MUNICH_GAS])
+    call("select", components=parts[:1], mode="toggle")
+    assert len(session.selection) == len(parts)
+    assert picked(session)[0] == []
+
+
+def test_a_mix_shows_composites_as_one(call: Any, session: Session) -> None:
+    call("optimize")
+    call.wait_for_run()
+    call("select", groups=[STORAGE, WIND])
+    call("show_statistics", metric="total_cost")
+    shown = session.view_requests[-1]["arguments"]["components"]
+    assert [ref["type"] for ref in shown] == ["Composite", "Generator"]
+    call("show_overview", components=[*shown, MUNICH_GAS])
+    assert picked(session)[0] == [STORAGE]
+    assert len(picked(session)[1]) == 2
+
+
+def test_items_follow_the_network(call: Any, session: Session) -> None:
+    call("select", groups=[WIND], components=[FRANKFURT_GAS])
+    new = {"type": "Generator", "name": "Bremen wind"}
+    values = {"bus": "Berlin", "carrier": "wind"}
+    call("create_components", components=[new | {"values": values}])
+    assert "Bremen wind" in names(session)
+    call("undo")
+    assert "Bremen wind" not in names(session)
+    renamed = {"type": "Carrier", "name": "wind", "new_name": "onshore"}
+    call("update_components", components=[renamed])
+    assert session.chosen["selected_groups"] == [
+        {"group": "carrier", "label": "onshore"}
+    ]
+    assert "Hamburg wind" in names(session)
+    call("undo")
+    # The label is gone, but what it stood for is still there.
+    assert names(session) == ["Frankfurt gas", "Hamburg wind"]
+
+
+def test_what_is_only_proposed_changes_no_selection(
+    call: Any, session: Session
+) -> None:
+    session.preview = True
+    call("select", groups=[GAS])
+    renamed = {**MUNICH_GAS, "new_name": "CCGT"}
+    call("update_components", actor="agent", components=[renamed])
+    assert names(session) == ["Frankfurt gas", "Munich gas"]
+
+
+def test_unknown_items_are_refused(call: Any) -> None:
+    for wrong in ("coal", "composite"):
+        group = "composite" if wrong == "composite" else "carrier"
+        with pytest.raises(ActionError, match="no "):
+            call("select", groups=[{"group": group, "label": "coal"}], mode="add")

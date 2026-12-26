@@ -1,7 +1,8 @@
-import { MousePointerClick } from "lucide-react";
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { MousePointerClick, Table2, Tag, X } from "lucide-react";
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { callAction } from "../../core/api";
-import { act, inputsVersion, loadSchema, select, showError, useStore } from "../../core/store";
+import { onlyGroup, selectGroup } from "../../core/groups";
+import { act, choose, inputsVersion, loadSchema, select, showError, useStore } from "../../core/store";
 import { editedScenario } from "../../core/parts";
 import { CATALOGUE, isBranch, isBusAttribute } from "../../core/catalogue";
 import {
@@ -26,11 +27,15 @@ export function Inspector() {
   const draft = useStore((s) => s.draft);
   const selection = useStore((s) => s.session!.selection);
   const scenario = useStore((s) => s.session!.parts.scenario);
-  const isComposite = useStore((s) => s.session!.selected_group?.group === "composite");
+  const isComposite = useStore((s) => onlyGroup(s.session!)?.group === "composite");
   const only = selection.length === 1 ? selection[0] : undefined;
-  // data-agent: step delete_components
+  // data-agent: step select delete_components
   useShortcut(({ key }) => {
-    if (key === "Escape" && draft) endDraft();
+    if (key === "Escape") {
+      if (draft) endDraft();
+      // The key closes what is open above the views first.
+      else if (!document.querySelector(":popover-open")) select([]);
+    }
     if (key === "Delete" && !draft && selection.length > 0)
       void act("delete_components", { components: selection });
   });
@@ -44,7 +49,7 @@ export function Inspector() {
       {selection.length === 0 ? (
         <div className="empty muted">
           <MousePointerClick />
-          <p>Select a component to edit it. Hold Ctrl or ⌘ to select several.</p>
+          <p>Select a component to edit it. Hold Ctrl or ⌘ to select several components or groups.</p>
         </div>
       ) : (
         <>
@@ -52,13 +57,12 @@ export function Inspector() {
             // Its parameters above say most of what there is to know.
             <details className="parts">
               <summary data-agent="page">{selection.length} parts</summary>
-              <Selected />
+              <Members />
             </details>
           ) : (
             <>
-              <h2>{selection.length} selected</h2>
+              <Picked />
               <Extend />
-              <Selected />
             </>
           )}
           <DeleteButton components={selection} />
@@ -68,17 +72,125 @@ export function Inspector() {
   );
 }
 
-function Selected() {
+/** What the labels of the built-in groups are. */
+const KINDS: Record<string, string> = {
+  bus_carrier: "energy carrier",
+  carrier: "technology",
+  bus: "all at this bus",
+  composite: "composite",
+};
+/** More components than this are too many to look through at once. */
+const PAGE = 24;
+
+/** The items that were picked, to take each out again, and how much they are in all. */
+function Picked() {
+  const selection = useStore((s) => s.session!.selection);
+  const groups = useStore((s) => s.session!.selected_groups);
+  const components = useStore((s) => s.session!.selected_components);
+  const [limit, setLimit] = useState(PAGE);
+  const byType = [...Map.groupBy(selection, ({ type }) => type)];
+  return (
+    <>
+      <div className="picked-head">
+        <h2>{selection.length.toLocaleString()} selected</h2>
+        <button data-agent="select" type="button" title="Select nothing (Esc)" onClick={() => select([])}>
+          Clear
+        </button>
+      </div>
+      <ul className="picked" aria-label="Selected items">
+        {groups.map(({ group, label }) => (
+          <Chip
+            key={`${group}/${label}`}
+            name={label}
+            kind={KINDS[group] ?? group}
+            mark={group === "composite" ? <TypeDot type="Composite" symbol /> : <Tag />}
+            onOnly={() => selectGroup(group, label)}
+            onRemove={() => choose({ groups: [{ group, label }], mode: "remove" })}
+          />
+        ))}
+        {components.slice(0, limit).map((ref) => (
+          <Chip
+            key={`${ref.type} ${ref.name}`}
+            name={ref.name}
+            kind={ref.type}
+            mark={<TypeDot type={ref.type} symbol />}
+            onOnly={() => select([ref])}
+            onRemove={() => choose({ components: [ref], mode: "remove" })}
+          />
+        ))}
+        {components.length > limit && (
+          <li>
+            <button data-agent="page" type="button" className="link" onClick={() => setLimit(limit + 4 * PAGE)}>
+              {(components.length - limit).toLocaleString()} more
+            </button>
+          </li>
+        )}
+      </ul>
+      <div className="picked-types" role="group" aria-label="Edit in the table">
+        <Table2 />
+        {byType.map(([type, refs]) => (
+          <button
+            data-agent="show_table.type"
+            key={type}
+            type="button"
+            className="link"
+            title={`Edit ${CATALOGUE[type].plural.replaceAll("_", " ")} in the table, where the selected ones are marked`}
+            onClick={() => act("show_table", { type })}
+          >
+            {refs.length.toLocaleString()} {refs.length === 1 ? type : CATALOGUE[type].plural.replaceAll("_", " ")}
+          </button>
+        ))}
+      </div>
+      {groups.length > 0 && (
+        <details className="parts">
+          <summary data-agent="page">All components</summary>
+          <Members />
+        </details>
+      )}
+    </>
+  );
+}
+
+function Chip(props: { name: string; kind: string; mark: ReactNode; onOnly: () => void; onRemove: () => void }) {
+  const { name, kind, mark, onOnly, onRemove } = props;
+  return (
+    <li className="chip">
+      <button data-agent="select" type="button" title={`${kind}: select only ${name}`} onClick={onOnly}>
+        {mark} <span>{name}</span>
+      </button>
+      <button
+        data-agent="select.mode"
+        type="button"
+        className="quiet icon"
+        title={`Take ${name} out`}
+        aria-label={`Take ${name} out`}
+        onClick={onRemove}
+      >
+        <X />
+      </button>
+    </li>
+  );
+}
+
+function Members() {
+  const [limit, setLimit] = useState(4 * PAGE);
   const selection = useStore((s) => s.session!.selection);
   return (
     <ul className="selected">
-      {selection.map((ref) => (
+      {selection.slice(0, limit).map((ref) => (
         <li key={ref.type + ref.name}>
           <button data-agent="select" title={`Select only ${ref.type} ${ref.name}`} onClick={() => select([ref])}>
             <TypeDot type={ref.type} symbol /> {ref.name}
           </button>
         </li>
       ))}
+      {selection.length > limit && (
+        <li>
+          <button data-agent="page" onClick={() => setLimit(limit + 4 * PAGE)}>
+            {(selection.length - limit).toLocaleString()} more
+          </button>
+        </li>
+      )}
     </ul>
   );
 }
@@ -241,7 +353,7 @@ function Editor({ type, name, draft }: { type: ComponentType; name?: string; dra
     const component = { type, name: String(newName ?? suggestion), values };
     if (await act("create_components", { components: [component] })) {
       endDraft();
-      void act("select", { components: [{ type, name: component.name }] });
+      select([{ type, name: component.name }]);
     }
   };
 

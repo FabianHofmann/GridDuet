@@ -1,9 +1,8 @@
 import { CATALOGUE, isAttached, isBranch, isBusAttribute, type Element } from "./catalogue";
 import type { ComponentType, Item, Ref } from "./generated";
-import { selectGroup } from "./groups";
 import { openPanel } from "./opened";
 import { isOnlyProposed } from "./preview";
-import { select, useStore } from "./store";
+import { choose, select, useStore } from "./store";
 
 /** A component that the user has started to create. */
 export interface Draft {
@@ -78,12 +77,17 @@ export function pick(items: Ref[], add: boolean, bus?: Ref) {
 /** A click on what a drawing shows as one thing, or as one group of them. */
 export function pickDrawn(elements: Element[], add: boolean, bus?: Ref) {
   const items = elements.flatMap((element) => element.items);
-  const [only] = elements;
-  const isComposite = elements.length === 1 && only!.type === "Composite";
-  if (!isComposite) return pick(items, add, bus);
+  const composites = elements.filter(({ type }) => type === "Composite");
+  if (composites.length === 0) return pick(items, add, bus);
   // A bus inside of it is not what the user has clicked.
   if (takesBuses(useStore.getState().draft)) return bus && pick([bus], add);
-  if (!items.every(isOnlyProposed)) selectGroup("composite", only!.name, add);
+  const real = composites.filter((composite) => !composite.items.every(isOnlyProposed));
+  const others = elements.filter(({ type }) => type !== "Composite").flatMap((element) => element.items);
+  choose({
+    groups: real.map(({ name }) => ({ group: "composite", label: name })),
+    components: others.filter((item) => !isOnlyProposed(item)),
+    mode: add ? "toggle" : "replace",
+  });
 }
 
 /** The buses that a draft connects so far, to show them in the views. */
