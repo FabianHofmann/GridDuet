@@ -159,15 +159,19 @@ class Chat:
         self._changed(entry)
         return entry
 
-    def send(self, text: str) -> None:
+    def send(self, text: str, note: str = "") -> None:
+        """The agent also gets the note, which the conversation does not show."""
         if self.working or not text.strip():
             return
         self._add("human", text.strip())
-        self._start(text.strip())
+        self._start(text.strip(), note)
 
-    def _start(self, prompt: str) -> None:
+    def is_writing(self, entry: Entry) -> bool:
+        return self._streamed is entry
+
+    def _start(self, prompt: str, note: str = "") -> None:
         selection = json.dumps(self.session.selection, ensure_ascii=False)
-        context = f"<gui>{self._news}Selected in the GUI: {selection}</gui>"
+        context = f"<gui>{self._news}{note}Selected in the GUI: {selection}</gui>"
         self._news = ""
         self.stopping = False
         self.task = asyncio.create_task(self._turn(f"{context}\n\n{prompt}"))

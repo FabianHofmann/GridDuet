@@ -8,6 +8,7 @@ from typing import Any
 
 import pypsa
 import pytest
+from fake_speech import FakeSpeech
 from playwright.sync_api import Page, expect, sync_playwright
 
 from pypsa_gui.core import registry
@@ -1634,6 +1635,39 @@ def test_the_agent_asks_before_it_applies(server: Any, page: Page) -> None:
     dialog.get_by_role("button", name="Confirm").click()
     expect(bar).to_be_hidden()
     assert "Bremen" in server.session.network.buses.index
+
+
+def test_talk_with_the_agent(monkeypatch: Any, request: Any) -> None:
+    speech = FakeSpeech()
+    speech.has_models = False
+    speech.texts = ["Look at a wrong bus."]
+    monkeypatch.setattr("pypsa_gui.transport.server.Speech", lambda: speech)
+    server = request.getfixturevalue("server")
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(
+            executable_path=os.environ.get("CHROMIUM_PATH"),
+            # This microphone beeps once a second.
+            args=[
+                "--use-fake-ui-for-media-stream",
+                "--use-fake-device-for-media-stream",
+            ],
+        )
+        page = browser.new_page()
+        page.goto(f"{server.url}/#token={server.access.human_token}")
+        page.get_by_role("tab", name="Agent").click()
+        voice = page.get_by_role("region", name="Voice")
+        in_thread(use_tool, server, "set_voice", voice="M2", listening=True)
+        page.get_by_role("dialog").get_by_role("button", name="Confirm").click()
+        voice.get_by_role("button", name="Download").click()
+        chat = page.get_by_role("log", name="Conversation")
+        expect(chat).to_contain_text("Look at a wrong bus.")
+        eventually(page, lambda: len(speech.spoken), 1)
+        assert speech.spoken[0][::2] == ("There is no such bus.", "M2")
+        assert server.session.view["voice"]["listening"]
+        page.get_by_role("tab", name="Properties").click()
+        in_thread(use_tool, server, "set_voice", listening=False)
+        expect(voice).to_have_count(0)
+        browser.close()
 
 
 def test_the_chat_helps_to_sign_in(page: Page) -> None:
