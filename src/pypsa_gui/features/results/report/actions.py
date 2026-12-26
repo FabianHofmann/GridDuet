@@ -15,8 +15,9 @@ from pypsa_gui.features.results.report.report import (
     Report,
 )
 from pypsa_gui.features.results.report.setup import SetupSummary, summarize
+from pypsa_gui.features.results.statistics import main_kind
 
-ONLY_CHART = ("metric", "group_by", "split_by", "bus_carrier", "where", "part")
+ONLY_CHART = ("metric", "group_by", "split_by", "where", "part")
 
 
 @action()
@@ -59,7 +60,7 @@ def check(s: Session, block: dict[str, Any]) -> None:
     if kind == "chart":
         if block["metric"] is None:
             raise ActionError("A chart needs a `metric`, as in show_statistics.")
-        names = ("metric", "chart", "group_by", "split_by", "bus_carrier", "where")
+        names = ("metric", "chart", "group_by", "split_by", "where")
         check_chart(
             s, shown or [], part=block["part"], **{name: block[name] for name in names}
         )
@@ -130,6 +131,7 @@ def template_blocks(s: Session) -> list[NewBlock]:
             title="Supply and demand over time",
             metric="energy_balance",
             chart="time",
+            where={"bus_carrier": [main_kind(results)]},
         ),
         NewBlock(kind="chart", title="Capacity", metric="capacity"),
         NewBlock(kind="chart", title="Costs", metric="total_cost"),

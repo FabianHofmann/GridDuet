@@ -96,6 +96,8 @@ function Fields({ block, change, all }: FieldsProps & { all: AnalysisChoices[] }
   const metric = choices.metrics.find(({ key }) => key === block.metric) ?? choices.metrics[0]!;
   const groups = groupingsOf(metric, choices);
   const group = block.group_by ?? metric.group_by;
+  const kinds = choices.groupings.find(({ key }) => key === "bus_carrier")?.values ?? [];
+  const { bus_carrier: kind, ...others } = block.where ?? {};
   const canSplit = metric.is_sum && (block.chart === "bars" || block.chart === "table");
   return (
     <div className="block-fields">
@@ -114,7 +116,6 @@ function Fields({ block, change, all }: FieldsProps & { all: AnalysisChoices[] }
               group_by: null,
               split_by: null,
               where: null,
-              bus_carrier: null,
               part: null,
             });
           }}
@@ -160,6 +161,25 @@ function Fields({ block, change, all }: FieldsProps & { all: AnalysisChoices[] }
           ))}
         </select>
       </label>
+      {kinds.length > 1 && (
+        <label>
+          Energy carrier
+          <select
+            data-agent="step"
+            value={kind?.length === 1 ? kind[0] : ""}
+            onChange={(e) =>
+              change({ where: { ...others, ...(e.target.value ? { bus_carrier: [e.target.value] } : {}) }, part: null })
+            }
+          >
+            <option value="">All together</option>
+            {kinds.map(({ key, label }) => (
+              <option key={key} value={key}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       {canSplit && (
         <label>
           Split by

@@ -63,11 +63,12 @@ class BlockContent(BaseModel):
     chart: ReportChart = "bars"
     group_by: str | None = None
     split_by: Annotated[str | None, Field(description="Only for bars and table")] = None
-    bus_carrier: Annotated[str | None, Field(description="As in show_statistics")] = (
-        None
-    )
     where: Annotated[
-        dict[str, list[str]] | None, Field(description="As in get_analysis")
+        dict[str, list[str]] | None,
+        Field(
+            description="As in get_analysis. Name one `bus_carrier` for energy, "
+            "because different ones are added up"
+        ),
     ] = None
     part: Annotated[
         str | None, Field(description="Only for days, as in show_statistics")
@@ -99,7 +100,6 @@ class Block(TypedDict):
     chart: ReportChart
     group_by: str | None
     split_by: str | None
-    bus_carrier: str | None
     where: dict[str, list[str]] | None
     part: str | None
     is_stale: bool

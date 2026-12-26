@@ -3,7 +3,7 @@ import { useRef } from "react";
 import type { AnalysisChoices } from "../../../core/generated";
 import { useChange, type Resolved, type Where } from "./state";
 
-/** The kind of bus has its own list beside this one. */
+/** An energy carrier is a selection on the left, with the same numbers. */
 const ELSEWHERE = "bus_carrier";
 
 /** Keep only some groups. Nothing ticked in a column means all of it. */
@@ -13,7 +13,7 @@ export function Filter({ choices, setup }: { choices: AnalysisChoices; setup: Re
   const columns = choices.groupings.filter(
     ({ key, values }) => key !== ELSEWHERE && values.length > 1,
   );
-  const { [ELSEWHERE]: _, ...where } = setup.where;
+  const { where } = setup;
 
   const toggle = (key: string, value: string) => {
     const old = where[key] ?? [];

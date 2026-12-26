@@ -26,7 +26,6 @@ const EMPTY: Omit<Content, "kind"> = {
   chart: "bars",
   group_by: null,
   split_by: null,
-  bus_carrier: null,
   where: null,
   part: null,
 };

@@ -13,7 +13,7 @@ import { BarChart } from "./BarChart";
 import { DayPatternView, TimeView } from "./TimeViews";
 import { Filter } from "./Filter";
 import { number, scaleOf, show } from "./numbers";
-import { Key, NOTHING, OtherUnits, Tooltip, useEmpty, type OnPick, type OnTip, type ShownTip, type Tip } from "./parts";
+import { AddedUp, Key, NOTHING, OtherUnits, Tooltip, useEmpty, type OnPick, type OnTip, type ShownTip, type Tip } from "./parts";
 import { useScope } from "./scope";
 import { SelectionNote } from "./SelectionNote";
 import { follow, groupingsOf, partOf, questionOf, resolve, restart, useChange, useSetup, VIEWS, type Resolved, type View } from "./state";
@@ -66,7 +66,7 @@ function Panel() {
       void showMoment(request.snapshot ?? null);
     }
     if (!request.save_csv) return;
-    const resolved = resolve(setup, await callAction("get_analysis_choices", { source, components: only }));
+    const resolved = resolve(setup, await callAction("get_analysis_choices", { source }));
     const question = questionOf(resolved, only);
     saveCsv(await callAction("get_analysis", question), question.split_by !== null);
   };
@@ -86,17 +86,11 @@ function Panel() {
 
 function Loaded() {
   const { refs } = useScope().shown;
-  const { data, isCurrent } = useResult("get_analysis_choices", { source: useSource(), components: refs });
-  return data && <Analysis choices={data} only={refs} isSettled={isCurrent} />;
+  const { data } = useResult("get_analysis_choices", { source: useSource() });
+  return data && <Analysis choices={data} only={refs} />;
 }
 
-function Analysis(props: {
-  choices: AnalysisChoices;
-  only: Shown[] | null;
-  /** False while the choices are still those of another selection. */
-  isSettled: boolean;
-}) {
-  const { choices, only, isSettled } = props;
+function Analysis({ choices, only }: { choices: AnalysisChoices; only: Shown[] | null }) {
   const isInput = useSource() === "inputs";
   const chosen = useSetup();
   const setup = resolve(chosen, choices);
@@ -112,14 +106,12 @@ function Analysis(props: {
 
   // The sorted values of a part of the time begin at the chosen moment.
   const usesTime = setup.view === "time" || (setup.view === "duration" && chosen.span !== "All");
-  const { bus_carrier: _, ...where } = setup.where;
   useTold("statistics", {
     metric: setup.metric.key,
     chart: setup.view,
     group_by: setup.view === "map" ? setup.place : setup.groupBy,
     split_by: ["bars", "table"].includes(setup.view) ? setup.splitBy : null,
-    bus_carrier: setup.busCarrier ?? "*",
-    where,
+    where: setup.where,
     components: only,
     span: chosen.span,
     part: partOf(chosen, only),
@@ -133,13 +125,7 @@ function Analysis(props: {
       <Metrics choices={choices} current={setup.metric.key} />
       <div className="analysis-main">
         <Controls choices={choices} setup={setup} only={only} />
-        {!isUnknown && (
-          <SelectionNote
-            setup={setup}
-            isEmpty={isEmpty && isSettled}
-            otherCarrier={setup.busCarrier === choices.main_bus_carrier ? null : setup.busCarrier}
-          />
-        )}
+        {!isUnknown && <SelectionNote setup={setup} isEmpty={isEmpty} />}
         <ChartView
           choices={choices}
           setup={setup}
@@ -241,12 +227,10 @@ function Controls({ choices, setup, only }: { choices: AnalysisChoices; setup: R
   const { span } = chosen;
   const { snapshots } = choices;
   const { view, metric } = setup;
-  const kinds = choices.groupings.find(({ key }) => key === "bus_carrier")!.values;
   const isMap = view === "map";
   const options = groupingsOf(metric, choices).filter(({ is_place }) => is_place || !isMap);
   const canSplit = metric.is_sum && ["bars", "table", "map"].includes(view);
   const group = isMap ? setup.place : setup.groupBy;
-  const { bus_carrier: _, ...where } = setup.where;
   const names = spans(snapshots).map(([name]) => name);
 
   return (
@@ -308,29 +292,6 @@ function Controls({ choices, setup, only }: { choices: AnalysisChoices; setup: R
             </select>
           </label>
         )}
-        {kinds.length > 1 && (
-          <label>
-            At
-            <select
-              data-agent="show_statistics.bus_carrier"
-              aria-label="Energy carrier"
-              value={setup.busCarrier ?? "all energy carriers"}
-              onChange={(e) =>
-                change({
-                  busCarrier: kinds.some(({ key }) => key === e.target.value) ? e.target.value : null,
-                  part: null,
-                })
-              }
-            >
-              <option>all energy carriers</option>
-              {kinds.map(({ key, label }) => (
-                <option key={key} value={key}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
         <Filter choices={choices} setup={setup} />
         {view !== "days" && ["time", "duration"].includes(view) && names.length > 0 && (
           <label>
@@ -357,8 +318,7 @@ function Controls({ choices, setup, only }: { choices: AnalysisChoices; setup: R
             chart: view === "map" ? "bars" : view,
             group_by: group,
             split_by: canSplit && !isMap && setup.splitBy !== group ? setup.splitBy : null,
-            bus_carrier: setup.busCarrier ?? "*",
-            where,
+            where: setup.where,
             components: only,
             part: view === "days" ? partOf(chosen, only) : null,
           }}
@@ -412,6 +372,7 @@ function Comparison(props: {
         )}
         {setup.metric.note && <span className="muted">({setup.metric.note})</span>}
         <OtherUnits units={data.other_units} />
+        <AddedUp data={data} by={[groupBy, splitBy]} />
         {data.left_out > 0 && !isMap && (
           <span className="muted">“Other” sums up the {data.left_out} smallest groups</span>
         )}

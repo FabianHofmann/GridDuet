@@ -260,15 +260,11 @@ def get_analysis_choices(
     source: Annotated[
         Source, Field(description="`inputs` needs no optimization")
     ] = "results",
-    components: Annotated[
-        list[Shown] | None,
-        Field(description="`main_bus_carrier` is the main one of these"),
-    ] = None,
     step: Step = None,
 ) -> AnalysisChoices:
     """List what get_analysis can show: metrics, groupings and values to filter by."""
     rows, _ = known(s, source, step)
-    return analysis.choices(rows, s.inputs, source, components)
+    return analysis.choices(rows, s.inputs, source)
 
 
 @action()
@@ -456,12 +452,6 @@ def show_overview(
         Drawing | None,
         Field(description="How to draw the network. By default as before"),
     ] = None,
-    bus_carrier: Annotated[
-        str | None,
-        Field(
-            description="Only for time: this energy carrier, by default the main one"
-        ),
-    ] = None,
     snapshot: Moment = None,
     span: Span = "All",
 ) -> ViewRequest:
@@ -469,7 +459,9 @@ def show_overview(
 
     The overview always follows the selection. Its totals, chart and tables are those
     of the selected components, where a bus stands for everything at it, or of the whole
-    network if nothing is selected.
+    network if nothing is selected. The chart over time has one energy carrier, the one
+    with the highest demand. For another one, select it on its own first, or use
+    show_statistics.
     """
     results, _ = solved(s, None)
     require_all(s, components)
@@ -479,8 +471,8 @@ def show_overview(
         measured = CATALOGUE[type].measure is not None
         if not measured or grid.components(results, type).static.empty:
             raise ActionError(f"The overview has no results of the type {type}.")
-    if view != "time" and (bus_carrier is not None or span != "All"):
-        raise ActionError("`bus_carrier` and `span` are only for the view time.")
+    if view != "time" and span != "All":
+        raise ActionError("`span` is only for the view time.")
     require_moment(results, snapshot)
     require_span(results, span)
     chosen = components
@@ -495,14 +487,6 @@ def show_overview(
                 f"Nothing selected is of the type {type}. Give `components`, or an "
                 "empty list for the whole network."
             )
-    if bus_carrier is not None:
-        found = statistics.dispatch(
-            results, s.inputs, chosen or None, bus_carrier, 0, None, 1
-        )
-        if bus_carrier not in found["bus_carriers"]:
-            raise ActionError(
-                f"Nothing selected is at a bus with the carrier {bus_carrier}."
-            )
     if components is not None:
         select_shown(s, components)
     return s.show(
@@ -510,7 +494,6 @@ def show_overview(
         view=view,
         type=type,
         drawing=drawing,
-        bus_carrier=bus_carrier,
         snapshot=snapshot,
         span=span,
     )
@@ -544,7 +527,6 @@ def check_chart(
     chart: str,
     group_by: str | None,
     split_by: str | None,
-    bus_carrier: str | None,
     where: dict[str, list[str]] | None,
     *,
     part: str | None = None,
@@ -575,14 +557,9 @@ def check_chart(
         raise ActionError(f"'{metric}' is no sum, so it cannot be split.")
     if split_by == group:
         raise ActionError("`split_by` must differ from `group_by`.")
-    if where and "bus_carrier" in where:
-        raise ActionError("Give `bus_carrier` on its own, not in `where`.")
     groupings = analysis.choices(rows, s.inputs, info.source)["groupings"]
     if chart == "map" and group not in {g["key"] for g in groupings if g["is_place"]}:
         raise ActionError(f"'{group}' is no place on the map. Try `bus`.")
-    kinds = next(g["values"] for g in groupings if g["key"] == "bus_carrier")
-    if bus_carrier not in {None, "*", *(kind["key"] for kind in kinds)}:
-        raise ActionError(f"There is no kind of bus '{bus_carrier}'.")
     for key, values in (where or {}).items():
         found = {v["key"] for g in groupings if g["key"] == key for v in g["values"]}
         missing = [value for value in values if value not in found]
@@ -595,16 +572,8 @@ def check_chart(
     chosen = [ref for ref in shown if ref.type != "GlobalConstraint"] or None
     analysis.analyze(rows, s.inputs, metric, group, split_by, where, chosen, 1)
     if chart == "days":
-        only = (
-            where
-            if bus_carrier in {None, "*"}
-            else {
-                **(where or {}),
-                "bus_carrier": [bus_carrier],
-            }
-        )
         pattern = analysis.day_pattern(
-            rows, s.inputs, metric, group, part, only, chosen, 2
+            rows, s.inputs, metric, group, part, where, chosen, 2
         )
         if len(pattern["days"]) < 2:
             raise ActionError("A pattern needs at least two days. Use time.")
@@ -630,19 +599,13 @@ def show_statistics(
     split_by: Annotated[
         str | None, Field(description="Only for bars and table, like `group_by`")
     ] = None,
-    bus_carrier: Annotated[
-        str | None,
-        Field(
-            description="Kind of bus, or `*` for all. By default the main one where "
-            "adding up all kinds, such as power and heat, means nothing"
-        ),
-    ] = None,
     where: Where = None,
     components: Annotated[
         list[Shown] | None,
         Field(
             description="Select these first, to show only them, or nothing with an "
-            "empty list, to show the whole network. By default both stay"
+            "empty list, to show the whole network. By default both stay. For one "
+            "energy carrier, select the group `bus_carrier` with select before this"
         ),
     ] = None,
     part: Annotated[
@@ -665,6 +628,8 @@ def show_statistics(
     """
     if save_csv and chart != "table":
         raise ActionError("`save_csv` is only for table.")
+    if where and "bus_carrier" in where:
+        raise ActionError("Use select with the group `bus_carrier`, not `where`.")
     require_all(s, components)
     shown = components
     if shown is None:
@@ -676,7 +641,6 @@ def show_statistics(
         chart,
         group_by,
         split_by,
-        bus_carrier,
         where,
         part=part,
         snapshot=snapshot,
@@ -690,7 +654,6 @@ def show_statistics(
         chart=chart,
         group_by=group,
         split_by=split_by,
-        bus_carrier=bus_carrier,
         where=where or {},
         components=[{"type": c.type, "name": c.name} for c in shown],
         part=part,

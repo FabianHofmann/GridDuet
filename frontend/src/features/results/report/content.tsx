@@ -96,13 +96,13 @@ function Explained({ components, snapshot }: { components: Shown[] | null; snaps
 }
 
 function Chart({ block, onPart }: { block: Content; onPart: (part: string) => void }) {
-  const { metric, chart, group_by, split_by, bus_carrier, where, part } = block;
+  const { metric, chart, group_by, split_by, where, part } = block;
   const components = block.components?.length ? block.components : null;
   const network = useStore((s) => s.session!.network.id);
   const source = isOfInputs(block) ? "inputs" : "results";
-  const { data: choices } = useResult("get_analysis_choices", { source, components });
+  const { data: choices } = useResult("get_analysis_choices", { source });
   const store = useMemo(
-    () => storeOf(setupOf(network, { metric: metric!, chart, group_by, split_by, bus_carrier, where, part }, components)),
+    () => storeOf(setupOf(network, { metric: metric!, chart, group_by, split_by, where, part }, components)),
     [],
   );
   // A click on another part of a day pattern stays in the report.

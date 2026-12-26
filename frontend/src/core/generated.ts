@@ -284,6 +284,7 @@ export type Analysis = {
   label: string;
   unit: string;
   other_units: Array<string>;
+  energy_carriers: Array<string>;
   is_sum: boolean;
   total: number | "inf" | "-inf" | null;
   parts: Array<GroupKey>;
@@ -294,7 +295,6 @@ export type Analysis = {
 export type AnalysisChoices = {
   metrics: Array<MetricChoice>;
   groupings: Array<Grouping>;
-  main_bus_carrier: string;
   has_prices: boolean;
   snapshots: Snapshots;
 };
@@ -315,6 +315,7 @@ export type AnalysisOverTime = {
   label: string;
   unit: string;
   other_units: Array<string>;
+  energy_carriers: Array<string>;
   is_sum: boolean;
   positions: Array<number>;
   snapshots: Array<string>;
@@ -363,7 +364,6 @@ export type Block = {
   chart: "bars" | "time" | "duration" | "days" | "table";
   group_by: string | null;
   split_by: string | null;
-  bus_carrier: string | null;
   where: Record<string, Array<string>> | null;
   part: string | null;
   is_stale: boolean;
@@ -378,7 +378,6 @@ export type BlockChange = {
   chart?: "bars" | "time" | "duration" | "days" | "table";
   group_by?: string | null;
   split_by?: string | null;
-  bus_carrier?: string | null;
   where?: Record<string, Array<string>> | null;
   part?: string | null;
   id: string;
@@ -519,6 +518,7 @@ export type DayPattern = {
   label: string;
   unit: string;
   other_units: Array<string>;
+  energy_carriers: Array<string>;
   parts: Array<GroupKey>;
   part: string | null;
   days: Array<string>;
@@ -673,7 +673,6 @@ export type GetAnalysisArgs = {
 
 export type GetAnalysisChoicesArgs = {
   source?: "results" | "inputs";
-  components?: Array<Shown> | null;
   step?: string | null;
 };
 
@@ -914,7 +913,6 @@ export type NewBlock = {
   chart?: "bars" | "time" | "duration" | "days" | "table";
   group_by?: string | null;
   split_by?: string | null;
-  bus_carrier?: string | null;
   where?: Record<string, Array<string>> | null;
   part?: string | null;
   kind: "text" | "setup" | "numbers" | "chart" | "explanation";
@@ -1267,7 +1265,6 @@ export type ShowOverviewArgs = {
   view?: "time" | "technologies" | "components";
   type?: ComponentType | null;
   drawing?: "map" | "schematic" | null;
-  bus_carrier?: string | null;
   snapshot?: number | null;
   span?: "All" | "Year" | "Month" | "Week" | "Day";
 };
@@ -1282,7 +1279,6 @@ export type ShowStatisticsArgs = {
   chart?: "bars" | "time" | "duration" | "days" | "map" | "table";
   group_by?: string | null;
   split_by?: string | null;
-  bus_carrier?: string | null;
   where?: Record<string, Array<string>> | null;
   components?: Array<Shown> | null;
   part?: string | null;

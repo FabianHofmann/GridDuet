@@ -406,7 +406,7 @@ def test_the_overview_follows_the_selection(server: Any, page: Page) -> None:
     # The agent hears what the chart shows.
     panel.get_by_role("button", name="Over time").click()
     page.wait_for_timeout(500)
-    assert server.session.view["overview"]["bus_carrier"] == "AC"
+    assert server.session.view["overview"] == {"view": "time", "span": "All"}
 
     # The results know what was at a bus when they were found.
     listed(page, "Bus", "Munich").click()
@@ -529,7 +529,7 @@ def test_the_statistics_follow_the_selection(server: Any, page: Page) -> None:
     bars = area.get_by_role("figure").get_by_role("button")
     everything = note.get_by_role("button", name="Show the whole network")
     only = note.get_by_role("button", name="Only the selection")
-    expect(note).to_contain_text("Shows the whole network.")
+    expect(note).to_contain_text("Shows the whole network")
     expect(everything).to_have_count(0)
     expect(bars.filter(has_text="lignite")).to_have_count(1)
 
@@ -544,7 +544,7 @@ def test_the_statistics_follow_the_selection(server: Any, page: Page) -> None:
 
     # One click resets it, together with the selection.
     everything.click()
-    expect(note).to_contain_text("Shows the whole network.")
+    expect(note).to_contain_text("Shows the whole network")
     expect(bars.filter(has_text="solar")).to_have_count(1)
     assert server.session.selection == []
 
@@ -606,25 +606,37 @@ def test_the_statistics_follow_the_selection(server: Any, page: Page) -> None:
     page.wait_for_timeout(500)
     assert server.session.view["statistics"]["components"] == [MUNICH]
     show("show_statistics", metric="supply", components=[])
-    expect(note).to_contain_text("Shows the whole network.")
+    expect(note).to_contain_text("Shows the whole network")
 
 
-def test_the_selection_chooses_its_energy_carrier(server: Any, page: Page) -> None:
+def test_an_energy_carrier_is_selected_on_the_left(server: Any, page: Page) -> None:
     show = partial(in_thread, use_tool, server)
     show("optimize")
     show("get_state", wait=50)
     show("show_statistics", metric="supply")
     area = page.get_by_role("region", name="Statistics")
-    kind = area.get_by_label("Energy carrier")
-    expect(kind).to_have_value("AC")
-    buses = server.session.network.buses
-    other = str(buses.index[buses.carrier != "AC"][0])
-    show("select", components=[{"type": "Bus", "name": other}])
-    expect(kind).to_have_value(str(buses.carrier[other]))
-    expect(area.get_by_role("figure").get_by_role("button").first).to_be_visible()
-    # A choice of the human stays.
-    kind.select_option("AC")
-    expect(area.get_by_role("note")).to_contain_text(f"No supply for {other} at AC")
+    note = area.get_by_role("note", name="Selection")
+    expect(area.get_by_label("Energy carrier")).to_have_count(0)
+    mixed = area.get_by_text("Adds up AC and hydrogen")
+    expect(mixed).to_be_visible()
+    bars = area.get_by_role("figure").get_by_role("button")
+    expect(bars.filter(has_text="wind")).to_have_count(1)
+    tree = explorer(page).get_by_role("region", name="Energy carrier")
+    tree.get_by_role("button", name="hydrogen", exact=True).click()
+    expect(note).to_contain_text("Only hydrogen")
+    expect(bars).to_have_count(1)
+    expect(mixed).to_have_count(0)
+    # What is stored and used again cancels out, unless each component is apart.
+    show("show_statistics", metric="energy_balance")
+    expect(note).to_contain_text("the energy balance is zero for hydrogen")
+    area.get_by_label("Group by").select_option("name")
+    expect(bars).to_have_count(2)
+    show("show_statistics", metric="supply")
+    # Side by side, they are not added up.
+    note.get_by_role("button", name="Show the whole network").click()
+    area.get_by_label("Group by").select_option("bus_carrier")
+    expect(bars).to_have_count(2)
+    expect(mixed).to_have_count(0)
 
 
 def test_inputs_and_results_are_apart(server: Any, page: Page) -> None:
@@ -951,6 +963,7 @@ def test_what_is_typed_in_the_report_stays(
     report.get_by_role("button", name="Save", exact=True).click()
     mine = report.get_by_role("region", name="Mine")
     expect(mine).to_contain_text("New text")
+    expect(title).to_have_count(0)
 
     # What the agent removes meanwhile is saved as a new block.
     mine.hover()
@@ -988,8 +1001,23 @@ def test_another_network_shows_its_own_results(server: Any, page: Page) -> None:
 
     in_thread(use_tool, server, "load_network", path="heat.nc")
     page.get_by_role("tab", name="Output").click()
-    page.locator(".overview").get_by_label("Energy carrier").select_option("heat")
-    expect(page.get_by_role("cell", name="boiler")).to_be_visible()
+    # The chart has the main energy carrier, and says how to see another one.
+    overview = page.locator(".overview")
+    only = overview.get_by_text("Shows only AC. To see heat, select it")
+    expect(only).to_be_visible()
+    expect(overview.get_by_role("cell", name="boiler")).to_have_count(0)
+    tree = explorer(page).get_by_role("region", name="Energy carrier")
+    tree.get_by_role("button", name="heat", exact=True).click()
+    expect(overview.get_by_role("cell", name="boiler")).to_be_visible()
+    expect(only).to_have_count(0)
+    # Of a selection, only the statistics have all of it.
+    in_thread(
+        use_tool,
+        server,
+        "select",
+        components=[{"type": "Bus", "name": name} for name in ("power", "warmth")],
+    )
+    expect(overview.get_by_text("Shows only AC. Statistics has heat")).to_be_visible()
     # With one snapshot there is no time to choose, but the area is visible.
     expect(page.get_by_role("slider", name="Snapshot")).to_have_count(0)
     area = page.get_by_role("img", name="Supply and demand").locator(".area")

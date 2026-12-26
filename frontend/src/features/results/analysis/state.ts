@@ -27,8 +27,6 @@ export interface Setup {
   splitBy: string | null;
   /** Where the map puts its symbols. */
   place: string;
-  /** One kind of bus, null for all, or undefined for what suits the metric. */
-  busCarrier: string | null | undefined;
   where: Where;
   span: Span;
   /** The part that the day pattern shows, and the components of which it is a part. */
@@ -44,7 +42,6 @@ const START: Setup = {
   groupBy: undefined,
   splitBy: null,
   place: "bus",
-  busCarrier: undefined,
   where: {},
   span: "All",
   part: null,
@@ -107,23 +104,12 @@ export function setupOf(network: number, request: ShowStatisticsArgs, shown: Sho
       ? { place: request.group_by ?? "bus" }
       : { groupBy: request.group_by ?? undefined }),
     splitBy: request.split_by ?? null,
-    busCarrier: request.bus_carrier === "*" ? null : (request.bus_carrier ?? undefined),
     where: request.where ?? {},
     span: request.span ?? "All",
     part: request.part ? { key: request.part, of: shown } : null,
     at: request.snapshot ?? 0,
   };
 }
-
-/** Energy of different kinds, such as power and heat, does not add up to anything. */
-const OF_ONE_KIND: Metric[] = [
-  "energy_balance",
-  "supply",
-  "withdrawal",
-  "curtailment",
-  "demand",
-  "available_energy",
-];
 
 /** A composite has no capacity of its own, only energy and money that it exchanges. */
 export const groupingsOf = (metric: AnalysisChoices["metrics"][number], choices: AnalysisChoices) =>
@@ -134,13 +120,6 @@ export function resolve(setup: Setup, choices: AnalysisChoices) {
   const metric = choices.metrics.find(({ key }) => key === setup.metric)!;
   const grouping = (key: string | null | undefined) =>
     groupingsOf(metric, choices).find((g) => g.key === key);
-  const kinds = grouping("bus_carrier")?.values.map(({ key }) => key) ?? [];
-  const suitable =
-    kinds.length > 1 && OF_ONE_KIND.includes(setup.metric) ? choices.main_bus_carrier : null;
-  const busCarrier =
-    setup.busCarrier === undefined || (setup.busCarrier && !kinds.includes(setup.busCarrier))
-      ? suitable
-      : setup.busCarrier;
   const where: Where = {};
   for (const [key, values] of Object.entries(setup.where)) {
     const known = new Set(grouping(key)?.values.map((value) => value.key));
@@ -148,7 +127,6 @@ export function resolve(setup: Setup, choices: AnalysisChoices) {
     if (left.length > 0) where[key] = left;
   }
   const filters = Object.values(where).reduce((sum, values) => sum + values.length, 0);
-  if (busCarrier !== null) where.bus_carrier = [busCarrier];
   const needsTime = ["time", "duration", "days"].includes(setup.view);
   return {
     metric,
@@ -156,7 +134,6 @@ export function resolve(setup: Setup, choices: AnalysisChoices) {
     groupBy: grouping(setup.groupBy)?.key ?? metric.group_by,
     splitBy: metric.is_sum && grouping(setup.splitBy) ? setup.splitBy : null,
     place: grouping(setup.place)?.is_place ? setup.place : "bus",
-    busCarrier,
     where,
     filters,
   };

@@ -11,7 +11,7 @@ import type { ChartFilter } from "./AnalysisPanel";
 import { Heatmap } from "./Heatmap";
 import { LinesChart } from "./LinesChart";
 import { number, scaleOf, show } from "./numbers";
-import { Key, NOTHING, OtherUnits, useEmpty, type OnPick, type OnTip } from "./parts";
+import { AddedUp, Key, NOTHING, OtherUnits, useEmpty, type OnPick, type OnTip } from "./parts";
 import { partOf, useChange, useSetup, type Resolved } from "./state";
 
 /** More points than this cannot be seen, so the server averages them. */
@@ -72,16 +72,17 @@ export function TimeView(props: Props & Picking & { isSorted: boolean }) {
   if (!data) return null;
   // The line above says why there is nothing in a selection.
   if (isEmpty) return filter.components ? null : <p className="muted">{NOTHING}</p>;
-  return <Chart data={data} note={setup.metric.note} isSorted={data.shares.length > 0} hint={hint} onMoment={onMoment} onPick={onPick} onTip={onTip} />;
+  return <Chart data={data} splitBy={setup.groupBy} note={setup.metric.note} isSorted={data.shares.length > 0} hint={hint} onMoment={onMoment} onPick={onPick} onTip={onTip} />;
 }
 
 function Chart(props: Picking & {
   data: AnalysisOverTime;
+  splitBy: string;
   note: string;
   isSorted: boolean;
   onTip: OnTip;
 }) {
-  const { data, note, isSorted, hint, onMoment, onPick, onTip } = props;
+  const { data, splitBy, note, isSorted, hint, onMoment, onPick, onTip } = props;
   const isInput = useSource() === "inputs";
   const moment = useStore((s) => (isInput ? null : s.moment));
   const [hover, setHover] = useState<number | null>(null);
@@ -144,6 +145,7 @@ function Chart(props: Picking & {
         </span>
         {note && <span className="muted">({note})</span>}
         <OtherUnits units={data.other_units} />
+        <AddedUp data={data} by={[splitBy]} />
       </header>
       <div className="analysis-body">
         <Fill>
@@ -209,6 +211,7 @@ export function DayPatternView({ snapshots, ...props }: Props) {
 
 function DayPatternChart(props: Omit<Props, "snapshots"> & { wanted: string | null }) {
   const { setup, filter, onTip, onEmpty, wanted } = props;
+  const splitBy = setup.groupBy;
   const change = useChange();
   const { data, failed, isCurrent } = useResult("get_day_pattern", {
     metric: setup.metric.key,
@@ -234,6 +237,7 @@ function DayPatternChart(props: Omit<Props, "snapshots"> & { wanted: string | nu
         </h2>
         <span className="muted">Days from left to right, times of the day from top to bottom</span>
         <OtherUnits units={data.other_units} />
+        <AddedUp data={data} by={[splitBy]} />
       </header>
       <div className="analysis-body">
         <Heatmap data={data} label={label} onTip={onTip} />

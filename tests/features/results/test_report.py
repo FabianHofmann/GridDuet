@@ -41,6 +41,8 @@ def test_both_edit_the_same_report(call: Any, session: Session, solved: Any) -> 
     before = session.state_id
     report = call("start_report", title="Six cities")
     assert kinds(report)[:3] == ["setup", "numbers", "chart"]
+    # Power and hydrogen do not add up to anything.
+    assert report["blocks"][2]["where"] == {"bus_carrier": ["AC"]}
     assert kinds(report)[-2:] == ["explanation", "explanation"]
     text = {"kind": "text", "title": "Answer", "text": "Wind is cheap."}
     report = call("edit_report", add=[text], position=0)
