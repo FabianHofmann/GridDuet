@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { create } from "zustand";
-import { useArea } from "./area";
+import { chooseDrawing } from "./area";
 import { partsByComposite } from "./composites";
 import { drawCarriers, openAround, openComposites, reveal } from "./drawn";
 import { INPUT_METRICS, type Actions, type LookAtArgs, type OpenPanelArgs, type PanelName, type PlaceInSchematicArgs, type Ref, type Shown, type ViewRequest } from "./generated";
@@ -126,7 +126,7 @@ function follow({ action, arguments: asked }: Omit<ViewRequest, "id">) {
     const { panel, size } = given as unknown as OpenPanelArgs;
     return openPanel(panel, size);
   }
-  if (name === "show_overview" && given.drawing) useArea.setState({ drawing: String(given.drawing) });
+  if (name === "show_overview" && given.drawing) chooseDrawing(String(given.drawing));
   // Before the view takes the request, so that it finds what it has to show.
   if (name === "look_at") {
     const { carriers, open_composites, components } = given as unknown as LookAtArgs;

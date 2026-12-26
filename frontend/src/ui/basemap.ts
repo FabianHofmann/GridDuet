@@ -43,13 +43,32 @@ export function createMap(container: HTMLElement, onBox?: OnBox) {
   return { map, remove };
 }
 
+export type Padding = Record<"top" | "right" | "bottom" | "left", number>;
+const PADDING: Padding = { top: 60, bottom: 60, left: 90, right: 90 };
+/** The name of a bus is above it. */
+const NAME = 24;
+
+/** The space around what is shown, clear of what floats over the map, see `useRoom`. */
+export function paddingOf(room: { top: string; bottom: string }, height: number): Padding {
+  const needed = Math.max(PADDING.top, parseFloat(room.top) + NAME, parseFloat(room.bottom));
+  // The same on both sides, so that zooming in on something keeps it in the middle. In a low
+  // map, something has to be left between both, or it would not move at all.
+  const both = Math.min(height * 0.45, needed);
+  return { ...PADDING, top: both, bottom: both };
+}
+
 /** Show these points, closer or farther by a factor. Without points, only the zoom changes. */
-export function lookAt(map: MapLibre, points: [number, number][], factor?: number | null) {
+export function lookAt(
+  map: MapLibre,
+  points: [number, number][],
+  factor?: number | null,
+  padding = PADDING,
+) {
   const [xs, ys] = [points.map(([x]) => x), points.map(([, y]) => y)];
   const camera = points.length
     ? map.cameraForBounds(
         [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)],
-        { padding: { top: 60, bottom: 60, left: 90, right: 90 }, maxZoom: 9 },
+        { padding, maxZoom: 9 },
       )
     : undefined;
   // At once, because the next request may zoom on from here.
