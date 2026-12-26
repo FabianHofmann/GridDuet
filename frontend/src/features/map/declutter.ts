@@ -64,6 +64,19 @@ export const dotRadius = (distance: number, zoom: number) =>
 /** Radius of a bus, with a ring for each other bus at the same place. */
 export const ringRadius = (radius: number, rank: number) => radius + rank * (2 + radius / 4);
 
+/** How a bus is drawn if `inside` selected ones are at the same place, within its own ring. Its ring
+    then moves outwards, so that it stays visible. Not for each of them, as there can be dozens. */
+export function outline(radius: number, rank: number, isSelected: boolean, inside: number) {
+  const width = Math.max(2, Math.min(4, radius / 2));
+  const middle = ringRadius(radius, rank) + Math.min(2, inside) * (3 + width) + (isSelected ? 3 : 0);
+  return {
+    radius: middle,
+    width: isSelected ? width : Math.min(2, radius / 3),
+    /** Only for a selected bus. */
+    halo: middle + width / 2 + Math.max(3, radius),
+  };
+}
+
 /** Where labels can go, relative to the bus: above, or else below. */
 const labelOffsets = (radius: number, rank: number) => {
   const distance = radius + 12 + rank * LINE_HEIGHT;

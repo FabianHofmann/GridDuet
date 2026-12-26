@@ -23,6 +23,7 @@ import {
   badgeOffset,
   declutter,
   dotRadius,
+  outline,
   project,
   ringRadius,
   unproject,
@@ -381,9 +382,17 @@ export default function MapView({ withResults = false }: PanelProps) {
         )
       : allArrows;
     const lineWidth = Math.max(1.25, radius / 2);
-    /** The width of the ring around a selected bus. A new branch fills its buses instead. */
-    const ring = Math.max(2, Math.min(4, radius / 2));
+    /** A new branch fills its buses instead. */
     const isMarked = (bus: Bus) => !draft && anySelected(bus);
+    const markedAt = new Map<string, number[]>();
+    for (const bus of buses.filter(isMarked)) {
+      const place = bus.position.join();
+      markedAt.set(place, [...(markedAt.get(place) ?? []), bus.rank]);
+    }
+    const outlineOf = (bus: Bus) => {
+      const inside = markedAt.get(bus.position.join())?.filter((rank) => rank < bus.rank).length;
+      return outline(radius, bus.rank, isMarked(bus), inside ?? 0);
+    };
     const ends = {
       widthUnits: "pixels" as const,
       getSourcePosition: (b: Connection) => byName.get(b.from)!.position,
@@ -398,6 +407,16 @@ export default function MapView({ withResults = false }: PanelProps) {
 
     overlay.current?.setProps({
       layers: [
+        // Below all else, so that it hides nothing. A proposal has its own halo.
+        new ScatterplotLayer<Bus>({
+          id: "selected-buses",
+          data: buses.filter((b) => isMarked(b) && !kindOf(b.items)),
+          radiusUnits: "pixels",
+          getPosition: (b) => b.position,
+          getRadius: (b) => outlineOf(b).halo,
+          getFillColor: [...ACCENT, 70],
+          updateTriggers: { getRadius: [selection, radius] },
+        }),
         new LineLayer<Branch>({
           id: "proposed-lines",
           data: branches.filter((b) => kindOf(b.element.items)),
@@ -460,15 +479,6 @@ export default function MapView({ withResults = false }: PanelProps) {
           fontWeight: 900,
         }),
         new ScatterplotLayer<Bus>({
-          id: "selected-buses",
-          data: draft ? [] : buses.filter(anySelected),
-          radiusUnits: "pixels",
-          getPosition: (b) => b.position,
-          getRadius: (b) => ringRadius(radius, b.rank) + 3 + ring * 2.5,
-          getFillColor: [...ACCENT, 70],
-          updateTriggers: { getRadius: radius },
-        }),
-        new ScatterplotLayer<Bus>({
           id: "buses",
           // The largest ring is drawn first, so that all of them can be clicked.
           data: [...buses].sort((a, b) => b.rank - a.rank),
@@ -477,11 +487,11 @@ export default function MapView({ withResults = false }: PanelProps) {
           lineWidthUnits: "pixels",
           stroked: true,
           getPosition: (b) => b.position,
-          getRadius: (b) => ringRadius(radius, b.rank) + (anySelected(b) ? 3 : 0),
+          getRadius: (b) => outlineOf(b).radius + (draft && anySelected(b) ? 3 : 0),
           getFillColor: (b) =>
             faded(draft && anySelected(b) ? ACCENT : TYPE_COLORS[b.type], isDotFaded(b)),
           getLineColor: (b) => (isMarked(b) ? ACCENT : faded(WHITE, isDotFaded(b))),
-          getLineWidth: (b) => (isMarked(b) ? ring : Math.min(2, radius / 3)),
+          getLineWidth: (b) => outlineOf(b).width,
           updateTriggers: {
             getFillColor: stands,
             getLineColor: stands,
