@@ -1,3 +1,4 @@
+import { createContext, useContext } from "react";
 import { create, useStore } from "zustand";
 import type { Actions, AnalysisChoices, Shown, ShownCases, ShowStatisticsArgs } from "../../../core/generated";
 import { useSource, type Source } from "../source";
@@ -57,13 +58,22 @@ const SETUPS = {
   inputs: create<Setup>(() => FIRST.inputs),
 };
 
+/** For a chart outside of the tabs, which has its own choices. */
+export const SetupContext = createContext<(typeof SETUPS)[Source] | null>(null);
+/** The choices of a chart that the agent, the user or a report describes. */
+export const storeOf = (setup: Setup) => create<Setup>(() => setup);
+const useOwn = () => {
+  const tab = SETUPS[useSource()];
+  return useContext(SetupContext) ?? tab;
+};
+
 export function useSetup(): Setup;
 export function useSetup<T>(read: (setup: Setup) => T): T;
 export function useSetup<T>(read?: (setup: Setup) => T) {
-  return useStore(SETUPS[useSource()], read ?? ((setup) => setup as T));
+  return useStore(useOwn(), read ?? ((setup) => setup as T));
 }
 /** Changes the choices of the tab that asks for it. */
-export const useChange = () => SETUPS[useSource()].setState as (changes: Partial<Setup>) => void;
+export const useChange = () => useOwn().setState as (changes: Partial<Setup>) => void;
 export const restart = (source: Source, network: number) =>
   SETUPS[source].setState({ ...FIRST[source], network });
 
@@ -78,7 +88,14 @@ export function follow(
   request: ShowStatisticsArgs,
   shown: Shown[] | null,
 ): Setup {
-  const setup: Setup = {
+  const setup = setupOf(network, request, shown);
+  SETUPS[source].setState(setup);
+  return setup;
+}
+
+/** The choices that belong to these arguments of `show_statistics`. */
+export function setupOf(network: number, request: ShowStatisticsArgs, shown: Shown[] | null): Setup {
+  return {
     ...START,
     network,
     metric: request.metric,
@@ -92,8 +109,6 @@ export function follow(
     part: request.part ? { key: request.part, of: shown } : null,
     at: request.snapshot ?? 0,
   };
-  SETUPS[source].setState(setup);
-  return setup;
 }
 
 /** A composite has no capacity of its own, only energy and money that it exchanges. */

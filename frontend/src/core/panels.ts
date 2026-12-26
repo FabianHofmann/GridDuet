@@ -50,6 +50,8 @@ export interface Panel {
   isDrawing?: boolean;
   /** A `main` panel that needs the network above it, drawn with the results. */
   hasDrawing?: boolean;
+  /** An `output` panel that also shows something before the first run. */
+  worksWithoutResults?: boolean;
 }
 
 /** The default export of `features/<name>/index.ts`. */

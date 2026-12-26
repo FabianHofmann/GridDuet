@@ -11,7 +11,7 @@ import { spans, type Span } from "../spans";
 import { TimeBar } from "../TimeBar";
 import { useResult } from "../useResult";
 import { BarChart } from "./BarChart";
-import { casesOf, isSame, references } from "./compared";
+import { casesOf, isSame, references, isCompared } from "./compared";
 import { DayPatternView, TimeView } from "./TimeViews";
 import { Filter } from "./Filter";
 import { number, scaleOf, show } from "./numbers";
@@ -20,6 +20,7 @@ import { useScope } from "./scope";
 import { SelectionNote } from "./SelectionNote";
 import { follow, groupingsOf, partOf, questionOf, resolve, restart, useChange, useSetup, VIEWS, type Resolved, type View } from "./state";
 import { useTold } from "../../../core/view";
+import { AddToReport } from "../report/AddToReport";
 import { InputTimeBar } from "./InputTimeBar";
 import { AnalysisTable, saveCsv } from "./AnalysisTable";
 import "./analysis.css";
@@ -99,7 +100,7 @@ function Analysis({ choices, only }: { choices: AnalysisChoices; only: Shown[] |
   const chosen = useSetup();
   const setup = resolve(chosen, choices);
   const wanted = useStore((s) => caseChoices(s.session!, !isInput).cases);
-  const { cases, note, problem } = casesOf(wanted, setup.view, setup.metric);
+  const { cases, note } = casesOf(wanted, setup.view, setup.metric);
   const [tip, setTip] = useState<ShownTip | null>(null);
   const onTip = useCallback<OnTip>(
     (event: { clientX: number; clientY: number } | null, content?: Tip) =>
@@ -110,7 +111,6 @@ function Analysis({ choices, only }: { choices: AnalysisChoices; only: Shown[] |
   useEffect(() => setTip(null), [chosen, only]);
   const [isEmpty, setEmpty] = useState(false);
 
-  const isTime = ["time", "duration", "days"].includes(setup.view);
   // The sorted values of a part of the time begin at the chosen moment.
   const usesTime = setup.view === "time" || (setup.view === "duration" && chosen.span !== "All");
   useTold("statistics", {
@@ -125,8 +125,51 @@ function Analysis({ choices, only }: { choices: AnalysisChoices; only: Shown[] |
     // Results share a moment, which the bar below them tells.
     ...(isInput && usesTime && chosen.span !== "All" ? { snapshot: chosen.at } : {}),
   });
+  const isUnknown = isUnpriced(setup, choices);
+
+  return (
+    <>
+      <Metrics choices={choices} current={setup.metric.key} />
+      <div className="analysis-main">
+        <Controls choices={choices} setup={setup} only={only} cases={cases} />
+        {!isUnknown && <SelectionNote setup={setup} isEmpty={isEmpty} />}
+        {note && !isUnknown && <p className="muted" role="note" aria-label="Cases">{note}.</p>}
+        <ChartView
+          choices={choices}
+          setup={setup}
+          only={only}
+          wanted={wanted}
+          hint="Click a time to see it in the overview, too"
+          onTip={onTip}
+          onEmpty={setEmpty}
+        />
+        {usesTime && (isInput ? <InputTimeBar snapshots={choices.snapshots} /> : <TimeBar />)}
+      </div>
+      <Tooltip tip={tip} />
+    </>
+  );
+}
+
+const isUnpriced = (setup: Resolved, choices: AnalysisChoices) =>
+  NEEDS_PRICES.includes(setup.metric.key) && !choices.has_prices;
+
+/** One chart, as its choices describe it. */
+export function ChartView(props: {
+  choices: AnalysisChoices;
+  setup: Resolved;
+  only: Shown[] | null;
+  /** The scenarios and periods, as far as the chart has room for them. */
+  wanted: ShownCases;
+  /** What a click on a time does. */
+  hint: string;
+  onMoment?: () => void;
+  onTip: OnTip;
+  onEmpty: (isEmpty: boolean) => void;
+}) {
+  const { choices, setup, only, wanted, hint, onMoment, onTip, onEmpty } = props;
+  const { view } = setup;
+  const { cases, problem } = casesOf(wanted, view, setup.metric);
   const filter = { where: setup.where, components: only };
-  const isUnknown = NEEDS_PRICES.includes(setup.metric.key) && !choices.has_prices;
 
   /** Select the components behind a mark. The rest of the small groups has no name. */
   const pickBy = (groupBy: string, splitBy: string | null): OnPick => {
@@ -140,47 +183,27 @@ function Analysis({ choices, only }: { choices: AnalysisChoices; only: Shown[] |
     };
   };
 
-  return (
-    <>
-      <Metrics choices={choices} current={setup.metric.key} />
-      <div className="analysis-main">
-        <Controls choices={choices} setup={setup} cases={cases} />
-        {!isUnknown && <SelectionNote setup={setup} isEmpty={isEmpty} />}
-        {problem && <p className="muted">{problem}</p>}
-        {note && !isUnknown && <p className="muted" role="note" aria-label="Cases">{note}.</p>}
-        {problem ? null : isUnknown ? (
-          <p className="muted">
-            Unknown. A run finds no prices if units are on or off, or built as a whole.
-          </p>
-        ) : setup.view === "days" ? (
-          <DayPatternView
-            setup={setup}
-            filter={filter}
-            cases={cases}
-            snapshots={choices.snapshots}
-            onTip={onTip}
-            onEmpty={setEmpty}
-          />
-        ) : isTime ? (
-          <TimeView
-            key={setup.view}
-            setup={setup}
-            filter={filter}
-            cases={cases}
-            snapshots={choices.snapshots}
-            isSorted={setup.view === "duration"}
-            onPick={pickBy(setup.groupBy, null)}
-            onTip={onTip}
-            onEmpty={setEmpty}
-          />
-        ) : (
-          <Comparison setup={setup} filter={filter} cases={cases} pickBy={pickBy} onTip={onTip} onEmpty={setEmpty} />
-        )}
-        {usesTime && (isInput ? <InputTimeBar snapshots={choices.snapshots} /> : <TimeBar />)}
-      </div>
-      <Tooltip tip={tip} />
-    </>
-  );
+  if (problem) return <p className="muted">{problem}</p>;
+  if (isUnpriced(setup, choices))
+    return (
+      <p className="muted">
+        Unknown. A run finds no prices if units are on or off, or built as a whole.
+      </p>
+    );
+  const time = { setup, filter, cases, snapshots: choices.snapshots, onTip, onEmpty };
+  if (view === "days") return <DayPatternView {...time} />;
+  if (view === "time" || view === "duration")
+    return (
+      <TimeView
+        key={view}
+        {...time}
+        isSorted={view === "duration"}
+        hint={hint}
+        onMoment={onMoment}
+        onPick={pickBy(setup.groupBy, null)}
+      />
+    );
+  return <Comparison setup={setup} filter={filter} cases={cases} pickBy={pickBy} onTip={onTip} onEmpty={onEmpty} />;
 }
 
 /** The key that the server gives to what it sums up. */
@@ -211,9 +234,11 @@ function Metrics({ choices, current }: { choices: AnalysisChoices; current: stri
   );
 }
 
-function Controls({ choices, setup, cases }: { choices: AnalysisChoices; setup: Resolved; cases: ShownCases }) {
+function Controls(props: { choices: AnalysisChoices; setup: Resolved; only: Shown[] | null; cases: ShownCases }) {
+  const { choices, setup, only, cases } = props;
   const change = useChange();
-  const { span } = useSetup();
+  const chosen = useSetup();
+  const { span } = chosen;
   const { snapshots } = choices;
   const { view, metric } = setup;
   const isMap = view === "map";
@@ -318,6 +343,20 @@ function Controls({ choices, setup, cases }: { choices: AnalysisChoices; setup: 
             </select>
           </label>
         )}
+        <AddToReport
+          disabled={isMap ? "The report has no maps yet. Choose another chart" : undefined}
+          block={{
+            kind: "chart",
+            metric: metric.key,
+            chart: view === "map" ? "bars" : view,
+            group_by: group,
+            split_by: canSplit && !isMap && setup.splitBy !== group ? setup.splitBy : null,
+            where: setup.where,
+            components: only,
+            cases: isCompared(cases) ? cases : null,
+            part: view === "days" ? partOf(chosen, only) : null,
+          }}
+        />
       </div>
     </div>
   );

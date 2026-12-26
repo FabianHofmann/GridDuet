@@ -31,6 +31,15 @@ export default defineFeature({
       order: 30,
       component: lazy(() => import("./analysis/AnalysisPanel")),
     },
+    {
+      id: "report",
+      title: "Report",
+      slot: "main",
+      group: "output",
+      order: 40,
+      worksWithoutResults: true,
+      component: lazy(() => import("./report/ReportPanel")),
+    },
     { id: "explain", title: "Explain", slot: "right", order: 30, component: ExplainPanel },
     { id: "legend", title: "Legend", slot: "main-status", order: 10, component: Legend },
     {

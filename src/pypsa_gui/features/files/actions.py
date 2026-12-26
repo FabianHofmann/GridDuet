@@ -1,6 +1,5 @@
 """Create, open and save networks."""
 
-import os
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
@@ -97,18 +96,10 @@ def confirm_overwrite(s: Session, path: str | None) -> str | None:
 def save_network(s: Session, path: str | None = None) -> Json:
     """Save the network to a file in the workspace folder, by default to its own.
 
-    Results are saved too if they are up to date. The human has to confirm that you
-    overwrite a file.
+    Results are saved too if they are up to date, and so is the report. The human has to
+    confirm that you overwrite a file.
     """
     file = s.file(save_path(s, path))
     file.parent.mkdir(parents=True, exist_ok=True)
-    current = s.solved if not s.results_outdated and s.solved else s.network
-    partial = file.with_name(f".{file.stem}.partial.nc")
-    try:
-        current.export_to_netcdf(partial)
-        os.replace(partial, file)
-    finally:
-        partial.unlink(missing_ok=True)
-    s.path = str(file.relative_to(s.workspace))
-    s.saved_state_id = s.state_id
+    s.save(file)
     return {"path": s.path}

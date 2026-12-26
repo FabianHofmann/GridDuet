@@ -71,7 +71,7 @@ Press **Ctrl+K** for the command palette, a small window that finds all commands
 | --- | --- |
 | Ctrl+K, Ctrl+P or Ctrl+Shift+P | Command palette |
 | Ctrl+1 to Ctrl+5 | *Input*: Topology, Table, Statistics, Composites, Constraints |
-| Ctrl+6, Ctrl+7 | *Output*: Overview, Statistics |
+| Ctrl+6 to Ctrl+8 | *Output*: Overview, Statistics, Report |
 | Ctrl+F | Groups and components. The arrows move in the lists, → opens a line and ← folds it. Enter selects, and Ctrl+Enter adds to the selection |
 | Ctrl+E | Properties |
 | Ctrl+I | Agent |
@@ -171,6 +171,16 @@ Units come from the column `unit` of the buses, and are MWh without one. So carb
 The numbers are those of PyPSA's own `n.statistics`, and the agent reads the same ones. Ask it, for example, why the price rises in the evening.
 
 With investment periods, costs are those of one year in the period. PyPSA multiplies them by the weight of the period, which has its length and discount.
+
+### Write a report
+
+The tab **Report** in *Output* holds a report about the network. Let the agent write it, start with a summary, or put it together on your own.
+
+- **Add** text, a chart, numbers, an explanation or the setup with the buttons above the page. **Add to report** beside a chart in *Statistics* and in *Explain* takes what you see there, also a comparison.
+- **Edit** what the pointer is on: change it, move it or remove it. You and the agent work on the same report. What you have typed stays while the agent works on the rest. The report has its own undo.
+- **Charts and numbers follow each run.** Text does not. If its numbers were not written for the last run, the report says so, and the agent can correct them.
+- **Click a time in a chart** to see what drives that moment.
+- **Save it** as an HTML file that opens in any browser, or as PDF. The report is also part of the network file.
 
 ## Work with the agent
 
@@ -297,6 +307,10 @@ To add a statistic, add a property to `Facts` and an entry to `METRICS` in `feat
 
 An explanation is calculated, not written by a model, so the user and the agent get the same one, with `explain_result`. `features/results/explain/marginal.py` solves a small linear problem around the solution at one moment: what would serve one more MWh at a bus? It takes its costs from the prices of the run, so that the parts always add up to the price. `explain.py` puts that into sentences, each with the components it names.
 
+### The report
+
+A report is a list of blocks, see `features/results/report/report.py`. A block keeps what to show and not its numbers. It is no part of the network, but a *note* beside it: `Session.note` keeps something in the network file without making the results outdated.
+
 ### Add a feature
 
 Write an action in `src/pypsa_gui/features/<name>/actions.py`, beside an empty `__init__.py`:
@@ -372,10 +386,11 @@ Use the browser for daily work. To check the desktop window without building an 
 - The GUI does not offer new storage units, because PyPSA is going to replace them with stores. Existing ones can be edited.
 - A link or process gets a third bus only through the agent, with `bus2`. After that, the inspector shows it too.
 - Scenarios and investment periods cannot be added or removed one by one. Only undo takes them all away again.
-- Only *Statistics* compares scenarios and investment periods. All other views show one of each.
+- Only *Statistics* and the charts of a report compare scenarios and investment periods. All other views show one of each.
 - Custom constraints lose comments in their YAML. Python code for linopy (`extra_functionality`) is not supported.
 - A number that a custom constraint reads from a component is the same in all scenarios.
 - The results do not show the shadow price of a custom constraint yet. An explanation counts its effect as part of the cost of a unit.
+- A report has no maps yet. Only its charts compare scenarios and investment periods.
 - Undo goes back 50 steps. A new change ends redo.
 - Solver options that could write files are refused. Options are supported for HiGHS and Gurobi.
 - The conversation with the agent ends when the server stops.

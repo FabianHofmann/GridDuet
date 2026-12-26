@@ -8,6 +8,7 @@ import { format, shortTime } from "../../../ui/scale";
 import type { Chosen } from "../chosen";
 import { useChosen } from "../useChosen";
 import { useResult } from "../useResult";
+import { AddToReport } from "../report/AddToReport";
 import { named } from "./named";
 import "./explain.css";
 
@@ -38,7 +39,23 @@ function Explain() {
         <span className="muted">{data.snapshot ? shortTime(data.snapshot) : "Whole period"}</span>
         {data.outdated && <span className="warning">outdated</span>}
       </header>
-      {!chosen.refs && <p className="muted">Click a time in a chart, or select something, to see what drives it.</p>}
+      {(!chosen.refs || !moment) && (
+        <p className="muted">
+          {moment ? "Select something" : chosen.refs ? "Click a time in a chart" : "Click a time in a chart, or select something,"} to see what
+          drives it.
+        </p>
+      )}
+      <Answer data={data} />
+      <AddToReport block={{ kind: "explanation", components: chosen.refs, snapshot }} />
+      <Ask chosen={chosen} data={data} />
+    </div>
+  );
+}
+
+/** What drives a result, without anything to change or ask. */
+export function Answer({ data }: { data: Explanation }) {
+  return (
+    <>
       {data.note && <p className="muted">{data.note}</p>}
       {data.components.map(({ type, name, topic, findings }) => (
         <section key={`${type}/${name}/${topic}`}>
@@ -53,8 +70,7 @@ function Explain() {
       )}
       {data.price && <Price price={data.price} isMoment={data.snapshot !== null} />}
       {data.components.length === 0 && !data.price && !data.note && <p className="muted">There is nothing to explain here.</p>}
-      <Ask chosen={chosen} data={data} />
-    </div>
+    </>
   );
 }
 

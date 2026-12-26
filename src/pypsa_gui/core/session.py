@@ -1,6 +1,7 @@
 """The one shared state: network, selection, undo steps, runs and log."""
 
 import math
+import os
 import threading
 from collections import deque
 from collections.abc import Callable, Iterable, Iterator, Sequence
@@ -11,6 +12,7 @@ from datetime import UTC, datetime
 from itertools import count
 from pathlib import Path
 from typing import Any, Literal, TypedDict, cast
+from uuid import uuid4
 
 import pypsa
 
@@ -27,6 +29,10 @@ from pypsa_gui.core.selection import Selected, SelectedGroup, Selection
 
 UNDO_STEPS = 50
 REQUESTS = 10
+NOTES = "pypsa_gui"
+"""Where a network file has the notes, in the meta data of the network."""
+RUN = "run"
+"""Among the notes in a file: the run that its results are from."""
 LOG_ENTRIES = 1000
 KEPT_CASES = 24
 """So many pairs of a scenario and a period stay ready, or all of the last results."""
@@ -122,6 +128,8 @@ class SessionState(TypedDict):
     preview: bool
     """The changes of the agent wait as a proposal until the human applies them."""
     proposal: ProposalInfo | None
+    notes_id: int
+    """Changes with what features keep beside the network, such as the report."""
     view_requests: list[ViewRequest]
     """The last ones. A page follows those that are newer than itself."""
     view: dict[str, Any]
@@ -143,8 +151,23 @@ class UndoStep:
     """What gets another name on the way to this network."""
 
 
+@dataclass
+class Before:
+    """What a rename changes beside the network, to go back if the action fails."""
+
+    chosen: Selection
+    charted: Selection | None
+    notes: Json
+    note_steps: dict[str, deque[Any]]
+    notes_id: int
+
+
 Shown = tuple[str | None, int | None]
 """A scenario and an investment period."""
+
+
+def same(one: float | None, other: float | None) -> bool:
+    return one is not None and other is not None and math.isclose(one, other)
 
 
 def shown_cases(cases: Cases) -> ShownCases:
@@ -208,6 +231,8 @@ class Session:
     """The results of all scenarios and periods."""
     results_state_id: int | None = None
     results_id: int = 0
+    run_key: str | None = None
+    """Tells the run of the results from others, also in another session."""
     step_results: dict[str, pypsa.Network] = field(default_factory=dict)
     scenario: str | None = None
     """What the human or the agent has chosen last. It may not exist any more."""
@@ -217,6 +242,13 @@ class Session:
     network_id: int = 0
     state_id: int = 0
     saved_state_id: int = 0
+    notes: Json = field(default_factory=dict)
+    """What features keep beside the network, by name. Its file has it, too. It is no
+    input, so that a change of it does not make the results outdated."""
+    note_steps: dict[str, deque[Any]] = field(default_factory=dict)
+    """What each note was before."""
+    notes_id: int = 0
+    saved_notes_id: int = 0
     lock: threading.RLock = field(default_factory=threading.RLock)
     listeners: list[Callable[[], None]] = field(default_factory=list)
 
@@ -322,7 +354,10 @@ class Session:
 
     @property
     def dirty(self) -> bool:
-        return self.state_id != self.saved_state_id
+        return (self.state_id, self.notes_id) != (
+            self.saved_state_id,
+            self.saved_notes_id,
+        )
 
     @property
     def results_outdated(self) -> bool:
@@ -347,6 +382,39 @@ class Session:
     def publish(self) -> None:
         for listener in list(self.listeners):
             listener()
+
+    def note(self, name: str, value: Any) -> None:
+        """Keep something beside the network. It has to fit into JSON."""
+        steps = self.note_steps.setdefault(name, deque(maxlen=UNDO_STEPS))
+        steps.append(self.notes.get(name))
+        self.notes = {**self.notes, name: value}
+        self.notes_id += 1
+
+    def undo_note(self, name: str) -> None:
+        """Take back the last change of a note. Undo of the network leaves it alone."""
+        steps = self.note_steps.get(name)
+        if not steps:
+            raise ActionError(f"There is nothing to undo in the {name}.")
+        self.notes = {**self.notes, name: steps.pop()}
+        self.notes_id += 1
+
+    def save(self, file: Path) -> None:
+        """Write the network with its notes, and its results if they are up to date."""
+        current = self.solved if not self.results_outdated else None
+        n = self.network if current is None else current
+        partial = file.with_name(f".{file.stem}.partial.nc")
+        meta = n.meta
+        try:
+            if self.notes:
+                run = {} if current is None else {RUN: self.run_key}
+                n.meta = {**meta, NOTES: self.notes | run}
+            n.export_to_netcdf(partial)
+            os.replace(partial, file)
+        finally:
+            n.meta = meta
+            partial.unlink(missing_ok=True)
+        self.path = str(file.relative_to(self.workspace))
+        self.saved_state_id, self.saved_notes_id = self.state_id, self.notes_id
 
     def mark_changed(self) -> None:
         self.state_id = next(self._state_ids)
@@ -379,17 +447,36 @@ class Session:
         """What the statistics show."""
         return self.charted or self.chosen
 
-    def copy_selection(self) -> tuple[Selection, Selection | None]:
+    def before_renames(self) -> Before:
         """Keep it safe from an action that may rename what is selected."""
-        return deepcopy((self.chosen, self.charted))
+        return Before(
+            deepcopy(self.chosen),
+            deepcopy(self.charted),
+            self.notes,
+            self.note_steps,
+            self.notes_id,
+        )
+
+    def go_back(self, to: Before) -> None:
+        self.chosen, self.charted = to.chosen, to.charted
+        self.notes, self.note_steps = to.notes, to.note_steps
+        self.notes_id = to.notes_id
 
     def follow_renames(self, renames: list[selecting.Rename]) -> None:
-        """Keep selected what an action has renamed."""
+        """Keep selected what an action has renamed, and mentioned in the notes."""
         self.renames = [*self.renames, *renames]
         for change in renames:
             for chosen in (self.chosen, self.charted):
                 if chosen is not None:
                     selecting.rename(chosen, change)
+            renamed = selecting.rename_in(self.notes, change)
+            if renamed != self.notes:
+                self.notes = renamed
+                self.notes_id += 1
+            self.note_steps = {
+                name: deque(selecting.rename_in(list(steps), change), steps.maxlen)
+                for name, steps in self.note_steps.items()
+            }
 
     def prune_selection(self) -> None:
         self.chosen = selecting.follow(self.network, self.chosen)
@@ -437,6 +524,14 @@ class Session:
             self.network, self.state_id = real
 
     def replace_network(self, network: pypsa.Network, path: str | None) -> None:
+        notes = network.meta.get(NOTES)
+        self.notes = dict(notes) if isinstance(notes, dict) else {}
+        run = self.notes.pop(RUN, None)
+        self.run_key = run if isinstance(run, str) else uuid4().hex[:12]
+        self.note_steps = {}
+        self.notes_id += 1
+        self.saved_notes_id = self.notes_id
+        network.meta = {k: v for k, v in network.meta.items() if k != NOTES}
         self.solved = network if network.is_solved else None
         self._results = []
         self.network = parts.copy_network(network) if network.is_solved else network
@@ -536,6 +631,12 @@ class Session:
         except Exception as error:
             step.status, step.message = "failed", f"Cannot read the results: {error}"
             return
+        # The same inputs and costs are the same results.
+        if self.solved is None or not (
+            self.results_state_id == run.state_id
+            and same(self.solved.objective, result.objective)
+        ):
+            self.run_key = uuid4().hex[:12]
         self.step_results[step.name] = self.solved = result
         self._results = []
         self.results_state_id = run.state_id
@@ -604,6 +705,7 @@ class Session:
             "waiting_for_confirmation": list(self.pending.values()),
             "preview": self.preview,
             "proposal": self.proposal.info() if self.proposal else None,
+            "notes_id": self.notes_id,
             "view_requests": list(self.view_requests),
             "view": self.view,
             "next_undo": self.undo_steps[-1].summary if self.undo_steps else None,

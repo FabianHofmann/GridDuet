@@ -5,6 +5,10 @@ import re
 import pypsa
 
 OTHER = "#a39689"
+IS_COLOR = re.compile(
+    r"#[0-9a-f]{3,8}|[a-z]+|(rgb|hsl)a?\([\d\s.,%/]+\)", re.IGNORECASE
+)
+"""A file from someone else could have an address there, which a page would load."""
 STYLES = [
     (r"shedding", "#1f1a17"),
     (r"offshore|offwind", "#2b5c9e"),
@@ -44,8 +48,10 @@ order stay apart also for people who are colour-blind."""
 
 def color(n: pypsa.Network, carrier: str) -> str:
     """The colour from the network, or else one that fits the name."""
-    if carrier in n.carriers.index and n.carriers.at[carrier, "color"]:
-        return str(n.carriers.at[carrier, "color"])
+    if carrier in n.carriers.index:
+        own = str(n.carriers.at[carrier, "color"])
+        if IS_COLOR.fullmatch(own):
+            return own
     for pattern, value in STYLES:
         if re.search(pattern, carrier, re.IGNORECASE):
             return value

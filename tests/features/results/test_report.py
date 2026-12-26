@@ -1,0 +1,262 @@
+from typing import Any
+
+import pypsa
+import pytest
+
+from pypsa_gui.core.grid import ActionError
+from pypsa_gui.core.session import Session
+from pypsa_gui.features.results import carriers
+
+
+@pytest.fixture
+def solved(session: Session) -> pypsa.Network:
+    n = session.network
+    assert n.optimize(solver_name="highs", log_to_console=False)[1] == "optimal"
+    n.model.solver_model = None
+    session.replace_network(n, None)
+    return n
+
+
+def kinds(report: Any) -> list[str]:
+    return [block["kind"] for block in report["blocks"]]
+
+
+def test_a_report_of_the_inputs(call: Any, session: Session) -> None:
+    assert call("get_report") is None
+    report = call("start_report")
+    assert kinds(report) == ["setup", "chart", "chart"]
+    with pytest.raises(ActionError, match="no results"):
+        call("edit_report", add=[{"kind": "numbers"}])
+    summary = call("get_setup_summary")
+    wind = next(row for row in summary["technologies"] if row["carrier"] == "wind")
+    static = session.network.generators
+    own = static[static.carrier == "wind"]
+    assert (wind["count"], wind["unit"]) == (len(own), "MW")
+    assert wind["capacity"] == pytest.approx(own.p_nom.sum())
+    assert wind["expandable"] == own.p_nom_extendable.sum()
+    assert summary["demand"][0]["unit"] == "MWh"
+
+
+def test_both_edit_the_same_report(call: Any, session: Session, solved: Any) -> None:
+    before = session.state_id
+    report = call("start_report", title="Six cities")
+    assert kinds(report)[:3] == ["setup", "numbers", "chart"]
+    # Power and hydrogen do not add up to anything.
+    assert report["blocks"][2]["where"] == {"bus_carrier": ["AC"]}
+    assert kinds(report)[-2:] == ["explanation", "explanation"]
+    text = {"kind": "text", "title": "Answer", "text": "Wind is cheap."}
+    report = call("edit_report", add=[text], position=0)
+    assert kinds(report)[:2] == ["text", "setup"]
+
+    first, second, *others = [block["id"] for block in report["blocks"]]
+    change = [{"id": first, "text": "Wind costs 0.50."}]
+    report = call("edit_report", change=change, remove=others, order=[second, first])
+    assert kinds(report) == ["setup", "text"]
+    assert report["blocks"][1]["title"] == "Answer"
+    assert report["blocks"][1]["text"] == "Wind costs 0.50."
+
+    # It is no input: the results stay up to date, and undo of the network is empty.
+    assert session.state_id == before
+    assert not session.results_outdated
+    assert not session.undo_steps
+    report = call("undo_report")
+    assert len(report["blocks"]) == len(others) + 2
+
+
+def test_blocks_are_checked(call: Any, solved: Any) -> None:
+    def add(message: str, **block: Any) -> None:
+        with pytest.raises(ActionError, match=message):
+            call("edit_report", add=[block])
+
+    add("needs `text`", kind="text")
+    add("needs a `metric`", kind="chart")
+    add("only for a chart", kind="numbers", metric="price")
+    add("no values over time", kind="chart", metric="capacity", chart="time")
+    add("snapshots", kind="explanation", snapshot=100_000)
+    add("Nowhere", kind="numbers", components=[{"type": "Bus", "name": "Nowhere"}])
+    with pytest.raises(ActionError, match="no block 'x'"):
+        call("edit_report", remove=["x"])
+    with pytest.raises(ActionError, match="no report"):
+        call("export_report")
+    assert call("get_report") is None
+
+
+def run(session: Session) -> None:
+    """As at the end of an optimization, but at once."""
+    result = session.network.copy()
+    result.optimize(solver_name="highs", log_to_console=False)
+    result.model.solver_model = None
+    if session.solved is None or session.results_outdated:
+        session.run_key = f"run {session.state_id}"
+    session.solved, session.results_state_id = result, session.state_id
+    session.results_id += 1
+
+
+def test_numbers_in_a_text_belong_to_a_run(call: Any, session: Session) -> None:
+    blocks = [
+        {"kind": "text", "text": "The demand is 40."},
+        {"kind": "text", "text": "Wind is cheap."},
+    ]
+
+    def stale() -> list[bool]:
+        return [block["is_stale"] for block in call("get_report")["blocks"]]
+
+    report = call("edit_report", add=blocks)
+    assert stale() == [False, False]
+    run(session)
+    assert stale() == [True, False]
+    # Saving it as it is says that it still holds.
+    text = {"id": report["blocks"][0]["id"], "text": "The demand is 40."}
+    call("edit_report", change=[text])
+    assert stale() == [False, False]
+    call("save_network", path="a.nc")
+    call("load_network", path="a.nc")
+    assert stale() == [False, False]
+    # The same costs do not make it the same run.
+    load = {"type": "Load", "name": "Berlin load", "values": {"q_set": 1}}
+    call("update_components", components=[load])
+    run(session)
+    assert stale() == [True, False]
+
+
+def test_the_highest_price_follows_the_run(call: Any, session: Session) -> None:
+    run(session)
+    block = {"kind": "explanation", "snapshot": "highest_price"}
+    first = call("edit_report", add=[block])["blocks"][0]["at"]
+    assert session.solved is not None
+    prices = session.solved.c.buses.dynamic["marginal_price"]
+    prices.iloc[3] = 10_000.0
+    assert first != 3
+    again = call("get_report")["blocks"][0]
+    assert (again["at"], again["snapshot"]) == (3, "highest_price")
+
+
+def test_blocks_follow_a_new_name(call: Any, session: Session, solved: Any) -> None:
+    def shown() -> Any:
+        return call("get_report")["blocks"][0]["components"][0]["name"]
+
+    bus = {"type": "Bus", "name": "Berlin"}
+    call("edit_report", add=[{"kind": "numbers", "components": [bus]}])
+    call("edit_report", title="New")
+    call("update_components", components=[bus | {"new_name": "Bonn"}])
+    assert shown() == "Bonn"
+    call("undo_report")
+    assert shown() == "Bonn"
+    call("undo")
+    assert shown() == "Berlin"
+    bad = {"type": "Bus", "name": "nowhere"}
+    with pytest.raises(ActionError):
+        call("update_components", components=[bus | {"new_name": "Bonn"}, bad])
+    assert shown() == "Berlin"
+    # A change that only waits for the human changes no name yet.
+    call("set_preview", on=True)
+    call("update_components", actor="agent", components=[bus | {"new_name": "Bonn"}])
+    assert session.proposal is not None
+    assert shown() == "Berlin"
+
+
+def test_a_block_of_something_deleted_can_be_edited(call: Any, solved: Any) -> None:
+    load = {"type": "Load", "name": "Berlin load"}
+    block = {"kind": "chart", "metric": "energy_balance", "components": [load]}
+    id_ = call("edit_report", add=[block])["blocks"][0]["id"]
+    call.confirm(call("delete_components", components=[load], actor="agent"))
+    report = call("edit_report", change=[{"id": id_, "title": "Gone"}])
+    assert report["blocks"][0]["title"] == "Gone"
+    with pytest.raises(ActionError, match="Berlin load"):
+        call("edit_report", change=[{"id": id_, "metric": "supply"}])
+
+
+def test_the_setup_leaves_out_what_is_off(call: Any, session: Session) -> None:
+    n = pypsa.Network(snapshots=range(3))
+    n.snapshot_weightings.loc[2, :] = 8.0
+    n.add("Bus", "b")
+    n.add("Load", "l", bus="b", p_set=1)
+    n.add("Generator", "on", bus="b", carrier="coal", p_nom=100)
+    n.c.generators.dynamic["marginal_cost"]["on"] = [10.0, 20.0, 60.0]
+    n.add("Generator", "off", bus="b", carrier="coal", p_nom=900, active=False)
+    n.add(
+        "Generator",
+        "new",
+        bus="b",
+        carrier="wind",
+        p_nom_extendable=True,
+        overnight_cost=1000,
+        lifetime=20,
+        discount_rate=0.05,
+    )
+    n.add("GlobalConstraint", "co2", sense="<=", constant=1234567.8)
+    session.replace_network(n, None)
+    summary = call("get_setup_summary")
+    coal, wind = summary["technologies"]
+    assert (coal["count"], coal["capacity"]) == (1, 100)
+    assert coal["marginal_cost"] == pytest.approx(51)
+    assert wind["marginal_cost"] is None
+    assert wind["capital_cost"] == pytest.approx(80.24 * 10 / 8760, rel=0.001)
+    assert summary["counts"]["Generator"] == 2
+    assert "1,234,567.8" in summary["limits"][0]["text"]
+
+
+def test_the_file_has_the_report(call: Any, session: Session, solved: Any) -> None:
+    session.network.meta = {"author": "someone"}
+    call("save_network", path="a.nc")
+    assert not session.dirty
+    report = call("start_report")
+    assert session.dirty
+    call("save_network", path="b.nc")
+    assert not session.dirty
+    assert "pypsa_gui" not in (session.solved.meta if session.solved else {})
+
+    call("new_network")
+    assert call("get_report") is None
+    call("load_network", path="b.nc")
+    again = call("get_report")
+    assert again["blocks"] == report["blocks"]
+    assert not again["can_undo"]
+    assert not session.dirty
+    call("load_network", path="a.nc")
+    assert call("get_report") is None
+
+
+def test_a_damaged_report_does_not_stop_the_app(call: Any, session: Session) -> None:
+    session.notes = {"report": {"title": 3, "blocks": [1, {"kind": "hologram"}, {}]}}
+    assert call("get_report")["blocks"] == []
+    session.notes = {"report": "text"}
+    assert call("get_report") is None
+    blocks = [{"kind": "setup"}, {"kind": "setup", "id": "a"}]
+    session.notes = {"report": {"blocks": [*blocks, blocks[1]]}}
+    ids = [block["id"] for block in call("get_report")["blocks"]]
+    assert len(set(ids)) == 3
+    assert [b["id"] for b in call("get_report")["blocks"]] == ids
+    assert len(call("edit_report", remove=ids[:1])["blocks"]) == 2
+
+
+def test_a_colour_is_no_address(session: Session) -> None:
+    n = session.network
+    n.carriers.loc["wind", "color"] = "url(https://example.org/x.png)"
+    assert carriers.color(n, "wind") == "#5b93d1"
+    for own in ("#123456", "teal", "rgb(1, 2, 3)"):
+        n.carriers.loc["wind", "color"] = own
+        assert carriers.color(n, "wind") == own
+
+
+def test_a_chart_compares_scenarios(call: Any, session: Session) -> None:
+    n = pypsa.Network(snapshots=range(2))
+    n.add("Bus", "b")
+    n.add("Load", "l", bus="b", p_set=10)
+    n.add("Generator", "g", bus="b", p_nom=50, marginal_cost=5)
+    n.set_scenarios({"low": 0.5, "high": 0.5})
+    session.replace_network(n, None)
+    run(session)
+    chart = {"kind": "chart", "metric": "total_cost"}
+    cases = {"scenarios": ["low", "high"], "difference": "scenario"}
+    report = call("edit_report", add=[chart, chart | {"cases": cases}])
+    assert report["blocks"][0]["cases"] is None
+    assert report["blocks"][1]["cases"]["scenarios"] == ["low", "high"]
+    with pytest.raises(ActionError, match="medium"):
+        call("edit_report", add=[chart | {"cases": {"scenarios": ["medium"]}}])
+    with pytest.raises(ActionError, match="only for a chart"):
+        call("edit_report", add=[{"kind": "numbers", "cases": cases}])
+    # What it shows is kept, whatever the statistics compare.
+    call("save_network", path="a.nc")
+    call("load_network", path="a.nc")
+    assert call("get_report")["blocks"] == report["blocks"]

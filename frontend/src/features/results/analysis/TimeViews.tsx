@@ -28,6 +28,14 @@ interface Props {
   onEmpty: (isEmpty: boolean) => void;
 }
 
+interface Picking {
+  onPick: OnPick;
+  /** What a click on a time does. */
+  hint: string;
+  /** After that time is shown. */
+  onMoment?: () => void;
+}
+
 /** The height that is left for a chart. */
 function Fill({ children }: { children: (height: number) => ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
@@ -45,8 +53,8 @@ function Fill({ children }: { children: (height: number) => ReactNode }) {
 }
 
 /** Values over time, or each part from its highest to its lowest value. */
-export function TimeView(props: Props & { isSorted: boolean; onPick: OnPick }) {
-  const { setup, filter, cases, snapshots, isSorted, onPick, onTip, onEmpty } = props;
+export function TimeView(props: Props & Picking & { isSorted: boolean }) {
+  const { setup, filter, cases, snapshots, isSorted, hint, onMoment, onPick, onTip, onEmpty } = props;
   const { span, at } = useSetup();
   const isInput = useSource() === "inputs";
   const index = useStore((s) => (isInput ? Math.min(at, snapshots.count - 1) : (s.moment?.index ?? 0)));
@@ -68,18 +76,17 @@ export function TimeView(props: Props & { isSorted: boolean; onPick: OnPick }) {
   // The line above says why there is nothing in a selection.
   if (isEmpty)
     return filter.components ? null : <p className="muted">{data.relative_to !== null ? "No difference." : NOTHING}</p>;
-  return <Chart data={data} splitBy={setup.groupBy} note={setup.metric.note} isSorted={data.shares.length > 0} onPick={onPick} onTip={onTip} />;
+  return <Chart data={data} splitBy={setup.groupBy} note={setup.metric.note} isSorted={data.shares.length > 0} hint={hint} onMoment={onMoment} onPick={onPick} onTip={onTip} />;
 }
 
-function Chart(props: {
+function Chart(props: Picking & {
   data: AnalysisOverTime;
   splitBy: string;
   note: string;
   isSorted: boolean;
-  onPick: OnPick;
   onTip: OnTip;
 }) {
-  const { data, splitBy, note, isSorted, onPick, onTip } = props;
+  const { data, splitBy, note, isSorted, hint, onMoment, onPick, onTip } = props;
   const isInput = useSource() === "inputs";
   const moment = useStore((s) => (isInput ? null : s.moment));
   const [hover, setHover] = useState<number | null>(null);
@@ -139,7 +146,9 @@ function Chart(props: {
     });
   };
   const goTo = (index: number) => {
-    if (!isInput && (last > 0 || start > 0)) void showMoment(data.positions[index]!);
+    if (isInput || (last === 0 && start === 0)) return;
+    void showMoment(data.positions[index]!);
+    onMoment?.();
   };
   const title = `${data.label}${isSorted ? ", sorted" : " over time"}`;
 
@@ -153,7 +162,7 @@ function Chart(props: {
             ? `${unit}, reached or exceeded in this share of the time`
             : isInput
               ? unit
-              : `${unit}. Click a time to see it in the overview, too`}
+              : <>{unit}<span data-screen>. {hint}</span></>}
         </span>
         {note && <span className="muted">({note})</span>}
         <OtherUnits units={data.other_units} />

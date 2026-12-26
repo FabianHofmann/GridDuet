@@ -38,7 +38,11 @@ export function casesOf(cases: ShownCases, view: View, metric: MetricChoice) {
   return { cases: next, note, problem: null };
 }
 
-const namesOf = ({ scenarios, expected, periods, total }: ShownCases) => [
+/** Anything else than the one case that all other views show. */
+export const isCompared = (cases: ShownCases) =>
+  cases.expected || cases.total || Object.values(countOf(cases)).some((count) => count > 1);
+
+export const namesOf = ({ scenarios, expected, periods, total }: ShownCases) => [
   ...scenarios,
   ...(expected ? ["the expected value"] : []),
   ...periods.map(String),
