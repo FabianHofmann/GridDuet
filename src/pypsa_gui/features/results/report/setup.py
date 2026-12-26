@@ -124,7 +124,7 @@ def running_costs(
     varying = varying.loc[:, varying.columns.isin(names)]
     if not costs.any() and not varying.to_numpy().any():
         return None
-    hours = n.snapshot_weightings.generators.to_numpy(float)
+    hours = n.snapshot_weightings.objective.to_numpy(float)
     if len(varying.columns) and hours.sum() > 0:
         costs[varying.columns] = hours @ varying.to_numpy(float) / hours.sum()
     return float(np.nan_to_num(costs.mean()))

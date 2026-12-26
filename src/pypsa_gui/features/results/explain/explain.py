@@ -160,6 +160,8 @@ class Explainer:
         self.facts = facts(n)
         self.units: Units = units_of(n)
         self.hours = n.snapshot_weightings.objective.to_numpy(float)
+        """For prices and money. Power and energy have their own, as in PyPSA."""
+        self.energy_hours = n.snapshot_weightings.generators.to_numpy(float)
         self.has_prices = self.facts.has_prices
         self.amounts = units.of_buses(n, n.buses.index.to_series())
         self.limits = self._global_limits()
@@ -905,14 +907,15 @@ class Explainer:
         type_, name = ref
         power, high, low = self._series(ref)
         capacity = self._built(ref)
-        near, total = tolerance(capacity), self.hours.sum()
+        hours = self.energy_hours
+        near, total = tolerance(capacity), hours.sum()
         if capacity <= near:
             return []
-        share = lambda mask: 100 * self.hours[mask].sum() / total  # noqa: E731
+        share = lambda mask: 100 * hours[mask].sum() / total  # noqa: E731
         is_most = (high > near) & (power >= high - near)
         full = share(is_most | ((low < -near) & (power <= low + near)))
         still = share(np.abs(power) <= near)
-        use = 100 * (np.abs(power) @ self.hours) / total / capacity
+        use = 100 * (np.abs(power) @ hours) / total / capacity
         text = (
             f"{name} uses {use:.0f} % of its capacity on average. It runs at its limit "
             f"in {full:.0f} % of the time and stands still in {still:.0f} %."
@@ -924,7 +927,6 @@ class Explainer:
         )
         unused = np.clip(high - power, 0, None)
         if varies and (unused > near).any():
-            hours = self.n.snapshot_weightings.generators.to_numpy(float)
             lost, possible = unused @ hours, high @ hours
             worst = int(np.argmax(unused))
             amount = self.amounts.get(
@@ -956,7 +958,7 @@ class Explainer:
         if not gives.any() and not takes.any():
             return [finding(f"{name} is not used at all.", [ref])]
         if t is None:
-            hours = self.n.snapshot_weightings.stores.to_numpy(float)
+            hours = self.energy_hours
             energy = float((power * hours)[gives].sum())
             text = f"{name} gives {size(energy)} {amount} in all"
             if self.has_prices and gives.any() and takes.any():
@@ -1003,13 +1005,13 @@ class Explainer:
         limit = self._input(ref, "s_max_pu") * float(static.at[name, "s_nom_opt"])
         bus0, bus1 = str(static.at[name, "bus0"]), str(static.at[name, "bus1"])
         full = np.abs(flow) >= limit - tolerance(limit)
-        rate, total = self._rate(ref), self.hours.sum()
+        rate, hours = self._rate(ref), self.energy_hours
         prices = self.units.prices
         gap = (prices[bus1] - prices[bus0]).to_numpy(float)
         if t is None and limit.max() <= tolerance(0.0):
             return [finding(f"{name} has no capacity.", [ref])]
         if t is None:
-            share = 100 * self.hours[full].sum() / total
+            share = 100 * hours[full].sum() / hours.sum()
             use = 100 * np.nanmax(np.abs(flow) / np.where(limit > 0, limit, np.nan))
             text = (
                 f"{name} is full in {share:.0f} % of the time."
@@ -1018,7 +1020,7 @@ class Explainer:
             )
             found = [finding(text, [ref])]
             if self.has_prices:
-                mean = float(np.abs(gap) @ self.hours / total)
+                mean = float(np.abs(gap) @ self.hours / self.hours.sum())
                 if mean > SAME:
                     text = (
                         f"The prices in {bus0} and {bus1} differ by {money(mean)} on "
