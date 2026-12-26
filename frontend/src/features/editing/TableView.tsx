@@ -302,7 +302,7 @@ function Grid({ type, columns, rows, chosen, sorting, onSort, onNote }: GridProp
         ))}
       </datalist>
       <div className="grid-head" role="row" style={{ width }}>
-        <span className="pick" />
+        <span role="columnheader" className="pick" aria-label="Selected" />
         {columns.map(({ name, unit, description, kind }) => (
           <button
             data-agent="show_table.sort_by show_table.descending"
@@ -342,10 +342,9 @@ function Grid({ type, columns, rows, chosen, sorting, onSort, onNote }: GridProp
                 pickRow(index, e);
               }}
             >
+              <span role="cell" className="pick">
               <button
                 data-agent="select"
-                className="pick"
-                tabIndex={-1}
                 aria-label={`Select ${item.name}`}
                 aria-pressed={chosen.has(item.name)}
                 title="Select this row. Ctrl or ⌘ adds it, Shift selects all up to it"
@@ -353,6 +352,7 @@ function Grid({ type, columns, rows, chosen, sorting, onSort, onNote }: GridProp
               >
                 {chosen.has(item.name) ? <Check /> : null}
               </button>
+              </span>
               {columns.map((attribute, column) => (
                 <Cell
                   // What is typed belongs to one scenario.

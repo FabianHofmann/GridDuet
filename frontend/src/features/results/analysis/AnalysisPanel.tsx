@@ -3,7 +3,7 @@ import { callAction } from "../../../core/api";
 import { INPUT_METRICS, type AnalysisChoices, type Ref, type Shown, type ShowStatisticsArgs } from "../../../core/generated";
 import { setPlaying, showMoment } from "../../../core/moment";
 import { useRequest } from "../../../core/opened";
-import { showError, useResultsReady, useStore } from "../../../core/store";
+import { chooseInChart, useResultsReady, useStore } from "../../../core/store";
 import { chosenOf } from "../chosen";
 import { SourceContext, useSource, type Source } from "../source";
 import { spans, type Span } from "../spans";
@@ -14,7 +14,7 @@ import { DayPatternView, TimeView } from "./TimeViews";
 import { Filter } from "./Filter";
 import { number, scaleOf, show } from "./numbers";
 import { Key, NOTHING, OtherUnits, Tooltip, useEmpty, type OnPick, type OnTip, type ShownTip, type Tip } from "./parts";
-import { pickInChart, useScope } from "./scope";
+import { useScope } from "./scope";
 import { SelectionNote } from "./SelectionNote";
 import { follow, groupingsOf, partOf, questionOf, resolve, restart, useChange, useSetup, VIEWS, type Resolved, type View } from "./state";
 import { useTold } from "../../../core/view";
@@ -136,13 +136,8 @@ function Analysis(props: {
       if (group !== null) groups[groupBy] = [group];
       if (part !== null && splitBy) groups[splitBy] = [part];
       if (Object.values(groups).flat().includes(OTHER)) return;
-      callAction("find_result_components", {
-        metric: setup.metric.key,
-        ...filter,
-        groups,
-      })
-        .then((found) => pickInChart(found as Ref[], add))
-        .catch(showError);
+      const question = { metric: setup.metric.key, ...filter, groups };
+      chooseInChart(async () => (await callAction("find_result_components", question)) as Ref[], add);
     };
   };
 

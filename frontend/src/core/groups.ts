@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { create } from "zustand";
 import { callAction } from "./api";
+import { refKey } from "./catalogue";
 import type { Groups, Inside, SelectedGroup, Selection } from "./generated";
 import { EVERYTHING, choose, inputsVersion, showError, useStore } from "./store";
 
@@ -65,6 +66,15 @@ export function usePicked(group: string): Set<string> {
     () => new Set(picked.filter((one) => one.group === group).map(({ label }) => label)),
     [picked, group],
   );
+}
+
+/** Tells if a composite is selected: it is one element, however its parts were selected. */
+export function useIsWhole(): (parts: { type: string; name: string }[]) => boolean {
+  const selection = useStore((s) => s.session!.selection);
+  return useMemo(() => {
+    const selected = new Set(selection.map(refKey));
+    return (parts) => parts.length > 0 && parts.every((part) => selected.has(refKey(part)));
+  }, [selection]);
 }
 
 /** The only item that is selected, if it is a group or a composite. */

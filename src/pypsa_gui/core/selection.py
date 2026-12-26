@@ -38,6 +38,10 @@ Label = tuple[str, str]
 """A group and one of its labels."""
 
 
+Rename = tuple[str, str, str]
+"""A component type or an added group, the old name and the new one."""
+
+
 def nothing() -> Selection:
     return {"selection": [], "selected_groups": [], "selected_components": []}
 
@@ -61,9 +65,10 @@ def reader(n: pypsa.Network) -> Callable[[Label], list[Member]]:
 
     def read(label: Label) -> list[Member]:
         group, name = label
-        if group == groups.COMPOSITE:
-            return groups.selected(n, group, name)
-        if group not in known:
+        if group not in known and group == groups.COMPOSITE:
+            found = groups.instances(n)
+            known[group] = {name: parts for name, (_, parts) in found.items()}
+        elif group not in known:
             exists = group in groups.BUILT_IN or group in groups.custom(n)
             known[group] = groups.members(n, group) if exists else {}
         return known[group].get(name, [])
@@ -149,14 +154,20 @@ def follow(n: pypsa.Network, old: Selection) -> Selection:
     return build(members, kept, alone)
 
 
-def rename(old: Selection, type_: str, name: str, new_name: str) -> None:
-    """Follow the new name of a component, which can be the label of a group as well."""
+def rename(old: Selection, change: Rename) -> None:
+    """Follow a new name. That of a component can be the label of a group as well."""
+    kind, name, new_name = change
     for ref in (*old["selection"], *old["selected_components"]):
-        if (ref["type"], ref["name"]) == (type_, name):
+        if (ref["type"], ref["name"]) == (kind, name):
             ref["name"] = new_name
     for one in old["selected_groups"]:
-        if groups.BUILT_IN.get(one["group"]) == type_ and one["label"] == name:
+        is_of = kind in (one["group"], groups.BUILT_IN.get(one["group"]))
+        if is_of and one["label"] == name:
             one["label"] = new_name
+
+
+def reverse(renames: list[Rename]) -> list[Rename]:
+    return [(kind, new, old) for kind, old, new in reversed(renames)]
 
 
 def loose(n: pypsa.Network, chosen: Selection) -> tuple[list[str], list[Selected]]:

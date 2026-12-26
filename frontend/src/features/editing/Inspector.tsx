@@ -2,7 +2,7 @@ import { MousePointerClick, Table2, Tag, X } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { callAction } from "../../core/api";
 import { onlyGroup, selectGroup } from "../../core/groups";
-import { act, choose, inputsVersion, loadSchema, select, showError, useStore } from "../../core/store";
+import { act, choose, deleteSelected, inputsVersion, loadSchema, select, showError, useStore } from "../../core/store";
 import { editedScenario } from "../../core/parts";
 import { CATALOGUE, isBranch, isBusAttribute } from "../../core/catalogue";
 import {
@@ -36,8 +36,7 @@ export function Inspector() {
       // The key closes what is open above the views first.
       else if (!document.querySelector(":popover-open")) select([]);
     }
-    if (key === "Delete" && !draft && selection.length > 0)
-      void act("delete_components", { components: selection });
+    if (key === "Delete" && !draft) void deleteSelected();
   });
 
   if (draft) return <Editor key={`new ${draft.type}`} type={draft.type} draft={draft} />;

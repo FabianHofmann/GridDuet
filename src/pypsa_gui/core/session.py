@@ -132,6 +132,8 @@ class UndoStep:
     network: pypsa.Network
     needs_confirmation: bool = False
     """An agent may not repeat it without the human either."""
+    renames: list[selecting.Rename] = field(default_factory=list)
+    """What gets another name on the way to this network."""
 
 
 Shown = tuple[str | None, int | None]
@@ -154,6 +156,8 @@ class Session:
     path: str | None = None
     chosen: Selection = field(default_factory=selecting.nothing)
     charted: Selection | None = None
+    renames: list[selecting.Rename] = field(default_factory=list)
+    """Those of the action that runs now."""
     undo_steps: deque[UndoStep] = field(
         default_factory=lambda: deque(maxlen=UNDO_STEPS)
     )
@@ -326,10 +330,13 @@ class Session:
         """Keep it safe from an action that may rename what is selected."""
         return deepcopy((self.chosen, self.charted))
 
-    def rename_selected(self, type_: str, name: str, new_name: str) -> None:
-        for chosen in (self.chosen, self.charted):
-            if chosen is not None:
-                selecting.rename(chosen, type_, name, new_name)
+    def follow_renames(self, renames: list[selecting.Rename]) -> None:
+        """Keep selected what an action has renamed."""
+        self.renames = [*self.renames, *renames]
+        for change in renames:
+            for chosen in (self.chosen, self.charted):
+                if chosen is not None:
+                    selecting.rename(chosen, change)
 
     def prune_selection(self) -> None:
         self.chosen = selecting.follow(self.network, self.chosen)

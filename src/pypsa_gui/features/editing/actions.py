@@ -152,7 +152,7 @@ def update_components(
     for c in components:
         if c.new_name is not None and c.new_name != c.name:
             grid.rename(s.network, c.type, c.name, c.new_name)
-            s.rename_selected(c.type, c.name, c.new_name)
+            s.follow_renames([(c.type, c.name, c.new_name)])
     return {"updated": [c.new_name or c.name for c in components]}
 
 

@@ -1,6 +1,5 @@
 import { useMemo } from "react";
-import type { Ref } from "../../../core/generated";
-import { choose, select, useStore } from "../../../core/store";
+import { choose, useStore } from "../../../core/store";
 import { chosenOf, type Chosen } from "../chosen";
 import { useChosen } from "../useChosen";
 
@@ -15,11 +14,6 @@ export function useScope(): { shown: Chosen; picked: Chosen | null } {
   const items = useStore((s) => s.items);
   const kept = useMemo(() => charted && chosenOf(charted, items), [charted, items]);
   return kept ? { shown: kept, picked: chosen } : { shown: chosen, picked: null };
-}
-
-/** Select what is behind a mark of a chart, which stays as it is. */
-export function pickInChart(refs: Ref[], add: boolean) {
-  select(refs, add, true);
 }
 
 /** Show only the selection, also if it was made in a chart. */

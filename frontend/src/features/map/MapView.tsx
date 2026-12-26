@@ -11,7 +11,7 @@ import { useRequest } from "../../core/opened";
 import { keep, recall } from "../../core/kept";
 import { useFlows, type Flow } from "../../core/moment";
 import type { PanelProps } from "../../core/panels";
-import { draftBuses, editDraft, pick, pickDrawn } from "../../core/draft";
+import { draftBuses, editDraft, pickDrawn } from "../../core/draft";
 import { openComposite, useDrawn } from "../../core/drawn";
 import { SIGNS, refKey as key } from "../../core/preview";
 import { kindOf as sharedKind, type Sketch } from "../../core/sketch";
@@ -263,8 +263,8 @@ export default function MapView({ withResults = false }: PanelProps) {
       const buses = drawnNow.current.buses.filter(
         ({ position: [x, y] }) => inside(x, a.lng, b.lng) && inside(y, a.lat, b.lat),
       );
-      pick(
-        buses.flatMap((bus) => bus.items),
+      pickDrawn(
+        buses.flatMap((bus) => bus.elements),
         event.ctrlKey || event.metaKey,
       );
     });

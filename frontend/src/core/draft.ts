@@ -82,10 +82,15 @@ export function pickDrawn(elements: Element[], add: boolean, bus?: Ref) {
   // A bus inside of it is not what the user has clicked.
   if (takesBuses(useStore.getState().draft)) return bus && pick([bus], add);
   const real = composites.filter((composite) => !composite.items.every(isOnlyProposed));
-  const others = elements.filter(({ type }) => type !== "Composite").flatMap((element) => element.items);
+  const others = elements
+    .filter(({ type }) => type !== "Composite")
+    .flatMap((element) => element.items)
+    .filter((item) => !isOnlyProposed(item));
+  // What the agent only proposes is not there yet.
+  if (real.length + others.length === 0) return;
   choose({
     groups: real.map(({ name }) => ({ group: "composite", label: name })),
-    components: others.filter((item) => !isOnlyProposed(item)),
+    components: others,
     mode: add ? "toggle" : "replace",
   });
 }

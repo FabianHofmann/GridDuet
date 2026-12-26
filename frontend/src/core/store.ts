@@ -75,15 +75,14 @@ export const sameRef = (a: Ref, b: Ref) => a.type === b.type && a.name === b.nam
 type Choice = Omit<Actions["select"]["arguments"], "keep_charts">;
 
 /** Clicks that the server has not answered yet, one after the other. */
-let choosing: Promise<unknown> = Promise.resolve();
+let choosing: Promise<Ref[] | null> = Promise.resolve(null);
 let waiting = 0;
 
 /**
  * Select components, groups and composites, or change what is selected. The server knows
- * what belongs to a group, so it works out the rest. With `keepCharts`, the statistics keep
- * what they show. Else they show only the selection.
+ * what belongs to a group, so it works out the rest. The statistics then show only that.
  */
-export function choose(choice: Choice, keepCharts = false) {
+export function choose(choice: Choice) {
   const { components = [], groups = [], mode = "replace" } = choice;
   const singles = (components ?? []).map(({ type, name }) => ({ type, name }));
   const isEmpty = singles.length === 0 && (groups ?? []).length === 0;
@@ -92,16 +91,41 @@ export function choose(choice: Choice, keepCharts = false) {
   const before = get().session;
   const isNothing = !before?.selection.length && !before?.selected_groups.length && !before?.charted;
   if (isEmpty && isNothing && waiting === 0) return;
-  // One after the other, because each click builds on the one before.
+  enqueue(async () => ({ components: singles, groups, mode}));
+}
+
+/** One after the other, because each click builds on the one before. */
+function enqueue(find: () => Promise<Actions["select"]["arguments"]>) {
   waiting += 1;
   choosing = choosing
-    .then(() => act("select", { components: singles, groups, mode, keep_charts: keepCharts }))
+    .then(async () => {
+      const { selection } = await callAction("select", await find());
+      set({ error: null });
+      return selection;
+    })
+    .catch((error) => {
+      showError(error);
+      return null;
+    })
     .finally(() => (waiting -= 1));
 }
 
+/** Select what is behind a mark of a chart, which stays as it is. */
+export function chooseInChart(find: () => Promise<Ref[]>, add: boolean) {
+  set({ draft: null });
+  enqueue(async () => ({ components: await find(), mode: add ? "toggle" : "replace", keep_charts: true }));
+}
+
+/** Delete what is selected, also if the page does not know yet what that is. */
+export async function deleteSelected() {
+  const known = waiting > 0 ? await choosing : null;
+  const components = known ?? get().session?.selection ?? [];
+  if (components.length > 0) await act("delete_components", { components });
+}
+
 /** Select components. With `add`, add them to the selection, or remove them from it. */
-export const select = (components: Ref[], add = false, keepCharts = false) =>
-  choose({ components, mode: add ? "toggle" : "replace" }, keepCharts);
+export const select = (components: Ref[], add = false) =>
+  choose({ components, mode: add ? "toggle" : "replace" });
 
 /** The attributes can change with the network: a link with three buses adds some. */
 export async function loadSchema(type: ComponentType) {

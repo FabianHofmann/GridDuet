@@ -10,7 +10,7 @@ from pypsa_gui.core.grid import ActionError, Json
 from pypsa_gui.core.groups import require_label
 from pypsa_gui.core.refs import GroupRef, Ref, label
 from pypsa_gui.core.registry import action
-from pypsa_gui.core.selection import Mode, Selected
+from pypsa_gui.core.selection import Mode, Selected, reverse
 from pypsa_gui.core.session import Session, SessionState, UndoStep
 
 
@@ -99,8 +99,11 @@ def select(
     """
     for c in components or []:
         grid.require(s.network, c.type, c.name)
+    names: dict[str, list[str]] = {}
     for one in groups or []:
-        require_label(s.network, one.group, one.label)
+        names.setdefault(one.group, []).append(one.label)
+    for group, labels in names.items():
+        require_label(s.network, group, *labels)
     s.choose(
         [(c.type, c.name) for c in components or []],
         [(one.group, one.label) for one in groups or []],
@@ -181,7 +184,14 @@ def redo(s: Session) -> Json:
 
 def go_to(s: Session, step: UndoStep) -> UndoStep:
     """Restore the network of a step, and return the step that leads back."""
-    back = UndoStep(step.summary, s.state_id, s.network, step.needs_confirmation)
+    back = UndoStep(
+        step.summary,
+        s.state_id,
+        s.network,
+        step.needs_confirmation,
+        reverse(step.renames),
+    )
     s.network, s.state_id = step.network, step.state_id
+    s.follow_renames(step.renames)
     s.prune_selection()
     return back

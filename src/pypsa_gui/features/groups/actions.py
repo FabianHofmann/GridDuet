@@ -365,6 +365,7 @@ def edit_group(
             n.groups[name].rename_component_names(**rename)
         except ValueError as error:
             raise ActionError(str(error)) from error
+        s.follow_renames([(name, old, new) for old, new in rename.items()])
     with groups.following_buses(n):
         write(n, name, labels or {})
     return {"group": name, "labels": [str(x) for x in groups.table(n, name).index]}

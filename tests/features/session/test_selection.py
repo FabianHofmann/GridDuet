@@ -2,6 +2,7 @@ from typing import Any
 
 import pytest
 
+from pypsa_gui.core import groups
 from pypsa_gui.core.grid import ActionError
 from pypsa_gui.core.session import Session
 
@@ -115,3 +116,54 @@ def test_unknown_items_are_refused(call: Any) -> None:
         group = "composite" if wrong == "composite" else "carrier"
         with pytest.raises(ActionError, match="no "):
             call("select", groups=[{"group": group, "label": "coal"}], mode="add")
+
+
+def test_items_follow_new_names(call: Any, session: Session) -> None:
+    berlin = {"group": "bus", "label": "Berlin"}
+    bus = {"type": "Bus", "name": "Berlin"}
+    call("select", groups=[berlin], components=[MUNICH_GAS])
+    before = names(session)
+    renames = [bus | {"new_name": "B2"}, MUNICH_GAS | {"new_name": "CCGT"}]
+    b2 = {"group": "bus", "label": "B2"}
+    after = sorted({*before, "B2", "CCGT"} - {"Berlin", "Munich gas"})
+
+    call("update_components", components=renames)
+    assert (session.chosen["selected_groups"], names(session)) == ([b2], after)
+    call("undo")
+    assert (session.chosen["selected_groups"], names(session)) == ([berlin], before)
+    call("redo")
+    assert (session.chosen["selected_groups"], names(session)) == ([b2], after)
+    call("undo")
+
+    # The same for what the agent proposes, once it is applied.
+    session.preview = True
+    call("update_components", actor="agent", components=renames)
+    assert names(session) == before
+    assert session.proposal is not None
+    call("apply_proposal", version=session.proposal.state_id)
+    assert (session.chosen["selected_groups"], names(session)) == ([b2], after)
+    call("undo")
+    assert (session.chosen["selected_groups"], names(session)) == ([berlin], before)
+
+
+def test_a_label_of_an_added_group_follows_its_name(
+    call: Any, session: Session
+) -> None:
+    call("edit_group", name="country", labels={"DE": {}})
+    bus = {"type": "Bus", "name": "Berlin"}
+    call("assign_group", group="country", label="DE", components=[bus])
+    call("select", groups=[{"group": "country", "label": "DE"}])
+    call("edit_group", name="country", rename={"DE": "Germany"})
+    germany = {"group": "country", "label": "Germany"}
+    assert picked(session) == ([germany], [])
+
+
+def test_many_composites_are_read_once(
+    call: Any, session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = []
+    read = groups.instances
+    monkeypatch.setattr(groups, "instances", lambda n: calls.append(1) or read(n))
+    call("select", groups=[STORAGE] * 50, mode="toggle")
+    # Once to check the names, and once to find the parts.
+    assert len(calls) == 2

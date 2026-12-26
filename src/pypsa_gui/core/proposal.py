@@ -11,6 +11,7 @@ from pypsa_gui.core import grid, groups, overrides, parts
 from pypsa_gui.core.catalogue import CATALOGUE, ComponentType
 from pypsa_gui.core.grid import Json, Value
 from pypsa_gui.core.runs import Actor
+from pypsa_gui.core.selection import Rename
 
 
 class ValueChange(TypedDict):
@@ -64,6 +65,8 @@ class ProposedStep:
     before: pypsa.Network
     problem: str | None = None
     """Why it does not fit the network of the human now."""
+    renames: list[Rename] = field(default_factory=list)
+    """What it gives another name."""
 
 
 @dataclass

@@ -12,7 +12,7 @@ import { AddButton } from "./AddButton";
 import { Fold } from "./Fold";
 import { GroupList } from "./GroupList";
 import { Menu } from "./Menu";
-import { edit, selectGroup, useEditing, useGroups, usePicked } from "../../core/groups";
+import { edit, onlyGroup, selectGroup, useEditing, useGroups, useIsWhole } from "../../core/groups";
 import { useOnly, usePage, useReveal } from "./lists";
 import "./explorer.css";
 
@@ -203,12 +203,13 @@ function CompositeList(props: {
   isSearching: boolean;
 }) {
   const { type, matches, isSearching } = props;
-  const picked = usePicked("composite");
+  const isWhole = useIsWhole();
+  const onlyComposite = useStore((s) => onlyGroup(s.session!)?.group === "composite");
   const active = useOnly();
   const found = type.composites.filter(({ name }) => matches(name));
-  const isMine = active !== null && picked.has(active) && found.some(({ name }) => name === active);
+  const isMine = active !== null && onlyComposite && found.some(({ name }) => name === active);
   const current = useReveal(isMine ? active : null);
-  const { shown, more } = usePage(found, ({ name }) => picked.has(name));
+  const { shown, more } = usePage(found, ({ members }) => isWhole(members));
   if (isSearching && found.length === 0) return null;
   return (
     <Fold
@@ -222,7 +223,7 @@ function CompositeList(props: {
         </>
       }
       count={found.length}
-      chosen={found.filter(({ name }) => picked.has(name)).length}
+      chosen={found.filter(({ members }) => isWhole(members)).length}
       forced={isSearching || undefined}
       reveal={isMine ? active : null}
       actions={
@@ -257,7 +258,7 @@ function CompositeList(props: {
             className="item"
             title={`${name}: select its ${members.length} parts`}
             aria-label={name}
-            aria-pressed={picked.has(name)}
+            aria-pressed={isWhole(members)}
             onClick={(e) => selectGroup("composite", name, e.ctrlKey || e.metaKey)}
           >
             <span className="name">{name}</span>

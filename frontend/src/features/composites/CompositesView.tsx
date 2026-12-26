@@ -1,6 +1,6 @@
 import { Boxes, Pencil, Plus } from "lucide-react";
 import { useState } from "react";
-import { edit, selectGroup, useGroups, usePicked } from "../../core/groups";
+import { edit, selectGroup, useGroups, useIsWhole } from "../../core/groups";
 import type { CompositeTypeInfo } from "../../core/generated";
 import { Diagram } from "./Diagram";
 import "./composites.css";
@@ -65,7 +65,7 @@ function Type({ type }: { type: CompositeTypeInfo }) {
 }
 
 function Composites({ type }: { type: CompositeTypeInfo }) {
-  const picked = usePicked("composite");
+  const isWhole = useIsWhole();
   const [limit, setLimit] = useState(PAGE);
   const { composites, parameters } = type;
   if (composites.length === 0) return <p className="muted">There is no {type.name} in the network yet.</p>;
@@ -85,7 +85,7 @@ function Composites({ type }: { type: CompositeTypeInfo }) {
         </thead>
         <tbody>
           {composites.slice(0, limit).map(({ name, values, series, members }) => (
-            <tr key={name} aria-selected={picked.has(name)}>
+            <tr key={name} aria-selected={isWhole(members)}>
               <td>
                 <button
                   data-agent="select.groups"
