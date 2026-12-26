@@ -97,6 +97,12 @@ function Price({ price, isMoment }: { price: PriceDrivers; isMoment: boolean }) 
                 </tr>
               );
             })}
+            {price.others > 0 && (
+              <tr className="muted">
+                <td colSpan={2}>{price.others.toLocaleString()} more</td>
+                <td className="number">{format(number(price.rest), 2)}</td>
+              </tr>
+            )}
           </tbody>
         </table>
       )}

@@ -30,7 +30,9 @@ from pypsa_gui.features.results.explain.marginal import (
     STORAGE,
     Answer,
     Moment,
+    Move,
     Units,
+    Wish,
     tolerance,
     units_of,
 )
@@ -79,6 +81,9 @@ class PriceDrivers(TypedDict):
     price: Amount
     unit: str
     setters: list[Setter]
+    others: int
+    """How many more units have a part in it. All of them together are `rest`."""
+    rest: Amount
     findings: list[Finding]
 
 
@@ -117,7 +122,7 @@ def when(snapshot: Any) -> str:
 
 def size(value: float) -> str:
     digits = 0 if abs(value) >= 100 else 1 if abs(value) >= 10 else 2
-    text = f"{value:,.{digits}f}"
+    text = f"{round(value, digits) + 0.0:,.{digits}f}"
     return text.rstrip("0").rstrip(".") if "." in text else text
 
 
@@ -126,6 +131,10 @@ def listed(items: Sequence[str], most: int = 3) -> str:
     if len(items) > most:
         shown.append(f"{len(items) - most} more")
     return shown[0] if len(shown) == 1 else f"{', '.join(shown[:-1])} and {shown[-1]}"
+
+
+def same(a: float, b: float) -> bool:
+    return abs(a - b) <= max(SAME, 0.01 * abs(b))
 
 
 def finding(text: str, refs: Iterable[tuple[str, str]] = ()) -> Finding:
@@ -161,7 +170,7 @@ class Explainer:
         self, chosen: Sequence[Shown] | None, bus_carrier: str | None, t: int | None
     ) -> Json:
         refs = self._components(chosen or [])
-        buses = self._buses(refs, bus_carrier, bool(chosen))
+        buses = self._buses(refs, bus_carrier, bool(chosen), t)
         about = [ref for ref in refs if ref[0] not in {"Bus", "Load", "Carrier"}]
         about.sort(key=lambda ref: -self._weight(ref, t))
         shown = [ref for ref in about if ref[0] in {*ONE_PORT, *CONVERTERS, *PASSIVE}]
@@ -205,6 +214,10 @@ class Explainer:
                     if part_type != "Bus"
                 )
             elif ref.type == "Carrier":
+                # An energy carrier stands for its buses, too.
+                n = self.n
+                buses = n.buses.index[n.buses.carrier == ref.name]
+                found |= dict.fromkeys(("Bus", str(name)) for name in buses)
                 own = rows[(rows.carrier == ref.name) & (rows.type != "Bus")]
                 found |= dict.fromkeys(zip(own.type, own.name, strict=True))
             elif ref.name in names(self.n, ref.type):
@@ -212,12 +225,18 @@ class Explainer:
         return list(found)
 
     def _buses(
-        self, refs: list[tuple[str, str]], bus_carrier: str | None, is_chosen: bool
+        self,
+        refs: list[tuple[str, str]],
+        bus_carrier: str | None,
+        is_chosen: bool,
+        t: int | None,
     ) -> pd.Index:
         """Where the price is asked for: chosen buses, or those of what is chosen."""
         n = self.n
         if not is_chosen:
-            kind = bus_carrier or main_kind(n)
+            if bus_carrier is not None and bus_carrier not in set(n.buses.carrier):
+                raise ActionError(f"No bus has the carrier '{bus_carrier}'.")
+            kind = main_kind(n) if bus_carrier is None else bus_carrier
             return n.buses.index[n.buses.carrier == kind]
         buses = [name for type_, name in refs if type_ == "Bus"]
         if not buses:
@@ -227,7 +246,10 @@ class Explainer:
                     continue
                 ports = [a for a in bus_attributes(n, type_) if static.at[name, a]]
                 # A converter earns where it delivers.
-                ports = ports[1:2] if type_ in CONVERTERS else ports
+                if type_ in CONVERTERS:
+                    power, _, _ = self._series((type_, name))
+                    now = power.sum() if t is None else power[t]
+                    ports = ports[:1] if now < 0 else ports[1:2]
                 buses += [static.at[name, port] for port in ports]
         found = pd.Index(dict.fromkeys(buses), dtype=object)
         found = found[found.isin(n.buses.index)]
@@ -277,15 +299,17 @@ class Explainer:
         head = {"place": self._place(buses), "unit": unit}
         if t is not None:
             moment = self.units.at(t)
-            setters, found = self._price_now(moment, demand, float(prices.iloc[t]))
-            return head | {
-                "price": to_json(float(prices.iloc[t])),
-                "setters": setters,
-                "findings": found,
-            }
+            now = float(prices.iloc[t])
+            return head | self._price_now(moment, demand, now)
         setters, found = self._price_over_time(demand, prices)
         mean = float(prices.to_numpy() @ self.hours / self.hours.sum())
-        return head | {"price": to_json(mean), "setters": setters, "findings": found}
+        return head | {
+            "price": to_json(mean),
+            "setters": setters,
+            "others": 0,
+            "rest": None,
+            "findings": found,
+        }
 
     def _setter(self, type_: str, name: str, **numbers: float) -> Setter:
         static = components(self.n, type_).static
@@ -300,20 +324,22 @@ class Explainer:
             "amount": None,
             "share": None,
         }
-        found |= {key: to_json(value) for key, value in numbers.items()}
+        found |= {key: to_json(value + 0.0) for key, value in numbers.items()}
         return cast(Setter, found)
 
-    def _price_now(
-        self, moment: Moment, demand: np.ndarray, price: float
-    ) -> tuple[list[Setter], list[Finding]]:
-        answer = moment.one_more(demand)
-        if answer is None or abs(answer.cost - price) > 0.02 * abs(price) + 0.05:
+    def _price_now(self, moment: Moment, demand: np.ndarray, price: float) -> Json:
+        head = {"price": to_json(price), "others": 0, "rest": None}
+        answer = self._answer(moment, demand, price)
+        if answer is None:
             text = (
                 "No simple reason was found. The price may come from limits over time, "
                 "such as ramping, or from a constraint of your own."
             )
-            return [], [finding(text)]
+            return head | {"setters": [], "findings": [finding(text)]}
         sign = -1.0 if answer.is_less else 1.0
+        least = 0.005 * demand.max()
+        moves = [move for move in answer.moves if abs(move.change) > least]
+        shown, others = moves[:MOST_SETTERS], moves[MOST_SETTERS:]
         setters = [
             self._setter(
                 move.type,
@@ -322,45 +348,73 @@ class Explainer:
                 cost=move.cost,
                 amount=sign * move.amount,
             )
-            for move in answer.moves
-            if abs(move.change) > 0.005
-        ][:MOST_SETTERS]
+            for move in shown
+        ]
         found = [self._headline(answer, demand)]
         found += self._reasons(moment, answer)
-        found += self._way(moment, demand, price)
-        return setters, found
+        found += self._way(moment, demand, price, answer)
+        if others:
+            rest = sign * sum(move.amount for move in others)
+            head |= {"others": len(others), "rest": to_json(rest)}
+        return head | {"setters": setters, "findings": found}
+
+    def _answer(
+        self, moment: Moment, demand: np.ndarray, price: float
+    ) -> Answer | None:
+        """What sets a price, if it adds up to the price."""
+        answer = moment.one_more(demand)
+        if answer is None or abs(answer.cost - price) > 0.02 * abs(price) + 0.05:
+            return None
+        return answer
 
     def _headline(self, answer: Answer, demand: np.ndarray) -> Finding:
         amount = self.amounts.iloc[int(np.argmax(demand))]
+        least = 0.005 * demand.max()
         sources = [m for m in answer.moves if m.type in ONE_PORT]
         ways = [m for m in answer.moves if m.type not in ONE_PORT]
-        up = [m for m in sources if m.change > 0.005]
-        down = [m for m in sources if m.change < -0.005]
-        refs = [(m.type, m.name) for m in [*up, *down]]
-        one = "One" if answer.is_less else "One more"
+        up = [m for m in sources if m.change > least]
+        down = [m for m in sources if m.change < -least]
+        refs = [(m.type, m.name) for m in [*up[:3], *down[:3]]]
         if answer.is_less:
-            who = listed([m.name for m in [*down, *up]] or [m.name for m in ways])
-            text = (
-                f"Nothing can give more here. One {amount} less would save this price: "
-                f"{who} would run less."
-            )
-            return finding(text, refs)
+            fewer = [m.name for m in down] or [m.name for m in ways if m.change < 0]
+            text = f"Nothing can give more here. One {amount} less would save this "
+            text += "price"
+            if fewer:
+                text += f": {listed(fewer)} would run less"
+                more = [m.name for m in up]
+                text += f", and {listed(more)} more" if more else ""
+            return finding(f"{text}.", refs)
         if not sources:
+            if not ways:
+                return finding(f"One more {amount} here would cost nothing.")
             who = listed([m.name for m in ways])
             text = f"One more {amount} here would come from what {who} takes now."
-            return finding(text, [(m.type, m.name) for m in ways])
+            return finding(text, [(m.type, m.name) for m in ways[:3]])
         if len(up) == 1 and not down:
-            text = f"{one} {amount} here would come from {up[0].name}, so it sets "
-            text += f"the price, with {money(up[0].cost)} for each."
-            return finding(text, refs)
-        parts = [f"{size(m.change)} from {m.name}" for m in up[:3]]
-        text = f"{one} {amount} here would take {listed(parts)}" if parts else ""
+            one = up[0]
+            if same(one.amount, answer.cost):
+                if abs(one.change - 1) <= 0.005:
+                    text = f"One more {amount} here would come from {one.name}, so it "
+                    text += f"sets the price, with {money(one.cost)} for each."
+                else:
+                    text = f"One more {amount} here would take {size(one.change)} from "
+                    text += f"{one.name}, for {money(one.cost)} each. So it sets the "
+                    text += "price."
+                return finding(text, refs)
+            costly = [m for m in ways if abs(m.amount) > SAME][:3]
+            text = f"One more {amount} here would take {size(one.change)} from "
+            text += f"{one.name}, for {money(one.cost)} each, by way of "
+            text += listed([m.name for m in costly]) + ". Their costs add up to the "
+            text += "price."
+            return finding(text, [*refs, *((m.type, m.name) for m in costly)])
+        gives = listed([f"{size(m.change)} from {m.name}" for m in up]) if up else ""
+        text = f"One more {amount} here would take {gives}"
         if down:
-            less = listed([f"{size(-m.change)} at {m.name}" for m in down[:3]])
-            if parts:
+            less = listed([f"{size(-m.change)} at {m.name}" for m in down])
+            if up:
                 text += f", while {less} would have to go down"
             else:
-                text = f"{one} {amount} here would come from {less}, which uses less"
+                text = f"One more {amount} here would come from {less}, which uses less"
         text += ". Their costs add up to the price."
         return finding(text, refs)
 
@@ -389,10 +443,9 @@ class Explainer:
                 continue
             if move.type in CONVERTERS and abs(move.amount) < SAME:
                 continue
-            is_full = not moment.can_rise[i]
             carrier = str(table.carrier.iloc[i])
             limit = self._limit_of(carrier) if move.type == "Generator" else []
-            if is_full and table.extendable.iloc[i]:
+            if table.extendable.iloc[i] and not moment.can_rise[i] and move.change > 0:
                 text = (
                     f"{move.name} runs at all of its capacity. Its own cost is "
                     f"{money(own)}. The other {money(extra)} pay for building it, "
@@ -415,23 +468,56 @@ class Explainer:
                 found.append(finding(text, [ref]))
         return found
 
-    def _way(self, moment: Moment, demand: np.ndarray, price: float) -> list[Finding]:
+    def _blocked(self, full: list[tuple[str, str]]) -> str:
+        """That lines and links are full, or not there at all."""
+        built = [self._built(ref) > tolerance(0.0) for ref in full]
+        parts = []
+        for is_built, state in ((True, "full"), (False, "not built")):
+            some = [
+                name for (_, name), b in zip(full, built, strict=True) if b == is_built
+            ]
+            if some:
+                parts.append(
+                    f"{listed(some)} {'is' if len(some) == 1 else 'are'} {state}"
+                )
+        return " and ".join(parts)
+
+    def _built(self, ref: tuple[str, str]) -> float:
+        return float(components(self.n, ref[0]).static.at[ref[1], self._size(ref)])
+
+    def _way(
+        self, moment: Moment, demand: np.ndarray, price: float, answer: Answer
+    ) -> list[Finding]:
         """What keeps cheaper power away."""
-        wish = moment.without_limits(demand)
-        if wish is None or not wish.full:
+        wish = self._wish(moment, demand, price, answer)
+        if wish is None:
             return []
-        if wish.cost > price - max(SAME, 0.01 * abs(price)):
-            return []
-        sources = [m for m in wish.moves if m.type in ONE_PORT and m.change > 0]
-        sources = sources or [m for m in wish.moves if m.change < 0]
+        sources = self._sources(wish)
         full = wish.full[:3]
-        ways = listed([name for _, name in full])
         who = listed([m.name for m in sources], 2) if sources else "elsewhere"
         text = (
             f"Cheaper supply from {who}, for {money(wish.cost)}, cannot get here: "
-            f"{ways} {'is' if len(full) == 1 else 'are'} full."
+            f"{self._blocked(full)}."
         )
         return [finding(text, [*full, *((m.type, m.name) for m in sources[:2])])]
+
+    def _sources(self, wish: Wish) -> list[Move]:
+        sources = [m for m in wish.moves if m.type in ONE_PORT and m.change > 0]
+        return sources or [m for m in wish.moves if m.change < 0]
+
+    def _wish(
+        self, moment: Moment, demand: np.ndarray, price: float, answer: Answer
+    ) -> Wish | None:
+        """Cheaper power that does not get here, because something is full."""
+        wish = moment.without_limits(demand)
+        if wish is None or not wish.full:
+            return None
+        if wish.cost > price - max(SAME, 0.01 * abs(price)):
+            return None
+        # It may already come from there, over a line that would have to grow.
+        used = {(m.type, m.name) for m in answer.moves if m.type in ONE_PORT}
+        is_same = {(m.type, m.name) for m in self._sources(wish)} == used
+        return None if is_same else wish
 
     def _price_over_time(
         self, demand: np.ndarray, prices: pd.Series
@@ -458,11 +544,13 @@ class Explainer:
         shares: dict[tuple[str, str], float] = {}
         costs: dict[tuple[str, str], list[float]] = {}
         blocked: dict[tuple[str, str], int] = {}
+        unknown = 0
         asked = [int(order[min(i, len(order) - 1)]) for i in at]
         for t in asked:
             moment = self.units.at(t)
-            answer = moment.one_more(demand)
-            if answer is None:
+            answer = self._answer(moment, demand, float(values[t]))
+            if answer is None or not answer.moves:
+                unknown += answer is None
                 continue
             sources = [m for m in answer.moves if m.type in ONE_PORT] or answer.moves
             total = sum(abs(m.change) for m in sources)
@@ -470,8 +558,8 @@ class Explainer:
                 key = (m.type, m.name)
                 shares[key] = shares.get(key, 0.0) + abs(m.change) / total
                 costs.setdefault(key, []).append(m.cost)
-            wish = moment.without_limits(demand)
-            if wish and wish.full and wish.cost < values[t] - 0.01 * abs(values[t]):
+            wish = self._wish(moment, demand, float(values[t]), answer)
+            if wish:
                 for ref in wish.full:
                     blocked[ref] = blocked.get(ref, 0) + 1
         ranked = sorted(shares.items(), key=lambda item: -item[1])
@@ -490,13 +578,19 @@ class Explainer:
             if len(asked) < len(values):
                 text += f" This looks at {len(asked)} of {len(values):,} moments."
             found.append(finding(text, [(first["type"], first["name"])]))
+        if unknown:
+            share = 100 * unknown / len(asked)
+            text = (
+                f"In about {share:.0f} % of the time, no simple reason was found. The "
+                "price may then come from limits over time or a constraint of your own."
+            )
+            found.append(finding(text))
         if blocked:
             often = sorted(blocked, key=lambda ref: -blocked[ref])[:3]
             share = 100 * max(blocked.values()) / len(asked)
             text = (
                 f"In up to {share:.0f} % of the time, cheaper supply cannot get here, "
-                f"because {listed([name for _, name in often])} "
-                f"{'is' if len(often) == 1 else 'are'} full."
+                f"because {self._blocked(often)}."
             )
             found.append(finding(text, often))
         return setters, found
@@ -573,10 +667,13 @@ class Explainer:
         """Other moments that would make up for one more MWh now at the same value."""
         power, _ = self._levels(ref)
         price = self._bus_price(ref)
+        own = self._input(ref, "marginal_cost")
         stored = self._input(ref, "efficiency_store")
         given = self._input(ref, "efficiency_dispatch")
         with np.errstate(divide="ignore", invalid="ignore"):
-            worth = np.where(power > 0, price * given, price / stored)
+            # The cost of a storage unit is one of giving only.
+            bought = price - own if ref[0] == "Store" else price
+            worth = np.where(power > 0, (price - own) * given, bought / stored)
         others = {*self._times(ref, t, 1, "empty"), *self._times(ref, t, -1, "full")}
         near = 0.02 * abs(worth[t]) + SAME
         return sorted(i for i in others if abs(worth[i] - worth[t]) <= near)
@@ -591,19 +688,25 @@ class Explainer:
         others = self._equals(ref, t)
         is_giving = power[t] > 0
         name = ref[1]
+        own = float(self._input(ref, "marginal_cost")[t])
+        static = components(self.n, ref[0]).static
         if not others:
+            costs = f"itself costs {money(own)}" if own else "has no cost of its own"
             text = (
-                f"{name} has no cost of its own. What its energy is worth comes from "
-                "other times, when it can be stored or used."
+                f"{name} {costs}. What its energy is worth comes from other times, "
+                "when it can be stored or used"
             )
-            return [finding(text, [ref])]
+            if static.at[name, f"{CATALOGUE[ref[0]].capacity}_extendable"]:
+                text += ", and from what its capacity costs"
+            return [finding(f"{text}.", [ref])]
         times = listed([when(self.n.snapshots[i]) for i in others])
         mean = float(np.mean(price[others]))
         if is_giving:
             text = (
                 f"{name} has no fuel. To give more now, it has to store more or give "
                 f"less at another time, such as {times}, at {money(mean)}. With its "
-                f"losses, that makes {money(price[t])} now."
+                f"losses{f' and its own cost of {money(own)}' if own else ''}, that "
+                f"makes {money(price[t])} now."
             )
         else:
             text = (
@@ -634,77 +737,134 @@ class Explainer:
         found = np.flatnonzero((table.type == ref[0]) & (table["name"] == ref[1]))
         return int(found[0]) if len(found) else -1
 
-    def _ends(self, ref: tuple[str, str]) -> str:
+    def _ends(self, ref: tuple[str, str], is_reversed: bool) -> str:
         """Where a converter takes and gives, for a sentence."""
         static = components(self.n, ref[0]).static
-        return f"between {static.at[ref[1], 'bus0']} and {static.at[ref[1], 'bus1']}"
+        ends = [static.at[ref[1], bus] for bus in ("bus0", "bus1")]
+        return "from {} to {}".format(*(reversed(ends) if is_reversed else ends))
+
+    def _missing(self, ref: tuple[str, str]) -> Finding:
+        name = ref[1]
+        if components(self.n, ref[0]).static.active[name]:
+            text = f"What {name} gives arrives at another time. That is not explained "
+            return finding(f"{text}here.", [ref])
+        return finding(f"{name} is not active in this period.", [ref])
 
     def _unit(self, ref: tuple[str, str], t: int | None) -> list[Finding]:
         at = self._position(ref)
         type_, name = ref
         if at < 0:
-            return [finding(f"{name} is not active in this period.", [ref])]
+            return [self._missing(ref)]
         if t is None:
             return self._unit_over_time(ref)
         moment, rate = self.units.at(t), self._rate(ref)
         power, high, low = moment.power[at], moment.high[at], moment.low[at]
         capacity = float(self.units.table.capacity.iloc[at])
-        worth, cost = moment.worth[at], moment.cost[at]
-        near = tolerance(capacity)
-        if capacity <= near:
+        worth, cost, near = moment.worth[at], moment.cost[at], moment.near[at]
+        if capacity <= tolerance(0.0):
             return [finding(f"{name} has no capacity.", [ref])]
         is_generator = type_ == "Generator"
-        value = (
-            f"the price here is {money(worth)}"
-            if is_generator
-            else f"one MWh earns {money(worth)} {self._ends(ref)}"
-        )
+        # It uses energy: a link in reverse, or a generator that is a consumer.
+        is_reversed = power < -near
+        does = "takes" if is_reversed and is_generator else "runs"
+        does += " in reverse" if is_reversed and not is_generator else ""
         if not self.has_prices:
-            text = f"{name} runs at {size(power)} of {size(capacity)} {rate}."
-            return [finding(text, [ref])]
+            text = f"{name} {does} at {size(abs(power))} of {size(capacity)} {rate}."
+            return [finding(text.replace("takes at", "takes"), [ref])]
+        if is_generator:
+            bus = str(components(self.n, type_).static.at[name, "bus"])
+            value = f"the price here is {money(self.units.prices[bus].iloc[moment.t])}"
+        else:
+            way = -1 if is_reversed else 1
+            value = f"one MWh earns {money(way * worth)} {self._ends(ref, is_reversed)}"
         costs = f"it costs {money(cost)}"
-        if high <= near:
+        if is_reversed:
+            costs = (
+                f"one MWh is worth {money(cost)} to it"
+                if is_generator
+                else f"it costs {money(-cost)}"
+            )
+        if moment.is_given[at]:
+            text = (
+                f"{name} {does} at {size(abs(power))} {rate}, as its input p_set says"
+            )
+            text = f"{text.replace('takes at', 'takes')}: {value} and {costs}."
+            return [finding(text, [ref])]
+        if high <= near and low >= -near:
             text = f"{name} is not available at this time, whatever the price."
             return [finding(text, [ref])]
-        if power >= high - near:
+        if power >= high - near and not is_reversed and high > near:
             limited = high < capacity - near
             why = f" of {size(capacity)}, because no more is available"
             text = (
-                f"{name} gives all it can, {size(power)} {rate}{why if limited else ''}"
-                f": {value} and {costs}."
+                f"{name} gives all it can, {size(power)} {rate}"
+                f"{why if limited else ''}: {value} and {costs}."
             )
-            found = [finding(text, [ref])]
-            if moment.rent[at] > SAME:
-                use = (
-                    "helps to pay for its capacity"
-                    if self.units.table.extendable.iloc[at]
-                    else "is its profit"
-                )
-                text = f"The difference, {money(moment.rent[at])} per MWh, {use}."
-                found.append(finding(text))
-            return found
-        if power <= low + near:
-            if worth <= cost + SAME * max(1, abs(cost)):
-                state = "stands still" if power <= near else "runs as low as it may"
-                text = f"{name} {state}, because {costs} and {value}."
+            return [finding(text, [ref]), *self._profit(at, moment.rent[at])]
+        if power <= low + near and is_reversed:
+            all_ = (
+                "takes all it can" if is_generator else "runs in reverse at its limit"
+            )
+            text = f"{name} {all_}, {size(-power)} {rate}: {value} and {costs}."
+            return [finding(text, [ref]), *self._profit(at, -moment.rent[at])]
+        limit = self._limit_of(str(self.units.table.carrier.iloc[at]))
+        limit = limit if is_generator else []
+        because = (
+            f"The limit {listed(limit)} keeps it from running more."
+            if limit
+            else "Another limit must hold it back, such as ramping or a constraint of "
+            "your own."
+        )
+        refs = [ref, *(("GlobalConstraint", g) for g in limit)]
+        is_least = power <= low + near or (abs(power) <= near and low >= -near)
+        if is_least or abs(power) <= near:
+            state = "stands still" if abs(power) <= near else "runs as low as it may"
+            if moment.is_held[at] and worth > cost:
+                text = f"{name} {state}, although {costs} and {value}. {because}"
+                found = [finding(text, refs)]
             else:
-                text = (
-                    f"{name} stands still, although {costs} and {value}. Another limit "
-                    "must hold it back, such as ramping or a constraint."
-                )
-            found = [finding(text, [ref])]
+                text = f"{name} {state}, because {costs} and {value}."
+                found = [finding(text, [ref])]
         else:
-            is_own = abs(worth - cost) <= SAME * max(1, abs(cost))
-            text = (
-                f"{name} runs at {size(power)} of {size(high)} {rate}. It is one of "
-                f"those that balance the network now, so {value}, just what it costs"
-                f"{'' if is_own else ' with all limits that it is under'}."
-            )
-            found = [finding(text, [ref])]
+            most = size(-low if is_reversed else high)
+            text = f"{name} {does} at {size(abs(power))} of {most} {rate}"
+            text = text.replace("takes at", "takes")
+            if not moment.is_held[at]:
+                text += (
+                    f". It is one of those that balance the network now, so {value}, "
+                    "just what it costs."
+                    if not is_reversed
+                    else f". It is one of those that balance the network now: {value} "
+                    f"and {costs}."
+                )
+                found = [finding(text, [ref])]
+            elif limit:
+                extra = money(worth - cost)
+                text += (
+                    f": {value} and {costs}. The limit {listed(limit)} makes up for "
+                    f"the other {extra}."
+                )
+                found = [finding(text, refs)]
+            else:
+                text += (
+                    f": {value} and {costs}. Another limit must keep it there, such as "
+                    "ramping or a constraint of your own."
+                )
+                found = [finding(text, [ref])]
         varies = is_generator and name in components(self.n, type_).dynamic["p_max_pu"]
         if varies and high - power > near:
             found += self._curtailed(ref, moment, high - power, rate)
         return found
+
+    def _profit(self, at: int, rent: float) -> list[Finding]:
+        if rent <= SAME:
+            return []
+        is_built = self.units.table.extendable.iloc[at]
+        use = "helps to pay for its capacity" if is_built else "is its profit"
+        limit = self._limit_of(str(self.units.table.carrier.iloc[at]))
+        if self.units.table.type.iloc[at] == "Generator" and limit:
+            use = f"also pays for the limit {listed(limit)}"
+        return [finding(f"The difference, {money(rent)} per MWh, {use}.")]
 
     def _curtailed(
         self, ref: tuple[str, str], moment: Moment, unused: float, rate: str
@@ -724,36 +884,38 @@ class Explainer:
         others = [m for m in wish.moves if m.type in ONE_PORT and m.change < 0][:2]
         text += (
             f". Elsewhere it could replace {listed([m.name for m in others])}, for "
-            f"{money(wish.cost)}, but {listed([name for _, name in full])} "
-            f"{'is' if len(full) == 1 else 'are'} full."
+            f"{money(wish.cost)}, but {self._blocked(full)}."
             if others
-            else f", and {listed([name for _, name in full])} cannot take more."
+            else f", and {self._blocked(full)}."
         )
         return [finding(text, [*full, *((m.type, m.name) for m in others)])]
 
-    def _series(self, ref: tuple[str, str]) -> tuple[np.ndarray, np.ndarray]:
-        """The power of a unit, and the most that it can give, over time."""
+    def _series(
+        self, ref: tuple[str, str]
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """The power of a unit, and the most and the least that it can give."""
         type_, name = ref
         c = components(self.n, type_)
         attr = "p" if type_ != "Link" or not c.dynamic["p"].empty else "p0"
         capacity = float(c.static.at[name, self._size(ref)])
         power = output(self.n, type_, attr)[name].to_numpy(float)
-        return power, self._input(ref, "p_max_pu") * capacity
+        high = self._input(ref, "p_max_pu") * capacity
+        return power, high, self._input(ref, "p_min_pu") * capacity
 
     def _unit_over_time(self, ref: tuple[str, str]) -> list[Finding]:
         type_, name = ref
-        power, high = self._series(ref)
-        capacity = float(components(self.n, type_).static.at[name, self._size(ref)])
+        power, high, low = self._series(ref)
+        capacity = self._built(ref)
         near, total = tolerance(capacity), self.hours.sum()
         if capacity <= near:
             return []
         share = lambda mask: 100 * self.hours[mask].sum() / total  # noqa: E731
-        available = high > near
-        full = share(available & (power >= high - near))
+        is_most = (high > near) & (power >= high - near)
+        full = share(is_most | ((low < -near) & (power <= low + near)))
         still = share(np.abs(power) <= near)
         use = 100 * (np.abs(power) @ self.hours) / total / capacity
         text = (
-            f"{name} uses {use:.0f} % of its capacity on average. It gives all it can "
+            f"{name} uses {use:.0f} % of its capacity on average. It runs at its limit "
             f"in {full:.0f} % of the time and stands still in {still:.0f} %."
         )
         found = [finding(text, [ref])]
@@ -785,7 +947,7 @@ class Explainer:
     def _storage(self, ref: tuple[str, str], t: int | None) -> list[Finding]:
         _, name = ref
         if self._position(ref) < 0:
-            return [finding(f"{name} is not active in this period.", [ref])]
+            return [self._missing(ref)]
         power, level = self._levels(ref)
         rate, most = self._rate(ref), float(np.abs(power).max())
         amount = rate + "h" if not rate.endswith("/h") else rate.removesuffix("/h")
@@ -845,6 +1007,8 @@ class Explainer:
         rate, total = self._rate(ref), self.hours.sum()
         prices = self.units.prices
         gap = (prices[bus1] - prices[bus0]).to_numpy(float)
+        if t is None and limit.max() <= tolerance(0.0):
+            return [finding(f"{name} has no capacity.", [ref])]
         if t is None:
             share = 100 * self.hours[full].sum() / total
             use = 100 * np.nanmax(np.abs(flow) / np.where(limit > 0, limit, np.nan))
@@ -863,6 +1027,9 @@ class Explainer:
                     )
                     found.append(finding(text, [("Bus", bus0), ("Bus", bus1)]))
             return found
+        if limit[t] <= tolerance(0.0):
+            text = f"{name} has no capacity, so nothing goes over it."
+            return [finding(text, [ref, ("Bus", bus0), ("Bus", bus1)])]
         start, end = (bus0, bus1) if flow[t] >= 0 else (bus1, bus0)
         text = (
             f"{size(abs(flow[t]))} of {size(limit[t])} {rate} go from {start} to {end}"
@@ -876,7 +1043,8 @@ class Explainer:
             moment = self.units.at(t)
             lines = moment.lines
             at = np.flatnonzero((lines.type == type_) & (lines["name"] == name))
-            toll = float(moment._toll(at)[0]) if len(at) else 0.0
+            ways = lines.full.to_numpy()[at]
+            toll = float(moment.toll(at, ways)[0]) if len(at) else 0.0
         if toll > SAME:
             text = (
                 f"One more MW of capacity would save {money(toll)} for this hour, "
@@ -934,17 +1102,20 @@ class Explainer:
         ports = ports[ports.index.get_level_values(1) == name]
         earned = float(self.facts.revenue.reindex(ports.index).sum())
         spent = self._once(self.facts.operating_cost, ref)
-        if where or not cost:
-            text = (
-                f"It earns {size(earned - spent)} above its operating cost, and its "
-                f"capacity costs {size(cost)}."
+        text = f"It earns {size(earned - spent)} above its operating cost"
+        limit = self._limit_of(str(static.at[name, "carrier"]))
+        if not where and cost and abs(earned - spent - cost) <= 0.02 * cost:
+            text += (
+                f", which just pays for its capacity of {size(cost)}. The optimization "
+                "builds until one more would not pay any more."
+            )
+        elif not where and limit and type_ == "Generator":
+            text += (
+                f", and its capacity costs {size(cost)}. The rest pays for the limit "
+                f"{listed(limit)}."
             )
         else:
-            text = (
-                f"It earns {size(earned - spent)} above its operating cost, which just "
-                f"pays for its capacity of {size(cost)}. The optimization builds until "
-                "one more would not pay any more."
-            )
+            text += f", and its capacity costs {size(cost)}."
         found.append(finding(text, [ref]))
         found += self._best_times(ref, earned - spent)
         return found
@@ -985,6 +1156,24 @@ class Explainer:
         available = self._input(ref, "p_max_pu")
         gain = float(np.clip(rent, 0, None) * available @ self.hours)
         cost = float(components(self.n, type_).static.at[name, "capital_cost"])
+        static = components(self.n, type_).static
+        most = float(static.at[name, f"{CATALOGUE[type_].capacity}_max"])
+        if most <= tolerance(0.0):
+            return f"Nothing is built of {name}, because the most allowed is 0."
+        if gain > 1.01 * cost + SAME:
+            limit = self._limit_of(
+                str(components(self.n, type_).static.at[name, "carrier"])
+            )
+            why = (
+                f"the limit {listed(limit)} keeps it out"
+                if limit and type_ == "Generator"
+                else "something else keeps it out, such as a limit or another period"
+            )
+            return (
+                f"Nothing is built of {name}. 1 {self._rate(ref)} would cost "
+                f"{size(cost)} and earn {size(gain)} above its operating cost, but "
+                f"{why}."
+            )
         return (
             f"Nothing is built of {name}: 1 {self._rate(ref)} would cost {size(cost)}, "
             f"but earn only {size(gain)} above its operating cost."
@@ -995,7 +1184,7 @@ class Explainer:
         rent = self._rent_over_time(ref)
         if rent is None or total <= 0:
             return []
-        power, _ = self._series(ref)
+        power, _, _ = self._series(ref)
         earned = np.clip(rent * power, 0, None) * self.hours
         if earned.sum() <= 0:
             return []

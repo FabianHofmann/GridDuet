@@ -58,15 +58,15 @@ export default function ChatPanel({ visible }: { visible: boolean }) {
     if (message === null || lastHuman?.text !== message.trim()) return;
     setText((now) => (now === message ? "" : now));
   }, [lastHuman?.id]);
-  // A question from another panel. If the agent is busy, it waits in the field.
+  // A question from another panel. If the agent cannot take it now, it waits in the field.
   const question = useQuestion((s) => s.question);
-  const isConnected = conversation?.connected ?? false;
+  const isLoaded = conversation !== null;
   useEffect(() => {
-    if (question === null || !isConnected) return;
+    if (question === null || !isLoaded) return;
     useQuestion.setState({ question: null });
-    if (working) setText((now) => (now.trim() ? `${now}\n${question}` : question));
+    if (working || !conversation.connected) setText((now) => (now.trim() ? `${now}\n${question}` : question));
     else send(question);
-  }, [question, isConnected]);
+  }, [question, isLoaded]);
   const onKeyDown = (event: KeyboardEvent) => {
     // With some keyboards, Enter first ends the word that is being composed.
     if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;

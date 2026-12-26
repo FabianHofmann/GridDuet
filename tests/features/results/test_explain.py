@@ -1,3 +1,4 @@
+from itertools import permutations
 from typing import Any
 
 import numpy as np
@@ -228,6 +229,91 @@ def test_links_and_parts_of_networks(call: Any, session: Session) -> None:
     pump = [{"type": "Link", "name": "pump"}]
     found = call("explain_result", components=pump, snapshot=0)
     assert "gives all it can, 10 MW" in about(found, "pump")
-    assert "earns 45.00 between power and heat" in about(found, "pump")
+    assert "earns 45.00 from power to heat" in about(found, "pump")
     assert found["price"]["place"] == "heat"
     assert [s["name"] for s in found["price"]["setters"]] == ["boiler"]
+
+
+UNITS: dict[str, dict[str, Any]] = {
+    "coal": {"bus": "a", "p_nom": 200, "marginal_cost": 10, "carrier": "coal"},
+    "gas": {"bus": "a", "p_nom": 200, "marginal_cost": 50, "carrier": "gas"},
+    "clean": {"bus": "a", "p_nom": 200, "marginal_cost": 200},
+    "solar": {
+        "bus": "a",
+        "p_nom_extendable": True,
+        "capital_cost": 100,
+        "marginal_cost": 1,
+        "p_max_pu": [0.0, 0.5, 1.0],
+    },
+}
+
+
+@pytest.mark.parametrize("order", permutations(UNITS))
+def test_the_order_of_units_does_not_matter(session: Session, order: Any) -> None:
+    """Coal waits because of the limit, and new solar is worth the price at noon. Still,
+    neither of them sets the price where a unit runs that costs just as much."""
+    n = pypsa.Network(snapshots=range(3))
+    n.add("Carrier", ["coal", "gas"], co2_emissions=[1.0, 0.2])
+    n.add("Bus", ["a", "b"])
+    n.add("Generator", "dear", bus="b", p_nom=200, marginal_cost=300)
+    for name in order:
+        n.add("Generator", name, **UNITS[name])
+    line = {"s_nom_extendable": True, "capital_cost": 10_000, "x": 0.1}
+    n.add("Line", "ab", bus0="a", bus1="b", **line)
+    n.add("Load", ["town", "farm"], bus=["a", "b"], p_set=[100.0, 5.0])
+    limit = {"type": "primary_energy", "carrier_attribute": "co2_emissions"}
+    n.add("GlobalConstraint", "climate", sense="<=", constant=15, **limit)
+    results = solve(session, n)
+    facts(results)
+    setters = []
+    for t in range(3):
+        answer = units_of(results).at(t).one_more(np.array([1.0, 0.0]))
+        assert answer is not None
+        assert answer.cost == pytest.approx(results.buses_t.marginal_price["a"].iloc[t])
+        setters.append([move.name for move in answer.moves])
+    assert setters[0] == ["clean"]
+    answer = units_of(results).at(0).one_more(np.array([0.0, 1.0]))
+    assert answer is not None
+    assert [move.name for move in answer.moves] == ["dear"]
+
+
+def test_a_link_in_reverse_and_a_fixed_schedule(call: Any, session: Session) -> None:
+    n = pypsa.Network(snapshots=range(1))
+    n.add("Bus", ["a", "b"])
+    n.add("Generator", "cheap", bus="b", p_nom=100, marginal_cost=10)
+    n.add("Generator", "dear", bus="a", p_nom=100, marginal_cost=60)
+    n.add("Generator", "fixed", bus="a", p_nom=100, marginal_cost=5, p_set=[7.0])
+    n.add("Link", "cable", bus0="a", bus1="b", p_nom=30, p_min_pu=-1)
+    n.add("Load", "town", bus="a", p_set=50.0)
+    solve(session, n)
+    refs = [{"type": "Link", "name": "cable"}, {"type": "Generator", "name": "fixed"}]
+    found = call("explain_result", components=refs, snapshot=0)
+    text = about(found, "cable")
+    assert "runs in reverse at its limit, 30 MW" in text
+    assert "earns 50.00 from b to a" in text
+    assert "7 MW, as its input p_set says" in about(found, "fixed")
+
+
+def test_the_value_of_a_line_in_one_period(call: Any, session: Session) -> None:
+    n = pypsa.Network()
+    periods = pd.MultiIndex.from_product([[2030, 2040], [0]])
+    n.set_snapshots(periods)
+    n.investment_periods = [2030, 2040]
+    n.investment_period_weightings.loc[:, "objective"] = 10.0
+    n.add("Bus", ["a", "b"])
+    n.add("Generator", "cheap", bus="a", p_nom=100, marginal_cost=10)
+    n.add("Generator", "dear", bus="b", p_nom=100, marginal_cost=50)
+    n.add("Line", "ab", bus0="a", bus1="b", x=0.1, s_nom=30)
+    n.add("Load", "town", bus="b", p_set=60.0)
+    n.optimize(multi_investment_periods=True, log_to_console=False)
+    n.model.solver_model = None
+    session.replace_network(n, None)
+    line = [{"type": "Line", "name": "ab"}]
+    found = call("explain_result", components=line, snapshot=0)
+    assert "would save 40.00" in about(found, "ab")
+
+
+def test_an_unknown_energy_carrier_is_an_error(call: Any, session: Session) -> None:
+    solve(session, mesh())
+    with pytest.raises(ActionError, match="nonsense"):
+        call("explain_result", bus_carrier="nonsense")

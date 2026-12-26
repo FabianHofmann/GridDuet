@@ -951,6 +951,8 @@ export type PriceDrivers = {
   price: number | "inf" | "-inf" | null;
   unit: string;
   setters: Array<Setter>;
+  others: number;
+  rest: number | "inf" | "-inf" | null;
   findings: Array<Finding>;
 };
 

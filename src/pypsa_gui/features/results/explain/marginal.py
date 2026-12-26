@@ -32,15 +32,22 @@ STORAGE = ("Store", "StorageUnit")
 MOST = 1000.0
 """A single MWh never moves more than this, unless numbers are off."""
 LEAST = 1e-3
+"""Changes below this do not count, for one more MWh at a single bus."""
 
-PENALTY = {"Store": 3.0, "StorageUnit": 3.0}
+STORES = 3.0
 """Where several units have the same cost, name one that is no storage, because the
-value of what a storage holds comes from others."""
+value of what a storage holds comes from others. All of these are multiples of a small
+penalty, so they decide only between answers that cost the same."""
+GROWS = 30.0
+"""New capacity is worth the price whenever it runs. It sets the price only if nothing
+that is there already does."""
+HELD = 100.0
+"""So is a unit that another limit holds back, such as one on emissions."""
 IDLE = 200.0
 
 
 def tolerance(capacity: Any) -> Any:
-    return 1e-4 * np.abs(capacity) + 1e-3
+    return 1e-4 * np.abs(capacity) + 1e-5
 
 
 @dataclass(frozen=True)
@@ -81,6 +88,16 @@ class Wish:
     """What is in the way."""
 
 
+def can_grow(static: pd.DataFrame, size: str) -> np.ndarray:
+    """What the optimization builds, if it may be larger still."""
+    built = static[f"{size}_opt"].to_numpy(float)
+    most = static[f"{size}_max"].to_numpy(float)
+    is_free = built < most - tolerance(built)
+    # What is not built at all costs more than it is worth.
+    is_free &= built > tolerance(0.0)
+    return np.asarray(static[f"{size}_extendable"].to_numpy(bool) & is_free)
+
+
 class Units:
     """All that supplies, stores or converts, and the grid between the buses."""
 
@@ -102,7 +119,7 @@ class Units:
 
     def _frame(self, n: pypsa.Network, type_: str) -> pd.DataFrame:
         c = components(n, type_)
-        size = CATALOGUE[type_].capacity
+        size = str(CATALOGUE[type_].capacity)
         static = c.static[c.static.active.astype(bool)]
         return pd.DataFrame(
             {
@@ -110,7 +127,7 @@ class Units:
                 "name": static.index,
                 "carrier": static.carrier.to_numpy(),
                 "capacity": static[f"{size}_opt"].to_numpy(float),
-                "extendable": static[f"{size}_extendable"].to_numpy(bool),
+                "extendable": can_grow(static, size),
             }
         )
 
@@ -159,7 +176,7 @@ class Units:
                         "bus1": static.bus1.to_numpy(),
                         "conducts": (1 / resists).to_numpy(),
                         "capacity": static.s_nom_opt.to_numpy(float),
-                        "extendable": static.s_nom_extendable.to_numpy(bool),
+                        "extendable": can_grow(static, "s_nom"),
                     }
                 )
             )
@@ -186,6 +203,8 @@ class Moment:
         self.low = np.zeros(size)
         self.high = np.zeros(size)
         self.cost = np.zeros(size)
+        self.is_given = np.zeros(size, dtype=bool)
+        """Its power is an input."""
         entries: list[tuple[np.ndarray, np.ndarray, np.ndarray]] = []
         for type_, at in table.groupby("type", sort=False).indices.items():
             entries += self._read(str(type_), np.asarray(at))
@@ -202,12 +221,23 @@ class Moment:
         self.worth = np.asarray(self.gives.T @ np.nan_to_num(self.price))
         """What one MWh of each unit earns at the prices of the run."""
         self.is_storage = table.type.isin(STORAGE).to_numpy()
-        near = tolerance(table.capacity.to_numpy())
-        self.can_rise = self.power < self.high - near
-        self.can_fall = self.power > self.low + near
-        self.is_idle = self.is_storage & (np.abs(self.power) <= near)
+        reach = np.maximum(np.abs(self.low), np.abs(self.high))
+        self.near = tolerance(np.where(np.isfinite(reach), reach, self.power))
+        """Differences in the power of each unit that do not count."""
+        self.can_rise = self.power < self.high - self.near
+        self.can_fall = self.power > self.low + self.near
+        self.is_idle = self.is_storage & (np.abs(self.power) <= self.near)
         self.rent = self.worth - self.cost
         self.rent[self.is_storage] = 0.0
+        near = 0.005 * np.maximum(1.0, np.abs(self.cost))
+        between = self.can_rise & self.can_fall
+        self.is_held = np.where(
+            between,
+            np.abs(self.rent) > near,
+            (self.can_rise & (self.rent > near))
+            | (self.can_fall & (self.rent < -near)),
+        )
+        """Another limit keeps it from what would pay off at this price."""
 
     def _read(
         self, type_: str, at: np.ndarray
@@ -231,6 +261,18 @@ class Moment:
         with np.errstate(invalid="ignore"):
             self.low[at] = np.nan_to_num(value("p_min_pu") * size, neginf=-np.inf)
             self.high[at] = np.nan_to_num(value("p_max_pu") * size, posinf=np.inf)
+        if "status" in c.dynamic and not c.dynamic["status"].empty:
+            # A unit that is off gives nothing. One that is partly on, in a linearized
+            # run, can be on a bit more or less.
+            is_unit = c.static.committable.reindex(names).to_numpy(bool)
+            status = c.dynamic["status"].iloc[t].reindex(names).to_numpy(float)
+            status = np.where(is_unit, np.nan_to_num(status, nan=1.0), 1.0)
+            self.low[at] = np.where(status > 0.999, self.low[at], 0.0)
+            self.high[at] = np.where(status < 0.001, 0.0, self.high[at])
+        is_given = ~np.isnan(value("p_set"))
+        self.is_given[at] = is_given
+        self.low[at] = np.where(is_given, self.power[at], self.low[at])
+        self.high[at] = np.where(is_given, self.power[at], self.high[at])
         self.cost[at] = value("marginal_cost")
         if "marginal_cost_quadratic" in c.static:
             self.cost[at] += 2 * value("marginal_cost_quadratic") * self.power[at]
@@ -255,7 +297,10 @@ class Moment:
 
     @cached_property
     def lines(self) -> pd.DataFrame:
-        """The grid now, with 1 or -1 where it is full in that direction, else 0."""
+        """The grid now, with 1 or -1 where it is full in that direction, else 0.
+
+        A line without any capacity is empty instead.
+        """
         grid, n = self.units.grid, self.units.n
         flow = np.zeros(len(grid))
         limit = np.zeros(len(grid))
@@ -265,10 +310,10 @@ class Moment:
             flow[at] = now.reindex(names).to_numpy(float)
             limit[at] = self.units._value(str(type_), "s_max_pu", names, self.t)
         limit = limit * grid.capacity.to_numpy(float)
-        is_full = np.abs(flow) >= limit - tolerance(limit)
-        return grid.assign(
-            flow=flow, limit=limit, full=np.where(is_full, np.sign(flow), 0.0)
-        )
+        is_empty = limit <= tolerance(0.0)
+        is_full = (np.abs(flow) >= limit - tolerance(limit)) & ~is_empty
+        full = np.where(is_full, np.sign(flow), 0.0)
+        return grid.assign(flow=flow, limit=limit, full=full, empty=is_empty)
 
     @cached_property
     def _angles(self) -> tuple[csr_array, csr_array]:
@@ -300,29 +345,34 @@ class Moment:
 
     def _solve(self, demand: np.ndarray) -> list[Move] | None:
         table = self.units.table
-        scale = 1e-4 * (1 + np.nanmax(np.abs(self.price), initial=0.0))
-        penalty = scale * table.type.map(PENALTY).fillna(1.0).to_numpy(float)
-        penalty[self.is_idle] = scale * IDLE
+        scale = 1e-5 * (1 + abs(float(np.nan_to_num(self.price) @ demand)))
         between = self.can_rise & self.can_fall
         # A new unit would have to earn its capacity, too. That is in what it is worth.
-        grows = table.extendable.to_numpy() & self.can_fall & ~self.can_rise
-        rises = np.where(between | grows, self.worth, np.maximum(self.cost, self.worth))
-        falls = np.where(between, self.worth, np.minimum(self.cost, self.worth))
-        falls[grows] = self.worth[grows]
-        may_rise = self.can_rise | grows
+        grows = table.extendable.to_numpy(bool) & ~self.can_rise & ~self.is_idle
         # What a storage could do at a limit depends on other times.
-        only = self.is_storage & ~between
-        may_rise, may_fall = may_rise & ~only, self.can_fall & ~only
-        lines = self.lines
-        full = np.flatnonzero(lines.full)
+        by_worth = between | self.is_held | self.is_storage
+        rises = np.where(by_worth | grows, self.worth, self.cost)
+        falls = np.where(by_worth | grows, self.worth, self.cost)
+        penalty = np.where(self.is_storage, STORES, 1.0)
+        penalty[grows] = GROWS
+        penalty[self.is_held | (self.is_storage & ~between & ~grows)] = HELD
+        penalty[self.is_idle] = IDLE
+        penalty *= scale
+        may_rise = self.can_rise | grows
+        lines, full, ways = self._full
         push, flows = self._angles
-        limited = flows[full] * lines.full.to_numpy()[full][:, None]
+        limited = flows[full] * ways[:, None]
         # A line that grows with the optimization can carry more, at a cost.
         added = np.where(lines.extendable.to_numpy(bool)[full], MOST, 0.0)
-        toll = self._toll(full)
+        toll = self.toll(full, ways)
         count = len(self.units.buses)
         found = linprog(
-            np.r_[rises + penalty, -falls + penalty, np.zeros(count), toll + scale],
+            np.r_[
+                rises + penalty,
+                -falls + penalty,
+                np.zeros(count),
+                toll + GROWS * scale,
+            ],
             A_eq=hstack(
                 [self.gives, -self.gives, push, csr_array((count, len(full)))],
                 format="csr",
@@ -347,7 +397,7 @@ class Moment:
                 ],
                 np.r_[
                     np.where(may_rise, MOST, 0.0),
-                    np.where(may_fall, MOST, 0.0),
+                    np.where(self.can_fall, MOST, 0.0),
                     np.full(count, np.inf),
                     added,
                 ],
@@ -356,28 +406,42 @@ class Moment:
         )
         if found.x is None:
             return None
+        least = LEAST * np.abs(demand).max()
         up, down = found.x[: len(table)], found.x[len(table) : 2 * len(table)]
-        moves = self._moves(up - down, np.where(up >= down, rises, falls))
+        moves = self._moves(up - down, np.where(up >= down, rises, falls), least)
         grown = found.x[-len(full) :] if len(full) else np.array([])
-        for i in np.flatnonzero(grown > LEAST):
+        for i in np.flatnonzero(grown > least):
             line = lines.iloc[full[i]]
             moves.append(Move(line.type, line["name"], grown[i], float(toll[i])))
         return moves
 
-    def _toll(self, full: np.ndarray) -> np.ndarray:
+    @cached_property
+    def _full(self) -> tuple[pd.DataFrame, np.ndarray, np.ndarray]:
+        """The grid, the lines in it that are full, and in which direction.
+
+        A line without any capacity is full in both.
+        """
+        lines = self.lines
+        full = np.flatnonzero(lines.full)
+        none = np.flatnonzero(lines["empty"])
+        ways = [lines.full.to_numpy()[full], np.ones(len(none)), -np.ones(len(none))]
+        return lines, np.r_[full, none, none], np.concatenate(ways)
+
+    def toll(self, full: np.ndarray, ways: np.ndarray) -> np.ndarray:
         """What one more MWh through each full line is worth."""
         lines, n = self.lines.iloc[full], self.units.n
         found = np.zeros(len(full))
         hours = n.snapshot_weightings.objective.iloc[self.t] or 1.0
         for type_, at in lines.groupby("type").indices.items():
             dynamic = components(n, str(type_)).dynamic
-            for attr in ("mu_s_upper", "mu_s_lower"):
+            for attr, way in (("mu_s_upper", 1.0), ("mu_s_lower", -1.0)):
                 if attr in dynamic and not dynamic[attr].empty:
                     now = dynamic[attr].iloc[self.t].reindex(lines["name"].iloc[at])
-                    found[at] += np.abs(np.nan_to_num(now.to_numpy(float))) / hours
+                    value = np.abs(np.nan_to_num(now.to_numpy(float))) / hours
+                    found[at] += np.where(ways[at] == way, value, 0.0)
         return found
 
-    def _moves(self, change: np.ndarray, cost: np.ndarray) -> list[Move]:
+    def _moves(self, change: np.ndarray, cost: np.ndarray, least: float) -> list[Move]:
         table = self.units.table
         order = np.argsort(-np.abs(change))
         return [
@@ -388,7 +452,7 @@ class Moment:
                 float(cost[i]),
             )
             for i in order
-            if abs(change[i]) > LEAST
+            if abs(change[i]) > least
         ]
 
     def without_limits(
@@ -401,8 +465,10 @@ class Moment:
         """
         table = self.units.table
         is_link = table.type.isin(CONVERTERS).to_numpy()
-        runs = np.where(self.can_rise & self.can_fall, self.worth, self.cost)
-        active = ~self.is_idle & ~(self.is_storage & ~(self.can_rise & self.can_fall))
+        between = self.can_rise & self.can_fall
+        runs = np.where(between, self.worth, self.cost)
+        # Not the grid but another limit holds back what is not between its limits.
+        active = ~self.is_idle & (between | ~(self.is_storage | self.is_held))
         exists = table.capacity.to_numpy() > 0
         if is_supply:
             may_rise = is_link & exists
@@ -411,7 +477,7 @@ class Moment:
             may_rise = np.where(is_link, exists, self.can_rise & active)
             may_fall = is_link & self.can_fall
         cost = np.where(is_link, self.cost, runs)
-        scale = 1e-4 * (1 + np.nanmax(np.abs(self.price), initial=0.0))
+        scale = 1e-5 * (1 + abs(float(np.nan_to_num(self.price) @ demand)))
         push, flows = self._angles
         count = len(self.units.buses)
         size = len(table)
@@ -432,14 +498,16 @@ class Moment:
         if found.x is None:
             return None
         change = found.x[:size] - found.x[size : 2 * size]
-        moves = self._moves(change, cost)
+        most = np.abs(demand).max()
+        moves = self._moves(change, cost, LEAST * most)
         lines = self.lines
-        wanted = np.asarray(flows @ found.x[2 * size :]) * lines.full.to_numpy()
+        wanted = np.asarray(flows @ found.x[2 * size :])
+        wanted = np.where(lines["empty"], np.abs(wanted), wanted * lines.full)
         full = [
             (float(wanted[i]), (lines.type.iloc[i], lines["name"].iloc[i]))
-            for i in np.flatnonzero(wanted > 0.01)
+            for i in np.flatnonzero(wanted > 0.01 * most)
         ]
-        is_at_limit = is_link & ~self.can_rise & (change > 0.01)
+        is_at_limit = is_link & ~self.can_rise & (change > 0.01 * most)
         full += [
             (float(change[i]), (table.type.iloc[i], table["name"].iloc[i]))
             for i in np.flatnonzero(is_at_limit)
