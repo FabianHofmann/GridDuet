@@ -18,8 +18,9 @@ import { SIGNS, refKey as key } from "../../core/preview";
 import { kindOf as sharedKind } from "../../core/sketch";
 import type { Point } from "../../core/places";
 import { useStore } from "../../core/store";
-import { createMap, lookAt } from "../../ui/basemap";
+import { createMap, lookAt, paddingOf } from "../../ui/basemap";
 import { inWords } from "../../ui/exchange";
+import { useRoom } from "../../ui/room";
 import { Tip } from "../../ui/Tip";
 import {
   badgeOffset,
@@ -105,6 +106,9 @@ export default function MapView({ withResults = false }: PanelProps) {
   const [hovered, setHovered] = useState<{ elements: Element[]; x: number; y: number } | null>(null);
   const fit = useRef(() => {});
   const moved = useRef(false);
+  const room = useRoom(container);
+  const padding = useRef(() => paddingOf(room, 0));
+  padding.current = () => paddingOf(room, container.current?.clientHeight ?? 0);
   const viewport = withResults ? "map with results" : "map";
   const [zoom, setZoom] = useState(4.5);
   const { drawing, kinds } = useDrawn(!withResults);
@@ -448,7 +452,7 @@ export default function MapView({ withResults = false }: PanelProps) {
     const [south, north] = range(points.map((p) => p[1]), -85, 85);
     fit.current = () =>
       map.current?.fitBounds([west!, south!, east!, north!], {
-        padding: { top: 60, bottom: 60, left: 90, right: 90 },
+        padding: padding.current(),
         maxZoom: 9,
         animate: false,
       });
@@ -460,6 +464,10 @@ export default function MapView({ withResults = false }: PanelProps) {
     else fit.current();
   }, [drawn, itemsOf]);
 
+  useEffect(() => {
+    if (!moved.current) fit.current();
+  }, [room]);
+
   useRequest(
     "look_at",
     ({ components, zoom }) => {
@@ -468,7 +476,7 @@ export default function MapView({ withResults = false }: PanelProps) {
       );
       moved.current = Boolean(components?.length || zoom);
       if (!moved.current) return fit.current();
-      lookAt(map.current!, buses.map(({ position }) => position), zoom);
+      lookAt(map.current!, buses.map(({ position }) => position), zoom, padding.current());
     },
     { accepts: ({ drawing }) => !drawing || drawing === "map" },
   );
@@ -498,7 +506,7 @@ export default function MapView({ withResults = false }: PanelProps) {
       {drawn.unplaced > 0 && (
         <p className="unplaced">
           {drawn.buses.length === 0
-            ? "The buses have no coordinates in degrees. Set x and y to see them here."
+            ? "The buses have no coordinates in degrees. Set x and y to see them here, or switch to the schematic."
             : `Not shown, because x and y are not in degrees: ${drawn.unplaced} of the buses and composites.`}
         </p>
       )}

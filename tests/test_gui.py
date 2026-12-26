@@ -10,10 +10,11 @@ from typing import Any
 import pypsa
 import pytest
 from fake_speech import FakeSpeech
-from PIL import Image
+from PIL import Image, ImageColor
 from playwright.sync_api import Page, expect, sync_playwright
 
 from gridduet.core import registry
+from gridduet.core.catalogue import CATALOGUE
 from gridduet.core.panels import PANELS
 from gridduet.transport.server import FRONTEND
 
@@ -1829,6 +1830,35 @@ def test_no_bus_is_behind_the_buttons(
         assert min(box["y"] for box in boxes) > legend["y"] + legend["height"]
     else:
         assert lowest < legend["y"]
+
+
+@pytest.mark.parametrize("size", [(1500, 950), (1100, 620), (900, 950)])
+def test_no_bus_of_the_map_is_behind_the_buttons(
+    server: Any, page: Page, size: tuple[int, int]
+) -> None:
+    page.set_viewport_size({"width": size[0], "height": size[1]})
+    in_thread(use_tool, server, "optimize")
+    expect(page.get_by_role("status")).to_contain_text("Solved", timeout=60_000)
+    draw_as(page, "Map")
+    blue_of_buses = ImageColor.getrgb(CATALOGUE["Bus"].color)
+    hamburg = {"type": "Bus", "name": "Hamburg"}
+    for tab in ("Input", "Output"):
+        page.get_by_role("tab", name=tab).click()
+        for components in ([], [hamburg, MUNICH]):
+            in_thread(use_tool, server, "look_at", components=components)
+            page.wait_for_timeout(1000)
+            area = map_view(page).bounding_box()
+            above = page.locator(".corner").bounding_box()
+            image = Image.open(BytesIO(page.screenshot())).convert("RGB")
+            # Hamburg is the northernmost bus. Nothing else here has this colour.
+            blue = [
+                y
+                for y in range(int(area["y"]), int(area["y"] + area["height"]))
+                for x in range(int(area["x"]), int(area["x"] + area["width"]))
+                if image.getpixel((x, y)) == blue_of_buses
+            ]
+            name_height = 20
+            assert min(blue) > above["y"] + above["height"] + name_height
 
 
 def test_a_proposal_marks_a_folded_composite(server: Any, page: Page) -> None:
