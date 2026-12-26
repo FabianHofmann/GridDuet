@@ -343,9 +343,9 @@ def test_clicks_between_close_buses_on_the_map(server: Any, page: Page) -> None:
     page.mouse.click(x, y - 100)
     eventually(page, chosen, [])
 
-    # A new bus can be close to another one.
+    # A new bus goes where the click is, also on another one.
     add(page, "Bus")
-    page.mouse.click(x - 14.5, y - 13)
+    page.mouse.click(x - 14.5, y)
     form = page.get_by_role("complementary", name="Inspector")
     expect(form.get_by_label("x", exact=True)).to_have_value(re.compile("^9.99|^10.0"))
 
