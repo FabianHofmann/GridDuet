@@ -7,7 +7,7 @@ export function Legend() {
   const moment = useStore((s) => s.moment);
   if (!results) return null;
   return (
-    <span className="legend">
+    <span className="legend" data-floats>
       {moment ? "Loading" : "Highest loading"}: 0 % <Ramp /> 100 %
     </span>
   );
