@@ -334,6 +334,9 @@ export default function MapView({ withResults = false }: PanelProps) {
         )
       : allArrows;
     const lineWidth = Math.max(1.25, radius / 2);
+    /** The width of the ring around a selected bus. A new branch fills its buses instead. */
+    const ring = Math.max(2, Math.min(4, radius / 2));
+    const isMarked = (bus: Bus) => !draft && anySelected(bus);
     const ends = {
       widthUnits: "pixels" as const,
       getSourcePosition: (b: Connection) => byName.get(b.from)!.position,
@@ -410,6 +413,15 @@ export default function MapView({ withResults = false }: PanelProps) {
           fontWeight: 900,
         }),
         new ScatterplotLayer<Bus>({
+          id: "selected-buses",
+          data: draft ? [] : buses.filter(anySelected),
+          radiusUnits: "pixels",
+          getPosition: (b) => b.position,
+          getRadius: (b) => ringRadius(radius, b.rank) + 3 + ring * 2.5,
+          getFillColor: [...ACCENT, 70],
+          updateTriggers: { getRadius: radius },
+        }),
+        new ScatterplotLayer<Bus>({
           id: "buses",
           // The largest ring is drawn first, so that all of them can be clicked.
           data: [...buses].sort((a, b) => b.rank - a.rank),
@@ -421,13 +433,13 @@ export default function MapView({ withResults = false }: PanelProps) {
           getRadius: (b) => ringRadius(radius, b.rank) + (anySelected(b) ? 3 : 0),
           getFillColor: (b) =>
             faded(draft && anySelected(b) ? ACCENT : TYPE_COLORS.Bus, isDotFaded(b)),
-          getLineColor: (b) => faded(WHITE, isDotFaded(b)),
-          getLineWidth: Math.min(2, radius / 3),
+          getLineColor: (b) => (isMarked(b) ? ACCENT : faded(WHITE, isDotFaded(b))),
+          getLineWidth: (b) => (isMarked(b) ? ring : Math.min(2, radius / 3)),
           updateTriggers: {
             getFillColor: stands,
             getLineColor: stands,
             getRadius: [selection, draft, radius],
-            getLineWidth: radius,
+            getLineWidth: [selection, draft, radius],
           },
         }),
         new TextLayer<Bus>({
