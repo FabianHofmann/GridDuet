@@ -1,7 +1,7 @@
 """Sum up a solved network by carrier, with PyPSA's own statistics."""
 
 from collections.abc import Sequence
-from typing import TypedDict, cast
+from typing import Any, Literal, TypedDict, cast
 
 import numpy as np
 import pandas as pd
@@ -17,11 +17,11 @@ from pypsa_gui.core.grid import (
     snapshot_label,
     to_json,
 )
-from pypsa_gui.core.refs import Ref
-from pypsa_gui.core.session import Selected
+from pypsa_gui.core.groups import instances
+from pypsa_gui.core.refs import Shown
 from pypsa_gui.features.results import carriers, units
 from pypsa_gui.features.results.facts import GRID, component_of, covered, facts
-from pypsa_gui.features.results.tables import Head, output
+from pypsa_gui.features.results.tables import Exchange, Head, output
 
 SEPARATOR = "\n"
 MOST_SERIES = 9
@@ -57,13 +57,18 @@ class Price(TypedDict):
     price: Amount
 
 
+class Missing(TypedDict):
+    type: ComponentType | Literal["Composite"]
+    name: str
+
+
 class Statistics(Head):
     total_cost: Amount
     """Unlike the objective, it includes the capital cost of existing capacity."""
     prices: list[Price]
     """Means over time and all buses of a kind. None if a run has whole units."""
     carriers: list[CarrierRow]
-    missing: list[Selected]
+    missing: list[Missing]
     """The chosen components that these results do not know."""
 
 
@@ -97,7 +102,7 @@ class Dispatch(Head):
     price: list[Amount]
     """None if the run has whole units, because it has no prices then."""
     mean_price: Amount
-    missing: list[Selected]
+    missing: list[Missing]
     """The chosen components that these results do not know."""
 
 
@@ -123,24 +128,29 @@ class SnapshotState(Head):
     snapshot: str
     branches: list[BranchState]
     buses: list[BusState]
+    exchanges: list[Exchange]
+    """The power of each composite."""
 
 
-def missing(n: pypsa.Network, chosen: Sequence[Ref] | None) -> list[Selected]:
+def missing(n: pypsa.Network, chosen: Sequence[Shown] | None) -> list[Missing]:
+    refs = chosen or []
+    known = instances(n) if any(ref.type == "Composite" for ref in refs) else {}
     return [
         {"type": ref.type, "name": ref.name}
-        for ref in chosen or []
-        if ref.name not in names(n, ref.type)
+        for ref in refs
+        if ref.name not in (known if ref.type == "Composite" else names(n, ref.type))
     ]
 
 
 def statistics(
-    n: pypsa.Network, colors: pypsa.Network, chosen: Sequence[Ref] | None
+    n: pypsa.Network, colors: pypsa.Network, chosen: Sequence[Shown] | None
 ) -> Json:
     known = facts(n)
     rows = known.rows
     at = rows if chosen is None else rows[covered(rows, chosen)]
     # What a component has only once, such as its cost, counts wherever it is chosen.
-    whole = rows[component_of(rows).isin(component_of(at))]
+    parts = at if chosen is None else rows[covered(rows, chosen, whole=True)]
+    whole = rows[component_of(rows).isin(component_of(parts))]
 
     def total(values: pd.Series, among: pd.DataFrame = whole) -> pd.Series:
         keys = [among.type.to_numpy(), among.carrier.fillna("").to_numpy()]
@@ -228,7 +238,7 @@ def statistics(
 def dispatch(
     n: pypsa.Network,
     colors: pypsa.Network,
-    chosen: Sequence[Ref] | None,
+    chosen: Sequence[Shown] | None,
     bus_carrier: str | None,
     start: int,
     count: int | None,
@@ -237,8 +247,12 @@ def dispatch(
     if start >= len(n.snapshots):
         raise ActionError(f"There are only {len(n.snapshots)} snapshots.")
     known = facts(n)
-    # Lines and transformers only pass on what others supply.
-    rows = known.rows[~known.rows.type.isin(GRID)]
+    # Lines and transformers only pass on what others supply. But as the connection of a
+    # composite, they bring what the composite supplies.
+    rows = known.rows
+    composites = [ref.name for ref in chosen or [] if ref.type == "Composite"]
+    connects = rows.crosses & rows.composite.isin(composites)
+    rows = rows[~rows.type.isin(GRID) | connects]
     if chosen is not None:
         rows = rows[covered(rows, chosen)]
     kinds = [k for k in dict.fromkeys(n.buses.carrier) if k in set(rows.bus_carrier)]
@@ -352,6 +366,42 @@ def extra(label: str, color: str, values: list[Amount], mean: Amount) -> Json:
     }
 
 
+def exchanges(n: pypsa.Network, limit: int, index: int | None = None) -> list[Exchange]:
+    """What composites exchange with the network, at one snapshot or in all of them."""
+    known = facts(n)
+    rows = known.rows[known.rows.crosses]
+    if rows.empty:
+        return []
+    if index is None:
+        values = known.balance[rows.index].fillna(0.0)
+    else:
+        values = pd.Series(0.0, index=rows.index)
+        for key, at in rows.groupby(["type", "port"]):
+            type_, port = map(str, cast(Any, key))
+            c = components(n, type_)
+            now = output(n, type_, f"p{port}").iloc[index].reindex(at.name).to_numpy()
+            if type_ in n.branch_components:
+                sign: Any = -1.0
+            else:
+                sign = c.static.sign[at.name].to_numpy() if "sign" in c.static else 1.0
+            values[at.index] = np.nan_to_num(now) * sign
+    sums = values.groupby([rows.composite, rows.bus], sort=False).sum()
+    amounts = rows.drop_duplicates("bus").set_index("bus").unit
+    found: list[Exchange] = []
+    for pair, value in sums.head(limit).items():
+        composite, bus = cast(tuple[str, str], pair)
+        unit = amounts[bus] if index is None else units.rate(amounts[bus])
+        found.append(
+            {
+                "composite": composite,
+                "bus": bus,
+                "amount": to_json(value),
+                "unit": unit,
+            }
+        )
+    return found
+
+
 def snapshot_state(n: pypsa.Network, index: int, limit: int) -> Json:
     if index >= len(n.snapshots):
         raise ActionError(f"There are only {len(n.snapshots)} snapshots.")
@@ -389,4 +439,5 @@ def snapshot_state(n: pypsa.Network, index: int, limit: int) -> Json:
             {"name": name, "unit": amounts[name], "price": to_json(price)}
             for name, price in prices.head(limit).items()
         ],
+        "exchanges": exchanges(n, limit, index),
     }

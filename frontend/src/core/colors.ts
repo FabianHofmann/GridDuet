@@ -1,5 +1,4 @@
-import { CATALOGUE, TYPES } from "./catalogue";
-import type { ComponentType } from "./generated";
+import { markOf, TYPES, type Element } from "./catalogue";
 import type { Kind } from "./preview";
 
 export type Rgb = [number, number, number];
@@ -9,8 +8,8 @@ const fromHex = (hex: string) =>
 
 export const ACCENT: Rgb = fromHex("#c2491d");
 export const TYPE_COLORS = Object.fromEntries(
-  TYPES.map((type) => [type, fromHex(CATALOGUE[type].color)]),
-) as Record<ComponentType, Rgb>;
+  [...TYPES, "Composite" as const].map((type) => [type, fromHex(markOf(type).color)]),
+) as Record<Element["type"], Rgb>;
 const LOW: Rgb = fromHex("#e3a567");
 const HIGH: Rgb = fromHex("#7d2a12");
 
@@ -30,7 +29,7 @@ export const faded = (color: Rgb, isFaded: boolean, alpha = 255): [...Rgb, numbe
 ];
 
 /** Without a loading, a branch has the colour of its type. */
-export function branchColor(type: ComponentType, loading: number | null | undefined): Rgb {
+export function branchColor(type: Element["type"], loading: number | null | undefined): Rgb {
   if (loading == null) return TYPE_COLORS[type];
   const share = Math.min(1, Math.max(0, loading));
   return LOW.map((low, i) => Math.round(low + (HIGH[i]! - low) * share)) as Rgb;

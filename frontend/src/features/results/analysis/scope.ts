@@ -1,7 +1,8 @@
 import { useMemo } from "react";
 import type { Ref } from "../../../core/generated";
 import { select, useStore } from "../../../core/store";
-import { chosenOf, useChosen, type Chosen } from "../chosen";
+import { chosenOf, type Chosen } from "../chosen";
+import { useChosen } from "../useChosen";
 
 /**
  * What the charts show, and what was selected in them since, if anything. They show only
@@ -11,7 +12,8 @@ import { chosenOf, useChosen, type Chosen } from "../chosen";
 export function useScope(): { shown: Chosen; picked: Chosen | null } {
   const chosen = useChosen();
   const charted = useStore((s) => s.session!.charted);
-  const kept = useMemo(() => charted && chosenOf(charted), [charted]);
+  const items = useStore((s) => s.items);
+  const kept = useMemo(() => charted && chosenOf(charted, items), [charted, items]);
   return kept ? { shown: kept, picked: chosen } : { shown: chosen, picked: null };
 }
 

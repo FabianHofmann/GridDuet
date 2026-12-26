@@ -1,5 +1,6 @@
-import { CATALOGUE, isAttached, isBranch, isBusAttribute } from "./catalogue";
+import { CATALOGUE, isAttached, isBranch, isBusAttribute, type Element } from "./catalogue";
 import type { ComponentType, Item, Ref } from "./generated";
+import { selectGroup } from "./groups";
 import { openPanel } from "./opened";
 import { isOnlyProposed } from "./preview";
 import { select, useStore } from "./store";
@@ -56,6 +57,10 @@ export function editDraft(values: Draft["values"]) {
 
 export const endDraft = () => setDraft(null);
 
+/** Whether a click gives the draft a bus, and does not select anything. */
+const takesBuses = (draft: Draft | null) =>
+  draft !== null && (needsBuses(draft.type) || draft.type === "Bus");
+
 /**
  * A click in a view: select the components, or give the draft the bus that it needs.
  * Another click does nothing then, so that a slip does not lose the draft.
@@ -65,9 +70,20 @@ export function pick(items: Ref[], add: boolean, bus?: Ref) {
   // What the agent only proposes is not there yet.
   const real = items.filter((item) => !isOnlyProposed(item));
   if (real.length < items.length && real.length === 0) return;
-  if (!draft || !(needsBuses(draft.type) || draft.type === "Bus")) return select(real, add);
+  if (!takesBuses(draft)) return select(real, add);
   const found = bus ?? real.find((item) => item.type === "Bus");
-  if (found && !isOnlyProposed(found)) setDraft(withBus(draft, found.name));
+  if (found && !isOnlyProposed(found)) setDraft(withBus(draft!, found.name));
+}
+
+/** A click on what a drawing shows as one thing, or as one group of them. */
+export function pickDrawn(elements: Element[], add: boolean, bus?: Ref) {
+  const items = elements.flatMap((element) => element.items);
+  const [only] = elements;
+  const isComposite = elements.length === 1 && only!.type === "Composite";
+  if (!isComposite) return pick(items, add, bus);
+  // A bus inside of it is not what the user has clicked.
+  if (takesBuses(useStore.getState().draft)) return bus && pick([bus], add);
+  if (!items.every(isOnlyProposed)) selectGroup("composite", only!.name, add);
 }
 
 /** The buses that a draft connects so far, to show them in the views. */

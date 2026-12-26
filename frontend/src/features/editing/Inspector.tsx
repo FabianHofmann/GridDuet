@@ -26,6 +26,7 @@ export function Inspector() {
   const draft = useStore((s) => s.draft);
   const selection = useStore((s) => s.session!.selection);
   const scenario = useStore((s) => s.session!.parts.scenario);
+  const isComposite = useStore((s) => s.session!.selected_group?.group === "composite");
   const only = selection.length === 1 ? selection[0] : undefined;
   // data-agent: step delete_components
   useShortcut(({ key }) => {
@@ -47,21 +48,38 @@ export function Inspector() {
         </div>
       ) : (
         <>
-          <h2>{selection.length} selected</h2>
-          <Extend />
-          <ul className="selected">
-            {selection.map((ref) => (
-              <li key={ref.type + ref.name}>
-                <button data-agent="select" title={`Select only ${ref.type} ${ref.name}`} onClick={() => select([ref])}>
-                  <TypeDot type={ref.type} symbol /> {ref.name}
-                </button>
-              </li>
-            ))}
-          </ul>
+          {isComposite ? (
+            // Its parameters above say most of what there is to know.
+            <details className="parts">
+              <summary data-agent="page">{selection.length} parts</summary>
+              <Selected />
+            </details>
+          ) : (
+            <>
+              <h2>{selection.length} selected</h2>
+              <Extend />
+              <Selected />
+            </>
+          )}
           <DeleteButton components={selection} />
         </>
       )}
     </aside>
+  );
+}
+
+function Selected() {
+  const selection = useStore((s) => s.session!.selection);
+  return (
+    <ul className="selected">
+      {selection.map((ref) => (
+        <li key={ref.type + ref.name}>
+          <button data-agent="select" title={`Select only ${ref.type} ${ref.name}`} onClick={() => select([ref])}>
+            <TypeDot type={ref.type} symbol /> {ref.name}
+          </button>
+        </li>
+      ))}
+    </ul>
   );
 }
 

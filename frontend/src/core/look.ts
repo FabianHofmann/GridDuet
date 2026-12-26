@@ -1,8 +1,8 @@
 import { connections, isAttached, isBranch, isBusAttribute, refKey } from "./catalogue";
-import type { Item, Ref } from "./generated";
+import type { Item, Ref, Shown } from "./generated";
 
 /** The names of the buses where these components are. */
-export function busesOf(items: Item[], refs: Ref[]): string[] {
+export function busesOf(items: Item[], refs: Shown[]): string[] {
   const wanted = new Set(refs.map(refKey));
   const names = items
     .filter((item) => wanted.has(refKey(item)))

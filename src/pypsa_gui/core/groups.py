@@ -31,6 +31,8 @@ FOLLOWS_BUS = {"Load", "Line", "Transformer"}
 NO_MEMBERS = {"Carrier", "GlobalConstraint"}
 COMPOSITE = "composite"
 """The column with the composite that a component is part of."""
+COMPOSITE_TYPE = "Composite"
+"""Stands for a composite as one element where results are chosen."""
 
 Member = tuple[str, str]
 """Type and name of a component."""
@@ -317,6 +319,11 @@ def instances(n: pypsa.Network) -> dict[str, tuple[str, list[Member]]]:
         ):
             found.setdefault(instance, (kind, []))[1].append((type_, name))
     return found
+
+
+def require_composite(n: pypsa.Network, name: str) -> None:
+    if name not in instances(n):
+        raise ActionError(f"There is no composite '{name}'.")
 
 
 Place = tuple[float, float]
