@@ -7,9 +7,9 @@ import pandas as pd
 import pypsa
 import pytest
 
-from pypsa_gui.core.grid import ActionError
-from pypsa_gui.core.session import Session
-from pypsa_gui.features.results.analysis import INPUT_METRICS
+from gridduet.core.grid import ActionError
+from gridduet.core.session import Session
+from gridduet.features.results.analysis import INPUT_METRICS
 
 HOURS = np.linspace(1, 3, 48)
 WIND = np.abs(np.sin(np.arange(48) / 5))

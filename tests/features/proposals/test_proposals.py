@@ -2,8 +2,8 @@ from typing import Any
 
 import pytest
 
-from pypsa_gui.core.grid import ActionError
-from pypsa_gui.core.session import Session
+from gridduet.core.grid import ActionError
+from gridduet.core.session import Session
 
 BREMEN = {"type": "Bus", "name": "Bremen", "values": {"x": 8.8, "y": 53.08}}
 WIND = {"type": "Generator", "name": "Wind", "values": {"bus": "Bremen", "p_nom": 500}}

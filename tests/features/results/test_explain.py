@@ -6,10 +6,10 @@ import pandas as pd
 import pypsa
 import pytest
 
-from pypsa_gui.core.grid import ActionError
-from pypsa_gui.core.session import Session
-from pypsa_gui.features.results.explain.marginal import units_of
-from pypsa_gui.features.results.facts import facts
+from gridduet.core.grid import ActionError
+from gridduet.core.session import Session
+from gridduet.features.results.explain.marginal import units_of
+from gridduet.features.results.facts import facts
 
 
 def solve(session: Session, n: pypsa.Network) -> pypsa.Network:

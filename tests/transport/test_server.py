@@ -9,7 +9,7 @@ import pytest
 from fastmcp.exceptions import ToolError
 from websockets.exceptions import ConnectionClosed, InvalidStatus
 
-from pypsa_gui.core.registry import ACTIONS
+from gridduet.core.registry import ACTIONS
 
 BUS = {"type": "Bus", "name": "Bremen", "values": {"x": 8.8, "y": 53.08}}
 
@@ -110,7 +110,7 @@ def test_mcp_access(server: Any, headers: dict[str, str], status: int) -> None:
     [
         {"origin": "https://evil.example"},
         {"origin": None},
-        {"subprotocols": ["pypsa-gui", "wrong"]},
+        {"subprotocols": ["gridduet", "wrong"]},
         {"subprotocols": None},
     ],
 )

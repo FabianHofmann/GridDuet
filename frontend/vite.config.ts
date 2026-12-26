@@ -7,7 +7,7 @@ export default defineConfig({
   plugins: [react()],
   worker: { format: "es" },
   build: {
-    outDir: "../src/pypsa_gui/static",
+    outDir: "../src/gridduet/static",
     emptyOutDir: true,
     chunkSizeWarningLimit: 4200,
   },

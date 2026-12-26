@@ -2,7 +2,7 @@ from typing import Any
 
 import pytest
 
-from pypsa_gui.core.grid import ActionError
+from gridduet.core.grid import ActionError
 
 
 def refuses(call: Any, action: str, *wrong: dict[str, Any]) -> None:

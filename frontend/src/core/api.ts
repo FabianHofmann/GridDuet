@@ -1,6 +1,6 @@
 import type { Actions } from "./generated";
 
-const STORAGE_KEY = "pypsa-gui-token";
+const STORAGE_KEY = "gridduet-token";
 
 function readToken(): string {
   const given = new URLSearchParams(location.hash.slice(1)).get("token");
@@ -44,4 +44,4 @@ export const decide = (id: string, approve: boolean) =>
   post<unknown>(`/api/confirmations/${id}`, { approve });
 
 export const openSocket = (path: string) =>
-  new WebSocket(`ws://${location.host}${path}`, ["pypsa-gui", token]);
+  new WebSocket(`ws://${location.host}${path}`, ["gridduet", token]);

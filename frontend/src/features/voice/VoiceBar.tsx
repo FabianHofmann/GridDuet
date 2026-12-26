@@ -74,7 +74,7 @@ function Preparing({ state, download }: { state: VoiceUpdate | null; download: (
     return (
       <p>
         Voice needs an extra package, which the desktop app does not have yet. Elsewhere, run{" "}
-        <code>uv sync --extra voice</code> and start PyPSA GUI again.
+        <code>uv sync --extra voice</code> and start GridDuet again.
       </p>
     );
   if (state?.status === "no_models" || state?.status === "failed")

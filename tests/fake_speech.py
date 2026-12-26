@@ -4,7 +4,7 @@ from typing import Any
 
 import numpy as np
 
-from pypsa_gui.transport.voice.speech import HEARS_AT, Speech
+from gridduet.transport.voice.speech import HEARS_AT, Speech
 
 
 class FakeDetector:

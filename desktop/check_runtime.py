@@ -12,10 +12,10 @@ import warnings
 from pathlib import Path
 from typing import Any
 
-from pypsa_gui.core import registry
-from pypsa_gui.core.session import Session
-from pypsa_gui.features import load_features
-from pypsa_gui.transport.server import FRONTEND
+from gridduet.core import registry
+from gridduet.core.session import Session
+from gridduet.features import load_features
+from gridduet.transport.server import FRONTEND
 
 LEFT_OUT = ("pyarrow", "pyogrio")
 

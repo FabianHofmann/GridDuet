@@ -1,6 +1,6 @@
 """Start the packaged app, wait until its window shows the GUI, and quit it.
 
-Pass the program, for example `/usr/bin/pypsa-gui`. It needs a screen and `lsof`.
+Pass the program, for example `/usr/bin/gridduet`. It needs a screen and `lsof`.
 """
 
 import subprocess
@@ -45,7 +45,7 @@ def main() -> None:
         try:
 
             def python() -> str | None:
-                children = output("pgrep", "-P", str(app.pid), "-f", "pypsa_gui.cli")
+                children = output("pgrep", "-P", str(app.pid), "-f", "gridduet.cli")
                 return children[0] if children else None
 
             backend = wait_for("Python", python, 60)

@@ -1,9 +1,9 @@
 import pypsa
 import pytest
 
-from pypsa_gui.core import grid
-from pypsa_gui.core.catalogue import CATALOGUE
-from pypsa_gui.typescript import TARGET, generate
+from gridduet.core import grid
+from gridduet.core.catalogue import CATALOGUE
+from gridduet.typescript import TARGET, generate
 
 
 @pytest.mark.parametrize("type_", CATALOGUE)
@@ -17,4 +17,4 @@ def test_the_catalogue_matches_pypsa(type_: str) -> None:
 
 
 def test_the_frontend_types_are_current() -> None:
-    assert TARGET.read_text() == generate(), "Run: python -m pypsa_gui.typescript"
+    assert TARGET.read_text() == generate(), "Run: python -m gridduet.typescript"

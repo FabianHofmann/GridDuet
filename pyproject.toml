@@ -3,10 +3,12 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "pypsa-gui"
+name = "gridduet"
 version = "0.1.0"
 description = "A GUI for PyPSA that a human and an AI agent operate as equals"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.12"
 dependencies = [
     "pypsa",
@@ -21,7 +23,7 @@ dependencies = [
 voice = ["sherpa-onnx>=2.0.4,<3", "num2words>=0.5.14", "httpx"]
 
 [project.scripts]
-pypsa-gui = "pypsa_gui.cli:main"
+gridduet = "gridduet.cli:main"
 
 [dependency-groups]
 dev = [
@@ -41,8 +43,8 @@ dev = [
 pypsa = { git = "https://github.com/PyPSA/PyPSA.git", rev = "ac2161aaf6c6f3315b45cba55982a2262e6b251a" }
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/pypsa_gui"]
-artifacts = ["src/pypsa_gui/static"]
+packages = ["src/gridduet"]
+artifacts = ["src/gridduet/static"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -54,23 +56,23 @@ select = ["E", "F", "I", "UP", "B", "ANN", "SIM", "RUF"]
 ignore = ["ANN401"]
 
 [tool.mypy]
-packages = ["pypsa_gui"]
+packages = ["gridduet"]
 mypy_path = "src"
 ignore_missing_imports = true
 
 [tool.importlinter]
-root_package = "pypsa_gui"
+root_package = "gridduet"
 
 [[tool.importlinter.contracts]]
 name = "Layers"
 type = "layers"
 layers = [
-    "pypsa_gui.cli | pypsa_gui.worker | pypsa_gui.typescript",
-    "pypsa_gui.transport | pypsa_gui.features",
-    "pypsa_gui.core",
+    "gridduet.cli | gridduet.worker | gridduet.typescript",
+    "gridduet.transport | gridduet.features",
+    "gridduet.core",
 ]
 
 [[tool.importlinter.contracts]]
 name = "Features do not use each other"
 type = "independence"
-modules = ["pypsa_gui.features.*"]
+modules = ["gridduet.features.*"]

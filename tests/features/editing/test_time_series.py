@@ -3,8 +3,8 @@ from typing import Any
 import pandas as pd
 import pytest
 
-from pypsa_gui.core.grid import ActionError
-from pypsa_gui.core.session import Session
+from gridduet.core.grid import ActionError
+from gridduet.core.session import Session
 
 HOURS = pd.date_range("2030-06-01", periods=24, freq="h")
 NAMES = ["Berlin load", "Munich load"]

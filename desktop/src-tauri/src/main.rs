@@ -23,7 +23,7 @@ fn open_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     let for_navigation = app.clone();
     let for_new_window = app.clone();
     let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
-        .title("PyPSA GUI")
+        .title("GridDuet")
         .inner_size(1500.0, 950.0)
         .min_inner_size(900.0, 600.0)
         .on_navigation(move |url| {
@@ -77,7 +77,7 @@ fn fail(app: &AppHandle, message: String) {
     let quit = app.clone();
     app.dialog()
         .message(message)
-        .title("PyPSA GUI")
+        .title("GridDuet")
         .kind(MessageDialogKind::Error)
         .show(move |_| quit.exit(1));
 }

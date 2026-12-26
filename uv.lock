@@ -2671,7 +2671,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "pypsa-gui"
+name = "gridduet"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [

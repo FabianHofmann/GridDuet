@@ -3,9 +3,9 @@ from typing import Any
 import numpy as np
 import pytest
 
-from pypsa_gui.core.grid import ActionError
-from pypsa_gui.core.parts import copy_network
-from pypsa_gui.core.session import Session
+from gridduet.core.grid import ActionError
+from gridduet.core.parts import copy_network
+from gridduet.core.session import Session
 
 HUB = {"type": "Bus", "name": "Hub", "values": {"x": 9.0, "y": 51.0}}
 

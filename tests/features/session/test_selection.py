@@ -2,9 +2,9 @@ from typing import Any
 
 import pytest
 
-from pypsa_gui.core import groups
-from pypsa_gui.core.grid import ActionError
-from pypsa_gui.core.session import Session
+from gridduet.core import groups
+from gridduet.core.grid import ActionError
+from gridduet.core.session import Session
 
 WIND = {"group": "carrier", "label": "wind"}
 GAS = {"group": "carrier", "label": "gas"}

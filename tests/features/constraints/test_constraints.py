@@ -4,9 +4,9 @@ from typing import Any
 import pypsa
 import pytest
 
-from pypsa_gui.core.grid import ActionError
-from pypsa_gui.core.session import Session
-from pypsa_gui.features.constraints.examples import examples
+from gridduet.core.grid import ActionError
+from gridduet.core.session import Session
+from gridduet.features.constraints.examples import examples
 
 LIMIT = """
 constraints:

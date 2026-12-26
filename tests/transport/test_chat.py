@@ -5,8 +5,8 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import Any
 
-from pypsa_gui.core import registry
-from pypsa_gui.transport.chat import Chat, chat_command
+from gridduet.core import registry
+from gridduet.transport.chat import Chat, chat_command
 
 
 class Talk:

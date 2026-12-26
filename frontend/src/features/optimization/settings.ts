@@ -77,7 +77,7 @@ export function fromArguments(given: Actions["set_solver_settings"]["arguments"]
   return settings;
 }
 
-const KEY = "pypsa-gui-solver";
+const KEY = "gridduet-solver";
 
 export function load(): Settings {
   try {
