@@ -564,6 +564,7 @@ def test_the_statistics_follow_the_selection(server: Any, page: Page) -> None:
     expect(only).to_be_visible()
     show("select", groups=[{"group": "carrier", "label": "lignite"}])
     expect(note).to_contain_text("Only lignite")
+    expect(bars).to_have_count(1)
     listed(page, "Bus", "Munich").click()
     expect(bars.filter(has_text="solar")).to_have_count(1)
     solar = bars.filter(has_text="solar").locator(".bars-name")
@@ -1508,6 +1509,26 @@ def test_a_proposal_marks_a_folded_composite(server: Any, page: Page) -> None:
     in_thread(use_tool, server, "update_components", components=[tank])
     row = schematic(page).locator(".asset").filter(has_text="Hamburg storage")
     expect(row).to_have_attribute("data-proposed", "changed")
+
+
+def test_a_deleted_composite_is_not_told_as_open(server: Any, page: Page) -> None:
+    human = partial(registry.call, server.session, actor="human")
+    frame = schematic(page).locator(".composite-frame")
+
+    def told(wanted: list[str]) -> None:
+        eventually(page, lambda: server.session.view.get("open_composites"), wanted)
+
+    show = partial(in_thread, use_tool, server)
+    show("look_at", open_composites=["Hamburg storage"])
+    told(["Hamburg storage"])
+    tank = {"type": "Store", "name": "Hamburg storage tank"}
+    human("delete_components", {"components": [tank]})
+    page.get_by_role("button", name="Confirm").click()
+    expect(frame).to_have_count(0)
+    told([])
+    human("undo", {})
+    expect(frame).to_have_count(1)
+    told(["Hamburg storage"])
 
 
 def test_a_composite_on_the_map(server: Any, page: Page) -> None:

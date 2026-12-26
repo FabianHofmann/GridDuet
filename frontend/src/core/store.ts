@@ -95,11 +95,14 @@ export function choose(choice: Choice) {
 }
 
 /** One after the other, because each click builds on the one before. */
-function enqueue(find: () => Promise<Actions["select"]["arguments"]>) {
+function enqueue(find: () => Promise<Actions["select"]["arguments"] | null>) {
+  const isFirst = waiting === 0;
   waiting += 1;
   choosing = choosing
-    .then(async () => {
-      const { selection } = await callAction("select", await find());
+    .then(async (before) => {
+      const wanted = await find();
+      if (wanted === null) return isFirst ? null : before;
+      const { selection } = await callAction("select", wanted);
       set({ error: null });
       return selection;
     })
@@ -110,10 +113,17 @@ function enqueue(find: () => Promise<Actions["select"]["arguments"]>) {
     .finally(() => (waiting -= 1));
 }
 
-/** Select what is behind a mark of a chart, which stays as it is. */
+/**
+ * Select what is behind a mark of a chart, which stays as it is. Nothing is behind it if
+ * the chart still catches up with another selection, which such a click must not clear.
+ */
 export function chooseInChart(find: () => Promise<Ref[]>, add: boolean) {
   set({ draft: null });
-  enqueue(async () => ({ components: await find(), mode: add ? "toggle" : "replace", keep_charts: true }));
+  enqueue(async () => {
+    const components = await find();
+    if (components.length === 0) return null;
+    return { components, mode: add ? "toggle" : "replace", keep_charts: true };
+  });
 }
 
 /** Delete what is selected, also if the page does not know yet what that is. */

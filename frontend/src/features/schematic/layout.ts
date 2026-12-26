@@ -1,6 +1,7 @@
 import ELK from "elkjs/lib/elk-api.js";
 import ElkWorker from "elkjs/lib/elk-worker.min.js?worker";
 import type { Connection } from "../../core/catalogue";
+import { coordinatesOf, locate } from "../../core/places";
 import type { Sketch, Spot } from "../../core/sketch";
 import { geographic, isMapped, type Box, type Positions } from "./geographic";
 
@@ -88,15 +89,14 @@ export async function arrange(drawing: Sketch, height: (id: string) => number): 
   const { spots, links, frames } = drawing;
   const frameOf = new Map(frames.flatMap(({ id, inside }) => inside.map((bus) => [bus, id])));
   const byId = new Map(spots.map((spot) => [spot.id, spot]));
+  const { points } = locate(spots, coordinatesOf);
   const coordinates = (ids: string[]) => {
-    const buses = ids.flatMap((id) => byId.get(id) ?? []).filter(({ element }) => element.type === "Bus");
-    const at = (key: "x" | "y") =>
-      mean(buses.map(({ element }) => Number(element.items[0]!.values[key] ?? 0)));
-    return { x: at("x"), y: at("y") };
+    const known = ids.flatMap((id) => (points.has(id) ? [points.get(id)!] : []));
+    return { x: mean(known.map(([x]) => x)), y: mean(known.map(([, y]) => y)) };
   };
-  const boxOf = ({ id, element, around }: Spot): Box => ({
+  const boxOf = ({ id }: Spot): Box => ({
     id,
-    ...coordinates(element.type === "Bus" ? [id] : around),
+    ...coordinates([id]),
     width: WIDTH,
     height: height(id),
   });

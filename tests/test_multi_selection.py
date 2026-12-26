@@ -1,6 +1,7 @@
 """Select groups, composites and components together, by hand and as the agent."""
 
 import os
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -153,3 +154,32 @@ def test_results_name_the_items_and_the_agent_does_the_same(
     draw_as(page, "Map")
     in_thread(use_tool, server, "select")
     expect(items(page)).to_have_count(0)
+
+
+def test_a_click_on_an_outdated_chart_keeps_the_selection(
+    server: Any, page: Page
+) -> None:
+    show = partial(in_thread, use_tool, server)
+    show("optimize")
+    show("get_state", wait=50)
+    show("show_statistics", metric="energy_balance")
+    area = page.get_by_role("region", name="Statistics")
+    solar = area.get_by_role("figure").get_by_role("button").filter(has_text="solar")
+    listed(page, "Generator", "Munich solar").click()
+    expect(area.get_by_role("note")).to_contain_text("Only Munich solar")
+    expect(solar).to_be_visible()
+
+    # The chart still shows solar when something else is selected.
+    held: list[Any] = []
+    page.route("**/get_analysis", held.append)
+    listed(page, "Generator", "Munich gas").click()
+    expect(area.get_by_role("note")).to_contain_text("Munich gas")
+    with page.expect_response("**/find_result_components") as found:
+        solar.locator(".bars-name").click()
+    assert found.value.json() == []
+    page.wait_for_timeout(300)
+    assert [ref["name"] for ref in server.session.selection] == ["Munich gas"]
+    for route in held:
+        route.continue_()
+    page.unroute("**/get_analysis")
+    expect(solar).to_have_count(0)

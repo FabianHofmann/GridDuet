@@ -95,7 +95,8 @@ Chosen = Annotated[
     Field(
         description="Only these components. A bus stands for everything at it, and a "
         "carrier for all that has it. With the type `Composite`, a composite is one "
-        "element, and only what it exchanges with the network counts"
+        "element, and only what it exchanges with the network counts, at a bus inside "
+        "of it only if something else is connected there, and then for each part"
     ),
 ]
 

@@ -45,7 +45,7 @@ import { openComposite, useDrawn } from "../../core/drawn";
 import { refKey, type Kinds } from "../../core/preview";
 import { compositeId, kindOf, type Frame, type Sketch, type Spot } from "../../core/sketch";
 import { sameRef, useStore } from "../../core/store";
-import { inWords, signed } from "../../ui/exchange";
+import { inWords, signed, together } from "../../ui/exchange";
 import { TypeDot } from "../../ui/TypeDot";
 import { arrange, WIDTH, type Arranged, type Positions } from "./layout";
 import "./schematic.css";
@@ -216,18 +216,20 @@ function FrameCard({ data: { frame, kinds } }: NodeProps<FrameNode>) {
     >
       <header title={kind}>
         <TypeDot type="Composite" symbol /> <span>{name}</span>
-        <button
-          data-agent="look_at.open_composites"
-          className="quiet nodrag"
-          title="Draw it as one element"
-          aria-label={`Fold ${name}`}
-          onClick={(e) => {
-            e.stopPropagation();
-            openComposite(name, false);
-          }}
-        >
-          Fold
-        </button>
+        {frame.canFold && (
+          <button
+            data-agent="look_at.open_composites"
+            className="quiet nodrag"
+            title="Draw it as one element"
+            aria-label={`Fold ${name}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              openComposite(name, false);
+            }}
+          >
+            Fold
+          </button>
+        )}
       </header>
     </div>
   );
@@ -428,7 +430,7 @@ function Canvas({ of, choice, isArranged, network, arranged, withResults }: Canv
       const ownId = compositeId(name);
       /** What a composite gives at the other end, or takes from it. */
       const given = isComposite
-        ? exchanges.get(name)?.find(({ bus }) => drawing.spotOf(bus) === (from === ownId ? to : from))
+        ? together(exchanges.get(name)?.filter(({ bus }) => drawing.spotOf(bus) === (from === ownId ? to : from)))
         : undefined;
       const amount = typeof given?.amount === "number" ? given.amount : 0;
       const kind = kindOf(items, network.kinds);

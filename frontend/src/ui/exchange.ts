@@ -18,3 +18,11 @@ export function inWords(exchange: Exchange): string {
   const text = signed(exchange).slice(1);
   return amount > 0 ? `gives ${text} to ${exchange.bus}` : `takes ${text} from ${exchange.bus}`;
 }
+
+/** The sum of what a composite exchanges with several buses inside of another one. */
+export function together(exchanges: Exchange[] = []): Exchange | undefined {
+  const [first, ...others] = exchanges;
+  // Tonnes and MWh do not add up.
+  if (!first || others.some(({ unit }) => unit !== first.unit)) return first;
+  return { ...first, amount: exchanges.reduce((sum, exchange) => sum + amountOf(exchange), 0) };
+}

@@ -100,7 +100,8 @@ export function reveal(refs: Ref[]) {
 /** Open the composites that these are parts of, to show them. */
 export function openAround(refs: Ref[]) {
   const wanted = new Set(refs.map(refKey));
-  for (const item of useStore.getState().items)
+  const { items, preview } = useStore.getState();
+  for (const item of [...items, ...(preview?.items ?? [])])
     if (item.composite !== undefined && wanted.has(refKey(item))) openComposite(item.composite, true);
 }
 

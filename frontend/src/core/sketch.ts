@@ -28,6 +28,8 @@ export interface Frame {
   element: Element;
   /** The names of its buses. */
   inside: string[];
+  /** Not if only its inside is drawn, because of the energy carriers that are chosen. */
+  canFold: boolean;
 }
 
 /** What a drawing shows, without any places yet. */
@@ -64,11 +66,11 @@ export function sketch(
 
   /** The composites to fold, with the drawn buses outside that they are connected to. */
   const outside = new Map<string, string[]>();
+  const foldable = new Set<string>();
   const owner = new Map<string, string>();
   const composites = partsByComposite(all);
   const drawnKeys = carriers && new Set(drawn.map(refKey));
   for (const [name, parts] of composites) {
-    if (!isFolded(name)) continue;
     const buses = busesAround(parts);
     const seen = buses.filter((bus) => drawnBuses.has(bus));
     // Like a link, it needs two of its buses. If only what is inside is wanted, it is open.
@@ -76,6 +78,8 @@ export function sketch(
       ? seen.length >= Math.min(2, buses.length)
       : !drawnKeys || parts.some((part) => drawnKeys.has(refKey(part)));
     if (!isDrawn) continue;
+    foldable.add(name);
+    if (!isFolded(name)) continue;
     outside.set(name, seen);
     for (const part of parts) if (part.type === "Bus") owner.set(part.name, name);
   }
@@ -143,7 +147,7 @@ export function sketch(
   const frames = [...composites].flatMap(([name, parts]) => {
     if (outside.has(name)) return [];
     const inside = parts.flatMap(({ type, name }) => (type === "Bus" && drawnBuses.has(name) ? name : []));
-    return inside.length ? [{ id: compositeId(name), element: elementOf(name), inside }] : [];
+    return inside.length ? [{ id: compositeId(name), element: elementOf(name), inside, canFold: foldable.has(name) }] : [];
   });
   const hidden = [...outside.keys()].flatMap((name) => composites.get(name)!);
   return { spots, at, links, frames, folded: new Set(outside.keys()), items: [...rest, ...hidden], spotOf };
