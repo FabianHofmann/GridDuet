@@ -206,7 +206,8 @@ def test_an_empty_network_has_none(call: Any) -> None:
 
 def test_show_them(unsolved: Any, session: Session) -> None:
     unsolved("show_statistics", metric="demand")
-    assert session.view_requests[-1]["arguments"]["group_by"] == "bus"
+    # The GUI has the same default, and can change it with the selection.
+    assert session.view_requests[-1]["arguments"]["group_by"] is None
     unsolved("show_statistics", metric="availability", chart="days", part="wind")
     unsolved("show_statistics", metric="demand", chart="time", snapshot=30, span="Day")
     unsolved("show_statistics", metric="marginal_cost", chart="map")

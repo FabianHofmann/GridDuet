@@ -3,7 +3,7 @@ import { caseChoices } from "../../../core/cases";
 import type { AnalysisChoices } from "../../../core/generated";
 import { useStore } from "../../../core/store";
 import { shortTime } from "../../../ui/scale";
-import { groupingsOf, VIEWS, type Metric } from "../analysis/state";
+import { defaultGroup, groupingsOf, VIEWS, type Metric } from "../analysis/state";
 import { isCompared, namesOf, ofOneNetwork } from "../analysis/compared";
 import { nameOf } from "../chosen";
 import { useChosen } from "../useChosen";
@@ -99,7 +99,7 @@ function Fields({ block, change, all }: FieldsProps & { all: AnalysisChoices[] }
   const choices = all.find(({ metrics }) => metrics.some(({ key }) => key === block.metric)) ?? all[0]!;
   const metric = choices.metrics.find(({ key }) => key === block.metric) ?? choices.metrics[0]!;
   const groups = groupingsOf(metric, choices);
-  const group = block.group_by ?? metric.group_by;
+  const group = block.group_by ?? defaultGroup(metric, choices, block.components, block.split_by);
   const kinds = choices.groupings.find(({ key }) => key === "bus_carrier")?.values ?? [];
   const { bus_carrier: kind, ...others } = block.where ?? {};
   const canSplit = metric.is_sum && (block.chart === "bars" || block.chart === "table");

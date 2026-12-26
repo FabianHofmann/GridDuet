@@ -31,8 +31,12 @@ FOLLOWS_BUS = {"Load", "Line", "Transformer"}
 NO_MEMBERS = {"Carrier", "GlobalConstraint"}
 COMPOSITE = "composite"
 """The column with the composite that a component is part of."""
+KIND = "composite_type"
+"""The column with the type of that composite. As a group, it has all of a type."""
 COMPOSITE_TYPE = "Composite"
 """Stands for a composite as one element where results are chosen."""
+TAGS = (COMPOSITE, KIND, "composite_member")
+"""The columns with which PyPSA marks the parts of composites."""
 
 Member = tuple[str, str]
 """Type and name of a component."""
@@ -59,6 +63,11 @@ def table(n: pypsa.Network, group: str) -> pd.DataFrame:
     return first_scenario(n, n.groups[group].static)
 
 
+def exists(n: pypsa.Network, group: str) -> bool:
+    """Whether something can be selected by the labels of this group."""
+    return group in {COMPOSITE, KIND, *BUILT_IN} or group in custom(n)
+
+
 def require(n: pypsa.Network, group: str) -> None:
     if group not in custom(n):
         raise ActionError(f"There is no added group '{group}'.")
@@ -73,6 +82,10 @@ def first_scenario(n: pypsa.Network, data: Any) -> Any:
 
 
 def labels_of(n: pypsa.Network, group: str) -> pd.Index:
+    if group == COMPOSITE:
+        return pd.Index(list(instances(n)), dtype=object)
+    if group == KIND:
+        return pd.Index(list(n.composites), dtype=object)
     if group == "bus":
         return grid.names(n, "Bus")
     if group in BUILT_IN:
@@ -225,6 +238,13 @@ def members(n: pypsa.Network, group: str) -> dict[str, list[Member]]:
     What connects several buses belongs to each of them, and so to each of their energy
     carriers. A link from gas to electricity is in both.
     """
+    if group == COMPOSITE:
+        return {name: parts for name, (_, parts) in instances(n).items()}
+    if group == KIND:
+        by_kind: dict[str, list[Member]] = {}
+        for kind, parts in instances(n).values():
+            by_kind.setdefault(kind, []).extend(parts)
+        return by_kind
     if group == "bus_carrier":
         energy = energy_carriers(n)
         by_carrier: dict[str, dict[Member, None]] = {}
@@ -255,21 +275,12 @@ def members(n: pypsa.Network, group: str) -> dict[str, list[Member]]:
     return {label: list(refs) for label, refs in found.items()}
 
 
-def selected(n: pypsa.Network, group: str, label: str) -> list[Member]:
-    """What selecting a label, or a composite, selects."""
-    if group == COMPOSITE:
-        return instances(n).get(label, ("", []))[1]
-    if group not in BUILT_IN and group not in custom(n):
-        return []
-    return members(n, group).get(label, [])
-
-
 Members = dict[str, list[Member]]
 
 
 def below(n: pypsa.Network, group: str) -> list[tuple[str, str, str]]:
     """Labels of other added groups in this one: its label, the group and the label."""
-    if group in BUILT_IN:
+    if group not in custom(n):
         return []
     return [
         (str(parent), name, str(child))
@@ -287,8 +298,10 @@ def inside(
     refs = members(group).get(label, [])
     if group == "bus":
         return [], [ref for ref in refs if ref != ("Bus", label)]
-    if group == "carrier":
+    if group in {"carrier", COMPOSITE}:
         return [], refs
+    if group == KIND:
+        return [(COMPOSITE, name) for name in of_kind(n, label)], []
     if group == "bus_carrier":
         energy = energy_carriers(n)
         return [("bus", str(bus)) for bus in energy.index[energy == label]], []
@@ -321,15 +334,22 @@ def instances(n: pypsa.Network) -> dict[str, tuple[str, list[Member]]]:
     return found
 
 
+def of_kind(n: pypsa.Network, *kinds: str) -> list[str]:
+    """The composites of some types."""
+    return [name for name, (kind, _) in instances(n).items() if kind in kinds]
+
+
 def require_label(n: pypsa.Network, group: str, *names: str) -> None:
-    if group not in {COMPOSITE, *BUILT_IN}:
+    if not exists(n, group):
         require(n, group)
-    known = set(instances(n) if group == COMPOSITE else labels_of(n, group))
+    known = set(labels_of(n, group))
     for name in names:
         if name in known:
             continue
         if group == COMPOSITE:
             raise ActionError(f"There is no composite '{name}'.")
+        if group == KIND:
+            raise ActionError(f"There is no composite type '{name}'.")
         raise ActionError(f"The group '{group}' has no label '{name}'.")
 
 

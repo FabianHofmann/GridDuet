@@ -236,6 +236,34 @@ def test_a_filter_for_composites_can_find_none(both: Any) -> None:
     assert found["totals"][1] > 0
 
 
+def test_each_network_brings_the_composites_of_a_type(call: Any) -> None:
+    def add(name: str, bus: str) -> None:
+        values = {"bus": bus, "min_hours": 20}
+        call("edit_composite", type="hydrogen_storage", name=name, values=values)
+
+    first = call("new_network", template="example")["id"]
+    second = call("duplicate_network", name="More")["id"]
+    add("South", "Munich")
+    call("show_cases", networks=[first])
+    found = call(
+        "get_analysis",
+        metric="installed_cost",
+        group_by="composite",
+        components=[{"type": "Composite", "name": "Hamburg storage"}],
+        in_groups=[{"group": "composite_type", "label": "hydrogen_storage"}],
+        cases={"networks": [first, second]},
+    )
+    behind = call(
+        "find_result_components",
+        metric="installed_cost",
+        components=[{"type": "Composite", "name": "Hamburg storage"}],
+        in_groups=[{"group": "composite_type", "label": "hydrogen_storage"}],
+        cases={"networks": [first, second]},
+    )
+    assert len(found["cases"]) == 2
+    assert {"South tank", "Hamburg storage tank"} <= {ref["name"] for ref in behind}
+
+
 def test_all_periods_beside_a_network_without_any_say_so(both: Any) -> None:
     call, base, _ = both
     call("show_cases", networks=[base])

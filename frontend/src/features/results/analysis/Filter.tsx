@@ -6,12 +6,15 @@ import { useChange, type Resolved, type Where } from "./state";
 /** An energy carrier is a selection on the left, with the same numbers. */
 const ELSEWHERE = "bus_carrier";
 
+/** One type of composite is a choice, too, because most components are in none. */
+const isChoice = (key: string, count: number) => count > (key === "composite_type" ? 0 : 1);
+
 /** Keep only some groups. Nothing ticked in a column means all of it. */
 export function Filter({ choices, setup }: { choices: AnalysisChoices; setup: Resolved }) {
   const change = useChange();
   const menu = useRef<HTMLDivElement>(null);
   const columns = choices.groupings.filter(
-    ({ key, values }) => key !== ELSEWHERE && values.length > 1,
+    ({ key, values }) => key !== ELSEWHERE && isChoice(key, values.length),
   );
   const { where } = setup;
 

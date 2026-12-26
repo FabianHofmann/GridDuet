@@ -121,7 +121,7 @@ function Chart({ block, onPart }: { block: Content; onPart: (part: string) => vo
     [],
   );
   if (!choices) return null;
-  const setup = resolve(store.getState(), choices);
+  const setup = resolve(store.getState(), choices, components);
   return (
     <SetupContext value={store}>
       <div className="report-chart" data-view={setup.view}>

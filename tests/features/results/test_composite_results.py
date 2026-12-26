@@ -5,8 +5,11 @@ from typing import Any
 import pytest
 
 from gridduet.core import groups
+from gridduet.core.refs import Shown
 from gridduet.core.session import Session
 from gridduet.features.results.actions import as_shown
+from gridduet.features.results.analysis import default_group
+from gridduet.features.results.facts import facts
 
 HEAT_PLANT = """
 name: heat_plant
@@ -194,3 +197,69 @@ def test_what_each_composite_gives_and_takes(results: Any) -> None:
     now = plant(results("get_snapshot", index=3))
     assert now["Berlin heat"] == (100, "MW")
     assert set(now) == {"Berlin", "Berlin heat"}
+
+
+def test_a_type_is_compared_filtered_and_selected(
+    results: Any, session: Session
+) -> None:
+    about = {"metric": "energy_balance"}
+    storage = [{"type": "Composite", "name": "Hamburg storage"}]
+    alone = results("get_analysis", components=storage, group_by="composite", **about)
+    kinds = results("get_analysis", group_by="composite_type", **about)
+    assert balance(kinds) == {
+        "heat_plant": 1600,
+        "hydrogen_storage": alone["groups"][0]["total"],
+    }
+    where = {"composite_type": ["heat_plant"]}
+    filtered = results("get_analysis", where=where, **about)
+    assert balance(filtered) == balance(
+        results("get_analysis", components=PLANT, **about)
+    )
+    with pytest.raises(Exception, match="no common 'capacity'"):
+        results("get_analysis", metric="capacity", group_by="composite_type")
+
+    choices = results("get_analysis_choices")["groupings"]
+    # The tags of the buses inside are no regions.
+    assert "composite_member" not in {each["key"] for each in choices}
+    (kind,) = [each for each in choices if each["key"] == "composite_type"]
+    assert not kind["is_place"]
+    assert [v["key"] for v in kind["values"]] == ["heat_plant", "hydrogen_storage"]
+
+    behind = results("find_result_components", groups=where, **about)
+    assert {(r["type"], r["name"]) for r in behind} == set(
+        groups.instances(session.network)["Plant"][1]
+    )
+    results("select", groups=[{"group": "composite_type", "label": "heat_plant"}])
+    shown = as_shown(session, session.chosen)
+    assert [ref.model_dump() for ref in shown] == PLANT
+
+
+def test_several_composites_are_compared_by_default(
+    results: Any, session: Session
+) -> None:
+    known = [facts(session.results)]
+    composites = [*PLANT, {"type": "Composite", "name": "Hamburg storage"}]
+    refs = [Shown(**ref) for ref in composites]
+    load = Shown(type="Load", name="Heating")
+    assert default_group(known, "energy_balance", refs) == "composite"
+    assert default_group(known, "energy_balance", refs[:1]) == "carrier"
+    assert default_group(known, "energy_balance", [*refs, load]) == "carrier"
+    assert default_group(known, "capacity", refs) == "carrier"
+    about = {"metric": "energy_balance", "components": composites}
+    results("show_statistics", **about)
+    results("show_statistics", **about, split_by="composite")
+    with pytest.raises(Exception, match="must differ"):
+        results("show_statistics", **about, group_by="composite", split_by="composite")
+
+
+def test_results_can_be_older_than_the_composites(call: Any) -> None:
+    storage = [{"type": "Store", "name": "Hamburg storage tank"}]
+    call.confirm(call("delete_components", components=storage))
+    call("optimize")
+    call.wait_for_run()
+    new = []
+    for name in ("a", "b"):
+        values = {"bus": "Munich", "min_hours": 20}
+        call("edit_composite", type="hydrogen_storage", name=name, values=values)
+        new.append({"type": "Composite", "name": name})
+    call("show_statistics", metric="energy_balance", components=new)

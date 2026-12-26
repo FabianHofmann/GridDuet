@@ -92,6 +92,7 @@ const KINDS: Record<string, string> = {
   carrier: "technology",
   bus: "all at this bus",
   composite: "composite",
+  composite_type: "all of this composite type",
 };
 /** More components than this are too many to look through at once. */
 const PAGE = 24;
@@ -117,7 +118,7 @@ function Picked() {
             key={`${group}/${label}`}
             name={label}
             kind={KINDS[group] ?? group}
-            mark={group === "composite" ? <TypeDot type="Composite" symbol /> : <Tag />}
+            mark={group === "composite" || group === "composite_type" ? <TypeDot type="Composite" symbol /> : <Tag />}
             onOnly={() => selectGroup(group, label)}
             onRemove={() => choose({ groups: [{ group, label }], mode: "remove" })}
           />
