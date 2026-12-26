@@ -55,6 +55,7 @@ export function BlockForm(props: {
         {isText ? "Text" : "Note below"}
         <textarea
           data-agent="step"
+          aria-label={isText ? "Text" : "Note below"}
           autoFocus={isText}
           rows={isText ? 8 : 2}
           placeholder="Markdown, such as **bold** or - for a list"
