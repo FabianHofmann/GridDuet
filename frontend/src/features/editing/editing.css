@@ -27,3 +27,4 @@ dialog form.scale { display: flex; gap: 6px; margin: 0; }
 .extend button { padding: 2px 9px; border-radius: 20px; font-size: 12px; }
 .selected button { justify-content: flex-start; }
 .selected .dot { width: 16px; height: 16px; font-size: 10px; font-weight: 700; color: #fff; }
+.parts { margin: 0 0 12px; border: 0; padding: 0; } .parts summary { margin-bottom: 6px; cursor: pointer; font-weight: 600; }

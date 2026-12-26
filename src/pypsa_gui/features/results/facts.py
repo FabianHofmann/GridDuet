@@ -18,7 +18,7 @@ from pypsa.statistics.expressions import get_operation
 
 from pypsa_gui.core.catalogue import CATALOGUE
 from pypsa_gui.core.grid import components, is_bus
-from pypsa_gui.core.refs import Ref
+from pypsa_gui.core.refs import Shown
 from pypsa_gui.features.results import units
 from pypsa_gui.features.results.tables import output, time_mean
 
@@ -28,7 +28,7 @@ KEY = ["type", "name", "port"]
 KNOWN_ELSEWHERE = {"carrier", "type", "unit", "control", "generator", "sub_network"}
 """Texts of a bus that say nothing about where it is."""
 
-OWN = {*KEY, "bus", "bus_carrier", "carrier", "unit"}
+OWN = {*KEY, "bus", "bus_carrier", "carrier", "unit", "composite", "crosses"}
 """Columns of the rows, which a column of the buses must not replace."""
 
 Quantity = Literal[
@@ -77,12 +77,18 @@ def component_of(rows: pd.DataFrame) -> pd.MultiIndex:
     return cast(pd.MultiIndex, cast(pd.MultiIndex, rows.index).droplevel(["_port"]))
 
 
-def covered(rows: pd.DataFrame, chosen: Sequence[Ref]) -> pd.Series:
+def covered(
+    rows: pd.DataFrame, chosen: Sequence[Shown], whole: bool = False
+) -> pd.Series:
     """Which rows a selection stands for. A bus stands for everything at it.
 
     A carrier stands for all that has it, and for its buses. Of a link that is chosen
     with one of its buses, only that end counts. So the bus alone and the bus with all
     that is attached to it are the same.
+
+    A composite is one element, so only what it exchanges with the rest of the network
+    counts, and not what goes round inside. With `whole`, all of its parts count, for
+    what each of them has only once, such as its cost.
     """
     names = component_of(rows)
     carriers = [ref.name for ref in chosen if ref.type == "Carrier"]
@@ -90,7 +96,34 @@ def covered(rows: pd.DataFrame, chosen: Sequence[Ref]) -> pd.Series:
     at_bus |= rows.bus_carrier.isin(carriers)
     is_chosen = names.isin([(ref.type, ref.name) for ref in chosen])
     is_chosen |= rows.carrier.isin(carriers).to_numpy()
-    return at_bus | (is_chosen & ~names.isin(names[at_bus]))
+    composites = [ref.name for ref in chosen if ref.type == "Composite"]
+    of_composite = rows.composite.isin(composites) & (rows.type != "Bus")
+    crossing = of_composite & rows.crosses
+    # The price of a composite is that of the buses that it is connected to.
+    crossing |= (rows.type == "Bus") & rows.bus.isin(rows.bus[crossing])
+    if whole:
+        crossing |= of_composite
+    return at_bus | (is_chosen & ~names.isin(names[at_bus])) | crossing
+
+
+def crosses(rows: pd.DataFrame) -> pd.Series:
+    """Where parts of composites exchange something with the rest of the network.
+
+    That is at each bus outside, and at one inside if something else is connected to it.
+    """
+    is_bus_row = rows.type == "Bus"
+    owner = rows.composite[is_bus_row].set_axis(rows.bus[is_bus_row])
+    own = rows.composite.to_numpy() == owner.reindex(rows.bus).to_numpy()
+    foreign = rows.bus[~own & ~is_bus_row]
+    return (rows.composite != "") & ~is_bus_row & (~own | rows.bus.isin(foreign))
+
+
+def composites_of(c: Any) -> np.ndarray:
+    """The composite that each component is part of, or an empty text."""
+    if "composite" not in c.static or "composite_type" not in c.static:
+        return np.full(len(c.static), "", dtype=object)
+    is_part = c.static.composite_type.fillna("") != ""
+    return c.static.composite.where(is_part, "").to_numpy(object)
 
 
 def active(c: Any) -> pd.Index:
@@ -140,6 +173,7 @@ class Rows:
             if c.static.empty:
                 continue
             names = c.static.index
+            composite = composites_of(c)
             if type_ == "Bus":
                 parts.append(
                     pd.DataFrame(
@@ -149,6 +183,7 @@ class Rows:
                             "port": "",
                             "bus": names,
                             "carrier": c.static.carrier.to_numpy(),
+                            "composite": composite,
                         }
                     )
                 )
@@ -160,11 +195,12 @@ class Rows:
                         "name": names,
                         "port": attr[3:],
                         "bus": c.static[attr].to_numpy(),
+                        "composite": composite,
                     }
                 )
                 part["carrier"] = np.asarray(carrier) if len(names) else ""
                 parts.append(part[part.bus.isin(n.buses.index)])
-        columns = [*KEY, "bus", "carrier"]
+        columns = [*KEY, "bus", "carrier", "composite"]
         table = (
             pd.concat(parts, ignore_index=True)
             if parts
@@ -174,6 +210,7 @@ class Rows:
         buses = n.buses.reindex(table.bus)
         table["bus_carrier"] = buses.carrier.fillna("").to_numpy(object)
         table["unit"] = units.of_buses(n, table.bus)
+        table["crosses"] = crosses(table)
         for region in self.regions:
             table[region] = buses[region].fillna("").to_numpy(object)
         return table.set_index(KEY, drop=False).rename_axis(["_type", "_name", "_port"])

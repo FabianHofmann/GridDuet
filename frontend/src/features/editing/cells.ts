@@ -23,9 +23,20 @@ export function toValue(text: string, attribute: Attribute): Value | undefined {
   return known[text.trim().toLowerCase()];
 }
 
+/** The column with the composite of each part. It says what is there, and cannot be edited. */
+export const COMPOSITE: Attribute = {
+  name: "composite",
+  kind: "text",
+  unit: null,
+  default: "",
+  description: "The composite that it is a part of",
+  required: false,
+  time_series: false,
+};
+
 export const valueOf = (item: Item, { name, default: usual }: Attribute): Value =>
   // Null is a value too: a number that is not set.
-  name === "name" ? item.name : name in item.values ? item.values[name]! : usual;
+  name === "name" ? item.name : name === COMPOSITE.name ? (item.composite ?? "") : name in item.values ? item.values[name]! : usual;
 
 /** Rows and columns of a block that was copied from a spreadsheet. */
 export const parseBlock = (text: string): string[][] =>

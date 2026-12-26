@@ -1,59 +1,60 @@
-import type { Item } from "../../core/generated";
-import type { Positions } from "./layout";
+/** A card, or a frame with cards inside, and its place on the map. */
+export interface Box {
+  id: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+export type Positions = Record<string, { x: number; y: number }>;
 
 const GAP = 60;
-/** Cells per bus. More of them follow the map better, but need more space. */
+/** Cells per box. More of them follow the map better, but need more space. */
 const ROOM = 3;
 
-const x = (bus: Item) => Number(bus.values.x ?? 0);
-const y = (bus: Item) => Number(bus.values.y ?? 0);
+/** Whether the coordinates spread the boxes. Several can share a place. */
+export const isMapped = (boxes: Box[]) =>
+  new Set(boxes.map(({ x, y }) => `${x} ${y}`)).size > Math.sqrt(boxes.length);
 
-/** Whether the coordinates spread the buses. Several can share a place. */
-export const isMapped = (buses: Item[]) =>
-  new Set(buses.map((bus) => `${x(bus)} ${y(bus)}`)).size > Math.sqrt(buses.length);
-
-/** Put each bus into the free cell of a grid that is closest to its place on the map. */
-export function geographic(
-  buses: Item[],
-  width: number,
-  height: (bus: Item) => number,
-): Positions {
+/** Put each box into the free cell of a grid that is closest to its place on the map. */
+export function geographic(boxes: Box[]): Positions {
   const extent = (values: number[]) => {
     const low = values.reduce((a, b) => Math.min(a, b));
     return { low, size: values.reduce((a, b) => Math.max(a, b)) - low || 1 };
   };
-  const [west, south] = [extent(buses.map(x)), extent(buses.map(y))];
+  const [west, south] = [extent(boxes.map(({ x }) => x)), extent(boxes.map(({ y }) => y))];
   const middle = ((south.low + south.size / 2) * Math.PI) / 180;
   const aspect = (west.size * Math.max(0.2, Math.cos(middle))) / south.size;
-  const usual = buses.reduce((sum, bus) => sum + height(bus), 0) / buses.length;
+  const usual = boxes.reduce((sum, { height }) => sum + height, 0) / boxes.length;
+  const width = boxes.reduce((sum, box) => sum + box.width, 0) / boxes.length;
   const shape = Math.min(4, Math.max(0.25, aspect)) * ((usual + GAP) / (width + GAP));
-  const columns = Math.ceil(Math.sqrt(buses.length * ROOM * shape));
-  const rows = Math.ceil((buses.length * ROOM) / columns);
+  const columns = Math.ceil(Math.sqrt(boxes.length * ROOM * shape));
+  const rows = Math.ceil((boxes.length * ROOM) / columns);
 
-  const cells = new Map<string, Item>();
-  const cellOf = new Map<Item, [number, number]>();
-  for (const bus of buses) {
+  const cells = new Set<string>();
+  const cellOf = new Map<Box, [number, number]>();
+  for (const box of boxes) {
     const cell = closestFree(
       cells,
-      ((x(bus) - west.low) / west.size) * (columns - 1),
-      (1 - (y(bus) - south.low) / south.size) * (rows - 1),
+      ((box.x - west.low) / west.size) * (columns - 1),
+      (1 - (box.y - south.low) / south.size) * (rows - 1),
     );
-    cells.set(cell.join(), bus);
-    cellOf.set(bus, cell);
+    cells.add(cell.join());
+    cellOf.set(box, cell);
   }
 
-  const left = offsets([...cellOf].map(([, [column]]) => [column, width]));
-  const top = offsets([...cellOf].map(([bus, [, row]]) => [row, height(bus)]));
+  const left = offsets([...cellOf].map(([box, [column]]) => [column, box.width]));
+  const top = offsets([...cellOf].map(([box, [, row]]) => [row, box.height]));
   return Object.fromEntries(
-    [...cellOf].map(([bus, [column, row]]) => [
-      bus.name,
+    [...cellOf].map(([box, [column, row]]) => [
+      box.id,
       { x: left.get(column)!, y: top.get(row)! },
     ]),
   );
 }
 
 /** Look around the wished place in growing squares. */
-function closestFree(cells: Map<string, Item>, x: number, y: number): [number, number] {
+function closestFree(cells: Set<string>, x: number, y: number): [number, number] {
   const [column, row] = [Math.round(x), Math.round(y)];
   for (let ring = 0; ; ring++) {
     let best: [number, number] | null = null;

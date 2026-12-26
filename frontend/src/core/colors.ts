@@ -1,5 +1,4 @@
-import { CATALOGUE, TYPES } from "./catalogue";
-import type { ComponentType } from "./generated";
+import { markOf, TYPES, type Element } from "./catalogue";
 import type { Kind } from "./preview";
 
 export type Rgb = [number, number, number];
@@ -9,8 +8,8 @@ const fromHex = (hex: string) =>
 
 export const ACCENT: Rgb = fromHex("#c2491d");
 export const TYPE_COLORS = Object.fromEntries(
-  TYPES.map((type) => [type, fromHex(CATALOGUE[type].color)]),
-) as Record<ComponentType, Rgb>;
+  [...TYPES, "Composite" as const].map((type) => [type, fromHex(markOf(type).color)]),
+) as Record<Element["type"], Rgb>;
 /** From no loading to full loading. It gets darker all the way, so it reads without hues, too. */
 const LOADING = ["#5fbfe0", "#8a68b0", "#9c1550"];
 const LOADING_STEPS = LOADING.map(fromHex);
@@ -43,7 +42,7 @@ export function scaleColor(share: number): Rgb {
 }
 
 /** Without a loading, a branch has the colour of its type. */
-export const branchColor = (type: ComponentType, loading: number | null | undefined): Rgb =>
+export const branchColor = (type: Element["type"], loading: number | null | undefined): Rgb =>
   loading == null ? TYPE_COLORS[type] : scaleColor(loading);
 
 export const css = (color: Rgb) => `rgb(${color.join(" ")})`;

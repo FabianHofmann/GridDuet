@@ -4,11 +4,11 @@ from typing import Annotated, Literal
 
 from pydantic import Field
 
-from pypsa_gui.core import grid
+from pypsa_gui.core import grid, groups
 from pypsa_gui.core.catalogue import CATALOGUE, ComponentType
 from pypsa_gui.core.grid import ActionError
 from pypsa_gui.core.panels import BOTTOM, PANELS, RESULTS, Drawing, PanelName
-from pypsa_gui.core.refs import Ref, label
+from pypsa_gui.core.refs import Shown, label
 from pypsa_gui.core.registry import action
 from pypsa_gui.core.session import Session, ViewRequest
 
@@ -54,14 +54,24 @@ def require_drawn(s: Session, type: ComponentType, name: str) -> None:
         grid.require(s.network, type, name)
 
 
+def require_drawn_composite(s: Session, name: str) -> None:
+    if s.proposal is None or name not in groups.instances(s.proposal.network):
+        groups.require_composite(s.network, name)
+
+
 @action(summary=lambda s, type, **_: f"Show the table of {CATALOGUE[type].plural}")
 def show_table(
     s: Session,
     type: ComponentType,
     filter: Annotated[
-        str, Field(description="Only rows with this text in name, bus or carrier")
+        str,
+        Field(
+            description="Only rows with this text in name, bus, carrier or composite"
+        ),
     ] = "",
-    sort_by: Annotated[str | None, Field(description="An attribute, or name")] = None,
+    sort_by: Annotated[
+        str | None, Field(description="An attribute, name, or composite")
+    ] = None,
     descending: bool = False,
     columns: Annotated[
         list[str] | None, Field(description="Attributes beside the usual ones")
@@ -69,7 +79,7 @@ def show_table(
 ) -> ViewRequest:
     """Show the inputs of all components of a type to the human, like a spreadsheet."""
     columns = columns or []
-    if sort_by is not None and sort_by not in {"name", *columns}:
+    if sort_by is not None and sort_by not in {"name", groups.COMPOSITE, *columns}:
         columns = [*columns, sort_by]
     require_attributes(s, type, columns)
     return s.show(
@@ -97,15 +107,22 @@ def show_time_series(
 
 def name_look(
     s: Session,
-    components: list[Ref] | None = None,
+    components: list[Shown] | None = None,
     zoom: float | None = None,
     carriers: list[str] | None = None,
+    open_composites: list[str] | Literal["all"] | None = None,
     **_: object,
 ) -> str:
     if components:
         return f"Look at {label(components)}"
     if carriers:
         return f"Draw only {', '.join(carriers)}"
+    if open_composites == "all":
+        return "Draw all composites with their parts"
+    if open_composites:
+        return f"Draw {', '.join(open_composites)} with all parts"
+    if open_composites is not None:
+        return "Draw each composite as one element"
     if zoom:
         return f"Zoom {'in' if zoom > 1 else 'out'}"
     return "Look at the whole network"
@@ -124,7 +141,11 @@ def require_carriers(s: Session, carriers: list[str]) -> None:
 def look_at(
     s: Session,
     components: Annotated[
-        list[Ref] | None, Field(description="By default the whole network")
+        list[Shown] | None,
+        Field(
+            description="By default the whole network. A composite has the type "
+            "`Composite`"
+        ),
     ] = None,
     zoom: Annotated[
         float | None,
@@ -146,21 +167,41 @@ def look_at(
             "empty list draws all. By default as before, see `carriers` in the view"
         ),
     ] = None,
+    open_composites: Annotated[
+        list[str] | Literal["all"] | None,
+        Field(
+            description="Draw these composites with all of their parts, and each other "
+            "one as a single element. An empty list folds all. By default as before, "
+            "see `open_composites` in the view"
+        ),
+    ] = None,
 ) -> ViewRequest:
     """Move and zoom the map or the schematic, so that these components fill it.
 
     Without arguments, it shows the whole network. It does not select anything. In a
     network with many sectors, `carriers` keeps the drawing readable. If components are
-    not drawn because of their energy carrier, it is drawn as well.
+    not drawn because of their energy carrier, it is drawn as well. A composite is one
+    element at first. To look at one of its parts opens it.
     """
     require_carriers(s, carriers or [])
+    if open_composites is not None and open_composites != "all":
+        for name in open_composites:
+            require_drawn_composite(s, name)
     for c in components or []:
+        if c.type == "Composite":
+            require_drawn_composite(s, c.name)
+            continue
         require_drawn(s, c.type, c.name)
         if c.type == "Carrier":
             raise ActionError("A carrier has no place.")
     refs = [{"type": c.type, "name": c.name} for c in components or []]
     return s.show(
-        "look_at", components=refs, zoom=zoom, drawing=drawing, carriers=carriers
+        "look_at",
+        components=refs,
+        zoom=zoom,
+        drawing=drawing,
+        carriers=carriers,
+        open_composites=open_composites,
     )
 
 
@@ -171,13 +212,17 @@ def look_at(
 )
 def place_in_schematic(
     s: Session,
-    bus: str,
+    bus: Annotated[
+        str, Field(description="Or a composite with a card or a frame of its own")
+    ],
     side: Literal["left of", "right of", "above", "below"],
-    beside: Annotated[str, Field(description="Another bus")],
+    beside: Annotated[str, Field(description="Another one")],
 ) -> ViewRequest:
     """Move a bus in the schematic. This changes only the drawing, not the network."""
-    require_drawn(s, "Bus", bus)
-    require_drawn(s, "Bus", beside)
+    drafts = [s.proposal.network] if s.proposal else []
+    for name in (bus, beside):
+        if not any(name in groups.instances(n) for n in [s.network, *drafts]):
+            require_drawn(s, "Bus", name)
     if bus == beside:
         raise ActionError("Give two different buses.")
     return s.show("place_in_schematic", bus=bus, side=side, beside=beside)

@@ -1,5 +1,5 @@
 import { create, useStore } from "zustand";
-import type { Actions, AnalysisChoices, Ref, ShowStatisticsArgs } from "../../../core/generated";
+import type { Actions, AnalysisChoices, Shown, ShowStatisticsArgs } from "../../../core/generated";
 import { useSource, type Source } from "../source";
 import type { Span } from "../spans";
 
@@ -31,7 +31,7 @@ export interface Setup {
   where: Where;
   span: Span;
   /** The part that the day pattern shows, and the components of which it is a part. */
-  part: { key: string; of: Ref[] | null } | null;
+  part: { key: string; of: Shown[] | null } | null;
   /** The snapshot around which charts of the inputs show a span. Results share a moment. */
   at: number;
 }
@@ -71,7 +71,7 @@ export const restart = (source: Source, network: number) =>
   SETUPS[source].setState({ ...FIRST[source], network });
 
 /** The chosen part, unless it was a part of something else. */
-export const partOf = ({ part }: Setup, only: Ref[] | null) =>
+export const partOf = ({ part }: Setup, only: Shown[] | null) =>
   part && JSON.stringify(part.of) === JSON.stringify(only) ? part.key : null;
 
 /** What the agent wants to show, instead of all that was chosen before. */
@@ -79,7 +79,7 @@ export function follow(
   source: Source,
   network: number,
   request: ShowStatisticsArgs,
-  shown: Ref[] | null,
+  shown: Shown[] | null,
 ): Setup {
   const setup: Setup = {
     ...START,
@@ -110,10 +110,15 @@ const OF_ONE_KIND: Metric[] = [
   "available_energy",
 ];
 
+/** A composite has no capacity of its own, only energy and money that it exchanges. */
+export const groupingsOf = (metric: AnalysisChoices["metrics"][number], choices: AnalysisChoices) =>
+  choices.groupings.filter(({ key }) => key !== "composite" || metric.by_composite);
+
 /** The choices that fit the network, which may have changed since they were made. */
 export function resolve(setup: Setup, choices: AnalysisChoices) {
   const metric = choices.metrics.find(({ key }) => key === setup.metric)!;
-  const grouping = (key: string | null | undefined) => choices.groupings.find((g) => g.key === key);
+  const grouping = (key: string | null | undefined) =>
+    groupingsOf(metric, choices).find((g) => g.key === key);
   const kinds = grouping("bus_carrier")?.values.map(({ key }) => key) ?? [];
   const suitable =
     kinds.length > 1 && OF_ONE_KIND.includes(setup.metric) ? choices.main_bus_carrier : null;
@@ -149,7 +154,7 @@ const MOST_ROWS = 500;
 const ALL = 1_000_000;
 
 /** What bars, a map or a table ask the server for. */
-export function questionOf(setup: Resolved, only: Ref[] | null) {
+export function questionOf(setup: Resolved, only: Shown[] | null) {
   const isMap = setup.view === "map";
   const groupBy = isMap ? setup.place : setup.groupBy;
   const onMap = setup.metric.is_sum ? "carrier" : null;

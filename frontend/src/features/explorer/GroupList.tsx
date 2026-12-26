@@ -1,5 +1,7 @@
 import { ChevronRight, FolderInput, FolderOutput, Pencil, Tag } from "lucide-react";
 import { useMemo, type CSSProperties, type ReactNode, type Ref as ElementRef } from "react";
+import { refKey } from "../../core/catalogue";
+import { partsByComposite } from "../../core/composites";
 import { useKept } from "../../core/kept";
 import type { GroupInfo, Item, Ref } from "../../core/generated";
 import { act, select, useStore } from "../../core/store";
@@ -210,9 +212,26 @@ function InsideOf(props: {
   const inside = useInside(group, label);
   const selection = useStore((s) => s.session!.selection);
   const chosen = useStore((s) => s.session!.selected_group);
-  const selected = useMemo(() => new Set(selection.map(({ type, name }) => `${type}/${name}`)), [selection]);
+  const selected = useMemo(() => new Set(selection.map(refKey)), [selection]);
   const labels = usePage(inside?.labels ?? [], () => false);
-  const components = usePage(inside?.components ?? [], () => false);
+  const items = useStore((s) => s.items);
+  /** At a bus, the parts of a composite are one entry. The buses inside have their own. */
+  const entries = useMemo(() => {
+    const found = inside?.components ?? [];
+    if (group !== "bus") return found;
+    const parts = partsByComposite(items);
+    const owner = new Map([...parts.values()].flat().map((part) => [refKey(part), part.composite!]));
+    const isInside = owner.get(refKey({ type: "Bus", name: label }));
+    const seen = new Set<string>();
+    return found.flatMap((ref): (Ref | Item[])[] => {
+      const composite = owner.get(refKey(ref));
+      if (composite === undefined || composite === isInside) return [ref];
+      if (seen.has(composite)) return [];
+      seen.add(composite);
+      return [parts.get(composite)!];
+    });
+  }, [inside, items, group, label]);
+  const components = usePage(entries, () => false);
   return (
     <>
       {labels.shown.map((child) => (
@@ -226,21 +245,73 @@ function InsideOf(props: {
         />
       ))}
       {labels.more}
-      {components.shown.map(({ type, name }) => (
-        <button
-          data-agent="select"
-          key={`${type}/${name}`}
-          className="item leaf"
-          style={indent(depth)}
-          title={`${type} ${name}`}
-          aria-pressed={selected.has(`${type}/${name}`)}
-          onClick={(e) => select([{ type, name }], e.ctrlKey || e.metaKey)}
-        >
-          <TypeDot type={type} />
-          <span className="name">{name}</span>
-        </button>
-      ))}
+      {components.shown.map((entry) =>
+        Array.isArray(entry) ? (
+          <Composite key={entry[0]!.composite} parts={entry} path={path} depth={depth} selected={selected} />
+        ) : (
+          <Leaf key={refKey(entry)} item={entry} depth={depth} selected={selected} />
+        ),
+      )}
       {components.more}
+    </>
+  );
+}
+
+interface LeafProps {
+  depth: number;
+  selected: Set<string>;
+}
+
+function Leaf({ item: { type, name }, depth, selected }: LeafProps & { item: Ref }) {
+  return (
+    <button
+      data-agent="select"
+      className="item leaf"
+      style={indent(depth)}
+      title={`${type} ${name}`}
+      aria-pressed={selected.has(refKey({ type, name }))}
+      onClick={(e) => select([{ type, name }], e.ctrlKey || e.metaKey)}
+    >
+      <TypeDot type={type} />
+      <span className="name">{name}</span>
+    </button>
+  );
+}
+
+/** A composite at one of its buses, which opens to all of its parts. */
+function Composite({ parts, path, depth, selected }: LeafProps & { parts: Item[]; path: string }) {
+  const { composite, composite_type: kind } = parts[0]!;
+  const name = composite!;
+  const [isOpen, setOpen] = useKept(`explorer ${path}/composite ${name}`, false);
+  return (
+    <>
+      <div className="row branch" style={indent(depth)}>
+        <button
+          data-agent="get_groups"
+          className="quiet open"
+          aria-expanded={isOpen}
+          aria-label={`Parts of ${name}`}
+          onClick={() => setOpen(!isOpen)}
+        >
+          <ChevronRight className="chevron" />
+        </button>
+        <button
+          data-agent="select_group"
+          className="item"
+          title={`${kind} ${name}: select ${parts.length} parts`}
+          aria-label={name}
+          aria-pressed={parts.every((part) => selected.has(refKey(part)))}
+          onClick={(e) => selectGroup("composite", name, e.ctrlKey || e.metaKey)}
+        >
+          <TypeDot type="Composite" />
+          <span className="name">{name}</span>
+          <small>{parts.length.toLocaleString()}</small>
+        </button>
+      </div>
+      {isOpen &&
+        parts.map((part) => (
+          <Leaf key={refKey(part)} item={part} depth={depth + 1} selected={selected} />
+        ))}
     </>
   );
 }

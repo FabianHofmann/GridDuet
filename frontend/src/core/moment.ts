@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { create } from "zustand";
 import { callAction } from "./api";
-import type { ResultTables, SnapshotState } from "./generated";
+import type { Exchange, ResultTables, SnapshotState } from "./generated";
 import { EVERYTHING, showError, useStore } from "./store";
 
 /** Raised with each request, so that a late answer cannot replace a newer one. */
@@ -71,12 +71,19 @@ function prices(results: ResultTables | null, moment: SnapshotState | null) {
   return new Map(rows.map(([name, price]) => [name, number(price)]));
 }
 
-/** What the views draw: the highest loading, or the flows of the chosen moment. */
+/** What each composite gives and takes, by its name. */
+const exchangesOf = (results: ResultTables | null, moment: SnapshotState | null): Map<string, Exchange[]> =>
+  Map.groupBy((moment ?? results)?.exchanges ?? [], ({ composite }) => composite);
+
+/**
+ * What the views draw: the highest loading, or the flows of the chosen moment. For
+ * composites, the energy of the whole period, or the power of that moment.
+ */
 export function useFlows(withResults = true) {
   const results = useStore((s) => (withResults ? s.results : null));
   const moment = useStore((s) => (withResults ? s.moment : null));
   return useMemo(
-    () => ({ flows: flows(results, moment), prices: prices(results, moment), moment }),
+    () => ({ flows: flows(results, moment), prices: prices(results, moment), exchanges: exchangesOf(results, moment), moment }),
     [results, moment],
   );
 }

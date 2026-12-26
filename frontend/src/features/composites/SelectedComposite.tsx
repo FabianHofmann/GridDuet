@@ -1,5 +1,6 @@
 import { Boxes } from "lucide-react";
 import { useState } from "react";
+import { isOpen, openComposite, useOpenComposites } from "../../core/drawn";
 import { selectGroup, useGroups } from "../../core/groups";
 import { openPanel } from "../../core/opened";
 import { sameRef, useStore } from "../../core/store";
@@ -13,6 +14,7 @@ export function SelectedComposite() {
   const selection = useStore((s) => s.session!.selection);
   const scenario = useStore((s) => s.session!.parts.scenario);
   const isDrafting = useStore((s) => s.draft !== null);
+  const opened = useOpenComposites();
   const [count, setCount] = useState(0);
   if (!groups || isDrafting) return null;
   const all = groups.composite_types.flatMap((type) =>
@@ -23,9 +25,18 @@ export function SelectedComposite() {
     const found = all.find(({ composite }) => composite.name === chosen.label);
     if (!found) return null;
     const { type, composite } = found;
+    const isShown = isOpen(opened, composite.name);
     return (
       <section className="selected-composite" aria-label="Composite">
         <h2>{composite.name}</h2>
+        <button
+          data-agent="look_at.open_composites"
+          className="fold"
+          title={isShown ? "The map and the schematic draw it as one element" : "The map and the schematic draw all of its parts"}
+          onClick={() => openComposite(composite.name, !isShown)}
+        >
+          {isShown ? "Show as one element" : "Show the parts"}
+        </button>
         <p className="muted">
           <button data-agent="open_panel.panel" className="link" onClick={() => openPanel("composites")}>
             <Boxes /> {type.name}
