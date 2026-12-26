@@ -10,6 +10,7 @@ import { format, formatShort, readable } from "../../ui/scale";
 import { nameOf, type Chosen } from "./chosen";
 import { ComponentTables } from "./ComponentTables";
 import { DispatchChart } from "./DispatchChart";
+import { Figures } from "./Figures";
 import type { Span } from "./spans";
 import { TimeBar } from "./TimeBar";
 import { useChosen } from "./useChosen";
@@ -113,19 +114,6 @@ function Overview() {
 }
 
 function Totals({ data, chosen }: { data: Statistics; chosen: Chosen }) {
-  const { carriers, prices, objective, total_cost } = data;
-  const loads = carriers.filter((row) => row.type === "Load");
-  /** One sum for each unit. Loads that only give, such as emissions, are no demand. */
-  const demands = [...Map.groupBy(loads, ({ unit }) => unit)]
-    .map(([unit, rows]) => ({
-      unit,
-      used: rows.reduce((sum, row) => sum + (number(row.withdrawn) ?? 0), 0),
-    }))
-    .filter(({ used }, _, all) => used !== 0 || all.length === 1);
-  const cost = number(total_cost) ?? 0;
-  // The objective leaves out the capital cost of capacity that exists already.
-  const isMore =
-    !chosen.refs && Math.abs(cost - (number(objective) ?? 0)) > 1e-3 * Math.abs(cost);
   return (
     <div className="totals">
       <div className="scope">
@@ -142,22 +130,7 @@ function Totals({ data, chosen }: { data: Statistics; chosen: Chosen }) {
           <small>Select something to see only that</small>
         )}
       </div>
-      <dl>
-        <Fact label={`Total cost${isMore ? ", with existing capacity" : ""}`} value={formatShort(cost)} />
-        {prices.map(({ bus_carrier, unit, price }) => (
-          <Fact
-            key={bus_carrier}
-            label={`Mean price${prices.length > 1 ? `, ${bus_carrier}` : ""}`}
-            value={price === null ? "unknown" : format(number(price) ?? 0, 2)}
-            unit={price === null ? "with whole units" : `per ${unit}`}
-          />
-        ))}
-        {isMore && <Fact label="Objective" value={formatShort(number(objective) ?? 0)} />}
-        {demands.map(({ unit, used }) => {
-          const { factor, unit: name } = readable([used], unit);
-          return <Fact key={unit} label="Demand" value={formatShort(used / factor)} unit={name} />;
-        })}
-      </dl>
+      <Figures data={data} isWhole={!chosen.refs} />
     </div>
   );
 }
@@ -168,15 +141,6 @@ function mainUnit(rows: Row[]) {
   if (counts.has("MWh") || counts.size === 0) return "MWh";
   return [...counts].reduce((most, next) => (next[1].length > most[1].length ? next : most))[0];
 }
-
-const Fact = (props: { label: string; value: string; unit?: string }) => (
-  <div>
-    <dt>{props.label}</dt>
-    <dd>
-      {props.value} {props.unit && <small>{props.unit}</small>}
-    </dd>
-  </div>
-);
 
 function CarrierTable({ rows, isChosen }: { rows: Row[]; isChosen: (ref: Ref) => boolean }) {
   /** The components behind a row, which has only what is chosen. */

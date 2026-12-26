@@ -40,7 +40,7 @@ export function MainArea() {
   const drawing = find(area.drawing);
   const chosen = find(area.open[group]) ?? panelsOf(group)[0];
   const open = chosen?.isDrawing ? drawing : chosen;
-  const isMissing = group === "output" && !results;
+  const isMissing = group === "output" && !results && !open?.worksWithoutResults;
   useOpenRequest(
     (id) => find(id) !== undefined,
     (id) => show(find(id)!),

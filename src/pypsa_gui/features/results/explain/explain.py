@@ -532,8 +532,7 @@ class Explainer:
         else:
             text = (
                 f"It goes from {money(values[low])} at {labels[0]} to "
-                f"{money(values[high])} at {labels[1]}. Choose a time in the chart to "
-                "see what drives that moment."
+                f"{money(values[high])} at {labels[1]}."
             )
             found.append(finding(text))
         order = np.argsort(values)

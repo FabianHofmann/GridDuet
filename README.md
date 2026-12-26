@@ -148,6 +148,16 @@ The numbers are those of PyPSA's own `n.statistics`, and the agent reads the sam
 
 With investment periods, costs are those of one year in the period. PyPSA multiplies them by the weight of the period, which has its length and discount.
 
+### Write a report
+
+The tab **Report** in *Output* holds a report about the network. Let the agent write it, start with a summary, or put it together on your own.
+
+- **Add** text, a chart, numbers, an explanation or the setup with the buttons above the page. **Add to report** beside a chart in *Statistics* and in *Explain* takes what you see there.
+- **Edit** what the pointer is on: change it, move it or remove it. You and the agent work on the same report. What you have typed stays while the agent works on the rest. The report has its own undo.
+- **Charts and numbers follow each run.** Text does not. If its numbers were not written for the last run, the report says so, and the agent can correct them.
+- **Click a time in a chart** to see what drives that moment.
+- **Save it** as an HTML file that opens in any browser, or as PDF. The report is also part of the network file.
+
 ## Work with the agent
 
 Open the **Agent** tab beside the network and write what you want. For example:
@@ -273,6 +283,10 @@ To add a statistic, add a property to `Facts` and an entry to `METRICS` in `feat
 
 An explanation is calculated, not written by a model, so the user and the agent get the same one, with `explain_result`. `features/results/explain/marginal.py` solves a small linear problem around the solution at one moment: what would serve one more MWh at a bus? It takes its costs from the prices of the run, so that the parts always add up to the price. `explain.py` puts that into sentences, each with the components it names.
 
+### The report
+
+A report is a list of blocks, see `features/results/report/report.py`. A block keeps what to show and not its numbers. It is no part of the network, but a *note* beside it: `Session.note` keeps something in the network file without making the results outdated.
+
 ### Add a feature
 
 Write an action in `src/pypsa_gui/features/<name>/actions.py`, beside an empty `__init__.py`:
@@ -350,6 +364,7 @@ Use the browser for daily work. To check the desktop window without building an 
 - Custom constraints lose comments in their YAML. Python code for linopy (`extra_functionality`) is not supported.
 - A number that a custom constraint reads from a component is the same in all scenarios.
 - The results do not show the shadow price of a custom constraint yet. An explanation counts its effect as part of the cost of a unit.
+- A report has no maps yet, and no scenarios side by side: it shows the chosen one.
 - Undo goes back 50 steps. A new change ends redo.
 - Solver options that could write files are refused. Options are supported for HiGHS and Gurobi.
 - The conversation with the agent ends when the server stops.

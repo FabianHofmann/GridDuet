@@ -1,0 +1,71 @@
+.report { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.report-tools { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 16px; }
+.report-tools .space { flex: 1; }
+.report-tools > button { padding: 5px 9px; }
+.report-scroll { flex: 1; min-height: 0; overflow: auto; padding: 4px 16px 40px; background: var(--page); scrollbar-width: thin; scrollbar-color: #dccfc0 transparent; }
+.report-page { max-width: 860px; margin: 12px auto; padding: 28px 36px 36px; border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); }
+.report-title { display: block; width: 100%; margin: 0 0 18px; font-size: 26px; font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
+input.report-title { margin-left: -9px; padding: 2px 8px; border-color: transparent; background: none; }
+input.report-title:hover, input.report-title:focus { border-color: var(--line); }
+/* The field takes its place on the screen, and the heading stands in the file. */
+.report-page:has(input.report-title) h1.report-title { display: none; }
+
+.report-block { position: relative; margin: 0 0 30px; }
+.report-block > h2 { margin: 0 0 8px; font-size: 18px; }
+/* The form has its text. In a file it takes its place again. */
+.report-block[data-kind="text"]:has(+ .block-form) { display: none; }
+.report-block:has(+ .block-form) { margin-bottom: 14px; }
+.block-tools { position: absolute; top: -4px; right: -8px; z-index: 2; display: flex; padding: 2px; border-radius: var(--radius-small); background: var(--surface); opacity: 0; }
+.report-block:hover .block-tools, .block-tools:focus-within { opacity: 1; box-shadow: var(--shadow); }
+@media (hover: none) { .block-tools { opacity: 1; } }
+
+.report-page dl { display: flex; flex-wrap: wrap; gap: 10px 36px; margin: 6px 0; }
+.report-page dt { color: var(--muted); }
+.report-page dd { margin: 0; font-size: 20px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.report-page dd small { font-size: 13px; font-weight: 500; }
+.report-page .explain { overflow: visible; padding: 0; }
+.report-page table.setup { width: 100%; margin: 10px 0; }
+.report-page table.setup th { position: static; vertical-align: bottom; }
+.report-page table.setup small { color: var(--muted); }
+.report-page ul { padding-left: 18px; }
+.report-page .explain ul { padding: 0; }
+
+.report-chart { display: flex; }
+.report-chart[data-view="time"], .report-chart[data-view="duration"], .report-chart[data-view="days"] { height: 300px; }
+.report-chart .analysis-chart > header h2 { font-size: 13px; }
+.report-block[data-untitled="true"] .analysis-chart > header h2 { display: none; }
+.report-chart .bars, .report-chart .analysis-table, .report-chart .analysis-key { overflow: visible; max-height: none; }
+.report-chart .bars-axis { position: relative; }
+.report-chart .analysis-table > button { display: none; }
+
+.prose { margin-top: 8px; overflow-wrap: anywhere; line-height: 1.6; }
+.prose > :first-child { margin-top: 0; }
+.prose > :last-child { margin-bottom: 0; }
+.prose h1, .prose h2, .prose h3 { margin: 16px 0 6px; font-size: 15px; font-weight: 650; }
+.prose a { color: var(--accent); }
+.prose th { position: static; }
+.prose th, .prose td { padding: 4px 14px 4px 0; }
+
+.block-form { display: grid; gap: 10px; margin: 0 0 30px; padding: 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--soft); }
+.block-form label { display: grid; gap: 4px; color: var(--muted); font-size: 13px; }
+.block-form input, .block-form textarea, .block-form select { width: 100%; color: var(--ink); font-size: 14px; background: var(--surface); }
+.block-form textarea { resize: vertical; }
+.block-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.block-scope { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.block-scope button { padding: 2px 9px; background: var(--surface); }
+.block-form-end { display: flex; gap: 8px; }
+
+.report-brief { flex: none; display: flex; align-items: flex-end; gap: 8px; padding: 0 16px 10px; }
+.report-brief textarea { flex: 1; resize: vertical; }
+.report-start { width: min(620px, 100%); margin: 8vh auto 0; padding: 0 16px; }
+.report-start h2 { margin-bottom: 4px; font-size: 20px; }
+.report-start .report-brief, .report-start .report-tools { padding: 10px 0 0; }
+.add-to-report { white-space: nowrap; }
+.explain .add-to-report { margin-top: 14px; }
+.print-frame { position: fixed; right: 0; bottom: 0; width: 900px; height: 600px; border: 0; visibility: hidden; }
+
+/* In a file, what was a button is only text. */
+.button.bars-row { display: grid; }
+.button.link { display: inline-flex; align-items: baseline; }
+.button.name { display: inline; }
+.heatmap img.canvas { width: 100%; height: 100%; min-height: 0; image-rendering: pixelated; }

@@ -537,6 +537,80 @@ Chart = Annotated[
 ]
 
 
+def check_chart(
+    s: Session,
+    shown: list[Shown],
+    metric: Metric,
+    chart: str,
+    group_by: str | None,
+    split_by: str | None,
+    bus_carrier: str | None,
+    where: dict[str, list[str]] | None,
+    *,
+    part: str | None = None,
+    snapshot: int | None = None,
+    span: str = "All",
+) -> str:
+    """Say what is wrong with a chart before the human sees it, and give its groups."""
+    info = METRICS[metric]
+    rows, _ = known(s, info.source, None)
+    is_over_time = chart in {"time", "duration", "days"}
+    if is_over_time and info.over_time is None:
+        raise ActionError(f"'{metric}' has no values over time.")
+    if split_by is not None and chart not in {"bars", "table"}:
+        raise ActionError("`split_by` is only for bars and table.")
+    if part is not None and chart != "days":
+        raise ActionError("`part` is only for days.")
+    if snapshot is not None or span != "All":
+        if chart not in {"time", "duration"}:
+            raise ActionError("`snapshot` and `span` are only for time and duration.")
+        require_moment(rows.n, snapshot)
+        require_span(rows.n, span)
+        if info.source == "inputs" and span == "All":
+            raise ActionError("For inputs, `snapshot` needs a `span`.")
+        if chart == "duration" and span == "All":
+            raise ActionError("With duration, `snapshot` needs a `span`.")
+    group = group_by or ("bus" if chart == "map" else info.group_by)
+    if split_by is not None and not analysis.is_sum(info):
+        raise ActionError(f"'{metric}' is no sum, so it cannot be split.")
+    if split_by == group:
+        raise ActionError("`split_by` must differ from `group_by`.")
+    if where and "bus_carrier" in where:
+        raise ActionError("Give `bus_carrier` on its own, not in `where`.")
+    groupings = analysis.choices(rows, s.inputs, info.source)["groupings"]
+    if chart == "map" and group not in {g["key"] for g in groupings if g["is_place"]}:
+        raise ActionError(f"'{group}' is no place on the map. Try `bus`.")
+    kinds = next(g["values"] for g in groupings if g["key"] == "bus_carrier")
+    if bus_carrier not in {None, "*", *(kind["key"] for kind in kinds)}:
+        raise ActionError(f"There is no kind of bus '{bus_carrier}'.")
+    for key, values in (where or {}).items():
+        found = {v["key"] for g in groupings if g["key"] == key for v in g["values"]}
+        missing = [value for value in values if value not in found]
+        # An unknown key is reported below, with those that there are.
+        if missing and any(g["key"] == key and g["values"] for g in groupings):
+            raise ActionError(f"There is no {key} '{missing[0]}'.")
+        if any(g["key"] == key and not g["values"] for g in groupings):
+            raise ActionError(f"Use `components` instead of {key} in `where`.")
+    # Says what else is wrong with the arguments before the human sees it.
+    chosen = [ref for ref in shown if ref.type != "GlobalConstraint"] or None
+    analysis.analyze(rows, s.inputs, metric, group, split_by, where, chosen, 1)
+    if chart == "days":
+        only = (
+            where
+            if bus_carrier in {None, "*"}
+            else {
+                **(where or {}),
+                "bus_carrier": [bus_carrier],
+            }
+        )
+        pattern = analysis.day_pattern(
+            rows, s.inputs, metric, group, part, only, chosen, 2
+        )
+        if len(pattern["days"]) < 2:
+            raise ActionError("A pattern needs at least two days. Use time.")
+    return group
+
+
 @action(
     summary=lambda s, metric, chart="bars", **_: (
         f"Show {METRICS[metric].label.lower()} ({chart})"
@@ -589,68 +663,25 @@ def show_statistics(
     Metrics of the inputs, see get_analysis, need no results. They open in Input.
     To read the numbers yourself, use get_analysis or get_analysis_over_time.
     """
-    info = METRICS[metric]
-    rows, _ = known(s, info.source, None)
-    require_all(s, components)
-    is_over_time = chart in {"time", "duration", "days"}
-    if is_over_time and info.over_time is None:
-        raise ActionError(f"'{metric}' has no values over time.")
-    if split_by is not None and chart not in {"bars", "table"}:
-        raise ActionError("`split_by` is only for bars and table.")
-    if part is not None and chart != "days":
-        raise ActionError("`part` is only for days.")
     if save_csv and chart != "table":
         raise ActionError("`save_csv` is only for table.")
-    if snapshot is not None or span != "All":
-        if chart not in {"time", "duration"}:
-            raise ActionError("`snapshot` and `span` are only for time and duration.")
-        require_moment(rows.n, snapshot)
-        require_span(rows.n, span)
-        if info.source == "inputs" and span == "All":
-            raise ActionError("For inputs, `snapshot` needs a `span`.")
-        if chart == "duration" and span == "All":
-            raise ActionError("With duration, `snapshot` needs a `span`.")
-    group = group_by or ("bus" if chart == "map" else info.group_by)
-    if split_by is not None and not analysis.is_sum(info):
-        raise ActionError(f"'{metric}' is no sum, so it cannot be split.")
-    if split_by == group:
-        raise ActionError("`split_by` must differ from `group_by`.")
-    if where and "bus_carrier" in where:
-        raise ActionError("Give `bus_carrier` on its own, not in `where`.")
-    groupings = analysis.choices(rows, s.inputs, info.source)["groupings"]
-    if chart == "map" and group not in {g["key"] for g in groupings if g["is_place"]}:
-        raise ActionError(f"'{group}' is no place on the map. Try `bus`.")
-    kinds = next(g["values"] for g in groupings if g["key"] == "bus_carrier")
-    if bus_carrier not in {None, "*", *(kind["key"] for kind in kinds)}:
-        raise ActionError(f"There is no kind of bus '{bus_carrier}'.")
-    for key, values in (where or {}).items():
-        found = {v["key"] for g in groupings if g["key"] == key for v in g["values"]}
-        missing = [value for value in values if value not in found]
-        # An unknown key is reported below, with those that there are.
-        if missing and any(g["key"] == key and g["values"] for g in groupings):
-            raise ActionError(f"There is no {key} '{missing[0]}'.")
-        if any(g["key"] == key and not g["values"] for g in groupings):
-            raise ActionError(f"Use `components` instead of {key} in `where`.")
-    # Says what else is wrong with the arguments before the human sees it.
+    require_all(s, components)
     shown = components
     if shown is None:
         shown = as_shown(s, s.shown_in_charts())
-    chosen = [ref for ref in shown if ref.type != "GlobalConstraint"] or None
-    analysis.analyze(rows, s.inputs, metric, group, split_by, where, chosen, 1)
-    if chart == "days":
-        only = (
-            where
-            if bus_carrier in {None, "*"}
-            else {
-                **(where or {}),
-                "bus_carrier": [bus_carrier],
-            }
-        )
-        pattern = analysis.day_pattern(
-            rows, s.inputs, metric, group, part, only, chosen, 2
-        )
-        if len(pattern["days"]) < 2:
-            raise ActionError("A pattern needs at least two days. Use time.")
+    group = check_chart(
+        s,
+        shown,
+        metric,
+        chart,
+        group_by,
+        split_by,
+        bus_carrier,
+        where,
+        part=part,
+        snapshot=snapshot,
+        span=span,
+    )
     if components is not None:
         select_shown(s, components)
     return s.show(
