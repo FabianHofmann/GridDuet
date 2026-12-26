@@ -1,6 +1,8 @@
 import { CircleStop, SlidersHorizontal, Zap } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { callAction } from "../../core/api";
+import { useCommands } from "../../core/commands";
+import { withKeys } from "../../core/keys";
 import { useRequest } from "../../core/opened";
 import { useTold } from "../../core/view";
 import { act, showError, useStore } from "../../core/store";
@@ -18,6 +20,32 @@ export function OptimizeButtons() {
     store(next);
   });
   useTold("solver_settings", toArguments(settings));
+  // data-agent: optimize cancel_optimization set_solver_settings
+  useCommands([
+    {
+      title: "Optimize",
+      section: "Network",
+      words: "solve run",
+      // Without Shift, it adds the entry of a list that has the cursor to the selection.
+      keys: ["Mod+Shift+Enter"],
+      notInFields: true,
+      isDisabled: running,
+      run: optimize,
+    },
+    {
+      title: "Cancel the optimization",
+      section: "Network",
+      words: "stop",
+      isDisabled: !running,
+      run: () => act("cancel_optimization"),
+    },
+    {
+      title: "Solver settings …",
+      section: "Network",
+      words: "options",
+      run: () => dialog.current?.showModal(),
+    },
+  ]);
   const isChanged = JSON.stringify(settings) !== JSON.stringify(DEFAULTS);
   return (
     <>
@@ -36,7 +64,7 @@ export function OptimizeButtons() {
           <CircleStop /> Cancel
         </button>
       ) : (
-        <button data-agent="optimize" className="primary" onClick={optimize}>
+        <button data-agent="optimize" className="primary" title={withKeys("Optimize", "Mod+Shift+Enter")} onClick={optimize}>
           <Zap /> Optimize
         </button>
       )}

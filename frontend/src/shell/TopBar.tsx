@@ -1,4 +1,5 @@
 import { useStore } from "../core/store";
+import { PaletteButton } from "./CommandPalette";
 import { Slot } from "./Slot";
 
 export function TopBar() {
@@ -12,6 +13,7 @@ export function TopBar() {
         {network.unsaved_changes && " · unsaved changes"}
       </span>
       <span className="spacer" />
+      <PaletteButton />
       <Slot name="toolbar" />
     </header>
   );

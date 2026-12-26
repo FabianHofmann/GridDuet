@@ -1,0 +1,13 @@
+.palette { margin-top: 12vh; padding: 0; width: min(580px, 90vw); overflow: hidden; }
+.palette-field { position: relative; border-bottom: 1px solid var(--line); }
+.palette-field svg { position: absolute; left: 18px; top: 17px; width: 17px; height: 17px; color: var(--muted); }
+.palette .palette-field input { border: 0; border-radius: 0; padding: 14px 18px 14px 45px; font-size: 16px; }
+.palette .palette-field input:focus-visible { outline: 0; }
+.palette-list { max-height: min(430px, 56vh); overflow: auto; padding: 6px 8px 10px; scrollbar-width: thin; scrollbar-color: #dccfc0 transparent; }
+.palette-list h3 { margin: 8px 10px 3px; color: var(--muted); font-size: 12px; font-weight: 500; }
+.palette-list p { margin: 12px 10px; }
+.palette-list [role="option"] { display: flex; align-items: center; gap: 9px; padding: 6px 10px; border-radius: var(--radius-small); cursor: pointer; }
+.palette-list [aria-selected="true"] { background: var(--accent-soft); color: var(--accent-hover); }
+.palette-list .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.palette-list small { margin-left: auto; flex: none; }
+kbd { padding: 1px 6px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface); color: var(--muted); font: inherit; font-size: 12px; white-space: nowrap; }
