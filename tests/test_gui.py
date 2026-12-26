@@ -706,6 +706,19 @@ def test_the_overview_of_the_inputs(server: Any, page: Page) -> None:
     overview.get_by_role("button", name="Show the whole network").click()
     eventually(page, lambda: server.session.selection, [])
 
+    # A carrier stands for all that has it.
+    carrier = {"type": "Carrier", "name": "lignite"}
+    in_thread(use_tool, server, "select", components=[carrier])
+    expect(technologies.get_by_role("row", name="wind")).to_have_count(0)
+    technologies.get_by_role("row", name="lignite").get_by_role("button").click()
+    plants = [
+        {"type": "Generator", "name": f"{city} lignite"}
+        for city in ("Berlin", "Cologne")
+    ]
+    eventually(page, lambda: server.session.selection, plants)
+    overview.get_by_role("button", name="Show the whole network").click()
+    eventually(page, lambda: server.session.selection, [])
+
     overview.get_by_role("button", name="8 lines", exact=True).click()
     expect(page.get_by_role("tab", name="Components")).to_have_attribute(
         "aria-selected", "true"

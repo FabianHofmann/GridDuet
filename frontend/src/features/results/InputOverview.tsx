@@ -1,4 +1,5 @@
 import { CATALOGUE, isBusAttribute, refKey } from "../../core/catalogue";
+import { carrierOf } from "../../core/carriers";
 import type { ComponentType, InputSummary, Item, Shown } from "../../core/generated";
 import { act, select, useStore } from "../../core/store";
 import { TypeDot } from "../../ui/TypeDot";
@@ -93,12 +94,19 @@ function Types({ counts }: { counts: InputSummary["counts"] }) {
   );
 }
 
-/** Whether a component is in a selection, where a bus stands for everything at it. */
-function membersOf(refs: Shown[] | null) {
+/**
+ * Whether a component is in a selection. A bus stands for everything at it, and a carrier for
+ * all that has it and for its buses, as in `covered` of the server.
+ */
+function membersOf(refs: Shown[] | null, items: Item[]) {
   if (!refs) return () => true;
   const keys = new Set(refs.map(refKey));
+  const carriers = new Set(refs.flatMap(({ type, name }) => (type === "Carrier" ? name : [])));
+  if (carriers.size > 0)
+    for (const item of items) if (item.type === "Bus" && carriers.has(carrierOf(item))) keys.add(refKey(item));
   return (item: Item) =>
     keys.has(refKey(item)) ||
+    carriers.has(String(item.values.carrier ?? "")) ||
     (item.composite && keys.has(refKey({ type: "Composite", name: item.composite }))) ||
     Object.entries(item.values).some(
       ([key, bus]) => isBusAttribute(key) && keys.has(refKey({ type: "Bus", name: String(bus) })),
@@ -125,8 +133,8 @@ const COLUMNS: { title: string; value: (row: Row) => unknown; text: (value: numb
 function Technologies({ rows, refs }: { rows: Row[]; refs: Shown[] | null }) {
   const shown = COLUMNS.filter(({ value }) => rows.some((row) => value(row)));
   const choose = ({ type, carrier }: Row) => {
-    const isIn = membersOf(refs);
     const { items } = useStore.getState();
+    const isIn = membersOf(refs, items);
     void select(items.filter((item) => item.type === type && (item.values.carrier ?? "") === carrier && isIn(item)));
   };
   return (

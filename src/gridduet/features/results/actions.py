@@ -290,6 +290,8 @@ def get_input_summary(s: Session, components: Chosen = None) -> InputSummary:
     demand, and capacities and costs by technology. These are the numbers below the
     drawing in the Overview of Input, which follows the selection. A composite counts
     with all of its parts. With investment periods, it is about the shown one.
+    The numbers of components include those that are not active or not built yet, which
+    have no capacity here.
     """
     require_all(s, components)
     known = input_facts(s.period_inputs, s.state_id)

@@ -284,3 +284,15 @@ def test_the_inputs_of_an_empty_network(call: Any, session: Session) -> None:
     session.replace_network(pypsa.Network(), None)
     found = call("get_input_summary")
     assert (found["counts"], found["technologies"]) == ([], [])
+
+
+def test_loads_that_only_give_are_no_demand(call: Any, session: Session) -> None:
+    n = pypsa.Network(snapshots=range(4))
+    n.add("Bus", "power", carrier="AC")
+    n.add("Bus", "carbon", carrier="CO2", unit="t_co2")
+    n.add("Load", "town", bus="power", p_set=10.0)
+    n.add("Load", "rooftop", bus="power", p_set=-10.0)
+    n.add("Load", "emission", bus="carbon", p_set=-3.0)
+    session.replace_network(n, None)
+    demand = {"unit": "MWh", "amount": 40, "peak": 10, "peak_unit": "MW"}
+    assert call("get_input_summary")["demand"] == [demand]

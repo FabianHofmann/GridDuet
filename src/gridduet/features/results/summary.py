@@ -42,6 +42,7 @@ class InputRow(TypedDict):
     label: str
     color: str
     count: int
+    """Also those that the numbers leave out, such as what is not active."""
     capacity: Amount
     """Without unlimited capacities, such as load shedding."""
     expansion_limit: Amount
@@ -93,7 +94,7 @@ def summary(
             "capacity": known.installed.combine_first(known.installed_storage),
             "storage": known.installed_storage,
             "expansion_limit": known.expansion_limit,
-            "demand": known.demand,
+            "demand": withdrawn(known),
             "availability": known.availability,
             "marginal_cost": known.marginal_cost,
             "investment_cost": known.investment_cost,
@@ -153,8 +154,19 @@ def summary(
     }
 
 
+def loads_over_time(known: InputFacts) -> pd.DataFrame:
+    """What each load takes. Those that only give, such as emissions, are no demand."""
+    return known.series("demand")["Load"].clip(lower=0)
+
+
+def withdrawn(known: InputFacts) -> pd.Series:
+    demand = hours_of(known.n).to_numpy(float) @ loads_over_time(known)
+    index = pd.MultiIndex.from_product([["Load"], demand.index, [""]])
+    return pd.Series(demand.to_numpy(float), index=index)
+
+
 def peak(known: InputFacts, loads: pd.DataFrame, unit: str) -> float:
-    series = known.series("demand")["Load"]
+    series = loads_over_time(known)
     names = series.columns.intersection(pd.Index(loads["name"][loads.unit == unit]))
     return float(series[names].sum(axis=1).max())
 
