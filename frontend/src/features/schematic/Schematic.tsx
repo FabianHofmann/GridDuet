@@ -350,6 +350,11 @@ export default function Schematic({ withResults = false }: PanelProps) {
   );
 }
 
+/** What is fitted stays clear of what floats over it: the buttons, and with results the legend. */
+const FIT = { padding: { top: "60px", right: "24px", bottom: "24px", left: "24px" } } as const;
+const FIT_ABOVE_LEGEND = { padding: { ...FIT.padding, bottom: "46px" } } as const;
+type Fit = typeof FIT | typeof FIT_ABOVE_LEGEND;
+
 const NOWHERE: Arranged = { positions: {}, sizes: {} };
 
 /** Where the buses are, for one network and one choice of energy carriers. */
@@ -474,7 +479,8 @@ function Canvas({ of, choice, isArranged, network, arranged, withResults }: Canv
   const start = useRef<string>(null);
   /** The buses and composites inside the box that the user draws. */
   const boxed = useRef<Element[]>([]);
-  useSteadyView(drawing, arranged, nodes, moved);
+  const fit = withResults ? FIT_ABOVE_LEGEND : FIT;
+  useSteadyView(drawing, arranged, nodes, moved, fit);
   return (
     <Exchanges value={exchanges}>
     <Together value={withResults}>
@@ -527,14 +533,15 @@ function Canvas({ of, choice, isArranged, network, arranged, withResults }: Canv
         }}
         onlyRenderVisibleElements
         fitView={!before}
+        fitViewOptions={fit}
         defaultViewport={before}
         minZoom={0.01}
       >
         <Background />
-        <Controls data-agent="look_at.zoom" showInteractive={false} />
-        <KeepFitted moved={moved} />
+        <Controls data-agent="look_at.zoom" showInteractive={false} fitViewOptions={fit} />
+        <KeepFitted moved={moved} fit={fit} />
         <FollowSelection network={network} />
-        {isArranged && nodes.length > 0 && <FollowAgent network={network} moved={moved} placed={placed} onPlace={place} />}
+        {isArranged && nodes.length > 0 && <FollowAgent network={network} moved={moved} fit={fit} placed={placed} onPlace={place} />}
       </ReactFlow>
     </Fading>
     </Together>
@@ -555,7 +562,7 @@ function placesOf({ spots, frames, spotOf }: Sketch, { name, items }: Element): 
  * Opening or folding a composite makes room for it or closes the gap. It stays where it is on
  * the screen, unless the user has not moved the view, which then shows all again.
  */
-function useSteadyView(drawing: Sketch, arranged: Arranged, nodes: CardNode[], moved: RefObject<boolean>) {
+function useSteadyView(drawing: Sketch, arranged: Arranged, nodes: CardNode[], moved: RefObject<boolean>, fit: Fit) {
   const { getInternalNode, getViewport, setViewport, fitView } = useReactFlow<CardNode>();
   const before = useRef({ drawing, arranged });
   /** Where something was before the layout changed. */
@@ -580,7 +587,7 @@ function useSteadyView(drawing: Sketch, arranged: Arranged, nodes: CardNode[], m
     const target = wanted.current;
     wanted.current = null;
     if (target === "all") {
-      if (!moved.current) void fitView();
+      if (!moved.current) void fitView(fit);
     } else if (target) {
       const at = getInternalNode(target.id)?.internals.positionAbsolute;
       const { x, y, zoom } = getViewport();
@@ -596,11 +603,11 @@ function drawnType() {
 }
 
 /** Show the whole network in a panel of another size, unless the user has moved it. */
-function KeepFitted({ moved }: { moved: RefObject<boolean> }) {
+function KeepFitted({ moved, fit }: { moved: RefObject<boolean>; fit: Fit }) {
   const area = useViewportStore((s) => `${s.width} ${s.height}`);
   const { fitView } = useReactFlow();
   useEffect(() => {
-    if (!moved.current) void fitView();
+    if (!moved.current) void fitView(fit);
   }, [area]);
   return null;
 }
@@ -609,10 +616,11 @@ function KeepFitted({ moved }: { moved: RefObject<boolean> }) {
 function FollowAgent(props: {
   network: Network;
   moved: RefObject<boolean>;
+  fit: Fit;
   placed: RefObject<Positions>;
   onPlace: (name: string, position: { x: number; y: number }) => void;
 }) {
-  const { network, moved, placed, onPlace } = props;
+  const { network, moved, fit, placed, onPlace } = props;
   const { fitView, getInternalNode, getZoom, zoomTo } = useReactFlow<CardNode>();
   const { drawing } = network;
   useRequest(
@@ -621,8 +629,8 @@ function FollowAgent(props: {
       const buses = busesOf(drawing.items, components ?? []);
       const names = [...new Set(buses.flatMap((bus) => drawing.spotOf(bus) ?? []))];
       moved.current = Boolean(components?.length || zoom);
-      if (names.length > 0) await fitView({ nodes: names.map((id) => ({ id })), maxZoom: 1.5 });
-      else if (!moved.current) await fitView();
+      if (names.length > 0) await fitView({ ...fit, nodes: names.map((id) => ({ id })), maxZoom: 1.5 });
+      else if (!moved.current) await fitView(fit);
       if (zoom) await zoomTo(getZoom() * zoom);
     },
     { accepts: ({ drawing }) => !drawing || drawing === "schematic" },
