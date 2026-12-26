@@ -1,0 +1,185 @@
+"""Select groups, composites and components together, by hand and as the agent."""
+
+import os
+from functools import partial
+from pathlib import Path
+from typing import Any
+
+import pytest
+from playwright.sync_api import Page, expect
+from test_gui import (
+    draw_as,
+    eventually,
+    explorer,
+    in_thread,
+    listed,
+    page,
+    schematic,
+    use_tool,
+)
+
+__all__ = ["page"]
+pytestmark = pytest.mark.e2e
+CTRL: Any = ["ControlOrMeta"]
+WIND = {"group": "carrier", "label": "wind"}
+SOLAR = {"group": "carrier", "label": "solar"}
+
+
+def label(page: Page, group: str, name: str) -> Any:
+    fold = explorer(page).get_by_role("region", name=group, exact=True)
+    return fold.get_by_role("button", name=name, exact=True)
+
+
+def items(page: Page) -> Any:
+    return page.get_by_role("list", name="Selected items").locator(".chip")
+
+
+def snap(page: Page, name: str) -> None:
+    if folder := os.environ.get("SHOTS"):
+        page.wait_for_timeout(700)
+        page.screenshot(path=Path(folder) / f"{name}.png")
+
+
+def test_groups_and_components_are_picked_together(server: Any, page: Page) -> None:
+    session = server.session
+    wind, solar = (label(page, "Technology", name) for name in ("wind", "solar"))
+    gas = listed(page, "Generator", "Munich gas")
+    # Fast clicks, without waiting for an answer.
+    wind.click()
+    solar.click(modifiers=CTRL)
+    gas.click(modifiers=CTRL)
+    expect(items(page)).to_contain_text(["wind", "solar", "G Munich gas"])
+    for one in (wind, solar, gas):
+        expect(one).to_have_attribute("aria-pressed", "true")
+    assert session.chosen["selected_groups"] == [WIND, SOLAR]
+    snap(page, "1-mix")
+
+    solar.click(modifiers=CTRL)
+    expect(solar).to_have_attribute("aria-pressed", "false")
+    expect(items(page)).to_have_count(2)
+    page.get_by_role("button", name="Take wind out").click()
+    expect(page.get_by_role("heading", name="Generator Munich gas")).to_be_visible()
+
+    # A composite is one item, and the whole of it goes away again.
+    storage = listed(page, "hydrogen_storage", "Hamburg storage")
+    storage.click(modifiers=CTRL)
+    expect(items(page)).to_contain_text(["▣ Hamburg storage", "G Munich gas"])
+    storage.click(modifiers=CTRL)
+    eventually(page, lambda: len(session.selection), 1)
+
+
+def test_one_component_leaves_a_group(server: Any, page: Page) -> None:
+    label(page, "Technology", "gas").click()
+    listed(page, "Generator", "Munich gas").click(modifiers=CTRL)
+    expect(page.get_by_role("heading", name="Generator Frankfurt gas")).to_be_visible()
+    expect(label(page, "Technology", "gas")).to_have_attribute("aria-pressed", "false")
+
+
+def test_clearing(server: Any, page: Page) -> None:
+    session = server.session
+    label(page, "Technology", "gas").click()
+    eventually(page, lambda: len(session.selection), 2)
+    pane = schematic(page).locator(".react-flow__pane")
+    corner: Any = {"x": 5, "y": 300}
+    pane.click(position=corner, modifiers=CTRL)
+    page.wait_for_timeout(300)
+    assert len(session.selection) == 2
+    pane.click(position=corner)
+    eventually(page, lambda: session.selection, [])
+    label(page, "Technology", "gas").click()
+    expect(items(page)).to_have_count(1)
+    page.keyboard.press("Escape")
+    eventually(page, lambda: session.selection, [])
+    label(page, "Technology", "gas").click()
+    page.get_by_role("button", name="Clear", exact=True).click()
+    eventually(page, lambda: session.selection, [])
+
+
+def test_rows_of_the_table_are_selected(server: Any, page: Page) -> None:
+    session = server.session
+
+    def chosen() -> list[str]:
+        return sorted(ref["name"] for ref in session.selection)
+
+    label(page, "Technology", "gas").click()
+    group = page.get_by_role("group", name="Edit in the table")
+    group.get_by_role("button", name="2 generators").click()
+    table = page.get_by_role("table", name="generators")
+    rows = table.locator('.grid-row[data-selected="true"]')
+    expect(rows).to_have_count(2)
+    # Ctrl+click works in a cell, and does not start to edit it.
+    cell = table.get_by_label("p_nom of Hamburg wind")
+    cell.click(modifiers=CTRL)
+    expect(rows).to_have_count(3)
+    expect(cell).not_to_be_focused()
+    snap(page, "2-table")
+    cell.click(modifiers=CTRL)
+    expect(rows).to_have_count(2)
+
+    names = table.locator('.grid-row input[aria-label^="name of"]')
+    order = [names.nth(i).input_value() for i in range(4)]
+    table.get_by_role("button", name=f"Select {order[0]}", exact=True).click()
+    eventually(page, chosen, order[:1])
+    last = table.get_by_role("button", name=f"Select {order[2]}", exact=True)
+    last.click(modifiers=["Shift"])
+    eventually(page, chosen, sorted(order[:3]))
+    # A plain click still edits.
+    cell.click()
+    expect(cell).to_be_focused()
+    page.keyboard.press("Escape")
+    assert chosen() == sorted(order[:3])
+
+
+def test_results_name_the_items_and_the_agent_does_the_same(
+    server: Any, page: Page
+) -> None:
+    session = server.session
+    in_thread(use_tool, server, "optimize")
+    eventually(page, lambda: session.run is not None and session.run.status, "solved")
+    lignite = {"group": "carrier", "label": "lignite"}
+    in_thread(use_tool, server, "select", groups=[WIND, SOLAR])
+    in_thread(use_tool, server, "select", groups=[lignite], mode="add")
+    expect(items(page)).to_contain_text(["wind", "solar", "lignite"])
+    page.get_by_role("tab", name="Output").click()
+    page.get_by_role("tab", name="Statistics").click()
+    note = page.get_by_role("note", name="Selection")
+    expect(note).to_contain_text("wind, solar and lignite")
+    snap(page, "3-statistics")
+    in_thread(use_tool, server, "select", groups=[SOLAR], mode="remove")
+    expect(note).to_contain_text("wind and lignite")
+
+    page.get_by_role("tab", name="Overview").click()
+    expect(page.get_by_text("wind and lignite").first).to_be_visible()
+    snap(page, "4-overview")
+    draw_as(page, "Map")
+    in_thread(use_tool, server, "select")
+    expect(items(page)).to_have_count(0)
+
+
+def test_a_click_on_an_outdated_chart_keeps_the_selection(
+    server: Any, page: Page
+) -> None:
+    show = partial(in_thread, use_tool, server)
+    show("optimize")
+    show("get_state", wait=50)
+    show("show_statistics", metric="energy_balance")
+    area = page.get_by_role("region", name="Statistics")
+    solar = area.get_by_role("figure").get_by_role("button").filter(has_text="solar")
+    listed(page, "Generator", "Munich solar").click()
+    expect(area.get_by_role("note")).to_contain_text("Only Munich solar")
+    expect(solar).to_be_visible()
+
+    # The chart still shows solar when something else is selected.
+    held: list[Any] = []
+    page.route("**/get_analysis", held.append)
+    listed(page, "Generator", "Munich gas").click()
+    expect(area.get_by_role("note")).to_contain_text("Munich gas")
+    with page.expect_response("**/find_result_components") as found:
+        solar.locator(".bars-name").click()
+    assert found.value.json() == []
+    page.wait_for_timeout(300)
+    assert [ref["name"] for ref in server.session.selection] == ["Munich gas"]
+    for route in held:
+        route.continue_()
+    page.unroute("**/get_analysis")
+    expect(solar).to_have_count(0)
