@@ -43,7 +43,7 @@ function OfChanges({ data }: { data: ExplainedChanges }) {
           </span>
         ),
       )}
-      {ends.length === 0 && <span>No price and no use changes.</span>}
+      {ends.length === 0 && <span>{data.elements.length ? "No price and no use changes." : "Nothing in common to compare."}</span>}
     </span>
   );
 }

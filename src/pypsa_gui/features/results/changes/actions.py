@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 from itertools import product
-from typing import Annotated, Any
+from typing import Annotated, cast
 
 import pypsa
 from pydantic import BaseModel, ConfigDict, Field
@@ -14,11 +14,13 @@ from pypsa_gui.core.registry import action
 from pypsa_gui.core.session import Session, ViewRequest
 from pypsa_gui.features.results.changes import changes
 
+DIMENSIONS = ("network", "scenario", "period")
+
 
 class OneCase(BaseModel):
     """One scenario and one period of a network, as far as it has them."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", frozen=True)
     network: Annotated[
         int | None,
         Field(description="Id from `networks` in get_state, by default the shown one"),
@@ -90,61 +92,81 @@ def complete(s: Session, case: OneCase) -> OneCase:
     return found
 
 
-def compared(s: Session) -> list[OneCase]:
-    """What the statistics compare. The first two differ in the main dimension."""
+def compared(s: Session) -> tuple[list[OneCase], str | None]:
+    """What the statistics compare, and what differs in the first place."""
     chosen = s.compared_in({d.id: source(d) for d in s.documents})
-    found = [
-        case
-        for id_ in chosen.networks
+    found = []
+    for id_ in chosen.networks:
+        document = s.require_network(id_)
+        scenario, period = s.shown_in(source(document))
         # A mean or a sum of others is no case of its own here.
-        for case in cases_of(s.require_network(id_))
-        if case.scenario is None or case.scenario in chosen.scenarios
-        if case.period is None or case.period in chosen.periods
-    ]
-    several = "network" if len(chosen.networks) > 1 else "period"
-    main = chosen.difference or several
-    order: dict[str, list[Any]] = {
-        "network": chosen.networks,
-        "scenario": chosen.scenarios,
-        "period": chosen.periods,
-    }
-
-    def place(case: OneCase) -> list[int]:
-        """The others come first, so the main one changes from each case to the next."""
-        keys = [key for key in order if key != main] + [main]
-        values = [getattr(case, key) for key in keys]
-        return [
-            order[key].index(value) if value in order[key] else 0
-            for key, value in zip(keys, values, strict=True)
+        names: list[str | None] = [*chosen.scenarios] or [scenario]
+        years: list[int | None] = [*chosen.periods] or [period]
+        choices = cases_of(document)
+        found += [
+            case
+            for case in (
+                OneCase(
+                    network=id_,
+                    scenario=name if scenario is not None else None,
+                    period=year if period is not None else None,
+                )
+                for name, year in product(names, years)
+            )
+            if case in choices
         ]
+    several = "network" if len(chosen.networks) > 1 else None
+    return list(dict.fromkeys(found)), chosen.difference or several
 
-    return sorted(found, key=place)
+
+def differences(one: OneCase, other: OneCase) -> set[str]:
+    """In what they differ. A network without scenarios or periods has none of these."""
+    pairs = {key: (getattr(one, key), getattr(other, key)) for key in DIMENSIONS}
+    return {
+        key
+        for key, (a, b) in pairs.items()
+        if a != b and a is not None and b is not None
+    }
 
 
 def both_cases(
     s: Session, before: OneCase | None, after: OneCase | None
 ) -> tuple[OneCase, OneCase, list[OneCase]]:
+    """Two cases, which differ in one way only if possible."""
     choices = [case for document in s.documents for case in cases_of(document)]
     if len(choices) < 2:
         raise ActionError(
             "There is only one case. Add a scenario or an investment period, or open "
             "another network to compare."
         )
-    known = compared(s)
-    if len(known) < 2:
-        # What the views show is compared with the first case, if possible of the same
-        # network.
-        own = cases_of(s.document)
-        own = own if len(own) > 1 else choices
-        known = [own[0], complete(s, OneCase()), *own]
-    known += choices
-    second = complete(s, after) if after else None
-    first = (
-        complete(s, before)
-        if before
-        else next(case for case in known if case != second)
-    )
-    second = second or next(case for case in known if case != first)
+    known, main = compared(s)
+    is_comparing = len(known) > 1
+    shown = complete(s, OneCase())
+
+    def other(given: OneCase) -> OneCase:
+        def distance(case: OneCase) -> tuple[int, bool]:
+            found = differences(given, case)
+            return len(found - {main}), main is not None and main not in found
+
+        nearest = [*known, shown, *cases_of(s.document), *choices]
+        if is_comparing:
+            # Those that are compared go first, also if they differ in more.
+            nearest = [case for case in known if case != given] or nearest
+        return min((case for case in nearest if case != given), key=distance)
+
+    if before is None and after is None:
+        if is_comparing:
+            has_main = [c for c in known if main and getattr(c, main) is not None]
+            first = (has_main or known)[0]
+            return first, other(first), choices
+        # What is shown is compared with what comes before it.
+        pair = sorted((shown, other(shown)), key=choices.index)
+        return pair[0], pair[1], choices
+    if before is None:
+        second = complete(s, cast(OneCase, after))
+        return other(second), second, choices
+    first = complete(s, before)
+    second = complete(s, after) if after else other(first)
     if first == second:
         raise ActionError("Both cases are the same. Choose two that differ.")
     return first, second, choices
@@ -157,7 +179,7 @@ def side_of(document: Document, case: OneCase) -> changes.Side:
         if document.solved is None
         else document.results_of(n, case.scenario, case.period)
     )
-    return changes.Side(part, case.period, n)
+    return changes.Side(part, case.period)
 
 
 @action()
@@ -184,15 +206,21 @@ def explain_changes(
     found = changes.explain_changes(
         side_of(documents[0], first), side_of(documents[1], second), not without, limit
     )
+    outdated = any(d.solved is not None and d.results_outdated for d in documents)
     if without:
         found["note"] = f"{without} So this compares only the inputs."
+    elif outdated:
+        edits = (
+            "The last edits do not count yet. Optimize again to see what they change."
+        )
+        found["note"] = f"{edits} {found['note']}".strip()
     return {
         **found,
         "before": first,
         "after": second,
         "choices": choices,
         "has_results": not without,
-        "outdated": any(d.solved is not None and d.results_outdated for d in documents),
+        "outdated": outdated,
     }
 
 
