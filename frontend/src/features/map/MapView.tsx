@@ -24,7 +24,7 @@ import {
   badgeOffset,
   declutter,
   dotRadius,
-  ringRadius,
+  outline,
   unproject,
   worldSize,
 } from "./declutter";
@@ -242,6 +242,17 @@ export default function MapView({ withResults = false }: PanelProps) {
         )
       : allArrows;
     const lineWidth = Math.max(1.25, radius / 2);
+    /** A new branch fills its buses instead. */
+    const isMarked = (bus: Bus) => !draft && anySelected(bus);
+    const markedAt = new Map<string, number[]>();
+    for (const bus of buses.filter(isMarked)) {
+      const place = bus.position.join();
+      markedAt.set(place, [...(markedAt.get(place) ?? []), bus.rank]);
+    }
+    const outlineOf = (bus: Bus) => {
+      const inside = markedAt.get(bus.position.join())?.filter((rank) => rank < bus.rank).length;
+      return outline(radius, bus.rank, isMarked(bus), inside ?? 0);
+    };
     const ends = {
       widthUnits: "pixels" as const,
       getSourcePosition: (b: Connection) => byName.get(b.from)!.position,
@@ -256,6 +267,16 @@ export default function MapView({ withResults = false }: PanelProps) {
 
     overlay.current?.setProps({
       layers: [
+        // Below all else, so that it hides nothing. A proposal has its own halo.
+        new ScatterplotLayer<Bus>({
+          id: "selected-buses",
+          data: buses.filter((b) => isMarked(b) && !kindOf(b.items)),
+          radiusUnits: "pixels",
+          getPosition: (b) => b.position,
+          getRadius: (b) => outlineOf(b).halo,
+          getFillColor: [...ACCENT, 70],
+          updateTriggers: { getRadius: [selection, radius] },
+        }),
         new LineLayer<Branch>({
           id: "proposed-lines",
           data: branches.filter((b) => kindOf(b.element.items)),
@@ -269,9 +290,9 @@ export default function MapView({ withResults = false }: PanelProps) {
           data: buses.filter((b) => kindOf(b.items)),
           radiusUnits: "pixels",
           getPosition: (b) => b.position,
-          getRadius: (b) => ringRadius(radius, b.rank) + 6,
+          getRadius: (b) => outlineOf(b).radius + 6,
           getFillColor: (b) => [...KIND_COLORS[kindOf(b.items)!], 130],
-          updateTriggers: { getFillColor: [kinds], getRadius: radius },
+          updateTriggers: { getFillColor: [kinds], getRadius: [selection, draft, radius] },
         }),
         new LineLayer<Branch>({
           id: "lines",
@@ -326,16 +347,18 @@ export default function MapView({ withResults = false }: PanelProps) {
           lineWidthUnits: "pixels",
           stroked: true,
           getPosition: (b) => b.position,
-          getRadius: (b) => ringRadius(radius, b.rank) + (anySelected(b) ? 3 : 0),
+          getRadius: (b) => outlineOf(b).radius + (draft && anySelected(b) ? 3 : 0),
           getFillColor: (b) =>
             faded(draft && anySelected(b) ? ACCENT : TYPE_COLORS[b.type], isDotFaded(b)),
-          getLineColor: (b) => faded(WHITE, isDotFaded(b)),
-          getLineWidth: Math.min(2, radius / 3),
+          // A composite has the accent colour already.
+          getLineColor: (b) =>
+            !isMarked(b) ? faded(WHITE, isDotFaded(b)) : b.type === "Composite" ? TYPE_COLORS.Bus : ACCENT,
+          getLineWidth: (b) => outlineOf(b).width,
           updateTriggers: {
             getFillColor: stands,
             getLineColor: stands,
             getRadius: [selection, draft, radius],
-            getLineWidth: radius,
+            getLineWidth: [selection, draft, radius],
           },
         }),
         new TextLayer<Bus>({

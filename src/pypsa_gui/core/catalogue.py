@@ -33,7 +33,7 @@ class ComponentInfo:
     offer new ones."""
 
 
-GRID = "#a39689"
+GRID = "#8195ab"
 CONVERSION = "#2f6db5"
 STORAGE = "#0f9a83"
 OTHER = "#7a6f66"
@@ -42,7 +42,7 @@ CATALOGUE: dict[str, ComponentInfo] = {
     "Bus": ComponentInfo(
         plural="buses",
         symbol="B",
-        color="#2c2521",
+        color="#2f4d6e",
         main_attributes=("x", "y", "v_nom", "carrier"),
         result_series=("marginal_price",),
         measure=("price", "marginal_price"),

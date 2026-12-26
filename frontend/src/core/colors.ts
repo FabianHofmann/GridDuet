@@ -10,8 +10,11 @@ export const ACCENT: Rgb = fromHex("#c2491d");
 export const TYPE_COLORS = Object.fromEntries(
   [...TYPES, "Composite" as const].map((type) => [type, fromHex(markOf(type).color)]),
 ) as Record<Element["type"], Rgb>;
-const LOW: Rgb = fromHex("#e3a567");
-const HIGH: Rgb = fromHex("#7d2a12");
+/** From no loading to full loading. It gets darker all the way, so it reads without hues, too. */
+const LOADING = ["#5fbfe0", "#8a68b0", "#9c1550"];
+const LOADING_STEPS = LOADING.map(fromHex);
+/** The same colours for a legend. */
+export const LOADING_GRADIENT = `linear-gradient(90deg, ${LOADING.join(", ")})`;
 
 /** What the agent proposes. The same as in shell/theme.css. */
 export const KIND_COLORS: Record<Kind, Rgb> = {
@@ -28,11 +31,18 @@ export const faded = (color: Rgb, isFaded: boolean, alpha = 255): [...Rgb, numbe
   Math.round(isFaded ? alpha * FADED : alpha),
 ];
 
-/** Without a loading, a branch has the colour of its type. */
-export function branchColor(type: Element["type"], loading: number | null | undefined): Rgb {
-  if (loading == null) return TYPE_COLORS[type];
-  const share = Math.min(1, Math.max(0, loading));
-  return LOW.map((low, i) => Math.round(low + (HIGH[i]! - low) * share)) as Rgb;
+/** The colour of the loading, or of another value, from 0 for the lowest to 1 for the highest. */
+export function scaleColor(share: number): Rgb {
+  const at = Math.min(1, Math.max(0, share)) * (LOADING_STEPS.length - 1);
+  const step = Math.min(Math.floor(at), LOADING_STEPS.length - 2);
+  const next = LOADING_STEPS[step + 1]!;
+  return LOADING_STEPS[step]!.map((from, i) =>
+    Math.round(from + (next[i]! - from) * (at - step)),
+  ) as Rgb;
 }
+
+/** Without a loading, a branch has the colour of its type. */
+export const branchColor = (type: Element["type"], loading: number | null | undefined): Rgb =>
+  loading == null ? TYPE_COLORS[type] : scaleColor(loading);
 
 export const css = (color: Rgb) => `rgb(${color.join(" ")})`;
