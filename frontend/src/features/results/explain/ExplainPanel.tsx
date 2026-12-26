@@ -47,7 +47,7 @@ function Explain() {
       )}
       <Answer data={data} />
       <AddToReport block={{ kind: "explanation", components: chosen.refs, snapshot }} />
-      <Ask chosen={chosen} data={data} />
+      <AskWhy chosen={chosen} data={data} />
     </div>
   );
 }
@@ -127,11 +127,11 @@ function Price({ price, isMoment }: { price: PriceDrivers; isMoment: boolean }) 
   );
 }
 
-const Findings = ({ findings }: { findings: Finding[] }) => (
+export const Findings = ({ findings }: { findings: Finding[] }) => (
   <ul>
     {findings.map(({ text, components }) => (
       <li key={text}>
-        {named(text, components).map((piece, i) =>
+        {named(text.replaceAll(" %", "\u00a0%"), components).map((piece, i) =>
           typeof piece === "string" ? (
             piece
           ) : (
@@ -176,16 +176,21 @@ function Back() {
   );
 }
 
-function Ask({ chosen, data }: { chosen: Chosen; data: Explanation }) {
-  const [text, setText] = useState("");
-  const field = useRef<HTMLTextAreaElement>(null);
+function AskWhy({ chosen, data }: { chosen: Chosen; data: Explanation }) {
   const when = data.snapshot ? `at ${shortTime(data.snapshot)}` : "in the whole period";
   const what = chosen.refs ? chosen.name : "the whole network";
   const usual = data.components.length ? `What drives ${what} ${when}?` : `What drives the price of ${what} ${when}?`;
+  return <Ask about={`${what} ${when}`} usual={usual} />;
+}
+
+/** Ask the agent about what a panel explains: the usual question, or one of the user. */
+export function Ask({ about, usual }: { about: string; usual: string }) {
+  const [text, setText] = useState("");
+  const field = useRef<HTMLTextAreaElement>(null);
   useEffect(() => setText(""), [usual]);
   const ask = () => {
     const own = text.trim();
-    askAgent(own ? `About ${what} ${when}: ${own}` : usual);
+    askAgent(own ? `About ${about}: ${own}` : usual);
   };
   return (
     <form

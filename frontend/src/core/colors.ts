@@ -16,6 +16,13 @@ const LOADING_STEPS = LOADING.map(fromHex);
 /** The same colours for a legend. */
 export const LOADING_GRADIENT = `linear-gradient(90deg, ${LOADING.join(", ")})`;
 
+/** From a fall over no change to a rise. The middle is still visible on the map. */
+const CHANGE = ["#1f5fa8", "#c9c2b7", "#b3202c"];
+const CHANGE_STEPS = CHANGE.map(fromHex);
+export const CHANGE_GRADIENT = `linear-gradient(90deg, ${CHANGE.join(", ")})`;
+/** What only one of two cases has. */
+export const UNCOMPARED: Rgb = fromHex("#e6e1d9");
+
 /** What the agent proposes. The same as in shell/theme.css. */
 export const KIND_COLORS: Record<Kind, Rgb> = {
   added: fromHex("#2f7d4f"),
@@ -32,17 +39,23 @@ export const faded = (color: Rgb, isFaded: boolean, alpha = 255): [...Rgb, numbe
 ];
 
 /** The colour of the loading, or of another value, from 0 for the lowest to 1 for the highest. */
-export function scaleColor(share: number): Rgb {
-  const at = Math.min(1, Math.max(0, share)) * (LOADING_STEPS.length - 1);
-  const step = Math.min(Math.floor(at), LOADING_STEPS.length - 2);
-  const next = LOADING_STEPS[step + 1]!;
-  return LOADING_STEPS[step]!.map((from, i) =>
-    Math.round(from + (next[i]! - from) * (at - step)),
-  ) as Rgb;
+export const scaleColor = (share: number) => between(LOADING_STEPS, share);
+
+/** The colour of a change, from -1 for the largest fall to 1 for the largest rise. */
+export const scaleChange = (share: number) => between(CHANGE_STEPS, (share + 1) / 2);
+
+function between(steps: Rgb[], share: number): Rgb {
+  const at = Math.min(1, Math.max(0, share)) * (steps.length - 1);
+  const step = Math.min(Math.floor(at), steps.length - 2);
+  const next = steps[step + 1]!;
+  return steps[step]!.map((from, i) => Math.round(from + (next[i]! - from) * (at - step))) as Rgb;
 }
 
 /** Without a loading, a branch has the colour of its type. */
 export const branchColor = (type: Element["type"], loading: number | null | undefined): Rgb =>
   loading == null ? TYPE_COLORS[type] : scaleColor(loading);
+
+/** Whether text on it has to be dark. */
+export const isLight = ([r, g, b]: Rgb) => 0.299 * r + 0.587 * g + 0.114 * b > 150;
 
 export const css = (color: Rgb) => `rgb(${color.join(" ")})`;
