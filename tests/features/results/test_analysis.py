@@ -270,6 +270,7 @@ def test_charts_of_a_balance_have_usual_groups(solved: Any, session: Session) ->
     assert shown(chart="map") == ("bus", None)
     # A choice stays as it is.
     assert shown(group_by="bus_carrier") == ("bus_carrier", None)
+    assert shown(split_by="carrier") == ("bus_carrier", "carrier")
     assert shown(split_by="country") == ("carrier", "country")
 
 

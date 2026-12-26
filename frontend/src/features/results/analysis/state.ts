@@ -3,6 +3,7 @@ import { create, useStore } from "zustand";
 import type { Actions, AnalysisChoices, Shown, ShownCases, ShowStatisticsArgs } from "../../../core/generated";
 import { useSource, type Source } from "../source";
 import type { Span } from "../spans";
+import { usualGroups } from "./usual";
 
 export type Metric = AnalysisChoices["metrics"][number]["key"];
 export const VIEWS = {
@@ -25,6 +26,8 @@ export interface Setup {
   /** Undefined for what suits the metric. */
   groupBy: string | undefined;
   splitBy: string | null;
+  /** The metric that is split like this by itself. Others do not take it over. */
+  splitOf: Metric | null;
   /** Where the map puts its symbols. */
   place: string;
   where: Where;
@@ -41,6 +44,7 @@ const START: Setup = {
   view: "bars",
   groupBy: undefined,
   splitBy: null,
+  splitOf: null,
   place: "bus",
   where: {},
   span: "All",
@@ -118,18 +122,6 @@ export function setupOf(network: number, request: ShowStatisticsArgs, shown: Sho
 /** A composite has no capacity of its own, only energy and money that it exchanges. */
 export const groupingsOf = (metric: AnalysisChoices["metrics"][number], choices: AnalysisChoices) =>
   choices.groupings.filter(({ key }) => key !== "composite" || metric.by_composite);
-
-/** How a chart is grouped and split, as far as nothing is chosen. The server does the same. */
-export function usualGroups(
-  metric: AnalysisChoices["metrics"][number],
-  view: View,
-  groupBy: string | null | undefined,
-  splitBy: string | null,
-): { groupBy: string; splitBy: string | null } {
-  if (groupBy) return { groupBy, splitBy };
-  if (view === "bars" && splitBy === null) return { groupBy: metric.group_by, splitBy: metric.split_by };
-  return { groupBy: metric.split_by ?? metric.group_by, splitBy };
-}
 
 /** The choices that fit the network, which may have changed since they were made. */
 export function resolve(setup: Setup, choices: AnalysisChoices) {

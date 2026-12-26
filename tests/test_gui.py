@@ -1142,6 +1142,16 @@ def test_the_statistics_answer_with_charts(server: Any, page: Page) -> None:
     group, split = area.get_by_label("Group by"), area.get_by_label("Split by")
     expect(group).to_have_value("bus_carrier")
     expect(split).to_have_value("carrier")
+
+    # What the balance splits by itself is no choice for other statistics.
+    group.select_option("bus")
+    expect(split).to_have_value("carrier")
+    area.get_by_role("button", name="Capacity", exact=True).click()
+    expect(split).to_have_value("")
+    area.get_by_role("button", name="Energy balance").click()
+    group.select_option("bus_carrier")
+    split.select_option("carrier")
+
     split.select_option("")
     expect(key).to_have_count(0)
     expect(split).to_have_value("")

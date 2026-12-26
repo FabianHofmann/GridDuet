@@ -575,6 +575,8 @@ def usual_groups(
         return "bus", split_by
     if chart == "bars" and split_by is None:
         return info.group_by, info.split_by
+    if split_by is not None and split_by == info.split_by:
+        return info.group_by, split_by
     return info.split_by or info.group_by, split_by
 
 
