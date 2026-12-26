@@ -77,7 +77,10 @@ def show_table(
         list[str] | None, Field(description="Attributes beside the usual ones")
     ] = None,
 ) -> ViewRequest:
-    """Show the inputs of all components of a type to the human, like a spreadsheet."""
+    """Show the inputs of all components of a type to the human, like a spreadsheet.
+
+    It is the tab Components in Input.
+    """
     columns = columns or []
     if sort_by is not None and sort_by not in {"name", groups.COMPOSITE, *columns}:
         columns = [*columns, sort_by]

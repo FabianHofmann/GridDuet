@@ -2566,6 +2566,8 @@ def test_keys_go_to_the_panels(server: Any, page: Page) -> None:
     # From within a field, to a tab that has the cursor then.
     for key, name in [
         ("2", "Components"),
+        ("3", "Composites"),
+        ("4", "Constraints"),
         ("5", "Statistics"),
         ("6", "Overview"),
         ("7", "Statistics"),
