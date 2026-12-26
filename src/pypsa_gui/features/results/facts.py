@@ -20,7 +20,7 @@ from pypsa_gui.core.catalogue import CATALOGUE
 from pypsa_gui.core.grid import components, is_bus
 from pypsa_gui.core.refs import Shown
 from pypsa_gui.features.results import units
-from pypsa_gui.features.results.tables import output, time_mean
+from pypsa_gui.features.results.tables import hours_of, output, time_mean
 
 GRID = ("Line", "Transformer")
 """They pass on the energy of others."""
@@ -311,7 +311,12 @@ class Facts(Rows):
 
     @cached_property
     def operated_energy(self) -> pd.Series:
-        return self.operation * self.n.snapshot_weightings.generators.sum()
+        """What the revenue is divided by for the market value.
+
+        PyPSA divides the mean revenue by the mean power, so the hours are those of the
+        revenue.
+        """
+        return self.operation * hours_of(self.n, is_price=True).sum()
 
     @cached_property
     def capital_cost(self) -> pd.Series:
@@ -371,7 +376,7 @@ class Facts(Rows):
 
     @cached_property
     def price(self) -> pd.Series:
-        means = time_mean(self.n, output(self.n, "Bus", "marginal_price"))
+        means = time_mean(self.n, output(self.n, "Bus", "marginal_price"), True)
         return self._joined([self._at_first_port("Bus", means.index, means)])
 
     @cached_property

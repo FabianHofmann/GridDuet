@@ -26,7 +26,7 @@ from pypsa_gui.features.results.facts import (
 )
 from pypsa_gui.features.results.inputs import InputFacts
 from pypsa_gui.features.results.statistics import main_kind
-from pypsa_gui.features.results.tables import Head
+from pypsa_gui.features.results.tables import Head, hours_of
 
 MOST_PARTS = 8
 """More colours than this are hard to tell apart, so the smallest are summed up."""
@@ -824,11 +824,7 @@ def over_time(
     found, measured = series_of(known, metric, split_by, where, chosen)
     window = slice(start, None if count is None else start + count)
     values = found.to_numpy()[window] * scale_of(info)
-    weights_of = n.snapshot_weightings
-    # The totals of the inputs count the hours like this, too.
-    is_input = info.source == "inputs"
-    weighting = weights_of.generators if is_input else weights_of.objective
-    hours = weighting.to_numpy()[window]
+    hours = hours_of(n, is_price=metric == "price").to_numpy()[window]
     means = hours @ values / hours.sum()
     first = np.arange(len(hours))
     shares: list[float] = []
@@ -911,7 +907,11 @@ def day_pattern(
     times: list[str] = []
     if part is not None:
         clock = n.snapshots.strftime("%H:%M")
-        grid = found[part].groupby([np.asarray(clock), column]).mean().unstack()
+        # Some days stand for more days than others.
+        hours = hours_of(n, is_price=metric == "price")
+        cells = [np.asarray(clock), column]
+        sums = (found[part] * hours).groupby(cells).sum(min_count=1)
+        grid = (sums / hours.groupby(cells).sum()).unstack()
         grid *= scale_of(info)
         times = [str(time) for time in grid.index]
         rows = [[to_json(v) for v in row] for row in grid.to_numpy().tolist()]

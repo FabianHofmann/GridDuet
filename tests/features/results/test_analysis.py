@@ -398,3 +398,80 @@ def test_buses_without_a_country_are_found(solved: Any, session: Session) -> Non
     assert "" in totals(solved("get_analysis", group_by="country", **question))
     found = solved("find_result_components", groups={"country": [""]}, **question)
     assert {"type": "Generator", "name": "FR gas"} in found
+
+
+@pytest.fixture
+def uneven(call: Any, session: Session) -> Any:
+    """Three days, in which the three weightings of a snapshot differ."""
+    n = session.network
+    n.set_snapshots(pd.date_range("2030-06-01", periods=72, freq="h"))
+    random = np.random.default_rng(1)
+    for column in n.snapshot_weightings:
+        n.snapshot_weightings[column] = random.uniform(0.5, 6, 72)
+    n.loads.p_set = 500.0
+    load = random.uniform(300, 900, 72)
+    n.loads_t.p_set = pd.DataFrame({n.loads.index[0]: load}, index=n.snapshots)
+    call("optimize")
+    call.wait_for_run()
+    return call
+
+
+def test_means_over_time_fit_the_energy(uneven: Any, session: Session) -> None:
+    n = session.results
+    assert n is not None
+    hours = n.snapshot_weightings.generators.sum()
+    for metric in ("energy_balance", "supply", "withdrawal"):
+        for split in ("type", "composite"):
+            whole = totals(uneven("get_analysis", metric=metric, group_by=split))
+            # Fewer points than snapshots, so that each is a mean itself.
+            found = uneven(
+                "get_analysis_over_time", metric=metric, split_by=split, points=5
+            )
+            means = {part["key"]: part["mean"] * hours for part in found["parts"]}
+            assert means == pytest.approx(whole, rel=1e-4, abs=1), (metric, split)
+    demand = n.statistics.withdrawal(components="Load", bus_carrier="AC").sum()
+    found = uneven("get_dispatch", bus_carrier="AC")
+    assert found["mean_demand"] * hours == pytest.approx(demand, rel=1e-4)
+
+
+def test_a_day_pattern_counts_the_hours(uneven: Any, session: Session) -> None:
+    found = uneven(
+        "get_day_pattern",
+        metric="energy_balance",
+        part="AC",
+        columns=1,
+        split_by="bus_carrier",
+        where={"type": ["Load"]},
+    )
+    n = session.results
+    assert n is not None
+    load = -n.loads_t.p.loc[:, n.loads.bus.map(n.buses.carrier) == "AC"].sum(axis=1)
+    hours = n.snapshot_weightings.generators
+    noon = n.snapshots.hour == 12
+    expected = np.average(load[noon], weights=hours[noon])
+    assert found["values"][12][0] == pytest.approx(expected)
+
+
+def test_prices_and_market_values_are_those_of_pypsa(
+    uneven: Any, session: Session
+) -> None:
+    n = session.results
+    assert n is not None
+    options = {"groupby": "name", "nice_names": False, "round": 8}
+    expected = n.statistics.market_value(components="Generator", **options)
+    found = totals(uneven("get_analysis", metric="market_value", group_by="name"))
+    assert found == pytest.approx(expected.dropna().to_dict(), rel=1e-4, abs=1e-3)
+    prices = n.statistics.prices(groupby="name", weighting="time")
+    found = totals(uneven("get_analysis", metric="price", group_by="bus"))
+    assert found == pytest.approx(prices.to_dict(), rel=1e-4, abs=1e-3)
+
+
+def test_composites_are_those_of_pypsa(uneven: Any, session: Session) -> None:
+    """What goes round inside cancels out in the sum of PyPSA."""
+    n = session.results
+    assert n is not None
+    for metric in ("energy_balance", "revenue"):
+        by_type = getattr(n.statistics, metric)(groupby="composite", nice_names=False)
+        expected = by_type.groupby("composite").sum().drop("")
+        found = totals(uneven("get_analysis", metric=metric, group_by="composite"))
+        assert found == pytest.approx(expected.to_dict(), rel=1e-4, abs=1), metric
