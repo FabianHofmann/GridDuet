@@ -338,7 +338,7 @@ def create(n: pypsa.Network, type_: ComponentType, name: str, values: Json) -> N
 def rename(n: pypsa.Network, type_: ComponentType, old: str, new: str) -> None:
     if not new.strip():
         raise ActionError("A component needs a name.")
-    probe = n.copy()
+    probe = parts.copy_network(n)
     probe.remove(type_, old)
     if new in names(probe, type_):
         raise ActionError(f"{type_} '{new}' already exists.")

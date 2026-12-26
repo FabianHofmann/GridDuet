@@ -6,6 +6,7 @@ application does not know them: it reads and changes simple networks.
 
 import math
 from collections.abc import Callable
+from copy import deepcopy
 from pathlib import Path
 from typing import Any, TypedDict, cast
 
@@ -35,6 +36,20 @@ class Parts(TypedDict):
     """The one that all views show."""
     period: int | None
     """The one that the results show."""
+
+
+def copy_network(n: pypsa.Network) -> pypsa.Network:
+    """Copy a network without another copy of its time series in memory.
+
+    Both networks use the same values until one of them changes some. Then pandas
+    copies that table first, so a change never shows in the other network.
+    """
+    shared: dict[int, Any] = {
+        id(series): series.copy(deep=False)
+        for c in n.components
+        for series in c.dynamic.values()
+    }
+    return deepcopy(n, shared)
 
 
 def scenarios(n: pypsa.Network) -> list[Scenario]:
@@ -76,7 +91,7 @@ def one_period(n: pypsa.Network, period: int | None) -> pypsa.Network:
     """Only the snapshots of a period, and what exists then as active."""
     if period is None or not n.has_periods:
         return n
-    part = n.copy()
+    part = copy_network(n)
     chosen = n.snapshots.get_level_values("period") == period
     snapshots = pd.Index(n.snapshots[chosen].get_level_values(1), name="snapshot")
     part.set_snapshots(list(snapshots))

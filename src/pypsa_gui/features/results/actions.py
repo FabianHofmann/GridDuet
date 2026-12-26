@@ -224,15 +224,11 @@ def get_analysis_choices(
     source: Annotated[
         Source, Field(description="`inputs` needs no optimization")
     ] = "results",
-    components: Annotated[
-        list[Shown] | None,
-        Field(description="`main_bus_carrier` is the main one of these"),
-    ] = None,
     step: Step = None,
 ) -> AnalysisChoices:
     """List what get_analysis can show: metrics, groupings and values to filter by."""
     rows, _ = known(s, source, step)
-    return analysis.choices(rows, s.inputs, source, components)
+    return analysis.choices(rows, s.inputs, source)
 
 
 @action()
@@ -520,19 +516,13 @@ def show_statistics(
     split_by: Annotated[
         str | None, Field(description="Only for bars and table, like `group_by`")
     ] = None,
-    bus_carrier: Annotated[
-        str | None,
-        Field(
-            description="Kind of bus, or `*` for all. By default the main one where "
-            "adding up all kinds, such as power and heat, means nothing"
-        ),
-    ] = None,
     where: Where = None,
     components: Annotated[
         list[Shown] | None,
         Field(
             description="Select these first, to show only them, or nothing with an "
-            "empty list, to show the whole network. By default both stay"
+            "empty list, to show the whole network. By default both stay. For one "
+            "energy carrier, select the group `bus_carrier` with select before this"
         ),
     ] = None,
     part: Annotated[
@@ -580,13 +570,10 @@ def show_statistics(
     if split_by == group:
         raise ActionError("`split_by` must differ from `group_by`.")
     if where and "bus_carrier" in where:
-        raise ActionError("Give `bus_carrier` on its own, not in `where`.")
+        raise ActionError("Use select with the group `bus_carrier`, not `where`.")
     groupings = analysis.choices(rows, s.inputs, info.source)["groupings"]
     if chart == "map" and group not in {g["key"] for g in groupings if g["is_place"]}:
         raise ActionError(f"'{group}' is no place on the map. Try `bus`.")
-    kinds = next(g["values"] for g in groupings if g["key"] == "bus_carrier")
-    if bus_carrier not in {None, "*", *(kind["key"] for kind in kinds)}:
-        raise ActionError(f"There is no kind of bus '{bus_carrier}'.")
     for key, values in (where or {}).items():
         found = {v["key"] for g in groupings if g["key"] == key for v in g["values"]}
         missing = [value for value in values if value not in found]
@@ -602,16 +589,8 @@ def show_statistics(
     chosen = [ref for ref in shown if ref.type != "GlobalConstraint"] or None
     analysis.analyze(rows, s.inputs, metric, group, split_by, where, chosen, 1)
     if chart == "days":
-        only = (
-            where
-            if bus_carrier in {None, "*"}
-            else {
-                **(where or {}),
-                "bus_carrier": [bus_carrier],
-            }
-        )
         pattern = analysis.day_pattern(
-            rows, s.inputs, metric, group, part, only, chosen, 2
+            rows, s.inputs, metric, group, part, where, chosen, 2
         )
         if len(pattern["days"]) < 2:
             raise ActionError("A pattern needs at least two days. Use time.")
@@ -623,7 +602,6 @@ def show_statistics(
         chart=chart,
         group_by=group,
         split_by=split_by,
-        bus_carrier=bus_carrier,
         where=where or {},
         components=[{"type": c.type, "name": c.name} for c in shown],
         part=part,

@@ -7,6 +7,7 @@ import pytest
 
 from pypsa_gui.core.grid import ActionError
 from pypsa_gui.core.session import Session
+from pypsa_gui.features.results import analysis
 from pypsa_gui.features.results.facts import facts
 
 AC = {"bus_carrier": ["AC"]}
@@ -206,6 +207,22 @@ def test_a_cost_counts_once_at_any_of_its_buses(solved: Any) -> None:
         assert found["heat pump"] == pytest.approx(everything)
 
 
+def test_large_networks_look_up_a_type_once(
+    solved: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[str] = []
+    first_port = analysis.first_port
+
+    def counting(n: pypsa.Network, type_: str) -> str:
+        asked.append(type_)
+        return first_port(n, type_)
+
+    monkeypatch.setattr(analysis, "first_port", counting)
+    solved("get_analysis", metric="total_cost")
+    assert asked
+    assert len(asked) == len(set(asked))
+
+
 def test_a_duration_curve_falls(solved: Any) -> None:
     found = solved(
         "get_analysis_over_time", metric="price", split_by="bus", sort=True, points=20
@@ -237,7 +254,6 @@ def test_choices_know_the_columns_of_the_buses(solved: Any) -> None:
     groupings = {grouping["key"]: grouping for grouping in found["groupings"]}
     assert [v["key"] for v in groupings["country"]["values"]] == ["DE", "FR"]
     assert groupings["country"]["is_place"] and not groupings["carrier"]["is_place"]
-    assert found["main_bus_carrier"] == "AC"
     assert found["has_prices"]
 
 
@@ -327,7 +343,7 @@ def test_columns_of_the_buses_can_have_any_name(small: Any, column: str) -> None
         n.buses[column] = ["r1", "r1", "r2"]
 
     call = small(change)
-    assert call("get_analysis_choices")["main_bus_carrier"] == "AC"
+    call("get_analysis_choices")
     assert totals(call("get_analysis", metric="supply"))["gas"] == pytest.approx(370)
     call("get_dispatch")
 

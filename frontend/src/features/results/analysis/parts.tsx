@@ -53,8 +53,19 @@ export interface Entry {
 /** Says that a chart cannot add up everything, such as tonnes and MWh. */
 export const OtherUnits = ({ units }: { units: string[] }) =>
   units.length > 0 && (
-    <span className="muted">Without what is counted in {units.join(" or ")}. Choose its energy carrier to see it</span>
+    <span className="muted">Without what is counted in {units.join(" or ")}. Select its energy carrier to see it</span>
   );
+
+/** Groups that have a single energy carrier each. */
+const APART: (string | null)[] = ["bus_carrier", "bus"];
+
+/** Says that a mark can add up different energies, such as power and heat. */
+export function AddedUp({ data, by }: { data: { energy_carriers: string[] }; by: (string | null)[] }) {
+  const { energy_carriers: kinds } = data;
+  if (kinds.length < 2 || by.some((key) => APART.includes(key))) return null;
+  const names = kinds.length === 2 ? kinds.join(" and ") : `${kinds.length} energy carriers`;
+  return <span className="muted">Adds up {names}. Group by energy carrier to tell them apart</span>;
+}
 
 export function Key(props: {
   title: string;
