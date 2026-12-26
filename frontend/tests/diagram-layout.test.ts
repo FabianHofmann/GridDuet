@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { CompositePart } from "../src/core/generated.ts";
-import { arrange } from "../src/features/composites/diagram.ts";
+import { arrange } from "../src/features/composites/layout.ts";
 
 const link = (name: string, ...buses: string[]): CompositePart => ({
   name,

@@ -17,6 +17,9 @@ dependencies = [
     "uvicorn[standard]>=0.58",
 ]
 
+[project.optional-dependencies]
+voice = ["sherpa-onnx>=2.0.4,<3", "num2words>=0.5.14", "httpx"]
+
 [project.scripts]
 pypsa-gui = "pypsa_gui.cli:main"
 
@@ -31,6 +34,7 @@ dev = [
     "pandas-stubs",
     "websockets",
     "import-linter>=2.18",
+    "num2words>=0.5.14",
 ]
 
 [tool.uv.sources]

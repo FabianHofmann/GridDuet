@@ -102,6 +102,7 @@ class Chat:
         self.command = command
         self.listeners: list[Callable[[], None]] = []
         self.version = 0
+        self.closing = False
         self._reset(1)
         self.process: asyncio.subprocess.Process | None = None
         self.task: asyncio.Task[None] | None = None
@@ -161,13 +162,17 @@ class Chat:
         self._changed(entry)
         return entry
 
-    def send(self, text: str) -> None:
-        if self.working or not text.strip():
+    def send(self, text: str, note: str = "") -> None:
+        """The agent also gets the note, which the conversation does not show."""
+        if self.working or self.closing or not text.strip():
             return
         self._add("human", text.strip())
-        self._start(text.strip())
+        self._start(text.strip(), note)
 
-    def _start(self, prompt: str) -> None:
+    def is_writing(self, entry: Entry) -> bool:
+        return self._streamed is entry
+
+    def _start(self, prompt: str, note: str = "") -> None:
         chosen = self.session.chosen
         # The items, because a group can have thousands of components.
         picked = json.dumps(
@@ -179,7 +184,7 @@ class Chat:
         )
         total = len(chosen["selection"])
         context = (
-            f"<gui>{self._news}Selected in the GUI: {picked}, "
+            f"<gui>{self._news}{note}Selected in the GUI: {picked}, "
             f"in all {total} components</gui>"
         )
         self._news = ""
@@ -191,14 +196,20 @@ class Chat:
         if self.process is None or self.stopping:
             return
         self.stopping = True
+        self._changed()
         with contextlib.suppress(ProcessLookupError):
             self.process.send_signal(signal.SIGINT)
         asyncio.get_running_loop().call_later(SECONDS_TO_STOP, kill, self.process)
 
     async def restart(self) -> None:
         """Forget the conversation."""
-        await self.close()
-        self._reset(self.conversation + 1)
+        # A message that comes meanwhile would start a turn that no one sees.
+        self.closing = True
+        try:
+            await self.close()
+            self._reset(self.conversation + 1)
+        finally:
+            self.closing = False
         self._changed()
 
     async def close(self) -> None:

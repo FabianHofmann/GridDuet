@@ -34,6 +34,9 @@ export function RightArea() {
           {panel.id === "inspector" && <Slot name="selected" />}
         </div>
       ))}
+      {panelsIn("conversation").map((panel) => (
+        <Show key={panel.id} panel={panel} visible={open === "agent"} />
+      ))}
     </section>
   );
 }
