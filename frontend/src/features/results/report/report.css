@@ -29,6 +29,7 @@ input.report-title:hover, input.report-title:focus { border-color: var(--line); 
 .report-page table.setup small { color: var(--muted); }
 .report-page ul { padding-left: 18px; }
 .report-page .explain ul { padding: 0; }
+.report-page .explain th { white-space: nowrap; }
 
 .report-chart { display: flex; }
 .report-chart[data-view="time"], .report-chart[data-view="duration"], .report-chart[data-view="days"] { height: 300px; }
