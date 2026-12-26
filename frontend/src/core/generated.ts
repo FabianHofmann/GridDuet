@@ -826,7 +826,6 @@ export type MetricChoice = {
   group_by: string;
   by_composite: boolean;
   adds_up_over_periods: boolean;
-  same_in_scenarios: boolean;
   note: string;
 };
 

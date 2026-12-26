@@ -1,5 +1,5 @@
 import { countOf } from "../../../core/cases";
-import type { AnalysisChoices, ShownCases } from "../../../core/generated";
+import type { Analysis, AnalysisChoices, ShownCases } from "../../../core/generated";
 import type { View } from "./state";
 
 type MetricChoice = AnalysisChoices["metrics"][number];
@@ -8,7 +8,7 @@ const OVER_TIME: View[] = ["time", "duration", "days"];
 const SINGLE: View[] = ["days", "map"];
 
 /** What a chart can show of the chosen cases, and what it must say about the others. */
-export function casesOf(cases: ShownCases, view: View, metric: MetricChoice, groupBy: string) {
+export function casesOf(cases: ShownCases, view: View, metric: MetricChoice) {
   const isOverTime = OVER_TIME.includes(view);
   let next = cases;
   let note: string | null = null;
@@ -22,12 +22,6 @@ export function casesOf(cases: ShownCases, view: View, metric: MetricChoice, gro
           : `${metric.label} does not add up over the periods. Choose a period on the left.`,
       };
     next = { ...next, total: false };
-  }
-  const count = countOf(next);
-  if (metric.same_in_scenarios && count.scenario > 1 && groupBy !== "scenario") {
-    const first = next.scenarios[0];
-    next = { ...next, scenarios: first === undefined ? [] : [first], expected: first === undefined };
-    note = "The same in all scenarios, because it is decided before one of them comes true";
   }
   if (SINGLE.includes(view) && (countOf(next).scenario > 1 || countOf(next).period > 1)) {
     next = {
@@ -58,6 +52,15 @@ export function references(cases: ShownCases) {
   if (count.scenario > 1) found.push({ key: "scenario", name: cases.scenarios[0] ?? "Expected" });
   if (count.period > 1) found.push({ key: "period", name: String(cases.periods[0] ?? "All periods") });
   return found;
+}
+
+/** Whether each group has the same value in all cases, such as the capacities that a run has chosen. */
+export function isSame(groups: Analysis["groups"]): boolean {
+  const near = (a: unknown, b: unknown) =>
+    a === b || (typeof a === "number" && typeof b === "number" && Math.abs(a - b) <= 1e-6 * Math.max(Math.abs(a), Math.abs(b)));
+  return [...Map.groupBy(groups, ({ key }) => key).values()].every(([first, ...others]) =>
+    others.every(({ total, values }) => near(total, first!.total) && values.every((value, i) => near(value, first!.values[i]))),
+  );
 }
 
 /** Parts that belong to the same case, in the order of the cases. */

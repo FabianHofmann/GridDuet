@@ -179,15 +179,28 @@ def fit(
     total = cases.total and n.has_periods
     if period is not None and not years and not total:
         years = [period]
-    counts = {"scenario": len(names) + expected, "period": len(years) + total}
-    compares = cases.difference is not None and counts[cases.difference] > 1
+    found = Cases(scenarios=names, expected=expected, periods=years, total=total)
+    if cases.difference is not None and count(found)[cases.difference] > 1:
+        found.difference = cases.difference
+    return found
+
+
+def first(cases: Cases) -> Cases:
+    """What a view with room for one case shows."""
     return Cases(
-        scenarios=names,
-        expected=expected,
-        periods=years,
-        total=total,
-        difference=cases.difference if compares else None,
+        scenarios=cases.scenarios[:1],
+        expected=cases.expected and not cases.scenarios,
+        periods=cases.periods[:1],
+        total=cases.total and not cases.periods,
     )
+
+
+def count(cases: Cases) -> dict[Dimension, int]:
+    """How many scenarios and periods there are, also counting what adds up others."""
+    return {
+        "scenario": len(cases.scenarios) + cases.expected,
+        "period": len(cases.periods) + cases.total,
+    }
 
 
 def change(

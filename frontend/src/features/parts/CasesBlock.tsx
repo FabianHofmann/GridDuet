@@ -22,8 +22,17 @@ export function CasesBlock() {
   const isApart = isComparing || (cases.expected && count.scenario === 1) || (cases.total && count.period === 1);
 
   const chooseScenarios = (scenarios: string[], expected: boolean) =>
-    act("show_cases", { scenarios, expected, difference });
-  const choosePeriods = (periods: number[], total: boolean) => act("show_cases", { periods, total, difference });
+    act("show_cases", {
+      scenarios,
+      expected,
+      difference: difference === "scenario" && scenarios.length + Number(expected) < 2 ? null : difference,
+    });
+  const choosePeriods = (periods: number[], total: boolean) =>
+    act("show_cases", {
+      periods,
+      total,
+      difference: difference === "period" && periods.length + Number(total) < 2 ? null : difference,
+    });
 
   return (
     <section className="block cases" aria-label="Cases">

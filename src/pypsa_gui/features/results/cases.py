@@ -12,8 +12,8 @@ from typing import Literal
 import pandas as pd
 import pypsa
 
-from pypsa_gui.core.grid import ActionError
 from pypsa_gui.core.parts import Cases, Dimension, Period, Scenario
+from pypsa_gui.core.session import require_few
 from pypsa_gui.features.results import carriers
 from pypsa_gui.features.results.facts import Rows
 
@@ -21,7 +21,6 @@ EXPECTED, TOTAL = "\0expected", "\0total"
 """The keys of the cases that add up others."""
 LABELS = {EXPECTED: "Expected", TOTAL: "All periods"}
 DIMENSIONS: dict[Dimension, str] = {"scenario": "Scenario", "period": "Period"}
-MOST_CASES = 24
 SUM_COLOR = "#2c2521"
 
 Weighting = Literal["years", "objective"]
@@ -126,9 +125,6 @@ class Comparison:
         first = self.keys(self.difference)[0]
         return LABELS.get(first, first)
 
-    def first(self) -> "Comparison":
-        return Comparison(self.cases[:1])
-
     def without_total(self) -> "Comparison":
         """Only single periods, for what cannot be added up over them."""
         cases = tuple(case for case in self.cases if case.period != TOTAL)
@@ -180,8 +176,7 @@ def compare(
         )
     by_scenario = by_scenario or [("", [(None, 1.0)])]
     by_period = by_period or [("", [(None, 1.0, 1.0)])]
-    if len(by_scenario) * len(by_period) > MOST_CASES:
-        raise ActionError(f"Compare at most {MOST_CASES} cases at once.")
+    require_few(wanted)
     cases = [
         Case(
             scenario,

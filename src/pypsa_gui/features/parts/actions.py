@@ -10,7 +10,7 @@ from pypsa_gui.core import parts
 from pypsa_gui.core.grid import ActionError
 from pypsa_gui.core.parts import Cases, Parts
 from pypsa_gui.core.registry import action
-from pypsa_gui.core.session import Session, require_cases
+from pypsa_gui.core.session import Session, require_cases, require_few
 
 
 def current(s: Session) -> Parts:
@@ -86,6 +86,9 @@ def show_cases(
         wanted.scenarios, wanted.expected = s.cases.scenarios, s.cases.expected
     if periods is None and not total:
         wanted.periods, wanted.total = s.cases.periods, s.cases.total
+    if difference is not None and parts.count(wanted)[difference] < 2:
+        raise ActionError(f"Choose at least two {difference}s to see a difference.")
+    require_few(wanted)
     s.cases = wanted
     s.scenario = scenarios[0] if scenarios else s.scenario
     s.period = periods[0] if periods else s.period

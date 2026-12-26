@@ -117,7 +117,7 @@ The layers button of *Cases*, at the top left, opens *Scenarios and periods*:
 
 To compare, hold Ctrl or ⌘ and click more of them, or choose **Compare all**. *Statistics* then shows each pair of a scenario and a period as a case of its own: side by side in bars and tables, and on the same scale over time. The first one is the reference. **Compare** in *Statistics* shows how much the others differ from it, and **By** can also group by scenario or period.
 
-Cases are never added up without saying so. *Expected* is the mean of all scenarios, weighted by their probability. *All* is the sum over all periods: energy times their years, and money with their weights in the objective. So costs add up like in the objective of the optimization. Capacities have no sum over the periods, and are the same in all scenarios. The map, the day pattern and all other views show the first case.
+Cases are never added up without saying so. *Expected* is the mean of all scenarios, weighted by their probability. *All* is the sum over all periods: energy times their years, and money with their weights in the objective. So costs add up like in the objective of the optimization. Capacities have no sum over the periods, and those that the optimization chose are the same in all scenarios. The map, the day pattern and all other views show the first case.
 
 ## Explore the results
 

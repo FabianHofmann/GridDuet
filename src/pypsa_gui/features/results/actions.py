@@ -69,11 +69,12 @@ def compared(
     cases: Cases | None = None,
     *,
     by: Iterable[str | None] = (),
+    single: bool = False,
 ) -> tuple[Comparison, Head]:
     """What the charts sum up, for each case. The inputs are there before any run.
 
     `by` is what the chart is grouped by. Grouped by scenarios or periods, it compares
-    all of them if no others were chosen.
+    all of them if no others were chosen. `single` is for what shows one case.
     """
     head: Head = {"outdated": False, "objective": None}
     if source == "results":
@@ -86,10 +87,23 @@ def compared(
         # The views may show what is gone. What someone asks for must be there.
         require_cases([n], cases)
     wanted = s.compared_in(n, cases)
-    if "scenario" in by and len(wanted.scenarios) + wanted.expected == 1:
-        wanted.scenarios = [scenario["name"] for scenario in parts.scenarios(n)]
-    if "period" in by and len(wanted.periods) + wanted.total == 1:
-        wanted.periods = [period["year"] for period in parts.periods(n)]
+    difference = (cases or s.cases).difference
+    count = parts.count(wanted)
+    scenario, period = s.shown_in(n)
+    if "scenario" in by and count["scenario"] == 1:
+        names = [each["name"] for each in parts.scenarios(n)]
+        # The reference is the first one.
+        reference = [*wanted.scenarios, scenario or ""][:1]
+        first = reference if difference == "scenario" else []
+        wanted.scenarios = list(dict.fromkeys([*first, *names]))
+    if "period" in by and count["period"] == 1:
+        years = [each["year"] for each in parts.periods(n)]
+        start = [*wanted.periods, period or 0][:1] if difference == "period" else []
+        wanted.periods = list(dict.fromkeys([*start, *years]))
+    if difference is not None and parts.count(wanted)[difference] > 1:
+        wanted.difference = difference
+    if single:
+        wanted = parts.first(wanted)
 
     def read(scenario: str | None, period: int | None) -> tuple[Rows, pypsa.Network]:
         if source == "results":
@@ -276,7 +290,7 @@ def get_analysis_choices(
     step: Step = None,
 ) -> AnalysisChoices:
     """List what get_analysis can show: metrics, groupings and values to filter by."""
-    found, _ = compared(s, source, step)
+    found, _ = compared(s, source, step, single=True)
     n = s.network if source == "inputs" else solved_in_all(s, step)[0]
     return analysis.choices(found.known, s.inputs, source, dimensions(n))
 
@@ -316,7 +330,8 @@ def get_analysis(
 
     With several scenarios or periods, each group has one entry for each `case`. They
     are never added up, except as `expected` and `total` of `cases`. Capacities have no
-    `total`, and are the same in all scenarios. A missing value is null.
+    `total`, and those that an optimization chose are the same in all scenarios. A
+    missing value is null.
     """
     rows, head = compared(s, METRICS[metric].source, step, cases, by=[group_by])
     found = analysis.analyze(
@@ -385,9 +400,10 @@ def get_day_pattern(
 
     It has one scenario and period, by default the first that the human compares.
     """
-    rows, head = compared(s, METRICS[metric].source, step, cases)
+    source = METRICS[metric].source
+    rows, head = compared(s, source, step, cases, single=cases is None)
     found = analysis.day_pattern(
-        rows if cases else rows.first(),
+        rows,
         s.inputs,
         metric,
         split_by,
@@ -624,9 +640,9 @@ def show_statistics(
     n = s.network if info.source == "inputs" else solved_in_all(s, None)[0]
     require_all(s, components)
     group = group_by or ("bus" if chart == "map" else info.group_by)
-    rows, _ = compared(s, info.source, None, by=[group])
-    if chart in {"map", "days"}:
-        rows = rows.first()
+    rows, _ = compared(
+        s, info.source, None, by=[group], single=chart in {"map", "days"}
+    )
     is_over_time = chart in {"time", "duration", "days"}
     if is_over_time and info.over_time is None:
         raise ActionError(f"'{metric}' has no values over time.")

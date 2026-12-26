@@ -11,7 +11,7 @@ import { spans, type Span } from "../spans";
 import { TimeBar } from "../TimeBar";
 import { useResult } from "../useResult";
 import { BarChart } from "./BarChart";
-import { casesOf, references } from "./compared";
+import { casesOf, isSame, references } from "./compared";
 import { DayPatternView, TimeView } from "./TimeViews";
 import { Filter } from "./Filter";
 import { number, scaleOf, show } from "./numbers";
@@ -71,7 +71,7 @@ function Panel() {
     if (!request.save_csv) return;
     const resolved = resolve(setup, await callAction("get_analysis_choices", { source }));
     const { cases } = caseChoices(useStore.getState().session!, !isInput);
-    const question = questionOf(resolved, only, casesOf(cases, "table", resolved.metric, resolved.groupBy).cases);
+    const question = questionOf(resolved, only, casesOf(cases, "table", resolved.metric).cases);
     saveCsv(await callAction("get_analysis", question), question.split_by !== null);
   };
   const isReady = useResultsReady();
@@ -99,12 +99,7 @@ function Analysis({ choices, only }: { choices: AnalysisChoices; only: Shown[] |
   const chosen = useSetup();
   const setup = resolve(chosen, choices);
   const wanted = useStore((s) => caseChoices(s.session!, !isInput).cases);
-  const { cases, note, problem } = casesOf(
-    wanted,
-    setup.view,
-    setup.metric,
-    setup.view === "map" ? setup.place : setup.groupBy,
-  );
+  const { cases, note, problem } = casesOf(wanted, setup.view, setup.metric);
   const [tip, setTip] = useState<ShownTip | null>(null);
   const onTip = useCallback<OnTip>(
     (event: { clientX: number; clientY: number } | null, content?: Tip) =>
@@ -140,7 +135,7 @@ function Analysis({ choices, only }: { choices: AnalysisChoices; only: Shown[] |
       if (group !== null) groups[groupBy] = [group];
       if (part !== null && splitBy) groups[splitBy] = [part];
       if (Object.values(groups).flat().includes(OTHER)) return;
-      const question = { metric: setup.metric.key, ...filter, groups };
+      const question = { metric: setup.metric.key, ...filter, cases: { ...cases, difference: null }, groups };
       chooseInChart(async () => (await callAction("find_result_components", question)) as Ref[], add);
     };
   };
@@ -378,6 +373,9 @@ function Comparison(props: {
           </span>
         )}
         {setup.metric.note && <span className="muted">({setup.metric.note})</span>}
+        {isComparing && !isEmpty && data.relative_to === null && data.groups.some((group) => group.case !== "") && isSame(data.groups) && (
+          <span className="muted">The same in all cases</span>
+        )}
         <OtherUnits units={data.other_units} />
         <AddedUp data={data} by={[groupBy, splitBy]} />
         {data.left_out > 0 && !isMap && (

@@ -1,5 +1,6 @@
 """The one shared state: network, selection, undo steps, runs and log."""
 
+import math
 import threading
 from collections import deque
 from collections.abc import Callable, Iterable, Iterator, Sequence
@@ -28,7 +29,9 @@ UNDO_STEPS = 50
 REQUESTS = 10
 LOG_ENTRIES = 1000
 KEPT_CASES = 24
-"""So many pairs of a scenario and a period stay ready, to compare them again."""
+"""So many pairs of a scenario and a period stay ready, or all of the last results."""
+MOST_CASES = 60
+"""More of them would fit into no chart."""
 
 Outcome = Literal["done", "proposed", "waiting", "denied", "failed"]
 
@@ -162,6 +165,12 @@ def require_cases(networks: Sequence[pypsa.Network], cases: Cases) -> None:
         raise ActionError("There are no investment periods.")
 
 
+def require_few(cases: Cases) -> None:
+    count = math.prod(max(1, number) for number in parts.count(cases).values())
+    if count > MOST_CASES:
+        raise ActionError(f"Compare at most {MOST_CASES} cases at once, not {count}.")
+
+
 def snapshots(n: pypsa.Network) -> Snapshots:
     return {
         "count": len(n.snapshots),
@@ -289,7 +298,10 @@ class Session:
             if period is None
             else parts.one_period(self.results_of(n, scenario, None), period)
         )
-        self._results = [*self._results[1 - KEPT_CASES :], (n, wanted, found)]
+        # An expected value and a total need all of them each time.
+        all_parts = (len(parts.scenarios(n)) + 1) * (len(parts.periods(n)) + 1)
+        most = max(KEPT_CASES, all_parts)
+        self._results = [*self._results[1 - most :], (n, wanted, found)]
         return found
 
     def compared_in(self, n: pypsa.Network, cases: Cases | None = None) -> Cases:
@@ -299,11 +311,13 @@ class Session:
     def shown_in(self, n: pypsa.Network) -> Shown:
         """The chosen scenario and period, or the first ones if they do not exist."""
         scenario = period = None
+        # What is left of the comparison goes first, so that its reference is shown.
         if n.has_scenarios:
-            found = self.scenario in n.scenarios
-            scenario = self.scenario if found else str(n.scenarios[0])
+            names = [self.scenario, *self.cases.scenarios, str(n.scenarios[0])]
+            scenario = next(name for name in names if name in n.scenarios)
         if n.has_periods:
-            period = self.period if self.period in n.periods else int(n.periods[0])
+            years = [self.period, *self.cases.periods, int(n.periods[0])]
+            period = next(year for year in years if year in n.periods)
         return scenario, period
 
     @property

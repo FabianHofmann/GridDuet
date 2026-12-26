@@ -226,3 +226,60 @@ def test_components_behind_a_scenario(small: Any) -> None:
 
     assert "dear" in names(carrier=["gas"])
     assert "cheap" in names(scenario=["peak"])
+
+
+def test_a_total_counts_what_only_one_case_has(small: Any) -> None:
+    """The difference of a mean is not known then, but that of the total is."""
+    new = {"type": "Generator", "name": "dear", "values": {"build_year": 2035}}
+    small("update_components", components=[new])
+    cases = {"periods": [2030, 2040]}
+    values = small("get_analysis", metric="marginal_cost", cases=cases)
+    assert values["totals"] == pytest.approx([20, 35])
+    cases["difference"] = "period"
+    found = small("get_analysis", metric="marginal_cost", cases=cases)
+    assert found["totals"] == pytest.approx([15])
+    assert read(found) == {("coal", ""): 0, ("gas", ""): None}
+
+
+def test_the_expected_mean_leaves_out_what_is_not_there(small: Any) -> None:
+    varies = {"type": "Generator", "name": "dear", "values": {"p_max_pu": 0.8}}
+    small("update_components", components=[varies], scenario="peak")
+    asked = {"metric": "availability", "cases": {"expected": True}}
+    assert small("get_analysis", **asked)["total"] == pytest.approx(80)
+    (part,) = small("get_analysis_over_time", **asked)["parts"]
+    assert part["mean"] == pytest.approx(80)
+
+
+def test_differences_between_groups(small: Any) -> None:
+    small("show_cases", scenarios=["peak"])
+    found = small(
+        "get_analysis",
+        metric="supply",
+        group_by="scenario",
+        cases={"difference": "scenario"},
+    )
+    assert found["relative_to"] == "peak"
+    assert read(found) == {("calm", ""): pytest.approx(-21)}
+    with pytest.raises(ActionError, match="at least two periods"):
+        small("show_cases", difference="period")
+
+
+def test_the_reference_is_what_all_views_show(small: Any) -> None:
+    small("show_cases", scenarios=["calm", "peak"])
+    for _ in range(3):
+        small("undo")
+    small("set_scenarios", weights={"other": 0.5, "peak": 0.5})
+    parts = small("get_state")["parts"]
+    assert parts["cases"]["scenarios"][0] == parts["scenario"] == "peak"
+
+
+def test_many_scenarios(call: Any) -> None:
+    """What shows one case works with any number of them."""
+    call("new_network", template="example")
+    names = [f"s{i:02}" for i in range(70)]
+    call("set_scenarios", weights=dict.fromkeys(names, 1 / len(names)))
+    with pytest.raises(ActionError, match="at most 60"):
+        call("show_cases", scenarios=names)
+    call("show_cases", scenarios=names[:30])
+    assert call("get_analysis_choices", source="inputs")["metrics"]
+    call("show_statistics", metric="demand", chart="map")

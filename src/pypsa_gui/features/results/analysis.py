@@ -316,8 +316,6 @@ class MetricChoice(TypedDict):
     """Whether a composite has one value of it."""
     adds_up_over_periods: bool
     """Whether the sum of all periods means anything."""
-    same_in_scenarios: bool
-    """The optimization chooses it once for all scenarios."""
     note: str
 
 
@@ -407,7 +405,6 @@ class DayPattern(Head):
 
 
 Where = dict[str, list[str]]
-SAME_IN_SCENARIOS = {"capacity", "capacity_added", "storage_capacity"}
 CROSSING = {"balance", "supply", "withdrawal", "revenue", "price"}
 """Of a composite, these are only what it exchanges with the rest of the network."""
 BY_COMPOSITE = {
@@ -690,7 +687,6 @@ def choices(
                 "group_by": info.group_by,
                 "by_composite": key in BY_COMPOSITE,
                 "adds_up_over_periods": adds_up_over_periods(info),
-                "same_in_scenarios": key in SAME_IN_SCENARIOS,
                 "note": info.note,
             }
             for key, info in METRICS.items()
@@ -817,8 +813,7 @@ def analyze(
         finite = values.where(np.isfinite(values)).abs().max(axis=None)
         largest = 0.0 if pd.isna(finite) else finite
         cells = cells[(cells.abs() > NEGLIGIBLE * largest).any(axis=1)]
-    else:
-        cells = cells.dropna(how="all")
+    # A mean of only one case has no difference, but it counts in the total of its case.
     data = data.merge(cells.index.to_frame(index=False), on=["group", "part"])
     sizes = cells.abs().sum(axis=1).groupby(level="group").sum()
     group_of = keep_largest(sizes, limit)
@@ -971,12 +966,14 @@ def series_of(
             size += energy.where(passed_on, 0.0).groupby(names).sum().abs()
             sizes = size if sizes.empty else sizes.add(size, fill_value=0.0)
         part_of = keep_largest(sizes, MOST_PARTS + 1)
-    series = {}
+    series, counts = {}, {}
     for known, _, names in networks:
         shown = names if info.is_mean else names.map(part_of)
         found = known.over_time(info.over_time[0], shown, info.over_time[1])
         if info.is_mean:
-            found /= names.value_counts().reindex(found.columns)
+            # Divided by the number of components below, also for the expected value.
+            number = names.value_counts().reindex(found.columns).to_frame().T
+            counts[id(known)] = number.reset_index(drop=True).astype(float)
             if metric == "price" and not known.has_prices:
                 found[:] = np.nan
         series[id(known)] = found
@@ -987,6 +984,13 @@ def series_of(
         )
         for case in compared.cases
     ]
+    if info.is_mean:
+        for i, case in enumerate(compared.cases):
+            number = add_up(
+                [counts[id(source.known)] for source in case.sources],
+                [source.probability for source in case.sources],
+            )
+            cases[i] = cases[i] / number.iloc[0]
     everything = pd.concat(cases)
     if info.is_mean:
         means = everything.mean().sort_values(ascending=False)
