@@ -1,6 +1,18 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { extent, number, scaleOf, show, slice, slices, toCsv } from "../src/features/results/analysis/numbers.ts";
+import { entriesOf } from "../src/features/results/analysis/sides.ts";
+
+test("a part on both sides of a balance has one line", () => {
+  const part = (key: string, side: "supply" | "withdrawal" | null) => ({ key, label: key, color: "", side });
+  const parts = [part("gas", "supply"), part("battery", "supply"), part("battery", "withdrawal")];
+  const found = entriesOf(parts, (_, i) => String(i));
+  assert.deepEqual(found.map(({ key, value, withdrawn }) => [key, value, withdrawn]), [
+    ["gas", "0", ""],
+    ["battery", "1", "2"],
+  ]);
+  assert.equal(entriesOf([part("gas", null)], () => "5")[0]!.withdrawn, undefined);
+});
 
 test("a pie without negative values goes all the way round", () => {
   const { size, slices: found } = slices([1, 0, 3]);

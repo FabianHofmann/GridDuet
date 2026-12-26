@@ -3,7 +3,7 @@ import { caseChoices } from "../../../core/cases";
 import type { AnalysisChoices } from "../../../core/generated";
 import { useStore } from "../../../core/store";
 import { shortTime } from "../../../ui/scale";
-import { groupingsOf, VIEWS, type Metric } from "../analysis/state";
+import { groupingsOf, usualGroups, VIEWS, type Metric } from "../analysis/state";
 import { isCompared, namesOf, ofOneNetwork } from "../analysis/compared";
 import { nameOf } from "../chosen";
 import { useChosen } from "../useChosen";
@@ -99,7 +99,7 @@ function Fields({ block, change, all }: FieldsProps & { all: AnalysisChoices[] }
   const choices = all.find(({ metrics }) => metrics.some(({ key }) => key === block.metric)) ?? all[0]!;
   const metric = choices.metrics.find(({ key }) => key === block.metric) ?? choices.metrics[0]!;
   const groups = groupingsOf(metric, choices);
-  const group = block.group_by ?? metric.group_by;
+  const { groupBy: group, splitBy } = usualGroups(metric, block.chart, block.group_by, block.split_by);
   const kinds = choices.groupings.find(({ key }) => key === "bus_carrier")?.values ?? [];
   const { bus_carrier: kind, ...others } = block.where ?? {};
   const canSplit = metric.is_sum && (block.chart === "bars" || block.chart === "table");
@@ -155,7 +155,7 @@ function Fields({ block, change, all }: FieldsProps & { all: AnalysisChoices[] }
           data-agent="step"
           value={group}
           onChange={(e) =>
-            change({ group_by: e.target.value, part: null, split_by: block.split_by === e.target.value ? null : block.split_by })
+            change({ group_by: e.target.value, part: null, split_by: splitBy === e.target.value ? null : splitBy })
           }
         >
           {groups.map(({ key, label }) => (
@@ -187,7 +187,7 @@ function Fields({ block, change, all }: FieldsProps & { all: AnalysisChoices[] }
       {canSplit && (
         <label>
           Split by
-          <select data-agent="step" value={block.split_by ?? ""} onChange={(e) => change({ split_by: e.target.value || null })}>
+          <select data-agent="step" value={splitBy ?? ""} onChange={(e) => change({ group_by: group, split_by: e.target.value || null })}>
             <option value="">Nothing</option>
             {groups
               .filter(({ key }) => key !== group)

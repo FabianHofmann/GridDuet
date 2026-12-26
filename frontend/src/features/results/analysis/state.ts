@@ -119,6 +119,18 @@ export function setupOf(network: number, request: ShowStatisticsArgs, shown: Sho
 export const groupingsOf = (metric: AnalysisChoices["metrics"][number], choices: AnalysisChoices) =>
   choices.groupings.filter(({ key }) => key !== "composite" || metric.by_composite);
 
+/** How a chart is grouped and split, as far as nothing is chosen. The server does the same. */
+export function usualGroups(
+  metric: AnalysisChoices["metrics"][number],
+  view: View,
+  groupBy: string | null | undefined,
+  splitBy: string | null,
+): { groupBy: string; splitBy: string | null } {
+  if (groupBy) return { groupBy, splitBy };
+  if (view === "bars" && splitBy === null) return { groupBy: metric.group_by, splitBy: metric.split_by };
+  return { groupBy: metric.split_by ?? metric.group_by, splitBy };
+}
+
 /** The choices that fit the network, which may have changed since they were made. */
 export function resolve(setup: Setup, choices: AnalysisChoices) {
   const metric = choices.metrics.find(({ key }) => key === setup.metric)!;
@@ -133,14 +145,16 @@ export function resolve(setup: Setup, choices: AnalysisChoices) {
   const filters = Object.values(where).reduce((sum, values) => sum + values.length, 0);
   const needsTime = ["time", "duration", "days"].includes(setup.view);
   const view = needsTime && !metric.over_time ? ("bars" as const) : setup.view;
-  const by = grouping(setup.groupBy);
-  const splitBy = grouping(setup.splitBy);
+  const chosen = grouping(setup.groupBy);
+  const by = chosen && !(chosen.is_case && view === "days") ? chosen.key : null;
+  const usual = usualGroups(metric, view, by, grouping(setup.splitBy)?.key ?? null);
+  const splitBy = grouping(usual.splitBy);
   return {
     metric,
     view,
     // A day pattern shows a part of one case.
-    groupBy: by && !(by.is_case && view === "days") ? by.key : metric.group_by,
-    splitBy: metric.is_sum && splitBy && !splitBy.is_case ? setup.splitBy : null,
+    groupBy: usual.groupBy,
+    splitBy: metric.is_sum && splitBy && !splitBy.is_case && splitBy.key !== usual.groupBy ? splitBy.key : null,
     place: grouping(setup.place)?.is_place ? setup.place : "bus",
     where,
     filters,

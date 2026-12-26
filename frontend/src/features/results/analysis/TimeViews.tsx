@@ -13,6 +13,7 @@ import { Heatmap } from "./Heatmap";
 import { LinesChart } from "./LinesChart";
 import { number, scaleOf, show } from "./numbers";
 import { AddedUp, Key, NOTHING, Notes, OtherUnits, RelativeTo, useEmpty, type OnPick, type OnTip } from "./parts";
+import { entriesOf, idOf, nameOf as partName } from "./sides";
 import { partOf, useChange, useSetup, type Resolved } from "./state";
 
 /** More points than this cannot be seen, so the server averages them. */
@@ -99,6 +100,7 @@ function Chart(props: Picking & {
     const { factor, unit } = scaleOf(raw.flat(), data.unit);
     const parts = data.parts.map((part, i) => ({
       ...part,
+      id: idOf(part),
       values: raw[i]!.map((value) => (value === null ? null : value / factor)),
       mean: number(part.mean) === null ? null : number(part.mean)! / factor,
     }));
@@ -106,7 +108,7 @@ function Chart(props: Picking & {
     const panes = byCase(parts).map(([name, parts]) => ({
       name,
       parts,
-      areas: parts.map(({ key, color, values }) => ({ key, color, values: values.map((v) => v ?? 0) })),
+      areas: parts.map(({ id, key, color, values }) => ({ id, key, color, values: values.map((v) => v ?? 0) })),
     }));
     // All cases have the same axis, or they could not be compared.
     const ends = panes.flatMap(({ areas }) => (isStacked ? rangeOf(areas, count) : areas.flatMap(({ values }) => values)));
@@ -138,10 +140,10 @@ function Chart(props: Picking & {
     if (index === null || !event) return onTip(null);
     onTip(event, {
       title: [name, nameOf(index)].filter(Boolean).join(", "),
-      rows: parts.map(({ color, label, values }) => ({
-        color,
-        label,
-        value: `${show(values[index] ?? null)} ${unit}`,
+      rows: parts.map((part) => ({
+        color: part.color,
+        label: partName(part),
+        value: `${show(part.values[index] ?? null)} ${unit}`,
       })),
     });
   };
@@ -221,10 +223,7 @@ function Chart(props: Picking & {
           title={[active.name, at === null ? "Mean" : nameOf(at)].filter(Boolean).join(", ")}
           unit={unit}
           hint="Select its components"
-          entries={active.parts.map((part) => ({
-            ...part,
-            value: show(at === null ? part.mean : (part.values[at] ?? null)),
-          }))}
+          entries={entriesOf(active.parts, ({ mean, values }) => show(at === null ? mean : (values[at] ?? null)))}
           onFocus={setFocus}
           onPick={(key, add) => onPick(key, null, add)}
         />

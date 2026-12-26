@@ -3,16 +3,20 @@ import type { Analysis } from "../../../core/generated";
 import { byCase } from "./compared";
 import { number, scaleOf, show, toCsv } from "./numbers";
 import type { OnPick } from "./parts";
+import { hasSides, idOf, nameOf } from "./sides";
 
 /** Let the browser save the numbers of a table. */
 export function saveCsv(data: Analysis, isSplit: boolean) {
   const title = [data.label, data.relative_to && `difference to ${data.relative_to}`, data.unit].filter(Boolean).join(", ");
   const isComparing = data.groups.some((group) => group.case !== "");
-  const head = ["Group", ...(isComparing ? ["Case"] : []), ...(isSplit ? data.parts.map(({ label }) => label) : []), title];
+  const isSided = hasSides(data.parts);
+  const hasParts = isSplit || isSided;
+  const names = data.parts.map((part) => (isSplit ? nameOf(part) : part.label));
+  const head = ["Group", ...(isComparing ? ["Case"] : []), ...(hasParts ? names : []), isSided ? `Net of ${title}` : title];
   const rows = data.groups.map(({ label, case: name, total, values }) => [
     label,
     ...(isComparing ? [name] : []),
-    ...(isSplit ? values.map(number) : []),
+    ...(hasParts ? values.map(number) : []),
     number(total),
   ]);
   const link = document.createElement("a");
@@ -35,8 +39,10 @@ export function AnalysisTable({ data, isSplit, isWaiting, onPick }: Props) {
   const all = data.groups.flatMap(({ total, values }) => [total, ...values].map(number));
   const { factor, unit } = scaleOf(all, data.unit);
   const isComparing = data.groups.some((group) => group.case !== "");
+  const isSided = hasSides(data.parts);
+  const hasParts = isSplit || isSided;
   // Without other columns, the cases are side by side.
-  const cases = isComparing && !isSplit ? byCase(data.groups).map(([name]) => name) : null;
+  const cases = isComparing && !hasParts ? byCase(data.groups).map(([name]) => name) : null;
   const rows = [...Map.groupBy(data.groups, ({ key }) => key).values()];
   const name = (group: Analysis["groups"][number]) => (
     <button
@@ -57,19 +63,19 @@ export function AnalysisTable({ data, isSplit, isWaiting, onPick }: Props) {
         <thead>
           <tr>
             <th>{unit}</th>
-            {isComparing && isSplit && <th>Case</th>}
+            {isComparing && hasParts && <th>Case</th>}
             {cases?.map((name) => (
               <th key={name} className="number">
                 {name}
               </th>
             ))}
-            {isSplit &&
+            {hasParts &&
               data.parts.map((part) => (
-                <th key={part.key} className="number">
-                  <i className="dot" style={{ background: part.color }} /> {part.label}
+                <th key={idOf(part)} className="number">
+                  {isSplit && <i className="dot" style={{ background: part.color }} />} {isSplit ? nameOf(part) : part.label}
                 </th>
               ))}
-            {!cases && <th className="number">{isSplit ? "Total" : data.label}</th>}
+            {!cases && <th className="number">{isSided ? "Net" : isSplit ? "Total" : data.label}</th>}
           </tr>
         </thead>
         <tbody>
@@ -88,9 +94,9 @@ export function AnalysisTable({ data, isSplit, isWaiting, onPick }: Props) {
             <tr key={`${group.key}/${group.case}`}>
               <td>{name(group)}</td>
               {isComparing && <td>{group.case}</td>}
-              {isSplit &&
+              {hasParts &&
                 group.values.map((value, i) => (
-                  <td key={data.parts[i]!.key} className="number">
+                  <td key={idOf(data.parts[i]!)} className="number">
                     {value === 0 ? <span className="muted">0</span> : show(number(value), factor)}
                   </td>
                 ))}

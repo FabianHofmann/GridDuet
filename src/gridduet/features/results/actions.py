@@ -427,10 +427,14 @@ def get_analysis(
     """Compare a statistic between groups, such as costs by country and carrier.
 
     Energy of different kinds of bus, such as AC and heat, is added up unless `where`
-    names one `bus_carrier`. What has another `unit`, such as tonnes of carbon among
-    MWh, is left out and named in `other_units`: choose its `bus_carrier` to see it.
+    names one `bus_carrier`. energy_balance has supply and withdrawal as two `parts`,
+    told apart by `side`, and withdrawal is negative. net_balance is their sum, in which
+    what is stored and used again cancels out. What has another `unit`, such as tonnes
+    of carbon among MWh, is left out and named in `other_units`: choose its
+    `bus_carrier` to see it.
     Lines and transformers count in supply, withdrawal and capacities only if `where`
-    names their `type`.
+    names their `type`. In energy_balance they count where they bring energy from one
+    group to another, and else with their losses.
 
     These describe the inputs, so they need no optimization and are never outdated:
     demand, available_energy (capacity times availability), installed_capacity,
@@ -477,6 +481,7 @@ def get_analysis_over_time(
 ) -> AnalysisOverTime:
     """Follow energy_balance, supply, withdrawal, stored_energy or price over time.
 
+    energy_balance has an entry for each `side` of a part, and net_balance their sum.
     Or of the inputs, without a run: demand, available_energy, availability or
     marginal_cost. With several networks, scenarios or periods, each part has one entry
     for each `case`. `split_by` with one of these gives one line for each.
@@ -518,7 +523,8 @@ def get_day_pattern(
 ) -> DayPattern:
     """Show how one part changes over the day and the year: rows are times of day.
 
-    It has one case, by default the first that the human compares.
+    It has one case, by default the first that the human compares. For energy_balance
+    it shows net_balance.
     """
     source = METRICS[metric].source
     rows, head = compared(s, source, step, cases, in_groups, single=cases is None)
@@ -710,10 +716,13 @@ def check_chart(
     part: str | None = None,
     snapshot: int | None = None,
     span: str = "All",
-) -> str:
-    """Say what is wrong with a chart before the human sees it, and give its groups."""
+) -> tuple[str, str | None]:
+    """Say what is wrong with a chart before the human sees it.
+
+    Gives what it is grouped and split by, also if nothing was chosen.
+    """
     info = METRICS[metric]
-    group = group_by or ("bus" if chart == "map" else info.group_by)
+    group, split_by = analysis.usual_groups(metric, chart, group_by, split_by)
     single = chart in {"map", "days"}
     rows, _ = compared(s, info.source, None, cases, by=[group], single=single)
     is_over_time = chart in {"time", "duration", "days"}
@@ -762,7 +771,7 @@ def check_chart(
         )
         if len(pattern["days"]) < 2:
             raise ActionError("A pattern needs at least two days. Use time.")
-    return group
+    return group, split_by
 
 
 @action(
@@ -778,7 +787,8 @@ def show_statistics(
         str | None,
         Field(
             description="As in get_analysis, by default carrier, or bus for "
-            "demand. The map needs a place, by default bus"
+            "demand. The map needs a place, by default bus. Bars of energy_balance "
+            "are by default grouped by bus_carrier and split by carrier"
         ),
     ] = None,
     split_by: Annotated[
@@ -821,7 +831,7 @@ def show_statistics(
     shown = components
     if shown is None:
         shown = as_shown(s, s.shown_in_charts())
-    group = check_chart(
+    group, split = check_chart(
         s,
         shown,
         metric,
@@ -840,7 +850,7 @@ def show_statistics(
         metric=metric,
         chart=chart,
         group_by=group,
-        split_by=split_by,
+        split_by=split,
         where=where or {},
         components=[{"type": c.type, "name": c.name} for c in shown],
         part=part,

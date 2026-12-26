@@ -92,3 +92,13 @@
 .map-scale circle { fill: none; stroke: var(--muted); }
 .unplaced-note { left: 12px; top: 12px; }
 
+
+/* Supply and withdrawal need two numbers. */
+.bars[data-sided="true"] :is(.bars-axis, .bars-row) { grid-template-columns: minmax(80px, 150px) minmax(0, 1fr) 104px; }
+.bars[data-sided="true"][data-comparing="true"] :is(.bars-axis, .bars-row) { grid-template-columns: minmax(70px, 130px) 104px minmax(0, 1fr) 104px; }
+.bars[data-sided="true"][data-few="true"]:not([data-comparing="true"]) .bars-track { height: 48px; }
+.analysis-key[data-sided="true"] { width: 236px; }
+.analysis-key[data-sided="true"] .number { padding-left: 8px; }
+.analysis-body[data-below="true"] { flex-direction: column; gap: 14px; }
+.analysis-body[data-below="true"] > .bars { flex: 0 1 auto; min-height: 90px; }
+.analysis-body[data-below="true"] > .analysis-key { flex: 0 1 auto; min-height: 90px; width: min(100%, 380px); }

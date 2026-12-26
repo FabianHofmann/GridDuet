@@ -10,6 +10,7 @@ import { Ramp } from "../../../ui/Ramp";
 import { createMap, lookAt } from "../../../ui/basemap";
 import { extent, number, scaleOf, show, slice, slices } from "./numbers";
 import type { OnPick, OnTip } from "./parts";
+import { nameOf } from "./sides";
 
 const LARGEST = 34;
 const SMALLEST = 2.5;
@@ -177,9 +178,9 @@ export default function PieMap({ data, withLines, focus, onPick, onTip }: Props)
                 ? slices
                     .map(({ part }) => ({ ...data.parts[part]!, amount: values[part]! }))
                     .sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount))
-                    .map(({ color, label, amount }) => ({
-                      color,
-                      label,
+                    .map(({ amount, ...part }) => ({
+                      color: part.color,
+                      label: nameOf(part),
                       value: `${show(amount, factor)} ${unit}`,
                     }))
                 : [{ color: shade(total), label: data.label, value: `${show(total, factor)} ${unit}` }];

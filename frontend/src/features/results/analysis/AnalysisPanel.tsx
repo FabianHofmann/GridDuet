@@ -19,6 +19,7 @@ import { number, scaleOf, show } from "./numbers";
 import { AddedUp, Key, NOTHING, Notes, OtherUnits, RelativeTo, Tooltip, useEmpty, type OnPick, type OnTip, type ShownTip, type Tip } from "./parts";
 import { useScope } from "./scope";
 import { SelectionNote } from "./SelectionNote";
+import { entriesOf, hasSides } from "./sides";
 import { follow, groupingsOf, partOf, questionOf, resolve, restart, useChange, useSetup, VIEWS, type Resolved, type View } from "./state";
 import { useTold } from "../../../core/view";
 import { AddToReport } from "../report/AddToReport";
@@ -296,7 +297,12 @@ function Controls(props: { choices: AnalysisChoices; setup: Resolved; only: Show
             aria-label="Group by"
             value={group}
             onChange={(e) =>
-              change(isMap ? { place: e.target.value } : { groupBy: e.target.value, part: null })
+              change(
+                isMap
+                  ? { place: e.target.value }
+                  : // What was split without a choice stays so.
+                    { groupBy: e.target.value, part: null, splitBy: chosen.splitBy ?? setup.splitBy },
+              )
             }
           >
             {options.map(({ key, label }) => (
@@ -313,7 +319,13 @@ function Controls(props: { choices: AnalysisChoices; setup: Resolved; only: Show
               data-agent="show_statistics.split_by"
               aria-label="Split by"
               value={setup.splitBy ?? ""}
-              onChange={(e) => change({ splitBy: e.target.value || null })}
+              onChange={(e) =>
+                change({
+                  splitBy: e.target.value || null,
+                  // Without any choice, it would be split again.
+                  ...(metric.split_by ? { groupBy: group } : {}),
+                })
+              }
             >
               <option value="">Nothing</option>
               {options
@@ -420,8 +432,11 @@ function Comparison(props: {
     data.groups.reduce((sum, { values }) => sum + (number(values[i]) ?? 0), 0),
   );
   const scale = scaleOf(sums, data.unit);
+  const isSided = hasSides(data.parts);
+  /** Bars to both sides need the whole width, so their key is below. */
+  const isBelow = isSided && isSplit && setup.view === "bars";
   // Supply and demand cancel out, so their sum says nothing.
-  const hasTotal = !isEmpty && data.metric !== "energy_balance" && data.metric !== "revenue";
+  const hasTotal = !isEmpty && !["energy_balance", "net_balance", "revenue"].includes(data.metric);
 
   return (
     <div className="analysis-chart" data-waiting={isWaiting}>
@@ -437,6 +452,7 @@ function Comparison(props: {
             {unit}
           </span>
         )}
+        {isSided && setup.view === "bars" && <span className="muted">Supply to the right, withdrawal to the left</span>}
         {setup.metric.note && <span className="muted">({setup.metric.note})</span>}
         {isComparing && !isEmpty && data.relative_to === null && data.groups.some((group) => group.case !== "") && isSame(data.groups) && (
           <span className="muted">The same in all cases</span>
@@ -458,7 +474,7 @@ function Comparison(props: {
           {NOT_OF_STORES.includes(data.metric) && !NEEDS_EXPANSION.includes(data.metric) && " Stores have a storage capacity instead."}
         </p>
       ) : (
-        <div className="analysis-body">
+        <div className="analysis-body" data-below={isBelow}>
           {isMap ? (
             <Suspense fallback={<div />}>
               <PieMap
@@ -486,11 +502,8 @@ function Comparison(props: {
               title={isMap ? "Technology" : "Split"}
               unit={isComparing ? "" : scale.unit}
               hint="Select its components"
-              entries={data.parts.map((part, i) => ({
-                ...part,
-                // The sum of several cases means nothing.
-                value: isComparing ? "" : show(sums[i]!, scale.factor),
-              }))}
+              // The sum of several cases means nothing.
+              entries={entriesOf(data.parts, (_, i) => (isComparing ? "" : show(sums[i]!, scale.factor)))}
               onFocus={setFocus}
               onPick={(key, add) => onPick(null, key, add)}
             />

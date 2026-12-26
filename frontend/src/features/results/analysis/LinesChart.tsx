@@ -10,7 +10,8 @@ const BOTTOM = 20;
 interface Props {
   title: string;
   height: number;
-  lines: { key: string; color: string; values: (number | null)[] }[];
+  /** `id` tells lines with the same key apart. */
+  lines: { id: string; key: string; color: string; values: (number | null)[] }[];
   /** The lowest and highest value of all charts beside this one, to share an axis. */
   range?: [number, number];
   /** What stands at the left and the right end. */
@@ -97,9 +98,9 @@ export function LinesChart(props: Props) {
           </text>
         </g>
       ))}
-      {lines.map(({ key, color, values }) => (
+      {lines.map(({ id, key, color, values }) => (
         <path
-          key={key}
+          key={id}
           className="line"
           style={{ stroke: color }}
           data-dimmed={focus !== null && focus !== key}
