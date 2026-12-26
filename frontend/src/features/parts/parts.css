@@ -10,3 +10,4 @@
 .edited > span { width: 100%; padding: 0 2px; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .scenario { display: grid; grid-template-columns: 1fr 90px auto auto; align-items: center; gap: 8px; }
+.cases .what-changes { margin: 2px 8px 4px; }

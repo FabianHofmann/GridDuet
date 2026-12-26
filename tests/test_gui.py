@@ -818,6 +818,56 @@ def test_the_time_slider_moves_the_dispatch(server: Any, page: Page) -> None:
     expect(ends).to_have_count(0)
 
 
+def test_what_changes_between_two_scenarios(server: Any, page: Page) -> None:
+    in_thread(use_tool, server, "set_scenarios", weights={"calm": 0.5, "wind": 0.5})
+    more = {
+        "type": "Generator",
+        "name": "Hamburg wind",
+        "values": {"p_nom": 9000},
+    }
+    in_thread(use_tool, server, "update_components", components=[more], scenario="wind")
+    in_thread(use_tool, server, "optimize")
+    in_thread(use_tool, server, "get_state", wait=50)
+    page.get_by_role("button", name="What changes?").click()
+    panel = page.locator(".between-cases")
+    expect(panel).to_contain_text("p_nom of Hamburg wind rises from 6,000 to 9,000")
+    expect(panel).to_contain_text("The total cost falls")
+
+    # The colours stay while the user talks with the agent.
+    panel.get_by_label("Colour the network by the change").check()
+    legend = page.locator(".legend")
+    expect(legend).to_contain_text("calm → wind")
+    expect(
+        schematic(page).locator('.busbar[title^="mean price"]').first
+    ).to_be_visible()
+    told = {"scenario": "calm", "period": None}
+    eventually(page, lambda: server.session.view["changes"]["before"], told)
+    page.get_by_role("tab", name="Agent").click()
+    expect(legend).to_contain_text("calm → wind")
+
+    # The agent turns them round, removes the colours and brings them back.
+    wind = {"scenario": "wind"}
+    in_thread(use_tool, server, "show_changes", before=wind, after=told)
+    expect(legend).to_contain_text("wind → calm")
+    in_thread(use_tool, server, "show_changes", draw=False)
+    expect(legend).to_contain_text("Highest loading")
+    in_thread(use_tool, server, "show_changes")
+    expect(legend).to_contain_text("calm → wind")
+    legend.get_by_role("button", name="Show the results again").click()
+    expect(legend).to_contain_text("Highest loading")
+
+    in_thread(use_tool, server, "open_panel", panel="changes")
+    panel.get_by_role("button", name="Swap").click()
+    expect(panel).to_contain_text("p_nom of Hamburg wind falls from 9,000 to 6,000")
+    panel.get_by_role("button", name="Hamburg wind").first.click()
+    chosen = {"type": "Generator", "name": "Hamburg wind"}
+    eventually(page, lambda: server.session.selection, [chosen])
+    panel.get_by_role("button", name="Ask the agent").click()
+    chat = page.get_by_role("log", name="Conversation")
+    question = "What changes from wind to calm, and why?"
+    expect(chat.get_by_text(question).first).to_be_visible()
+
+
 def test_explain_what_drives_a_result(server: Any, page: Page) -> None:
     in_thread(use_tool, server, "optimize")
     in_thread(use_tool, server, "get_state", wait=50)

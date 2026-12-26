@@ -32,7 +32,8 @@ import {
   parallel,
   type Element,
 } from "../../core/catalogue";
-import { ACCENT, FADED, KIND_COLORS, branchColor, css } from "../../core/colors";
+import { useDrawnChanges } from "../../core/changes";
+import { ACCENT, FADED, KIND_COLORS, UNCOMPARED, branchColor, css, isLight } from "../../core/colors";
 import type { Exchange, Ref } from "../../core/generated";
 import { busesOf } from "../../core/look";
 import { useRequest } from "../../core/opened";
@@ -77,6 +78,8 @@ const Fading = createContext(false);
 /** Whether a bus stands for everything at it, as in the numbers of the results. */
 const Together = createContext(false);
 /** What each composite gives and takes, if the drawing has results. */
+/** What the colours say about a bus while the drawing compares two cases. */
+const Changed = createContext<ReturnType<typeof useDrawnChanges>>(null);
 const Exchanges = createContext<Map<string, Exchange[]>>(new Map());
 
 /** Shows a bus, or a composite between several buses. */
@@ -103,6 +106,10 @@ function BusCard({ data: { spot, assets, kinds } }: NodeProps<BusNode>) {
   const isFading = useContext(Fading);
   const isTogether = useContext(Together);
   const exchanges = useContext(Exchanges);
+  const changed = useContext(Changed);
+  const change = isBus && !isDrafted ? changed?.(element) : null;
+  const color = change?.color ?? UNCOMPARED;
+  const colored = changed && !isDrafted ? { background: css(color), color: isLight(color) ? "inherit" : undefined } : undefined;
   const exchangeOf = (elements: Element[]) =>
     onlyComposite(elements) ? (exchanges.get(elements[0]!.name) ?? []) : [];
   /** The selection keeps its colours, and so does what the agent proposes. */
@@ -133,12 +140,13 @@ function BusCard({ data: { spot, assets, kinds } }: NodeProps<BusNode>) {
         />
       ))}
       {far ? (
-        <div className="far-name">{element.name}</div>
+        <div className="far-name" style={colored}>{element.name}</div>
       ) : (
         <>
           <div
             className="busbar"
-            title={element.kind && `${element.kind}. Double-click to show its parts`}
+            title={change?.text ?? (element.kind && `${element.kind}. Double-click to show its parts`)}
+            style={colored}
             data-selected={selected(own)}
             data-partly={partly(own)}
             data-drafted={isDrafted}
@@ -379,6 +387,7 @@ function Canvas({ of, choice, isArranged, network, arranged, withResults }: Canv
   const { drawing } = network;
   const { positions } = arranged;
   const { flows, exchanges, moment } = useFlows(withResults);
+  const changed = useDrawnChanges(withResults);
   const selection = useStore((s) => s.session!.selection);
   const isDrafting = useStore((s) => s.draft !== null);
   // Nothing fades if no part of the selection is drawn, or while something new is drawn.
@@ -436,14 +445,15 @@ function Canvas({ of, choice, isArranged, network, arranged, withResults }: Canv
         : undefined;
       const amount = typeof given?.amount === "number" ? given.amount : 0;
       const kind = kindOf(items, network.kinds);
-      const color = css(kind ? KIND_COLORS[kind] : branchColor(type, flow?.loading));
+      const change = changed?.(element);
+      const color = css(kind ? KIND_COLORS[kind] : changed ? (change?.color ?? UNCOMPARED) : branchColor(type, flow?.loading));
       const selected = items.some((item) => chosen.has(refKey(item)));
       // Branches leave a bus at the bottom, so the upper bus comes first.
       const upwards = (positions[from]?.y ?? 0) > (positions[to]?.y ?? 0);
       // Links have a direction. Other branches have one at a moment, if power flows.
-      const power = isComposite ? (from === ownId ? amount : -amount) : moment ? (flow?.power ?? 0) : 0;
+      const power = isComposite ? (from === ownId ? amount : -amount) : moment && !changed ? (flow?.power ?? 0) : 0;
       const isDirected =
-        moment || type === "Composite" ? power !== 0 : CATALOGUE[type].capacity === "p_nom";
+        (moment && !changed) || type === "Composite" ? power !== 0 : CATALOGUE[type].capacity === "p_nom";
       const isReversed = upwards !== power < 0;
       const arrow =
         isDirected && !far
@@ -458,7 +468,7 @@ function Canvas({ of, choice, isArranged, network, arranged, withResults }: Canv
         data: { element },
         // Below the frames. The library raises it by as much as the cards inside.
         zIndex: -2,
-        ariaLabel: `${type} ${name}${kind ? `, ${kind} by the agent` : ""}`,
+        ariaLabel: `${type} ${name}${kind ? `, ${kind} by the agent` : ""}${change ? `, ${change.text}` : ""}`,
         ...(given && !far ? { label: signed(given), labelShowBg: true, labelBgPadding: [5, 2], labelBgBorderRadius: 5 } : {}),
         interactionWidth: 16 / scale,
         ...arrow,
@@ -470,7 +480,7 @@ function Canvas({ of, choice, isArranged, network, arranged, withResults }: Canv
         },
       };
     });
-  }, [network, positions, flows, exchanges, moment, selection, isFading, withResults, far, scale]);
+  }, [network, positions, flows, exchanges, changed, moment, selection, isFading, withResults, far, scale]);
 
   const [before] = useState(() => recall<Viewport>(viewport, of));
   const moved = useRef(before !== undefined);
@@ -483,6 +493,7 @@ function Canvas({ of, choice, isArranged, network, arranged, withResults }: Canv
   const fit = useMemo<FitViewOptions>(() => ({ padding: room }), [room]);
   useSteadyView(drawing, arranged, nodes, moved, fit);
   return (
+    <Changed value={changed}>
     <Exchanges value={exchanges}>
     <Together value={withResults}>
     <Fading value={isFading}>
@@ -548,6 +559,7 @@ function Canvas({ of, choice, isArranged, network, arranged, withResults }: Canv
     </Fading>
     </Together>
     </Exchanges>
+    </Changed>
   );
 }
 

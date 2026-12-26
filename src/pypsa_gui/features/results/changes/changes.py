@@ -1,0 +1,444 @@
+"""Say in words what differs between two cases, from the inputs to the results.
+
+Both are simple networks, each with one scenario and one period. The sentences go from
+the cause to its effects: inputs, costs, supply, capacities, prices and the grid. Before
+the first run, there are only the inputs.
+"""
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from functools import cached_property
+from typing import Any, Literal, TypedDict
+
+import numpy as np
+import pandas as pd
+import pypsa
+
+from pypsa_gui.core import grid, proposal
+from pypsa_gui.core.catalogue import CATALOGUE, ComponentType
+from pypsa_gui.core.grid import Amount, components, to_json
+from pypsa_gui.features.results import units
+from pypsa_gui.features.results.explain.explain import (
+    SAME,
+    Finding,
+    explain,
+    finding,
+    listed,
+    money,
+    size,
+)
+from pypsa_gui.features.results.explain.marginal import tolerance
+from pypsa_gui.features.results.facts import GRID, Facts, facts
+from pypsa_gui.features.results.statistics import main_kind
+from pypsa_gui.features.results.tables import output
+
+MOST = 5
+"""So many findings of each topic."""
+MOST_INPUTS = 12
+SMALL = 0.005
+"""Shares of the whole that are not worth a sentence."""
+ADDS_UP = ("p_set", "p_nom", "s_nom", "e_nom", "p_nom_max", "s_nom_max", "e_nom_max")
+"""The sum says more than the mean. For all others, it says nothing."""
+
+Topic = Literal["inputs", "costs", "supply", "capacity", "prices", "grid"]
+
+
+class TopicChanges(TypedDict):
+    topic: Topic
+    findings: list[Finding]
+    left_out: int
+    """How many smaller changes there are."""
+
+
+class ElementChange(TypedDict):
+    type: ComponentType
+    name: str
+    before: Amount
+    """A bus has its mean price, and a branch the mean share of its capacity in use."""
+    after: Amount
+
+
+class Changes(TypedDict):
+    topics: list[TopicChanges]
+    """Those in which something has changed, from the cause to its effects."""
+    elements: list[ElementChange]
+    """What the network can show in colours, if it is in both cases."""
+
+
+@dataclass
+class Side:
+    """One of the two cases."""
+
+    n: pypsa.Network
+    """The results, which also have the inputs that they come from."""
+
+    @cached_property
+    def known(self) -> Facts:
+        return facts(self.n)
+
+    @cached_property
+    def hours(self) -> np.ndarray:
+        return self.n.snapshot_weightings.generators.to_numpy(float)
+
+    def by_technology(self, values: pd.Series, kind: str | None = None) -> pd.Series:
+        """The sum of each technology, also of only what is at one kind of bus."""
+        rows = self.known.rows
+        chosen = rows.type != "Bus"
+        if kind is not None:
+            chosen &= (rows.bus_carrier == kind) & ~rows.type.isin(GRID)
+        labels = self.known.shown_carrier[chosen]
+        return values[chosen].groupby(labels).sum(min_count=1).dropna()
+
+
+def way(before: float, after: float) -> str:
+    """How much it changes in percent, if that says something."""
+    if before == 0 or not np.isfinite(before + after) or before * after < 0:
+        return ""
+    share = 100 * (after - before) / abs(before)
+    if abs(share) < 1 or abs(share) > 1000:
+        return ""
+    return f" ({share:+.0f} %)"
+
+
+def rises(before: float, after: float, plural: bool = False) -> str:
+    verb = "rise" if after > before else "fall"
+    return verb if plural else f"{verb}s"
+
+
+def paired(before: pd.Series, after: pd.Series, fill: float | None = 0.0) -> Any:
+    """Both next to each other, the largest change first."""
+    table = pd.DataFrame({"before": before, "after": after})
+    table = table.dropna() if fill is None else table.fillna(fill)
+    table["change"] = table.after - table.before
+    return table.reindex(table.change.abs().sort_values(ascending=False).index)
+
+
+def explain_changes(
+    before: pypsa.Network,
+    after: pypsa.Network,
+    colors: pypsa.Network,
+    is_solved: bool,
+) -> Changes:
+    old, new = Side(before), Side(after)
+    topics: list[tuple[Topic, list[Finding], int]] = [
+        ("inputs", *of_inputs(before, after))
+    ]
+    if is_solved:
+        kind = main_kind(after)
+        topics += [
+            ("costs", *of_costs(old, new)),
+            ("supply", *of_supply(old, new, kind)),
+            ("capacity", *of_capacity(old, new)),
+            ("prices", *of_prices(old, new, kind, colors)),
+            ("grid", *of_grid(old, new)),
+        ]
+    return {
+        "topics": [
+            {"topic": topic, "findings": found, "left_out": left}
+            for topic, found, left in topics
+            if found
+        ],
+        "elements": elements(old, new) if is_solved else [],
+    }
+
+
+def of_inputs(old: pypsa.Network, new: pypsa.Network) -> tuple[list[Finding], int]:
+    """Changes of the same attribute of the same technology in one sentence."""
+    groups: dict[tuple[str, ...], list[Any]] = {}
+    for change in proposal.compare_simple(old, new):
+        type_, name = change["type"], change["name"]
+        n = old if change["kind"] == "removed" else new
+        static = components(n, type_).static
+        carrier = str(static.at[name, "carrier"]) if "carrier" in static else ""
+        if change["kind"] != "changed":
+            key = (change["kind"], type_, carrier)
+            groups.setdefault(key, []).append((name, None, None))
+        for value in change["values"]:
+            groups.setdefault(
+                ("changed", type_, carrier, value["attribute"]), []
+            ).append((name, value["before"], value["after"]))
+    found: list[tuple[float, Finding]] = []
+    for (kind, type_, carrier, *attribute), given in groups.items():
+        what = about(type_, carrier, [name for name, *_ in given])
+        refs = [(type_, name) for name, *_ in given[:3]]
+        if kind != "changed":
+            text = f"{what} {'is' if len(given) == 1 else 'are'} {WORDS[kind]}."
+            found.append((np.inf, finding(text, refs)))
+            continue
+        weight, text = of_values(attribute[0], what, given)
+        found.append((weight, finding(text, refs)))
+    found.sort(key=lambda each: -each[0])
+    return [each for _, each in found[:MOST_INPUTS]], max(0, len(found) - MOST_INPUTS)
+
+
+WORDS = {"added": "new", "removed": "gone"}
+PLURALS = {"Line": "lines", "Transformer": "transformers"}
+"""What has no carrier of its own is called by its type."""
+
+
+def about(type_: str, carrier: str, names: Sequence[str]) -> str:
+    if len(names) <= 3:
+        return listed(list(names))
+    plural = CATALOGUE[type_].plural.replace("_", " ")  # type: ignore[index]
+    return f"{len(names):,} {plural}{f' ({carrier})' if carrier else ''}"
+
+
+def of_values(attribute: str, what: str, given: Sequence[Any]) -> tuple[float, str]:
+    if attribute == "active":
+        # Such as what is built in a later period.
+        texts = [
+            f"{listed([name for name, _, b in given if bool(b) == there])} {verb}"
+            for there, verb in ((True, "comes in"), (False, "is out"))
+            if any(bool(b) == there for _, _, b in given)
+        ]
+        return 2.0, f"{', and '.join(texts)}."
+    pairs = [(number(a), number(b)) for _, a, b in given]
+    if any(a is None or b is None for a, b in pairs):
+        values = {(str(a), str(b)) for _, a, b in given}
+        if len(values) > 1:
+            return 0.5, f"{attribute} of {what} changes."
+        before, after = values.pop()
+        return 1.0, f"{attribute} of {what} changes from {before} to {after}."
+    table = np.array(pairs, dtype=float)
+    with np.errstate(invalid="ignore"):
+        adds_up = attribute in ADDS_UP
+        before, after = table.sum(axis=0) if adds_up else table.mean(axis=0)
+    how = (" in all" if adds_up else " on average") if len(given) > 1 else ""
+    if size(before) == size(after):
+        return 0.1, f"{attribute} of {what} changes, but not{how or ' on average'}."
+    text = (
+        f"{attribute} of {what} {rises(before, after)} from {size(before)} to "
+        f"{size(after)}{how}{way(before, after)}."
+    )
+    largest = max(abs(before), abs(after))
+    return float(abs(after - before) / largest) if np.isfinite(largest) else 1.0, text
+
+
+def number(value: Any) -> float | None:
+    """A limit can be infinite, which JSON has as a text."""
+    if isinstance(value, bool):
+        return None
+    if value in {"inf", "-inf"}:
+        return float(value)
+    return float(value) if isinstance(value, int | float) else None
+
+
+def of_costs(before: Side, after: Side) -> tuple[list[Finding], int]:
+    costs = paired(
+        before.by_technology(before.known.total_cost),
+        after.by_technology(after.known.total_cost),
+    )
+    old, new = float(costs.before.sum()), float(costs.after.sum())
+    whole = max(abs(old), abs(new))
+    if whole == 0 or abs(new - old) <= 1e-6 * whole:
+        return [], 0
+    text = (
+        f"The total cost {rises(old, new)} by {size(abs(new - old))} to {size(new)}"
+        f"{way(old, new)}."
+    )
+    shown = costs[costs.change.abs() > SMALL * whole]
+    names = [
+        f"{name} {signed(row.change)}" for name, row in shown.head(MOST).iterrows()
+    ]
+    found = [finding(text)]
+    if len(names) > 1 or (len(names) == 1 and len(costs) > 1):
+        found.append(finding(f"By technology: {', '.join(names)}."))
+    return found, max(0, len(shown) - MOST)
+
+
+def signed(value: float) -> str:
+    return f"{'+' if value > 0 else '-'}{size(abs(value))}"
+
+
+def of_supply(before: Side, after: Side, kind: str) -> tuple[list[Finding], int]:
+    """What gives more or less energy, and what takes it."""
+    rows = after.known.rows
+    unit = units.common(rows.unit[rows.bus_carrier == kind])
+    tables = {
+        word: paired(
+            before.by_technology(getattr(before.known, name), kind),
+            after.by_technology(getattr(after.known, name), kind),
+        )
+        for word, name in (("gives", "supply"), ("takes", "withdrawal"))
+    }
+    whole = max(tables["takes"].before.sum(), tables["takes"].after.sum())
+    found: list[tuple[float, Finding]] = []
+    for word, table in tables.items():
+        for name, row in table[table.change.abs() > SMALL * whole].iterrows():
+            more = "more" if row.change > 0 else "less"
+            text = (
+                f"{name} {word} {size(abs(row.change))} {unit} {more}, "
+                f"{size(row.after)} {unit} in all{way(row.before, row.after)}."
+            )
+            found.append((abs(row.change), finding(text)))
+    found.sort(key=lambda each: -each[0])
+    return [each for _, each in found[:MOST]], max(0, len(found) - MOST)
+
+
+def of_capacity(before: Side, after: Side) -> tuple[list[Finding], int]:
+    old, new = before.known, after.known
+    table = paired(sized(old), sized(new))
+    near = table[["before", "after"]].abs().max(axis=1).map(tolerance)
+    table = table[table.change.abs() > near + 1e-3 * table.before.abs()]
+    stored = set(new.rows.unit)
+    found = [
+        finding(
+            f"The {'storage' if unit in stored else 'capacity'} of "
+            f"{PLURALS.get(str(name), name)} {rises(row.before, row.after)} from "
+            f"{size(row.before)} to {size(row.after)} {unit}"
+            f"{way(row.before, row.after)}."
+        )
+        for (name, unit), row in table.head(MOST).iterrows()
+    ]
+    return found, max(0, len(table) - MOST)
+
+
+def sized(known: Facts) -> pd.Series:
+    """The capacity of each technology, and of stores the energy that fits in."""
+    rows = known.rows
+    at_first = rows.port.isin(("", "0")) & rows.type.map(
+        lambda type_: CATALOGUE[type_].capacity is not None
+    )
+    parts = []
+    for values, is_energy in ((known.capacity, False), (known.storage_capacity, True)):
+        chosen = at_first & values.notna() & ((rows.type == "Store") == is_energy)
+        unit = rows.unit[chosen] if is_energy else rows.unit[chosen].map(units.rate)
+        keys = [known.shown_carrier[chosen].to_numpy(), unit.to_numpy()]
+        parts.append(values[chosen].groupby(keys).sum())
+    return pd.concat([part for part in parts if len(part)] or parts)
+
+
+def mean_prices(side: Side) -> pd.Series:
+    prices = side.known.price
+    return prices[side.known.rows.type == "Bus"].droplevel([0, 2]).dropna()
+
+
+def of_prices(
+    before: Side, after: Side, kind: str, colors: pypsa.Network
+) -> tuple[list[Finding], int]:
+    if not (before.known.has_prices and after.known.has_prices):
+        return [], 0
+    is_kind = after.n.buses.carrier == kind
+    table = paired(mean_prices(before), mean_prices(after), None)
+    table = table[is_kind.reindex(table.index, fill_value=False)]
+    if table.empty:
+        return [], 0
+    old, new = float(table.before.mean()), float(table.after.mean())
+    found: list[Finding] = []
+    if abs(new - old) > SAME:
+        where = str(table.index[0]) if len(table) == 1 else f"{len(table)} {kind} buses"
+        text = (
+            f"The mean price in {where.strip()} {rises(old, new)} by "
+            f"{money(abs(new - old))} to {money(new)}{way(old, new)}."
+        )
+        found.append(finding(text))
+    low, high = table.change.idxmin(), table.change.idxmax()
+    if table.change[high] - table.change[low] > SAME:
+        refs = [("Bus", str(high)), ("Bus", str(low))]
+        text = (
+            f"It changes most upwards in {high}, {with_sign(table.change[high])}, and "
+            f"most downwards in {low}, {with_sign(table.change[low])}."
+            if table.change[high] > 0 > table.change[low]
+            else f"The change goes from {with_sign(table.change[low])} in {low} to "
+            f"{with_sign(table.change[high])} in {high}."
+        )
+        found.append(finding(text, refs))
+    if found:
+        found += of_setters(before, after, colors)
+    return found, 0
+
+
+def with_sign(value: float) -> str:
+    return f"{'+' if value > 0 else '-' if value < 0 else ''}{money(abs(value))}"
+
+
+def of_setters(before: Side, after: Side, colors: pypsa.Network) -> list[Finding]:
+    """What sets the price more or less often, which is why it changes."""
+    shares = []
+    for side in (before, after):
+        price = explain(side.n, colors, None, None, None)["price"]
+        setters = price["setters"] if price else []
+        keys = pd.MultiIndex.from_tuples(
+            [(x["type"], x["name"]) for x in setters] or [("", "")]
+        )
+        values = [float(x["share"] or 0) for x in setters] or [0.0]
+        shares.append(pd.Series(values, index=keys))
+    table = paired(shares[0], shares[1])
+    table = table[table.change.abs() >= 0.1]
+    return [
+        finding(
+            f"{name} sets the price in {100 * row.after:.0f} % of the time, instead "
+            f"of {100 * row.before:.0f} %.",
+            [(type_, name)],
+        )
+        for (type_, name), row in table.head(3).iterrows()
+    ]
+
+
+def loading(side: Side) -> pd.DataFrame:
+    """Of each branch the mean share in use, and the share of time it is full."""
+    found = []
+    n = side.n
+    for type_, info in CATALOGUE.items():
+        if info.measure is None or info.measure[0] != "loading":
+            continue
+        static = components(n, type_).static
+        if static.empty:
+            continue
+        capacity = static[f"{info.capacity}_opt"].astype(float)
+        used = output(n, type_, info.measure[1]).abs()
+        limit = grid.components(n, type_).static.get(
+            f"{str(info.capacity)[0]}_max_pu", 1
+        )
+        near = capacity.map(tolerance)
+        is_full = used.to_numpy() >= (capacity * limit - near).to_numpy()
+        is_full &= (capacity > near).to_numpy()
+        hours = side.hours / side.hours.sum()
+        built = capacity.where(capacity > near).to_numpy()
+        table = pd.DataFrame(
+            {"use": hours @ used.to_numpy() / built, "full": hours @ is_full},
+            index=pd.MultiIndex.from_product([[type_], static.index]),
+        )
+        found.append(table)
+    return pd.concat(found) if found else pd.DataFrame(columns=["use", "full"])
+
+
+def of_grid(before: Side, after: Side) -> tuple[list[Finding], int]:
+    old, new = loading(before), loading(after)
+    table = paired(old.full, new.full, None)
+    table = table[table.change.abs() >= 0.05]
+    table = table[table.index.get_level_values(0).isin(GRID)]
+    found = [
+        finding(
+            f"{name} is full in {100 * row.after:.0f} % of the time, instead of "
+            f"{100 * row.before:.0f} %.",
+            [(type_, name)],
+        )
+        for (type_, name), row in table.head(MOST).iterrows()
+    ]
+    return found, max(0, len(table) - MOST)
+
+
+def elements(before: Side, after: Side) -> list[ElementChange]:
+    use = paired(loading(before)["use"], loading(after)["use"], None)
+    found: list[ElementChange] = [
+        {
+            "type": type_,
+            "name": name,
+            "before": to_json(row.before),
+            "after": to_json(row.after),
+        }
+        for (type_, name), row in use.iterrows()
+    ]
+    if before.known.has_prices and after.known.has_prices:
+        prices = paired(mean_prices(before), mean_prices(after), None)
+        found += [
+            {
+                "type": "Bus",
+                "name": str(name),
+                "before": to_json(row.before),
+                "after": to_json(row.after),
+            }
+            for name, row in prices.iterrows()
+        ]
+    return found

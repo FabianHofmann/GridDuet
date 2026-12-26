@@ -1,0 +1,181 @@
+"""What differs between two scenarios or periods."""
+
+from typing import Any
+
+import pytest
+
+from pypsa_gui.core.grid import ActionError
+
+
+@pytest.fixture
+def two(call: Any) -> Any:
+    """Two buses with a line. Cheap power is in the north, and demand in the south.
+
+    The demand is 80 MW. The line carries 50 MW, or 100 MW in the scenario `more grid`.
+    So the south needs 30 MW for 50 per MWh in one of them, and none in the other. The
+    north has enough for 20.
+    """
+    call("new_network", hours=4)
+    call(
+        "create_components",
+        components=[
+            {"type": "Carrier", "name": "coal"},
+            {"type": "Carrier", "name": "gas"},
+            {"type": "Bus", "name": "north"},
+            {"type": "Bus", "name": "south"},
+            {"type": "Load", "name": "town", "values": {"bus": "south", "p_set": 80}},
+            {
+                "type": "Generator",
+                "name": "cheap",
+                "values": {
+                    "bus": "north",
+                    "carrier": "coal",
+                    "p_nom": 200,
+                    "marginal_cost": 20,
+                },
+            },
+            {
+                "type": "Generator",
+                "name": "dear",
+                "values": {
+                    "bus": "south",
+                    "carrier": "gas",
+                    "p_nom": 90,
+                    "marginal_cost": 50,
+                },
+            },
+            {
+                "type": "Line",
+                "name": "wire",
+                "values": {"bus0": "north", "bus1": "south", "x": 0.1, "s_nom": 50},
+            },
+        ],
+    )
+    call("set_scenarios", weights={"today": 0.5, "more grid": 0.5})
+    wire = {"type": "Line", "name": "wire", "values": {"s_nom": 100}}
+    call("update_components", components=[wire], scenario="more grid")
+    return call
+
+
+@pytest.fixture
+def solved(two: Any) -> Any:
+    two("optimize")
+    two.wait_for_run()
+    assert two.session.run.status == "solved"
+    return two
+
+
+def texts(found: Any) -> dict[str, list[str]]:
+    return {
+        each["topic"]: [one["text"] for one in each["findings"]]
+        for each in found["topics"]
+    }
+
+
+FROM_TO = {"before": {"scenario": "today"}, "after": {"scenario": "more grid"}}
+
+
+def test_changes_go_from_the_cause_to_its_effects(solved: Any) -> None:
+    found = solved("explain_changes", **FROM_TO)
+    said = texts(found)
+    assert list(said) == ["inputs", "costs", "supply", "capacity", "prices", "grid"]
+    assert said["inputs"] == ["s_nom of wire rises from 50 to 100 (+100 %)."]
+    # 50 MW for 20 and 30 MW for 50, against 80 MW for 20, in 4 hours.
+    assert said["costs"] == [
+        "The total cost falls by 3,600 to 6,400 (-36 %).",
+        "By technology: gas -6,000, coal +2,400.",
+    ]
+    assert "gas gives 120 MWh less, 0 MWh in all (-100 %)." in said["supply"]
+    assert "coal gives 120 MWh more, 320 MWh in all (+60 %)." in said["supply"]
+    assert said["capacity"] == [
+        "The capacity of lines rises from 50 to 100 MW (+100 %)."
+    ]
+    assert said["prices"][0].startswith("The mean price in 2 AC buses falls by 15.00")
+    assert "The change goes from -30.00 in south to 0.00 in north." in said["prices"]
+    assert said["grid"] == ["wire is full in 0 % of the time, instead of 100 %."]
+
+
+def test_the_other_way_round(solved: Any) -> None:
+    after, before = FROM_TO["after"], FROM_TO["before"]
+    found = solved("explain_changes", before=after, after=before)
+    assert texts(found)["inputs"] == ["s_nom of wire falls from 100 to 50 (-50 %)."]
+    assert (
+        texts(found)["costs"][0] == "The total cost rises by 3,600 to 10,000 (+56 %)."
+    )
+
+
+def test_elements_have_both_values(solved: Any) -> None:
+    found = solved("explain_changes", **FROM_TO)
+    values = {x["name"]: (x["before"], x["after"]) for x in found["elements"]}
+    assert values["south"] == pytest.approx((50, 20))
+    assert values["north"] == pytest.approx((20, 20))
+    assert values["wire"] == pytest.approx((1, 0.8))
+
+
+def test_without_a_choice_it_takes_what_is_compared(solved: Any) -> None:
+    def names(found: Any) -> list[str]:
+        return [found["before"]["scenario"], found["after"]["scenario"]]
+
+    # The network has them in this order.
+    assert names(solved("explain_changes")) == ["more grid", "today"]
+    solved("show_cases", scenarios=["today", "more grid"])
+    assert names(solved("explain_changes")) == ["today", "more grid"]
+    # With one of both, the other one is left.
+    today = {"scenario": "today"}
+    assert names(solved("explain_changes", before=today)) == ["today", "more grid"]
+    assert names(solved("explain_changes", after=today)) == ["more grid", "today"]
+
+
+def test_before_a_run_there_are_only_the_inputs(two: Any) -> None:
+    found = two("explain_changes", **FROM_TO)
+    assert list(texts(found)) == ["inputs"]
+    assert not found["has_results"]
+    assert found["elements"] == []
+    with pytest.raises(ActionError, match="no results"):
+        two("show_changes", **FROM_TO)
+
+
+def test_inputs_are_those_of_the_run(solved: Any) -> None:
+    wire = {"type": "Line", "name": "wire", "values": {"s_nom": 70}}
+    solved("update_components", components=[wire], scenario="more grid")
+    found = solved("explain_changes", **FROM_TO)
+    assert found["outdated"]
+    assert texts(found)["inputs"] == ["s_nom of wire rises from 50 to 100 (+100 %)."]
+
+
+def test_what_is_built_later_comes_in(two: Any) -> None:
+    two(
+        "set_investment_periods",
+        years=[2030, 2040],
+        last_period_years=10,
+        discount_rate=0,
+    )
+    later = {"type": "Generator", "name": "cheap", "values": {"build_year": 2040}}
+    two("update_components", components=[later])
+    dear = {"type": "Generator", "name": "dear", "values": {"lifetime": 50}}
+    two("update_components", components=[dear])
+    two("optimize")
+    two.wait_for_run()
+    found = two("explain_changes", before={"period": 2030}, after={"period": 2040})
+    assert found["before"]["scenario"] == found["after"]["scenario"]
+    assert "cheap comes in." in texts(found)["inputs"]
+
+
+def test_a_wrong_case_is_refused(solved: Any) -> None:
+    with pytest.raises(ActionError, match="There is no case 'tomorrow'"):
+        solved("explain_changes", before={"scenario": "tomorrow"})
+    with pytest.raises(ActionError, match="Both cases are the same"):
+        solved("explain_changes", before=FROM_TO["after"], after=FROM_TO["after"])
+
+
+def test_one_case_has_nothing_to_compare(call: Any) -> None:
+    call("new_network", hours=2)
+    with pytest.raises(ActionError, match="only one case"):
+        call("explain_changes")
+
+
+def test_the_views_get_both_cases(solved: Any) -> None:
+    asked = solved("show_changes", after=FROM_TO["after"])
+    assert asked["arguments"]["before"]["scenario"] == "today"
+    assert asked["arguments"]["draw"]
+    assert solved("show_changes", draw=False)["arguments"]["draw"] is False

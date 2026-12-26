@@ -3,7 +3,8 @@ import { LineLayer, ScatterplotLayer, TextLayer } from "@deck.gl/layers";
 import { MapboxOverlay } from "@deck.gl/mapbox";
 import type { Map as MapLibre } from "maplibre-gl";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ACCENT, KIND_COLORS, TYPE_COLORS, branchColor, faded, type Rgb } from "../../core/colors";
+import { useDrawnChanges } from "../../core/changes";
+import { ACCENT, KIND_COLORS, TYPE_COLORS, UNCOMPARED, branchColor, faded, type Rgb } from "../../core/colors";
 import { isBranch, type Connection, type Element } from "../../core/catalogue";
 import type { Exchange, Item } from "../../core/generated";
 import { busesOf, covers } from "../../core/look";
@@ -49,6 +50,7 @@ function describe(
   prices: Map<string, number | null>,
   exchanges: Map<string, Exchange[]>,
   byName: Map<string, Bus>,
+  changed: ReturnType<typeof useDrawnChanges>,
 ) {
   const amountAt = (bus: unknown) =>
     amountOf(byName.get(String(bus))?.items.find(({ name }) => name === bus)?.values.unit);
@@ -57,6 +59,8 @@ function describe(
       return [`${kind} ${name}`, ...(exchanges.get(name) ?? []).map(inWords)].join(", ");
     if (!item) return name;
     const parts = [`${item.type} ${item.name}`];
+    const change = changed?.(item);
+    if (change) return [...parts, change.text].join(", ");
     const flow = isBranch(item.type) ? flows.get(item.name) : undefined;
     if (flow?.loading != null) parts.push(`${whole(flow.loading * 100)} % loaded`);
     if (flow?.power) parts.push(`${whole(Math.abs(flow.power))} ${rateOf(amountAt(item.values.bus0))}`);
@@ -107,6 +111,7 @@ export default function MapView({ withResults = false }: PanelProps) {
   const { items } = drawing;
   const itemsOf = useStore((s) => s.itemsOf);
   const { flows, prices, exchanges, moment } = useFlows(withResults);
+  const changed = useDrawnChanges(withResults);
   const selection = useStore((s) => s.session!.selection);
   const draft = useStore((s) => s.draft);
   const [pointer, setPointer] = useState<Point | null>(null);
@@ -233,7 +238,7 @@ export default function MapView({ withResults = false }: PanelProps) {
           (b) => [placeAt(b.from), placeAt(b.to)],
         )
       : branches;
-    const allArrows = moment ? arrows(drawn, flows, zoom) : [];
+    const allArrows = moment && !changed ? arrows(drawn, flows, zoom) : [];
     const flowArrows = isFading
       ? layered(
           allArrows,
@@ -300,10 +305,15 @@ export default function MapView({ withResults = false }: PanelProps) {
           pickable: true,
           ...ends,
           getColor: (b) =>
-            faded(branchColor(b.element.type, flowOf(b.element, flows)?.loading), isFaded(b.element.items)),
+            faded(
+              changed
+                ? (changed(b.element)?.color ?? UNCOMPARED)
+                : branchColor(b.element.type, flowOf(b.element, flows)?.loading),
+              isFaded(b.element.items),
+            ),
           getWidth: (b) => lineWidth * (anySelected(b.element) ? 1.75 : 1),
           // In a list, because deck.gl sees no difference between two maps.
-          updateTriggers: { getColor: [flows, ...stands], getWidth: [selection, draft, lineWidth] },
+          updateTriggers: { getColor: [flows, changed, ...stands], getWidth: [selection, draft, lineWidth] },
         }),
         new LineLayer<{ from: Point; to: Point }>({
           id: "new-line",
@@ -349,13 +359,20 @@ export default function MapView({ withResults = false }: PanelProps) {
           getPosition: (b) => b.position,
           getRadius: (b) => outlineOf(b).radius + (draft && anySelected(b) ? 3 : 0),
           getFillColor: (b) =>
-            faded(draft && anySelected(b) ? ACCENT : TYPE_COLORS[b.type], isDotFaded(b)),
+            faded(
+              draft && anySelected(b)
+                ? ACCENT
+                : changed
+                  ? (changed({ type: b.type, name: b.name })?.color ?? UNCOMPARED)
+                  : TYPE_COLORS[b.type],
+              isDotFaded(b),
+            ),
           // A composite has the accent colour already.
           getLineColor: (b) =>
             !isMarked(b) ? faded(WHITE, isDotFaded(b)) : b.type === "Composite" ? TYPE_COLORS.Bus : ACCENT,
           getLineWidth: (b) => outlineOf(b).width,
           updateTriggers: {
-            getFillColor: stands,
+            getFillColor: [changed, ...stands],
             getLineColor: stands,
             getRadius: [selection, draft, radius],
             getLineWidth: [selection, draft, radius],
@@ -417,7 +434,7 @@ export default function MapView({ withResults = false }: PanelProps) {
         }),
       ],
     });
-  }, [drawn, items, withResults, kinds, flows, moment, selection, visible, radius, zoom, draft, pointer]);
+  }, [drawn, items, withResults, kinds, flows, changed, moment, selection, visible, radius, zoom, draft, pointer]);
 
   useEffect(() => {
     const points = drawn.buses.map((bus) => bus.position);
@@ -473,7 +490,7 @@ export default function MapView({ withResults = false }: PanelProps) {
       <div ref={container} className="map" onPointerLeave={() => setHovered(null)} />
       {hovered && (
         <Tip x={hovered.x} y={hovered.y}>
-          {describe(hovered.elements, flows, prices, exchanges, drawn.byName).map((line) => (
+          {describe(hovered.elements, flows, prices, exchanges, drawn.byName, changed).map((line) => (
             <div key={line}>{line}</div>
           ))}
         </Tip>

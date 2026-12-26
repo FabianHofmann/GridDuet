@@ -22,6 +22,8 @@ PANELS: dict[str, str] = {
     "the chat",
     "explain": "what drives the results of the selection, at the time that the "
     "overview shows. See explain_result. It covers the chat",
+    "changes": "what differs between two scenarios or periods, from the inputs to "
+    "their effects. See explain_changes, show_changes. It covers the chat",
     "agent": "the chat with you",
     "log": "what the human and the agent did",
     "solver": "log of the solver",
