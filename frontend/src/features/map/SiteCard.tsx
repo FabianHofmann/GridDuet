@@ -8,10 +8,12 @@ import { useStore } from "../../core/store";
 import { TypeDot } from "../../ui/TypeDot";
 import type { Site } from "./arrange";
 
-/** In milliseconds. The pointer can cross a bus without opening its card. */
+/** In milliseconds. The pointer has to rest, so it can cross a bus without opening its card. */
 const OPEN_AFTER = 200;
 /** Enough to get from the bus to its card, also across another bus. */
 const CLOSE_AFTER = 350;
+/** Shorter, because the card can cover another bus. */
+const EXIT_AFTER = 150;
 /** In pixels. */
 const WIDTH = 270;
 const HEIGHT = 340;
@@ -38,6 +40,8 @@ export function useSiteCard() {
     let isInside = false;
     /** What happens next, unless the pointer goes elsewhere. */
     let next: { place: string | null; timer: number } | null = null;
+    /** Closed with Escape. Its card stays away until the pointer has left. */
+    let dismissed: string | null = null;
     const stay = () => {
       if (next) clearTimeout(next.timer);
       next = null;
@@ -55,11 +59,14 @@ export function useSiteCard() {
     };
     return {
       point(pointed: Pointed) {
+        if (dismissed === pointed.place) return;
+        dismissed = null;
         if (open?.place === pointed.place) show(pointed);
-        else if (next?.place !== pointed.place) later(pointed, open ? CLOSE_AFTER : OPEN_AFTER);
+        else later(pointed, open ? CLOSE_AFTER : OPEN_AFTER);
       },
       leave() {
         if (isInside) return;
+        dismissed = null;
         if (!open) stay();
         else if (!next || next.place !== null) later(null, CLOSE_AFTER);
       },
@@ -69,12 +76,30 @@ export function useSiteCard() {
       },
       exit() {
         isInside = false;
-        later(null, CLOSE_AFTER);
+        later(null, EXIT_AFTER);
+      },
+      dismiss() {
+        dismissed = open?.place ?? null;
+        show(null);
       },
       close: () => show(null),
     };
   }, []);
   useEffect(() => actions.close, []);
+  const isShown = shown !== null;
+  useEffect(() => {
+    if (!isShown) return;
+    const stop = new AbortController();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      // The next one clears the selection.
+      event.stopPropagation();
+      actions.dismiss();
+    };
+    // data-agent: page
+    window.addEventListener("keydown", onKey, { capture: true, signal: stop.signal });
+    return () => stop.abort();
+  }, [isShown]);
   return { shown, ...actions };
 }
 
@@ -102,6 +127,8 @@ export function SiteCard({ x, y, elements, sites, kinds, factsOf, onEnter, onLea
     pointed.current?.scrollIntoView({ block: "nearest" });
   }, [rows[first]?.element]);
   if (rows.length === 0) return null;
+  // In a very long list, start at what the pointer is on.
+  const start = first < MOST_ROWS ? 0 : first;
 
   // Below the bus, so that its dot and its badges stay visible, or else above.
   const below = window.innerHeight - y - GAP - EDGE;
@@ -122,7 +149,7 @@ export function SiteCard({ x, y, elements, sites, kinds, factsOf, onEnter, onLea
       onPointerEnter={onEnter}
       onPointerLeave={onLeave}
     >
-      {rows.slice(0, MOST_ROWS).map(({ element, isAttached }, index) => {
+      {rows.slice(start, start + MOST_ROWS).map(({ element, isAttached }, index) => {
         const { type, name, items, kind } = element;
         const proposed = kindOf(items, kinds);
         const carrier = items[0]?.values.carrier;
@@ -133,7 +160,7 @@ export function SiteCard({ x, y, elements, sites, kinds, factsOf, onEnter, onLea
         return (
           <button
             key={`${index} ${type} ${name}`}
-            ref={index === first ? pointed : undefined}
+            ref={start + index === first ? pointed : undefined}
             data-agent="select"
             className={isAttached ? "attached" : undefined}
             data-pointed={isAttached && hovered.has(element)}

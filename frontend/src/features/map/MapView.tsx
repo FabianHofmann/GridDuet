@@ -84,6 +84,10 @@ function describe(
   return lines;
 }
 
+/** The event of the browser. The one that deck.gl hands on comes from the map and only wraps it. */
+const mouseOf = ({ srcEvent }: { srcEvent: unknown }) =>
+  (srcEvent as { originalEvent?: MouseEvent }).originalEvent ?? (srcEvent as MouseEvent);
+
 /** Whether there is more at a place than its one dot, so that a list of it helps. */
 function hasMore({ sites }: Drawn, place: string) {
   const [first, ...others] = sites.get(place) ?? [];
@@ -159,7 +163,7 @@ export default function MapView({ withResults = false }: PanelProps) {
       layers: [],
       pickingRadius: TOLERANCE,
       onClick: (info: PickingInfo<Bus | Badge | Branch>, event) => {
-        const { ctrlKey, metaKey } = event.srcEvent as MouseEvent;
+        const { ctrlKey, metaKey } = mouseOf(event);
         const { object, coordinate } = info;
         if (!object && coordinate && useStore.getState().draft?.type === "Bus") {
           const [x, y] = coordinate.map((value) => value.toFixed(4)) as [string, string];
@@ -175,7 +179,7 @@ export default function MapView({ withResults = false }: PanelProps) {
         setHovered(object ? { elements: object.elements, x: left + x, y: top + y } : null);
         const bus = object && ("bus" in object ? object.bus : "position" in object ? object : undefined);
         const place = bus?.position.join();
-        const isPressed = (event.srcEvent as MouseEvent).buttons > 0;
+        const isPressed = mouseOf(event).buttons > 0;
         if (!bus || !place || isPressed || useStore.getState().draft || !hasMore(drawnNow.current, place))
           card.leave();
         else {
@@ -310,6 +314,7 @@ export default function MapView({ withResults = false }: PanelProps) {
     const newBus: Point[] = x && y ? [[Number(x), Number(y)]] : [];
 
     overlay.current?.setProps({
+      pickingRadius: draft?.type === "Bus" ? 0 : TOLERANCE,
       layers: [
         // Below all else, so that it hides nothing. A proposal has its own halo.
         new ScatterplotLayer<Bus>({
@@ -337,6 +342,17 @@ export default function MapView({ withResults = false }: PanelProps) {
           getRadius: (b) => outlineOf(b).radius + 6,
           getFillColor: (b) => [...KIND_COLORS[kindOf(b.items)!], 130],
           updateTriggers: { getFillColor: [kinds], getRadius: [selection, draft, radius] },
+        }),
+        // Not visible. Makes small dots easier to click, below all that can be seen, such as a
+        // short line. A new bus can be close to another one.
+        new ScatterplotLayer<Bus>({
+          id: "around-buses",
+          data: draft?.type === "Bus" ? [] : buses.filter(({ rank }) => rank === 0),
+          pickable: true,
+          radiusUnits: "pixels",
+          getPosition: (b) => b.position,
+          getRadius: clickRadius(radius, drawn.distance, zoom),
+          getFillColor: [0, 0, 0, 0],
         }),
         new LineLayer<Branch>({
           id: "lines",
@@ -386,16 +402,6 @@ export default function MapView({ withResults = false }: PanelProps) {
           updateTriggers: { getColor: stands },
           fontFamily: FONT,
           fontWeight: 900,
-        }),
-        // Not visible. Makes small dots easier to click, below what can be seen of others.
-        new ScatterplotLayer<Bus>({
-          id: "around-buses",
-          data: buses.filter(({ rank }) => rank === 0),
-          pickable: true,
-          radiusUnits: "pixels",
-          getPosition: (b) => b.position,
-          getRadius: clickRadius(radius, drawn.distance, zoom),
-          getFillColor: [0, 0, 0, 0],
         }),
         new ScatterplotLayer<Bus>({
           id: "buses",
