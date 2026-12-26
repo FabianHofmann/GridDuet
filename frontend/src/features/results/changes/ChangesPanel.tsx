@@ -15,7 +15,7 @@ const TOPICS: Record<TopicChanges["topic"], string> = {
   supply: "Supply and demand",
   capacity: "Capacities",
   prices: "Prices",
-  grid: "Full lines",
+  grid: "Full lines and links",
 };
 
 /** What differs between two scenarios or periods, from the inputs to their effects. */
@@ -105,13 +105,18 @@ function Draw() {
 }
 
 /** The sentences, without anything to change or ask. */
-export function ChangesAnswer({ data: { topics } }: { data: ExplainedChanges }) {
-  if (topics.length === 0) return <p>Nothing differs between these two.</p>;
-  return topics.map(({ topic, findings, left_out }) => (
+export function ChangesAnswer({ data: { topics, note } }: { data: ExplainedChanges }) {
+  return (
+    <>
+      {note && <p className="muted">{note}</p>}
+      {topics.length === 0 && <p>Nothing differs between these two.</p>}
+      {topics.map(({ topic, findings, left_out }) => (
     <section key={topic}>
       <h3>{TOPICS[topic]}</h3>
       <Findings findings={findings} />
       {left_out > 0 && <p className="muted">And {left_out.toLocaleString()} smaller {left_out === 1 ? "change" : "changes"}.</p>}
     </section>
-  ));
+      ))}
+    </>
+  );
 }

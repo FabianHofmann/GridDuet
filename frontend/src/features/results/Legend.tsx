@@ -21,8 +21,7 @@ export function Legend() {
 
 /** What the colours say while the drawing compares two cases. */
 function OfChanges({ data }: { data: ExplainedChanges }) {
-  const { price, use } = largest(data.elements);
-  const percent = Math.round(use * 100);
+  const ends = [...largest(data.elements)].filter(([, most]) => most > 0);
   return (
     <span className="legend of-changes" data-floats>
       <span>
@@ -33,17 +32,18 @@ function OfChanges({ data }: { data: ExplainedChanges }) {
           <X />
         </button>
       </span>
-      {price > 0 && (
-        <span>
-          Mean price: −{price.toFixed(2)} <Ramp gradient={CHANGE_GRADIENT} /> +{price.toFixed(2)}
-        </span>
+      {ends.map(([unit, most]) =>
+        unit === null ? (
+          <span key="use">
+            Mean use: −{Math.round(most * 100)} <Ramp gradient={CHANGE_GRADIENT} /> +{Math.round(most * 100)} points
+          </span>
+        ) : (
+          <span key={unit}>
+            Mean price per {unit}: −{most.toFixed(2)} <Ramp gradient={CHANGE_GRADIENT} /> +{most.toFixed(2)}
+          </span>
+        ),
       )}
-      {use > 0 && (
-        <span>
-          Mean use: −{percent} <Ramp gradient={CHANGE_GRADIENT} /> +{percent} points
-        </span>
-      )}
-      {price === 0 && use === 0 && <span>No price and no use changes.</span>}
+      {ends.length === 0 && <span>No price and no use changes.</span>}
     </span>
   );
 }

@@ -5,6 +5,7 @@ from typing import Any
 import pytest
 
 from pypsa_gui.core.grid import ActionError
+from pypsa_gui.features.results.changes.changes import Side, of_periods
 
 
 @pytest.fixture
@@ -159,6 +160,75 @@ def test_what_is_built_later_comes_in(two: Any) -> None:
     found = two("explain_changes", before={"period": 2030}, after={"period": 2040})
     assert found["before"]["scenario"] == found["after"]["scenario"]
     assert "cheap comes in." in texts(found)["inputs"]
+
+
+def test_a_mean_is_no_case(solved: Any) -> None:
+    solved("show_cases", expected=True)
+    found = solved("explain_changes")
+    assert found["before"]["scenario"] == "more grid"
+    assert found["after"]["scenario"] == "today"
+
+
+def test_small_numbers_keep_their_digits(two: Any) -> None:
+    dear = {"type": "Generator", "name": "dear", "values": {"marginal_cost": 50.004}}
+    two("update_components", components=[dear], scenario="more grid")
+    said = texts(two("explain_changes", **FROM_TO))["inputs"]
+    assert "marginal_cost of dear rises from 50 to 50.004." in said
+
+
+def test_a_line_with_a_limit_over_time_is_full(two: Any) -> None:
+    share = {"s_max_pu": [0.5, 0.5, 0.5, 0.6]}
+    wire = {"type": "Line", "name": "wire", "values": share}
+    two("update_components", components=[wire])
+    two("optimize")
+    two.wait_for_run()
+    found = two("explain_changes", **FROM_TO)
+    values = {x["name"]: (x["before"], x["after"]) for x in found["elements"]}
+    assert values["wire"] == pytest.approx((0.525, 0.525))
+    # It is full in both, so there is nothing to say.
+    assert "grid" not in texts(found)
+
+
+def test_a_limit_of_one_period_is_a_cause(two: Any) -> None:
+    two(
+        "set_investment_periods",
+        years=[2030, 2040],
+        last_period_years=10,
+        discount_rate=0,
+    )
+    n = two.session.network
+    before = Side(n.get_scenario("today"), 2030)
+    after = Side(n.get_scenario("today"), 2040)
+    for side in (before, after):
+        side.n.add("GlobalConstraint", "co2", constant=30, investment_period=2040)
+    said = [each["text"] for each in of_periods(before, after)]
+    assert said == ["The limit co2 of 30 holds only in 2040."]
+
+
+def test_a_later_line_has_no_use_before(two: Any) -> None:
+    two(
+        "set_investment_periods",
+        years=[2030, 2040],
+        last_period_years=10,
+        discount_rate=0,
+    )
+    second = {
+        "type": "Line",
+        "name": "later",
+        "values": {
+            "bus0": "north",
+            "bus1": "south",
+            "x": 0.1,
+            "s_nom": 50,
+            "build_year": 2040,
+        },
+    }
+    two("create_components", components=[second])
+    two("optimize")
+    two.wait_for_run()
+    found = two("explain_changes", before={"period": 2030}, after={"period": 2040})
+    assert "later" not in {x["name"] for x in found["elements"]}
+    assert "later comes in." in texts(found)["inputs"]
 
 
 def test_a_wrong_case_is_refused(solved: Any) -> None:

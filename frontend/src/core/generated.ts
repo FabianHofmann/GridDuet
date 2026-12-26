@@ -612,6 +612,7 @@ export type ElementChange = {
   name: string;
   before: number | "inf" | "-inf" | null;
   after: number | "inf" | "-inf" | null;
+  unit: string | null;
 };
 
 export type Entry = {
@@ -638,6 +639,7 @@ export type Exchange = {
 export type ExplainChangesArgs = {
   before?: OneCase | null;
   after?: OneCase | null;
+  limit?: number;
 };
 
 export type ExplainResultArgs = {
@@ -650,6 +652,7 @@ export type ExplainResultArgs = {
 export type ExplainedChanges = {
   topics: Array<TopicChanges>;
   elements: Array<ElementChange>;
+  note: string;
   before: OneCase;
   after: OneCase;
   choices: Array<OneCase>;

@@ -84,7 +84,10 @@ def both_cases(
         return found
 
     # With nothing to compare, what the views show is compared with the first case.
-    known = compared if len(compared) > 1 else [pairs[0], complete(OneCase())]
+    # A mean or a sum of others is no case of its own here.
+    known = [case for case in compared if case in pairs]
+    if len(known) < 2:
+        known = [pairs[0], complete(OneCase())]
     known += [case for case in pairs if case not in known]
     second = complete(after) if after else None
     first = (
@@ -98,16 +101,21 @@ def both_cases(
 
 @action()
 def explain_changes(
-    s: Session, before: Before = None, after: After = None
+    s: Session,
+    before: Before = None,
+    after: After = None,
+    limit: Annotated[
+        int, Field(ge=1, description="So many buses and so many branches at most")
+    ] = 20,
 ) -> ExplainedChanges:
     """Say what changes from one scenario or period to another, and why.
 
     It goes from the inputs that differ to their effects: total cost and which
     technology it comes from, supply, capacities, prices and what sets them, and lines
-    that are full more or less often. `elements` has the mean price of each bus and the
-    mean use of each branch before and after. The human sees the same in the panel
-    `changes`, and on the map with show_changes. Use this before you say what a scenario
-    does. For the cause of one result, call explain_result.
+    that are full more or less often. `elements` has the mean price of the buses and the
+    mean use of the branches before and after, the largest changes first. The human sees
+    the same in the panel `changes`, and on the map with show_changes. Use this before
+    you say what a scenario does. For the cause of one result, call explain_result.
     """
     first, second, choices = both_cases(s, before, after)
     solved = s.solved
@@ -118,7 +126,11 @@ def explain_changes(
         for case in (first, second)
     ]
     found = changes.explain_changes(
-        networks[0], networks[1], s.inputs, solved is not None
+        changes.Side(networks[0], first.period),
+        changes.Side(networks[1], second.period),
+        s.inputs,
+        solved is not None,
+        limit,
     )
     return {
         **found,

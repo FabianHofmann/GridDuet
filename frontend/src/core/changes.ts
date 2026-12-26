@@ -28,11 +28,17 @@ export interface DrawnChange {
 const number = (value: unknown) => (typeof value === "number" ? value : null);
 const isBus = ({ type }: ElementChange) => type === "Bus";
 
-/** The largest change of a price, and of the use of a branch: where the colours end. */
-export function largest(elements: ElementChange[]) {
-  const most = (some: ElementChange[]) =>
-    Math.max(0, ...some.map(({ before, after }) => Math.abs((number(after) ?? 0) - (number(before) ?? 0))));
-  return { price: most(elements.filter(isBus)), use: most(elements.filter((one) => !isBus(one))) };
+/**
+ * Where the colours end: the largest change of the use of a branch, with the key null, and of
+ * the prices for each unit, such as MWh or t. One for all would hide those of the smaller ones.
+ */
+export function largest(elements: ElementChange[]): Map<string | null, number> {
+  const found = new Map<string | null, number>();
+  for (const { unit, before, after } of elements) {
+    const [a, b] = [number(before), number(after)];
+    if (a !== null && b !== null) found.set(unit, Math.max(found.get(unit) ?? 0, Math.abs(b - a)));
+  }
+  return found;
 }
 
 const inWords = (one: ElementChange, value: number) =>
@@ -48,7 +54,7 @@ export function useDrawnChanges(withResults = true): ((ref: Pick<Ref, "name"> & 
     for (const one of data.elements) {
       const [before, after] = [number(one.before), number(one.after)];
       if (before === null || after === null) continue;
-      const end = isBus(one) ? most.price : most.use;
+      const end = most.get(one.unit) ?? 0;
       known.set(`${one.type}/${one.name}`, {
         color: scaleChange(end > 0 ? (after - before) / end : 0),
         text: `${isBus(one) ? "mean price" : "mean use"} ${inWords(one, before)} → ${inWords(one, after)}`,

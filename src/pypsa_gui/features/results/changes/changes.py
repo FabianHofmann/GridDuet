@@ -14,7 +14,7 @@ import numpy as np
 import pandas as pd
 import pypsa
 
-from pypsa_gui.core import grid, proposal
+from pypsa_gui.core import proposal
 from pypsa_gui.core.catalogue import CATALOGUE, ComponentType
 from pypsa_gui.core.grid import Amount, components, to_json
 from pypsa_gui.features.results import units
@@ -28,7 +28,7 @@ from pypsa_gui.features.results.explain.explain import (
     size,
 )
 from pypsa_gui.features.results.explain.marginal import tolerance
-from pypsa_gui.features.results.facts import GRID, Facts, facts
+from pypsa_gui.features.results.facts import GRID, Facts, active, facts
 from pypsa_gui.features.results.statistics import main_kind
 from pypsa_gui.features.results.tables import output
 
@@ -56,6 +56,8 @@ class ElementChange(TypedDict):
     before: Amount
     """A bus has its mean price, and a branch the mean share of its capacity in use."""
     after: Amount
+    unit: str | None
+    """What the price is for, such as MWh. Prices for different units do not compare."""
 
 
 class Changes(TypedDict):
@@ -63,6 +65,8 @@ class Changes(TypedDict):
     """Those in which something has changed, from the cause to its effects."""
     elements: list[ElementChange]
     """What the network can show in colours, if it is in both cases."""
+    note: str
+    """What is missing, and why."""
 
 
 @dataclass
@@ -71,6 +75,7 @@ class Side:
 
     n: pypsa.Network
     """The results, which also have the inputs that they come from."""
+    period: int | None = None
 
     @cached_property
     def known(self) -> Facts:
@@ -114,17 +119,11 @@ def paired(before: pd.Series, after: pd.Series, fill: float | None = 0.0) -> Any
 
 
 def explain_changes(
-    before: pypsa.Network,
-    after: pypsa.Network,
-    colors: pypsa.Network,
-    is_solved: bool,
+    old: Side, new: Side, colors: pypsa.Network, is_solved: bool, limit: int
 ) -> Changes:
-    old, new = Side(before), Side(after)
-    topics: list[tuple[Topic, list[Finding], int]] = [
-        ("inputs", *of_inputs(before, after))
-    ]
+    topics: list[tuple[Topic, list[Finding], int]] = [("inputs", *of_inputs(old, new))]
     if is_solved:
-        kind = main_kind(after)
+        kind = main_kind(new.n)
         topics += [
             ("costs", *of_costs(old, new)),
             ("supply", *of_supply(old, new, kind)),
@@ -138,12 +137,17 @@ def explain_changes(
             for topic, found, left in topics
             if found
         ],
-        "elements": elements(old, new) if is_solved else [],
+        "elements": elements(old, new, limit) if is_solved else [],
+        "note": "There are no prices to compare, because units are on or off, or built "
+        "as a whole."
+        if is_solved and not (old.known.has_prices and new.known.has_prices)
+        else "",
     }
 
 
-def of_inputs(old: pypsa.Network, new: pypsa.Network) -> tuple[list[Finding], int]:
+def of_inputs(before: Side, after: Side) -> tuple[list[Finding], int]:
     """Changes of the same attribute of the same technology in one sentence."""
+    old, new = before.n, after.n
     groups: dict[tuple[str, ...], list[Any]] = {}
     for change in proposal.compare_simple(old, new):
         type_, name = change["type"], change["name"]
@@ -157,7 +161,7 @@ def of_inputs(old: pypsa.Network, new: pypsa.Network) -> tuple[list[Finding], in
             groups.setdefault(
                 ("changed", type_, carrier, value["attribute"]), []
             ).append((name, value["before"], value["after"]))
-    found: list[tuple[float, Finding]] = []
+    found = [(np.inf, each) for each in of_periods(before, after)]
     for (kind, type_, carrier, *attribute), given in groups.items():
         what = about(type_, carrier, [name for name, *_ in given])
         refs = [(type_, name) for name, *_ in given[:3]]
@@ -169,6 +173,40 @@ def of_inputs(old: pypsa.Network, new: pypsa.Network) -> tuple[list[Finding], in
         found.append((weight, finding(text, refs)))
     found.sort(key=lambda each: -each[0])
     return [each for _, each in found[:MOST_INPUTS]], max(0, len(found) - MOST_INPUTS)
+
+
+def of_periods(before: Side, after: Side) -> list[Finding]:
+    """What belongs to a period, and not to a component."""
+    found = []
+    old, new = before.n.snapshot_weightings, after.n.snapshot_weightings
+    if not np.isclose(old.generators.sum(), new.generators.sum()):
+        a, b = distinct(old.generators.sum(), new.generators.sum())
+        found.append(finding(f"The snapshots stand for {b} hours, instead of {a}."))
+    if not np.isclose(old.objective.sum(), new.objective.sum()):
+        a, b = distinct(old.objective.sum(), new.objective.sum())
+        found.append(finding(f"They count for {b} hours in the costs, instead of {a}."))
+    if before.period == after.period:
+        return found
+    for side in (before, after):
+        limits = components(side.n, "GlobalConstraint").static
+        if "investment_period" not in limits:
+            continue
+        for name, row in limits[limits.investment_period == side.period].iterrows():
+            text = f"The limit {name} of {size(row.constant)} holds only in"
+            refs = [("GlobalConstraint", str(name))]
+            found.append(finding(f"{text} {side.period}.", refs))
+    return found
+
+
+def distinct(before: float, after: float) -> tuple[str, str]:
+    """Both with so many digits that they differ."""
+    if size(before) != size(after):
+        return size(before), size(after)
+    for digits in range(3, 13):
+        texts = f"{before:,.{digits}g}", f"{after:,.{digits}g}"
+        if texts[0] != texts[1]:
+            return texts
+    return texts
 
 
 WORDS = {"added": "new", "removed": "gone"}
@@ -186,11 +224,14 @@ def about(type_: str, carrier: str, names: Sequence[str]) -> str:
 def of_values(attribute: str, what: str, given: Sequence[Any]) -> tuple[float, str]:
     if attribute == "active":
         # Such as what is built in a later period.
-        texts = [
-            f"{listed([name for name, _, b in given if bool(b) == there])} {verb}"
-            for there, verb in ((True, "comes in"), (False, "is out"))
-            if any(bool(b) == there for _, _, b in given)
-        ]
+        texts = []
+        for there, one, many in (
+            (True, "comes in", "come in"),
+            (False, "is out", "are out"),
+        ):
+            names = [name for name, _, b in given if bool(b) == there]
+            if names:
+                texts.append(f"{listed(names)} {one if len(names) == 1 else many}")
         return 2.0, f"{', and '.join(texts)}."
     pairs = [(number(a), number(b)) for _, a, b in given]
     if any(a is None or b is None for a, b in pairs):
@@ -198,17 +239,19 @@ def of_values(attribute: str, what: str, given: Sequence[Any]) -> tuple[float, s
         if len(values) > 1:
             return 0.5, f"{attribute} of {what} changes."
         before, after = values.pop()
-        return 1.0, f"{attribute} of {what} changes from {before} to {after}."
+        words = f"from {before or 'nothing'} to {after or 'nothing'}"
+        return 1.0, f"{attribute} of {what} changes {words}."
     table = np.array(pairs, dtype=float)
     with np.errstate(invalid="ignore"):
         adds_up = attribute in ADDS_UP
         before, after = table.sum(axis=0) if adds_up else table.mean(axis=0)
     how = (" in all" if adds_up else " on average") if len(given) > 1 else ""
-    if size(before) == size(after):
+    if before == after or np.isclose(before, after, rtol=1e-9, atol=0):
         return 0.1, f"{attribute} of {what} changes, but not{how or ' on average'}."
+    a, b = distinct(before, after)
     text = (
-        f"{attribute} of {what} {rises(before, after)} from {size(before)} to "
-        f"{size(after)}{how}{way(before, after)}."
+        f"{attribute} of {what} {rises(before, after)} from {a} to "
+        f"{b}{how}{way(before, after)}."
     )
     largest = max(abs(before), abs(after))
     return float(abs(after - before) / largest) if np.isfinite(largest) else 1.0, text
@@ -338,7 +381,7 @@ def of_prices(
         text = (
             f"It changes most upwards in {high}, {with_sign(table.change[high])}, and "
             f"most downwards in {low}, {with_sign(table.change[low])}."
-            if table.change[high] > 0 > table.change[low]
+            if table.change[high] > SAME and table.change[low] < -SAME
             else f"The change goes from {with_sign(table.change[low])} in {low} to "
             f"{with_sign(table.change[high])} in {high}."
         )
@@ -382,16 +425,18 @@ def loading(side: Side) -> pd.DataFrame:
     for type_, info in CATALOGUE.items():
         if info.measure is None or info.measure[0] != "loading":
             continue
-        static = components(n, type_).static
-        if static.empty:
+        c = components(n, type_)
+        # What is not built yet, or not any more, has no use to compare.
+        names = active(c)
+        if names.empty:
             continue
+        static = c.static.loc[names]
         capacity = static[f"{info.capacity}_opt"].astype(float)
-        used = output(n, type_, info.measure[1]).abs()
-        limit = grid.components(n, type_).static.get(
-            f"{str(info.capacity)[0]}_max_pu", 1
-        )
+        used = output(n, type_, info.measure[1])[names].abs()
+        most = f"{str(info.capacity)[0]}_max_pu"
+        share = n.get_switchable_as_dense(type_, most)[names]
         near = capacity.map(tolerance)
-        is_full = used.to_numpy() >= (capacity * limit - near).to_numpy()
+        is_full = used.to_numpy() >= (share * capacity - near).to_numpy()
         is_full &= (capacity > near).to_numpy()
         hours = side.hours / side.hours.sum()
         built = capacity.where(capacity > near).to_numpy()
@@ -407,7 +452,6 @@ def of_grid(before: Side, after: Side) -> tuple[list[Finding], int]:
     old, new = loading(before), loading(after)
     table = paired(old.full, new.full, None)
     table = table[table.change.abs() >= 0.05]
-    table = table[table.index.get_level_values(0).isin(GRID)]
     found = [
         finding(
             f"{name} is full in {100 * row.after:.0f} % of the time, instead of "
@@ -419,7 +463,7 @@ def of_grid(before: Side, after: Side) -> tuple[list[Finding], int]:
     return found, max(0, len(table) - MOST)
 
 
-def elements(before: Side, after: Side) -> list[ElementChange]:
+def elements(before: Side, after: Side, limit: int) -> list[ElementChange]:
     use = paired(loading(before)["use"], loading(after)["use"], None)
     found: list[ElementChange] = [
         {
@@ -427,18 +471,21 @@ def elements(before: Side, after: Side) -> list[ElementChange]:
             "name": name,
             "before": to_json(row.before),
             "after": to_json(row.after),
+            "unit": None,
         }
-        for (type_, name), row in use.iterrows()
+        for (type_, name), row in use.head(limit).iterrows()
     ]
     if before.known.has_prices and after.known.has_prices:
         prices = paired(mean_prices(before), mean_prices(after), None)
+        amounts = units.of_buses(after.n, after.n.buses.index.to_series())
         found += [
             {
                 "type": "Bus",
                 "name": str(name),
                 "before": to_json(row.before),
                 "after": to_json(row.after),
+                "unit": amounts[name],
             }
-            for name, row in prices.iterrows()
+            for name, row in prices.head(limit).iterrows()
         ]
     return found

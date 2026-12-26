@@ -841,7 +841,7 @@ def test_what_changes_between_two_scenarios(server: Any, page: Page) -> None:
         schematic(page).locator('.busbar[title^="mean price"]').first
     ).to_be_visible()
     told = {"scenario": "calm", "period": None}
-    eventually(page, lambda: server.session.view["changes"]["before"], told)
+    eventually(page, lambda: server.session.view.get("changes", {}).get("before"), told)
     page.get_by_role("tab", name="Agent").click()
     expect(legend).to_contain_text("calm → wind")
 
