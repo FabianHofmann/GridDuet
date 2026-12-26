@@ -136,7 +136,8 @@ def test_results_name_the_items_and_the_agent_does_the_same(
 ) -> None:
     session = server.session
     in_thread(use_tool, server, "optimize")
-    eventually(page, lambda: session.run is not None and session.run.status, "solved")
+    in_thread(use_tool, server, "get_state", wait=50)
+    assert session.run.status == "solved"
     lignite = {"group": "carrier", "label": "lignite"}
     in_thread(use_tool, server, "select", groups=[WIND, SOLAR])
     in_thread(use_tool, server, "select", groups=[lignite], mode="add")
