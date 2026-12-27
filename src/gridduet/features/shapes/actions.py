@@ -1,5 +1,6 @@
 """Add areas to the network, such as countries or bidding zones, and delete them."""
 
+import re
 from itertools import compress
 from typing import Annotated, Any, TypedDict
 
@@ -125,16 +126,41 @@ def are_lines(features: Features) -> Any:
 
 
 def guess(n: pypsa.Network, features: Features) -> Suggestion:
-    """Lines are routes if they can be, even if they also have the names of buses."""
-    if are_lines(features).all():
-        found = suggest(features, routes_in(n))
+    """What fits best if nothing is given.
+
+    Lines are routes if they can be, also with points such as substations beside them.
+    Their files often have the buses at both ends, which are not what they stand for.
+    """
+    dimensions = shapely.get_dimensions(features.geometry.to_numpy())
+    if not (dimensions == 1).any() or (dimensions == 2).any():
+        return suggest(features, names_in(n))
+    is_line = dimensions == 1
+    others = {
+        name: texts
+        for name, texts in features.properties.items()
+        if not re.fullmatch(r"bus_?\d*", name.lower())
+    }
+    lines = {name: list(compress(texts, is_line)) for name, texts in others.items()}
+    routes = routes_in(n)
+    # PyPSA exports have the names in one of these, so numbers there are no chance.
+    exact = {
+        name: texts
+        for name, texts in lines.items()
+        if name.lower() in {"name", *(type_.lower() for type_ in routes)}
+    }
+    for properties, numbers in ((lines, False), (exact, True)):
+        own = Features(features.geometry[is_line], properties, 0)
+        found = suggest(own, routes, numbers=numbers)
         if found["refers_to"]:
             return found
-    return suggest(features, names_in(n))
+    return suggest(Features(features.geometry, others, 0), names_in(n))
 
 
 def suggest(
-    features: Features, known: dict[str, set[str]], least: float = shapes.FOUND
+    features: Features,
+    known: dict[str, set[str]],
+    least: float = shapes.FOUND,
+    numbers: bool = False,
 ) -> Suggestion:
     """The property whose values are names in the network, and what they name.
 
@@ -146,7 +172,8 @@ def suggest(
     for name, texts in features.properties.items():
         for key, names in known.items():
             found = names.intersection(texts)
-            if not found or (least and all(name.isdecimal() for name in found)):
+            is_number = all(name.isdecimal() for name in found)
+            if not found or (least and is_number and not numbers):
                 continue
             of_shapes = sum(text in names for text in texts) / len(texts)
             score = max(of_shapes, len(found) / len(names))

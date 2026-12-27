@@ -43,8 +43,8 @@ const apart = ([ax, ay]: Point, [bx, by]: Point) => {
   return Math.hypot((ax - bx) * scale, ay - by);
 };
 
-/** How much a gap counts, compared to the same length along a route. */
-const GAP = 10;
+/** How much a gap counts, compared to the same length along a route: much more than any detour. */
+const GAP = 1000;
 
 /**
  * The way from one bus to the other along the parts of a route, whatever their order and
@@ -85,8 +85,10 @@ export function connect(from: Point, parts: Point[][], to: Point): Point[] {
 export function wayOf(path: Point[]): string {
   const ends = [path[0]!.join(), path.at(-1)!.join()].sort().join(" ");
   if (path.length === 2) return ends;
+  // Always from the same end, because the order changes the last digits of a sum.
+  const points = ends.startsWith(path[0]!.join()) ? path : path.toReversed();
   // Quicker than all points as text, for thousands of lines.
-  const sums = [0, 1].map((axis) => path.reduce((sum, point) => sum + point[axis]!, 0).toFixed(6));
+  const sums = [0, 1].map((axis) => points.reduce((sum, point) => sum + point[axis]!, 0).toFixed(6));
   return [ends, path.length, ...sums].join(" ");
 }
 

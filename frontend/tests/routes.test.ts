@@ -4,7 +4,7 @@ import { sketch } from "../src/core/sketch.ts";
 import type { Item, Shape, ShapeLayer } from "../src/core/generated.ts";
 import { paint } from "../src/features/map/areas.ts";
 import { arrange } from "../src/features/map/arrange.ts";
-import { connect, middleOf, routesOf } from "../src/features/map/routes.ts";
+import { connect, middleOf, routesOf, wayOf } from "../src/features/map/routes.ts";
 
 type Point = [number, number];
 const shape = (type: string, name: string, kind: string, coordinates: unknown, value: number | null = null): Shape => ({
@@ -36,6 +36,19 @@ test("a second circuit, a branch and a route elsewhere are left out", () => {
   const [first, second, spur]: Point[][] = [[[6, 50], [9, 51]], [[9, 51], [12, 50]], [[9, 51], [9, 53]]];
   assert.deepEqual(connect(west, [spur!, first!, second!], east), [west, [9, 51], east]);
   assert.deepEqual(connect(west, [[[30, 10], [31, 10]]], east), [west, east]);
+});
+
+test("a long detour between close buses is followed", () => {
+  const close: Point = [6.1, 50], way: Point[] = [[6.01, 50], [6, 51], [6.09, 50]];
+  assert.deepEqual(connect(west, [way], close), [west, ...way, close]);
+});
+
+test("a way and its reverse are the same", () => {
+  const point = (i: number): Point => [6 + ((i * 0.7548777) % 1), 50 + ((i * 0.5698403) % 1)];
+  for (let i = 0; i < 2000; i++) {
+    const way = Array.from({ length: 12 }, (_, k) => point(i * 12 + k));
+    assert.equal(wayOf(way), wayOf(way.toReversed()));
+  }
 });
 
 test("a gap in a route is bridged", () => {

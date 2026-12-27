@@ -411,6 +411,24 @@ def test_lines_are_routes_even_with_the_names_of_buses(call: Any, session: Any) 
     found = call("read_geojson", geojson=mixed)
     named = next(each for each in found["properties"] if each["name"] == "name")
     assert named["matches"] == [{"refers_to": "Line", "count": len(lines) - 1}]
+    assert found["suggested"] == {"name_property": "name", "refers_to": "Line"}
+
+
+def test_lines_with_numbers_as_names(call: Any, session: Any) -> None:
+    n = session.network
+    n.add("Line", ["1", "2"], bus0="Hamburg", bus1="Munich", x=1, s_nom=1)
+    route = shapely.LineString([(8, 50), (9, 51)])
+
+    def suggested(name: str, values: list[str]) -> Any:
+        ends = {"bus0": "Hamburg", "bus1": "Munich"}
+        parts = [feature(route, **ends, **{name: value}) for value in values]
+        return call("read_geojson", geojson=collection(*parts))["suggested"]
+
+    is_line = {"name_property": "name", "refers_to": "Line"}
+    assert suggested("name", ["1", "2"]) == is_line
+    # It can be by chance, but then the lines do not stand for their first bus.
+    assert suggested("OBJECTID", ["1", "2"])["refers_to"] == ""
+    assert suggested("name", ["8", "9"])["refers_to"] == ""
 
 
 def test_an_area_is_no_route(call: Any) -> None:
