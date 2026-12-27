@@ -295,7 +295,8 @@ export const READ_ONLY: ReadonlySet<string> = new Set([
   "get_state",
   "get_statistics",
   "list_files",
-  "list_presets"
+  "list_presets",
+  "read_geojson"
 ]);
 
 export type About = {
