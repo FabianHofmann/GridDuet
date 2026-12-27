@@ -386,24 +386,36 @@ SECTIONS: tuple[str, ...] = EntryKind.__args__  # type: ignore[attr-defined]
 
 
 @action(
-    summary=lambda s, override=None, **_: (
+    summary=lambda s, part="settings", override=None, search="", **_: (
         f"Show the custom constraint '{override}'"
         if override
         else "Show the formulation of the optimization"
+        if search or part == "formulation"
+        else "Show the optimization settings"
     )
 )
-def show_constraints(
+def show_optimization(
     s: Session,
+    part: Annotated[
+        Literal["settings", "formulation"],
+        Field(
+            description="The settings with the solver, or all that PyPSA optimizes. "
+            "`override` and `search` go first"
+        ),
+    ] = "settings",
     override: Annotated[
-        str | None,
-        Field(description="By default the formulation of PyPSA, to search in"),
+        str | None, Field(description="Name of a custom constraint")
     ] = None,
-    search: str = "",
+    search: Annotated[str, Field(description="In the formulation")] = "",
     kind: EntryKind | None = "constraints",
 ) -> ViewRequest:
-    """Show a custom constraint to the human, or search in the formulation."""
+    """Show the optimization settings, a custom constraint or the formulation."""
     if override is not None:
         draft = s.proposal.network if s.proposal else None
         if draft is None or override not in draft.optimize.overrides:
             require(s, override)
-    return s.show("show_constraints", override=override, search=search, kind=kind)
+    if override is not None or search:
+        part = "formulation"
+    return s.show(
+        "show_optimization", part=part, override=override, search=search, kind=kind
+    )

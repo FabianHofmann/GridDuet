@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 import pypsa
 
-from gridduet.core import groups
+from gridduet.core import groups, settings
 from gridduet.core.catalogue import CATALOGUE, ComponentType
 from gridduet.core.grid import (
     ActionError,
@@ -337,6 +337,11 @@ class Explainer:
                 "No simple reason was found. The price may come from limits over time, "
                 "such as ramping, or from a constraint of your own."
             )
+            if settings.read(self.n)["transmission_losses"]["mode"] != "off":
+                text = (
+                    "No simple reason was found. The run has transmission losses, "
+                    "which move the price from bus to bus and are not traced here."
+                )
             return head | {"setters": [], "findings": [finding(text)]}
         sign = -1.0 if answer.is_less else 1.0
         least = 0.005 * demand.max()

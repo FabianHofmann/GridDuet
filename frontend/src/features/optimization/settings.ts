@@ -1,3 +1,4 @@
+import { create } from "zustand";
 import type { Actions } from "../../core/generated";
 
 export interface Settings {
@@ -7,7 +8,6 @@ export interface Settings {
   timeLimit: string;
   gap: string;
   threads: string;
-  linearized: boolean;
   /** One option per line, such as `presolve = off`. */
   others: string;
 }
@@ -18,7 +18,6 @@ export const DEFAULTS: Settings = {
   timeLimit: "",
   gap: "",
   threads: "",
-  linearized: false,
   others: "",
 };
 
@@ -44,11 +43,7 @@ export function toArguments(settings: Settings): Actions["optimize"]["arguments"
     const name = (at < 0 ? line : line.slice(0, at)).trim();
     if (name) options[name] = at < 0 ? "" : option(line.slice(at + 1).trim());
   }
-  return {
-    solver: settings.solver,
-    options,
-    linearized_unit_commitment: settings.linearized,
-  };
+  return { solver: settings.solver, options };
 }
 
 const METHODS: Option[] = ["simplex", "ipm", "pdlp"];
@@ -56,7 +51,6 @@ const METHODS: Option[] = ["simplex", "ipm", "pdlp"];
 /** The other way round, for what the agent chooses. */
 export function fromArguments(given: Actions["set_solver_settings"]["arguments"]): Settings {
   const settings = { ...DEFAULTS, solver: given.solver ?? DEFAULTS.solver };
-  settings.linearized = given.linearized_unit_commitment ?? false;
   const others = { ...given.options };
   const take = (name: string) => {
     const value = others[name];
@@ -79,12 +73,23 @@ export function fromArguments(given: Actions["set_solver_settings"]["arguments"]
 
 const KEY = "gridduet-solver";
 
-export function load(): Settings {
+function load(): Settings {
   try {
-    return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) ?? "{}") };
+    const kept = JSON.parse(localStorage.getItem(KEY) ?? "{}");
+    const known = Object.keys(DEFAULTS).filter((name) => typeof kept[name] === "string");
+    return { ...DEFAULTS, ...Object.fromEntries(known.map((name) => [name, kept[name]])) };
   } catch {
     return DEFAULTS;
   }
 }
 
-export const store = (settings: Settings) => localStorage.setItem(KEY, JSON.stringify(settings));
+/** How this browser solves. It is the same for all networks. */
+export const useSolver = create<Settings>(load);
+
+export function choose(change: Partial<Settings>) {
+  useSolver.setState(change);
+  localStorage.setItem(KEY, JSON.stringify(useSolver.getState()));
+}
+
+export const isChanged = (settings: Settings) =>
+  JSON.stringify(settings) !== JSON.stringify(DEFAULTS);

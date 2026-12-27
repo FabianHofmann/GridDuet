@@ -5,6 +5,7 @@ from typing import Any
 
 import pypsa
 
+from gridduet.core import settings
 from gridduet.core.overrides import readable
 from gridduet.core.runs import StepFailed, step
 
@@ -14,9 +15,8 @@ def optimize(
     n: pypsa.Network,
     solver: str = "highs",
     options: dict[str, Any] | None = None,
-    linearized_unit_commitment: bool = False,
 ) -> str:
-    """Minimize the total cost."""
+    """Minimize the total cost, with the settings of the network."""
     n.sanitize()
     custom = list(n.optimize.overrides)
     names = ", ".join(custom)
@@ -24,7 +24,7 @@ def optimize(
         status, condition = n.optimize(
             solver_name=solver,
             solver_options=options or {},
-            linearized_unit_commitment=linearized_unit_commitment,
+            **settings.arguments(n),
             multi_investment_periods=n.has_periods,
         )
     except KeyError as error:

@@ -6,7 +6,7 @@ from typing import Any, Literal
 
 import pypsa
 
-from gridduet.core import groups, parts
+from gridduet.core import groups, parts, settings
 from gridduet.core import selection as selecting
 from gridduet.core.grid import Json
 from gridduet.core.proposal import Proposal
@@ -143,20 +143,24 @@ class Document:
     def results_of(
         self, n: pypsa.Network, scenario: str | None, period: int | None
     ) -> pypsa.Network:
-        """The results of a solved network in one scenario and period."""
+        """The results of a solved network in one scenario and period.
+
+        Without the snapshots that were not optimized.
+        """
         wanted = (scenario, period)
-        if wanted == (None, None):
+        if wanted == (None, None) and settings.solved_window(n) is None:
             return n
         for i, (solved, part, _) in enumerate(self._results):
             if solved is n and part == wanted:
                 # The one that was not used for longest goes first.
                 self._results.append(self._results.pop(i))
                 return self._results[-1][2]
-        found = (
-            parts.scenario_results(n, scenario)
-            if period is None
-            else parts.period_results(self.results_of(n, scenario, None), period)
-        )
+        if period is not None:
+            found = parts.period_results(self.results_of(n, scenario, None), period)
+        elif scenario is not None:
+            found = parts.scenario_results(self.results_of(n, None, None), scenario)
+        else:
+            found = settings.optimized(n)
         # An expected value and a total need all of them each time.
         all_parts = (len(parts.scenarios(n)) + 1) * (len(parts.periods(n)) + 1)
         most = max(KEPT_CASES, all_parts)

@@ -10,6 +10,7 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Annotated, Any, Literal, TypedDict, cast
 
+import numpy as np
 import pandas as pd
 import pypsa
 from pydantic import BaseModel, ConfigDict, Field
@@ -145,18 +146,27 @@ def one_period(n: pypsa.Network, period: int | None) -> pypsa.Network:
     """Only the snapshots of a period, and what exists then as active."""
     if period is None or not n.has_periods:
         return n
-    part = copy_network(n)
     chosen = n.snapshots.get_level_values("period") == period
     snapshots = pd.Index(n.snapshots[chosen].get_level_values(1), name="snapshot")
-    part.set_snapshots(list(snapshots))
+    part = with_snapshots(n, chosen, snapshots)
+    for c in n.components:
+        if "active" in c.static and not c.static.empty:
+            part.c[c.name].static["active"] = c.get_active_assets(period)
+    return part
+
+
+def with_snapshots(
+    n: pypsa.Network, chosen: np.ndarray, snapshots: pd.Index
+) -> pypsa.Network:
+    """A copy with some of the snapshots, which can get other names."""
+    part = copy_network(n)
+    part.set_snapshots(cast(Any, snapshots))
     part.snapshot_weightings = n.snapshot_weightings[chosen].set_axis(snapshots)
     for c in n.components:
         if c.static.empty:
             continue
         for attr, series in c.dynamic.items():
             part.c[c.name].dynamic[attr] = series[chosen].set_axis(snapshots, axis=0)
-        if "active" in c.static:
-            part.c[c.name].static["active"] = c.get_active_assets(period)
     return part
 
 

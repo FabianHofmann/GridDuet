@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { FormulationEntry, ShowConstraintsArgs } from "../../core/generated";
+import type { FormulationEntry, ShowOptimizationArgs } from "../../core/generated";
 
 /** What is typed, but not saved yet. */
 export interface Draft {
@@ -9,9 +9,9 @@ export interface Draft {
   base: string | null;
 }
 
-/** The part that is open: a constraint, a draft of a new one, the examples, or all of PyPSA. */
-export type Open = { override: string } | { draft: string } | "new" | "formulation" | null;
-export type Kind = NonNullable<ShowConstraintsArgs["kind"]>;
+/** The part that is open: the settings, which come first, a constraint, a draft of a new one, the examples, or all of PyPSA. */
+export type Open = { override: string } | { draft: string } | "new" | "settings" | "formulation" | null;
+export type Kind = NonNullable<ShowOptimizationArgs["kind"]>;
 
 interface Constraints {
   /** Drafts belong to one network. */

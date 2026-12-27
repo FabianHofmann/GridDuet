@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 import pypsa
 
-from gridduet.core import grid, groups, overrides, parts
+from gridduet.core import grid, groups, overrides, parts, settings
 from gridduet.core.catalogue import CATALOGUE, ComponentType
 from gridduet.core.grid import Json, Value
 from gridduet.core.runs import Actor
@@ -53,8 +53,8 @@ class ProposalInfo(TypedDict):
     """Steps that do not fit now, because the human has changed the network."""
     counts: Counts
     parts: list[str]
-    """New scenarios or periods, and changed groups, composites or
-    custom constraints, in words."""
+    """New scenarios or periods, and changed groups, composites, custom constraints
+    or optimization settings, in words."""
 
 
 @dataclass
@@ -199,7 +199,8 @@ def new_parts(old: pypsa.Network, new: pypsa.Network) -> list[str]:
             for p in periods
         )
         found.append(f"Investment periods: {', '.join(texts)}")
-    return found + groups.changes(old, new) + overrides.changes(old, new)
+    found += groups.changes(old, new) + overrides.changes(old, new)
+    return found + settings.changes(old, new)
 
 
 def compare_simple(old: pypsa.Network, new: pypsa.Network) -> list[Change]:
@@ -246,6 +247,10 @@ def changed_values(
             # Another network can have the same hours of another year.
             moved_there = b_series[both].set_axis(a_series.index)
             moved = ~same(a_series[both], moved_there).all(axis=0)
+        elif len(common := shared(a_series.index, b_series.index)):
+            moved = ~same(a_series.loc[common, both], b_series.loc[common, both]).all(
+                axis=0
+            )
         else:
             # New investment periods repeat the series, which does not change them.
             moved = ~np.isclose(a_series[both].mean(), b_series[both].mean())
@@ -268,6 +273,11 @@ def changed_values(
                 }
             )
     return found
+
+
+def shared(a: pd.Index, b: pd.Index) -> pd.Index:
+    """The snapshots that both have, if they are of the same kind."""
+    return a.intersection(b) if a.nlevels == b.nlevels and a.dtype == b.dtype else a[:0]
 
 
 def column(
