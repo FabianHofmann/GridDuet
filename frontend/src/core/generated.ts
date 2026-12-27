@@ -270,7 +270,33 @@ export type PanelName = "schematic" | "map" | "components" | "composites" | "opt
 
 export const INPUT_METRICS: readonly string[] = ["demand", "available_energy", "installed_capacity", "installed_storage", "expansion_limit", "availability", "marginal_cost", "investment_cost", "installed_cost"];
 
-export const READ_ONLY: ReadonlySet<string> = new Set(["describe_type", "explain_changes", "explain_result", "find_result_components", "get_analysis", "get_analysis_choices", "get_analysis_over_time", "get_components", "get_day_pattern", "get_dispatch", "get_formulation", "get_groups", "get_optimization_settings", "get_overrides", "get_proposal", "get_report", "get_results", "get_setup_summary", "get_snapshot", "get_solver_log", "get_state", "get_statistics", "list_files", "list_presets"]);
+export const READ_ONLY: ReadonlySet<string> = new Set([
+  "describe_type",
+  "explain_changes",
+  "explain_result",
+  "find_result_components",
+  "get_analysis",
+  "get_analysis_choices",
+  "get_analysis_over_time",
+  "get_components",
+  "get_day_pattern",
+  "get_dispatch",
+  "get_formulation",
+  "get_groups",
+  "get_optimization_settings",
+  "get_overrides",
+  "get_proposal",
+  "get_report",
+  "get_results",
+  "get_setup_summary",
+  "get_shapes",
+  "get_snapshot",
+  "get_solver_log",
+  "get_state",
+  "get_statistics",
+  "list_files",
+  "list_presets"
+]);
 
 export type About = {
   type: ComponentType;
