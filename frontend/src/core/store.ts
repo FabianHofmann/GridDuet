@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { callAction, callWith, openSocket, type ActionName, type Arguments } from "./api";
+import { refKey } from "./catalogue";
 import type { Draft } from "./draft";
 import type {
   Actions,
@@ -12,6 +13,7 @@ import type {
   SessionState,
   SnapshotState,
 } from "./generated";
+import { reuse } from "./reuse";
 import { tellThrough } from "./view";
 
 export const EVERYTHING = 1_000_000;
@@ -246,7 +248,7 @@ async function receive(session: SessionState) {
       const { items } = await callAction("get_components", {
         limit: EVERYTHING,
       });
-      if (isCurrent()) set({ items, itemsOf: session.network.id, itemsVersion: inputs });
+      if (isCurrent()) set({ items: reuse(get().items, items, refKey), itemsOf: session.network.id, itemsVersion: inputs });
     }
     const version = session.proposal?.version ?? null;
     if (version !== (previous?.proposal?.version ?? null) || (isNew && version !== null)) await loadPreview(version);

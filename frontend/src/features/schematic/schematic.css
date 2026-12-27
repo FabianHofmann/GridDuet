@@ -7,18 +7,25 @@
 .asset[data-selected="true"] { font-weight: 600; }
 .react-flow { --xy-background-pattern-color: #dccfc0; --xy-background-color: #fdfbf8; }
 .react-flow__handle { opacity: 0; width: 11px; height: 11px; background: var(--accent); border: 2px solid var(--surface); }
-/* Of all places where branches meet a bus, only the middle ones start a new branch. */
-.react-flow__handle:not([data-handleid$="0"]) { pointer-events: none; }
-.bus-card:hover .react-flow__handle[data-handleid$="0"], .react-flow__handle.connectingfrom { opacity: 1; }
+.bus-card:hover .react-flow__handle, .react-flow__handle.connectingfrom { opacity: 1; }
 .react-flow__controls { border-radius: var(--radius-small); overflow: hidden; box-shadow: var(--shadow); }
 .react-flow__controls-button { padding: 4px; border-radius: 0; border: 0; }
 .react-flow__attribution { background: none; }
 .bus-card[data-drafted="true"] { border-color: var(--accent); background: var(--accent); }
-.far-name { border-radius: 9px; height: 100%; display: grid; place-items: center; overflow: hidden; background: var(--bus); color: #fff; font-size: 34px; font-weight: 650; white-space: nowrap; }
-.bus-card[data-drafted="true"] .far-name { border-radius: 9px; background: var(--accent); }
+.far-name { --fill: var(--bus); --text: #fff; border-radius: 9px; height: 100%; display: grid; place-items: center; overflow: hidden; background: var(--fill); color: var(--text); font-size: 34px; font-weight: 650; white-space: nowrap; }
+.bus-card[data-drafted="true"] .far-name { --fill: var(--accent); }
 /* What is not selected fades. A bus keeps a name to read if something at it is selected. */
 .bus-card[data-faded="true"], .bus-card:not([data-faded="true"]) .asset[data-faded="true"] { opacity: var(--faded); }
 .bus-card:not([data-faded="true"]) .busbar[data-faded="true"] { background: color-mix(in srgb, var(--bus) calc(var(--faded) * 100%), var(--surface)); color: var(--ink); }
+.react-flow[data-fading="true"] .react-flow__edge:not(.clear) .react-flow__edge-path { opacity: var(--faded); }
+/* From far away there can be thousands. With opacity, the browser paints each one apart, which
+   takes seconds, so only their colours are pale there. */
+.react-flow[data-far="true"][data-fading="true"] .react-flow__edge:not(.clear) .react-flow__edge-path { opacity: 1; stroke-opacity: var(--faded); }
+.react-flow[data-far="true"] .bus-card[data-faded="true"] { opacity: 1; background: none; border-color: transparent; box-shadow: none; }
+.bus-card[data-faded="true"] .far-name { background: color-mix(in srgb, var(--fill) calc(var(--faded) * 100%), transparent); color: color-mix(in srgb, var(--text) calc(var(--faded) * 100%), var(--xy-background-color)); }
+/* The width on the screen stays the same from far away. The container knows the zoom, so that
+   not each branch has to be rendered again. */
+.react-flow__edge-interaction { stroke-width: calc(16px / var(--scale)); }
 /* What the agent proposes. The sign tells the kinds apart without the colour. */
 .bus-card[data-proposed="added"], .bus-card[data-proposed="removed"] { border: 2px dashed; margin: -1px; }
 .bus-card[data-proposed="added"] { border-color: var(--added); }
@@ -33,7 +40,8 @@
 /* A composite is one element, or a frame around its parts. */
 .bus-card[data-composite="true"] { border-color: var(--composite); }
 .bus-card[data-composite="true"] .busbar { border-radius: 9px; }
-.bus-card[data-composite="true"] :is(.busbar, .far-name) { background: var(--surface); color: var(--ink); }
+.bus-card[data-composite="true"] .busbar { background: var(--surface); color: var(--ink); }
+.bus-card[data-composite="true"] .far-name { --fill: var(--surface); --text: var(--ink); }
 .bus-card[data-composite="true"] .busbar .dot { width: 16px; height: 16px; margin-right: 7px; font-size: 10px; color: #fff; }
 .bus-card[data-composite="true"] .react-flow__handle { opacity: 0; pointer-events: none; }
 .asset[data-partly="true"], .busbar[data-partly="true"] { text-decoration: underline dashed; text-underline-offset: 3px; }

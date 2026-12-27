@@ -423,6 +423,33 @@ def test_what_is_not_selected_fades(server: Any, page: Page) -> None:
     expect(munich.locator('[data-faded="true"]')).to_have_count(0)
 
 
+def test_far_away_only_the_colours_fade(server: Any, page: Page) -> None:
+    session = server.session
+    with session.lock:
+        session.add_network(large_network(), None)
+    session.publish()
+    draw_as(page, "Schematic")
+    view = schematic(page)
+    cards = view.locator(".bus-card")
+    expect(cards).to_have_count(400)
+    edges = view.locator(".react-flow__edge")
+    # The library draws a branch only where it finds the handles of both cards.
+    expect(edges).to_have_count(len(session.network.lines) + len(session.network.links))
+    first = session.network.lines.iloc[0]
+    bus, line = {"type": "Bus", "name": first.bus0}, first.name
+    in_thread(use_tool, server, "select", components=[bus])
+    expect(view.locator('.bus-card[data-faded="false"]')).to_have_count(1)
+    # Thousands of elements with an opacity of their own take the browser seconds.
+    pale = view.locator('.bus-card[data-faded="true"]').first
+    expect(pale).to_have_css("opacity", "1")
+    path = view.get_by_role("group", name=f"Line {line}", exact=True)
+    path = path.locator(".react-flow__edge-path")
+    expect(path).to_have_css("stroke-opacity", "0.22")
+    selected = {"type": "Line", "name": line}
+    in_thread(use_tool, server, "select", components=[selected])
+    expect(path).to_have_css("stroke-opacity", "1")
+
+
 def large_network() -> pypsa.Network:
     n = pypsa.Network(name="Grid of 400")
     buses = [f"bus {i}" for i in range(400)]
@@ -1779,7 +1806,7 @@ def test_a_line_is_drawn_between_two_buses(server: Any, page: Page) -> None:
     page.wait_for_timeout(1000)
     card = schematic(page).get_by_role("group").filter(has_text="Cologne load")
     card.hover()
-    handle = card.locator('[data-handleid="out0"]').bounding_box()
+    handle = card.locator('[data-handleid="out"]').bounding_box()
     target = schematic(page).get_by_text("Munich", exact=True).bounding_box()
     assert handle and target
     page.mouse.move(handle["x"] + 4, handle["y"] + 4)
