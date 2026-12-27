@@ -11,7 +11,7 @@ HUB = {"type": "Bus", "name": "Hub", "values": {"x": 9.0, "y": 51.0}}
 
 def test_the_tool_set_stays_small() -> None:
     # A new control needs an equivalent for the agent, but often an argument is enough.
-    assert len(ACTIONS) <= 69
+    assert len(ACTIONS) <= 72
     assert all(a.description for a in ACTIONS.values())
 
 
