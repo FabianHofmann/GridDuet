@@ -57,6 +57,11 @@ export async function chooseShapes() {
   }
 }
 
+/** The id of the network for which a dialog asks how to create areas around the buses. */
+export const useNewAreas = create<{ network: number | null }>(() => ({ network: null }));
+
+export const createAreas = () => useNewAreas.setState({ network: useStore.getState().session!.network.id });
+
 const isMetric = (colors: ShapeColors) => colors !== "layer" && colors !== "shape";
 
 /** Whether the colours come from the last run. */

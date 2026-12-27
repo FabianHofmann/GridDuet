@@ -74,6 +74,8 @@ class Shapes(TypedDict):
     unit: str
     choices: list[ColorChoice]
     """The metrics that can colour the shapes now."""
+    references: list[str]
+    """What areas can be created for: Bus, or a column or group of the buses."""
 
 
 def values_by(
@@ -211,6 +213,7 @@ def get_shapes(
             for key in COLORING
             if METRICS[key].source in sources
         ],
+        "references": ["Bus", *regions],
     }
 
 

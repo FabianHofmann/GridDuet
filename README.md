@@ -82,7 +82,7 @@ To sign the macOS app, add these secrets to the repository: `APPLE_CERTIFICATE` 
 - **∿** in a cell of the table, or Alt+Enter, opens a time series, with a chart. Paste values, or import a CSV file. In the table, one CSV file can set the series of many components: one column for each, with its name in the first row.
 - **Select many**: hold Ctrl or ⌘ and click, in the panel on the left, in the network or in a row of the table. This mixes groups, composites and components, and means everything in any of them. The same click takes an item out again, and so does its × in the menu of the selection. Esc or a click on an empty spot clears the selection (a click on an area of the map selects that), and so does a second click on the only item that is selected in the panel on the left. In the table, the narrow column on the left selects rows, with Shift for a range. Or hold Shift and draw a box on the map or in the schematic to select its buses. In its menu, a selection can grow to the same carrier, the same bus or the whole type. What is not selected fades.
 - **Energy carriers**: a network with many sectors is easier to read one at a time. The list above the drawing chooses which energy carriers the map, the schematic and the overview draw, with what is at them and the links between them. The numbers stay those of the whole network. Or ask the agent: *Draw only hydrogen and electricity*.
-- **Shapes**: the map can draw areas such as countries or bidding zones, also from a GeoJSON file. See [Areas on the map](#areas-on-the-map).
+- **Shapes**: the map can draw areas such as countries or bidding zones, also from a GeoJSON file or around the buses. See [Areas on the map](#areas-on-the-map).
 - **Undo** and **Redo** work for your changes and for those of the agent. Press Ctrl+Z and Ctrl+Shift+Z.
 
 The sliders beside **Optimize** open the [settings of the optimization](#set-up-the-optimization). **Solver** shows its log while it runs, and **Cancel** stops it.
@@ -192,6 +192,16 @@ GridDuet looks which names the network has, and suggests what fits. The bin besi
 Or put the file into the workspace folder and ask the agent: *Import zones.geojson and colour the zones by demand*. It cannot see files elsewhere on your computer.
 
 The coordinates must be in degrees, as GeoJSON has them. If the file names another system by its EPSG number, they are converted. Other formats, such as shapefiles, need to be converted to GeoJSON first.
+
+### Create areas around the buses
+
+Without a file, press **Shapes** above the map, then **Around the buses …**. Each point then belongs to the nearest bus. A dialog asks for:
+
+- **One area for**: each bus, or all buses with the same name in a column, such as `country`.
+- **Energy carrier**: buses of several carriers often share a place, which only one can have. Usually it is the carrier at the most places. For a column, all buses count.
+- **Border**: where the areas end, such as a layer of countries or offshore regions. Each of its shapes is divided between its own buses, so no area crosses a border. Without a layer, the areas end a little beyond the outer buses.
+
+Or ask the agent: *Divide the countries between their buses*.
 
 ### What an area stands for
 
@@ -521,7 +531,7 @@ Use the browser for daily work. To check the desktop window without building an 
 ## Limits
 
 - Line types and transformer types are kept and used, but not shown.
-- Areas can be imported and deleted, but not drawn by hand or changed one by one. The proposal of the agent names new areas, and the map draws them once you apply it. Only the map has them, not the schematic and not the map in *Statistics*.
+- Areas can be imported, created around the buses and deleted, but not drawn by hand or changed one by one. The proposal of the agent names new areas, and the map draws them once you apply it. Only the map has them, not the schematic and not the map in *Statistics*.
 - The GUI does not offer new storage units, because PyPSA is going to replace them with stores. Existing ones can be edited.
 - A link or process gets a third bus only through the agent, with `bus2`. After that, the table shows it too.
 - Scenarios and investment periods cannot be added or removed one by one. Only undo takes them all away again.

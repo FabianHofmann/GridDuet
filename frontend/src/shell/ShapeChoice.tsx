@@ -1,14 +1,14 @@
-import { Shapes, Trash2, Upload } from "lucide-react";
+import { Hexagon, Shapes, Trash2, Upload } from "lucide-react";
 import { useRef } from "react";
 import { css, layerColor } from "../core/colors";
-import { chooseShapes, drawShapes, useShapes, type ShapeColors } from "../core/shapes";
+import { chooseShapes, createAreas, drawShapes, useShapes, type ShapeColors } from "../core/shapes";
 import { act, useStore } from "../core/store";
 import { useTold } from "../core/view";
 import { placeBelow } from "./popover";
 
 const SOURCES = { results: "Results", inputs: "Inputs" };
 
-/** Chooses which shapes the map draws, such as bidding zones, and their colours, and imports more. */
+/** Chooses which shapes the map draws, such as bidding zones, and their colours, and adds more. */
 export function ShapeChoice({ withResults = false }: { withResults?: boolean }) {
   const shapes = useShapes(withResults);
   const hasShapes = useStore((s) => (s.session!.network.other_components.Shape ?? 0) > 0);
@@ -89,9 +89,9 @@ export function ShapeChoice({ withResults = false }: { withResults?: boolean }) 
                 ),
               )}
             </select>
-        </label>
+          </label>
         ) : (
-          <p className="muted">Areas such as countries or bidding zones, from a GeoJSON file.</p>
+          <p className="muted">Areas such as countries or bidding zones, from a GeoJSON file or around the buses.</p>
         )}
         <button
           data-agent="import_shapes"
@@ -101,6 +101,15 @@ export function ShapeChoice({ withResults = false }: { withResults?: boolean }) 
           }}
         >
           <Upload /> Import …
+        </button>
+        <button
+          data-agent="create_areas"
+          onClick={() => {
+            list.current?.hidePopover();
+            createAreas();
+          }}
+        >
+          <Hexagon /> Around the buses …
         </button>
       </div>
     </>

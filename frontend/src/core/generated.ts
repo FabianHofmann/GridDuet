@@ -566,8 +566,24 @@ export type Counts = {
   removed: number;
 };
 
+export type CreateAreasArgs = {
+  layer: string;
+  refers_to?: string;
+  energy_carrier?: string | null;
+  within?: string | null;
+};
+
 export type CreateComponentsArgs = {
   components: Array<Component>;
+};
+
+export type CreatedAreas = {
+  layer: string;
+  created: number;
+  refers_to: string;
+  energy_carrier: string | null;
+  without: Array<string>;
+  total_without: number;
 };
 
 export type DayPattern = {
@@ -1575,6 +1591,7 @@ export type Shapes = {
   label: string;
   unit: string;
   choices: Array<ColorChoice>;
+  references: Array<string>;
 };
 
 export type ShowCasesArgs = {
@@ -1817,6 +1834,7 @@ export interface Actions {
   cancel_optimization: { arguments: CancelOptimizationArgs; result: Record<string, unknown> };
   change_many: { arguments: ChangeManyArgs; result: Record<string, unknown> };
   close_network: { arguments: CloseNetworkArgs; result: Array<OpenNetwork> | Waiting };
+  create_areas: { arguments: CreateAreasArgs; result: CreatedAreas | Waiting };
   create_components: { arguments: CreateComponentsArgs; result: Record<string, unknown> };
   define_composite: { arguments: DefineCompositeArgs; result: Record<string, unknown> };
   delete_components: { arguments: DeleteComponentsArgs; result: Record<string, unknown> | Waiting };

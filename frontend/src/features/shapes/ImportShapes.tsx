@@ -6,6 +6,7 @@ import { useStore } from "../../core/store";
 import { chooseShapes, drawLayer, useShapeFile, useShapes, type OpenShapeFile } from "../../core/shapes";
 import "../../ui/Dialog.css";
 import { columnFor, INSIDE, nameOf, references, usualReference } from "./reference";
+import { useStayOpen } from "./useStayOpen";
 
 const close = () => useShapeFile.setState({ open: null });
 
@@ -44,15 +45,7 @@ function ShapeForm({ file: { name, geojson, found } }: { file: OpenShapeFile }) 
   const isInside = reference === INSIDE;
   const usualColumn = columnFor(layer, found.references);
   const isTaken = found.references.includes((column ?? usualColumn).trim());
-  useEffect(() => {
-    // Esc would hide whether it worked.
-    const dialog = form.current?.closest("dialog");
-    if (!isBusy || !dialog) return;
-    const stay = (event: Event) => event.preventDefault();
-    // data-agent: caller
-    dialog.addEventListener("cancel", stay);
-    return () => dialog.removeEventListener("cancel", stay);
-  }, [isBusy]);
+  useStayOpen(form, isBusy);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
