@@ -3542,6 +3542,9 @@ def test_areas_on_the_map(server: Any, page: Page) -> None:
     page.mouse.click(*middle)
     frankfurt = [{"type": "Bus", "name": "Frankfurt"}]
     eventually(page, lambda: view.selection, frankfurt)
+    # Only a page that knows what is selected clears it with the next click.
+    chosen = page.locator('button.item[title="Frankfurt"]')
+    expect(chosen).to_have_attribute("aria-pressed", "true")
     page.wait_for_timeout(500)
     page.mouse.click(*middle)
     eventually(page, lambda: view.selection, [])
@@ -3551,8 +3554,9 @@ def test_areas_on_the_map(server: Any, page: Page) -> None:
     in_thread(use_tool, server, "show_shapes", layers=[])
     expect(button).to_have_text("No shapes")
     expect(map_view(page).locator(".area-scale")).to_have_count(0)
-    registry.call(view, "optimize", {}, "human")
-    eventually(page, lambda: view.run.status, "solved")
+    in_thread(use_tool, server, "optimize")
+    in_thread(use_tool, server, "get_state", wait=50)
+    assert view.run.status == "solved"
     in_thread(use_tool, server, "show_shapes", layers=["zone"], colors="price")
     expect(button).to_have_text("Shapes: Price")
     expect(map_view(page).locator(".area-scale")).to_contain_text("Price")
