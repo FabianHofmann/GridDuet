@@ -45,10 +45,21 @@ export type Arguments<N extends ActionName> = object extends Actions[N]["argumen
  */
 const change = inOrder();
 
-export function callAction<N extends ActionName>(name: N, ...[args]: Arguments<N>) {
-  const send = () => post<Actions[N]["result"]>(`/api/actions/${name}`, args ?? {});
-  return READ_ONLY.has(name) ? send() : change(send);
-}
+const send = <N extends ActionName>(name: N, args?: Actions[N]["arguments"]) =>
+  post<Actions[N]["result"]>(`/api/actions/${name}`, args ?? {});
+
+export const callAction = <N extends ActionName>(name: N, ...[args]: Arguments<N>) =>
+  READ_ONLY.has(name) ? send(name, args) : change(() => send(name, args));
+
+/**
+ * Like `callAction`, for arguments that have to be found first. It keeps its place among the
+ * changes meanwhile. `find` may only read, or it would wait for itself. With null, nothing is sent.
+ */
+export const callWith = <N extends ActionName>(name: N, find: () => Promise<Actions[N]["arguments"] | null>) =>
+  change(async () => {
+    const args = await find();
+    return args === null ? null : send(name, args);
+  });
 
 export const decide = (id: string, approve: boolean) =>
   change(() => post<unknown>(`/api/confirmations/${id}`, { approve }));

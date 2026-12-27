@@ -3036,6 +3036,25 @@ def test_a_click_does_not_overtake_what_was_typed(server: Any, page: Page) -> No
     assert shown == [{"first": "2030-06-01T04:00:00"}, {}]
 
 
+def test_a_click_does_not_overtake_a_selection(server: Any, page: Page) -> None:
+    registry.call(server.session, "duplicate_network", {"name": "Copy"}, "human")
+    sent: list[str] = []
+
+    def late(route: Route) -> None:
+        name = route.request.url.rsplit("/", 1)[-1]
+        sent.append(name)
+        if sent == ["select"]:
+            time.sleep(1)
+        route.continue_()
+
+    berlin, munich = (listed(page, "Bus", name) for name in ("Berlin", "Munich"))
+    page.route(re.compile("/api/actions/(select|show_cases)$"), late)
+    berlin.click()
+    munich.click()
+    page.get_by_role("button", name="Six German cities").first.click()
+    eventually(page, lambda: sent, ["select", "select", "show_cases"])
+
+
 def test_the_arguments_of_the_optimization(server: Any, page: Page) -> None:
     page.get_by_role("tab", name="Optimization").click()
     settings = page.get_by_role("region", name="What to optimize")

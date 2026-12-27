@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { callAction, openSocket, type ActionName, type Arguments } from "./api";
+import { callAction, callWith, openSocket, type ActionName, type Arguments } from "./api";
 import type { Draft } from "./draft";
 import type {
   Actions,
@@ -157,11 +157,11 @@ function enqueue(find: () => Promise<Actions["select"]["arguments"] | null>) {
   const isFirst = waiting === 0;
   const before = errors;
   waiting += 1;
-  choosing = choosing
-    .then(async (last) => {
-      const wanted = await find();
-      if (wanted === null) return isFirst ? null : last;
-      const { selection } = await callAction("select", wanted);
+  const previous = choosing;
+  choosing = callWith("select", find)
+    .then((answer) => {
+      if (answer === null) return isFirst ? null : previous;
+      const { selection } = answer;
       answered = { selection, known: get().session };
       if (errors === before) set({ error: null });
       return selection;
