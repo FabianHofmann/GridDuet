@@ -97,11 +97,11 @@ def reference(
         return component
     if component:
         return None
-    if type_ in regions:
-        return type_
     names = rows.idx[rows.idx != ""]
     if names.empty:
         return None
+    if type_ in regions:
+        return type_
     known = {"Bus": grid.names(n, "Bus"), **regions}
     shares = {key: names.isin(values).mean() for key, values in known.items()}
     best = max(shares, key=lambda key: shares[key])
@@ -149,3 +149,31 @@ def changes(old: pypsa.Network, new: pypsa.Network) -> list[str]:
         elif not rows.equals(before[name]):
             found.append(f"Changed shapes {name}")
     return found
+
+
+def carry(source: pypsa.Network, target: pypsa.Network) -> bool:
+    """Copy the shapes, and the labels of the components, to a network with the same
+    components. Returns whether a label has changed."""
+    target.c.shapes.static = source.c.shapes.static.copy()
+    is_changed = False
+    for group in groups.custom(source):
+        labels = source.groups[group].static
+        is_there = group in groups.custom(target)
+        if is_there and not labels.equals(target.groups[group].static):
+            target.groups[group].static = labels.copy()
+            is_changed = True
+    for type_ in CATALOGUE:
+        c, other = grid.components(source, type_), grid.components(target, type_)
+        if not c.static.index.equals(other.static.index):
+            continue
+        own = c.static.columns.difference(c.defaults.index, sort=False)
+        gone = other.static.columns.difference(c.defaults.index).difference(own)
+        if len(gone):
+            other.static = other.static.drop(columns=gone)
+            is_changed = True
+        for column in own:
+            values = c.static[column]
+            if column not in other.static or not values.equals(other.static[column]):
+                other.static[column] = values
+                is_changed = True
+    return is_changed

@@ -187,7 +187,7 @@ Press **Shapes** above the map, then **Import …**, and choose a GeoJSON file. 
 - **Name of each shape**: the property of the file that has it.
 - **Each stands for**: the bus with this name, or all buses with this name in a column, such as `country`. If the network does not know the names, choose **The buses inside it**. Each bus then gets the name of its shape in a column, so you can also group by it. Buses in no shape keep what they had.
 
-GridDuet looks which names the network has, and suggests what fits. The bin beside a layer deletes it. Undo takes back both.
+GridDuet looks which names the network has, and suggests what fits. The bin beside a layer deletes it. Undo takes back both. The results stay up to date, unless you change a column that is there already and the network has custom constraints.
 
 Or put the file into the workspace folder and ask the agent: *Import zones.geojson and colour the zones by demand*. It cannot see files elsewhere on your computer.
 
@@ -517,7 +517,7 @@ Use the browser for daily work. To check the desktop window without building an 
 ## Limits
 
 - Line types and transformer types are kept and used, but not shown.
-- Areas can be imported and deleted, but not drawn by hand or changed one by one. An import makes the results count as outdated, although it does not change them. The proposal of the agent names new areas, and the map draws them once you apply it. Only the map has them, not the schematic and not the map in *Statistics*.
+- Areas can be imported and deleted, but not drawn by hand or changed one by one. The proposal of the agent names new areas, and the map draws them once you apply it. Only the map has them, not the schematic and not the map in *Statistics*.
 - The GUI does not offer new storage units, because PyPSA is going to replace them with stores. Existing ones can be edited.
 - A link or process gets a third bus only through the agent, with `bus2`. After that, the table shows it too.
 - Scenarios and investment periods cannot be added or removed one by one. Only undo takes them all away again.

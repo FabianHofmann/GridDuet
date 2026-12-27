@@ -6,7 +6,7 @@ from typing import Any, Literal
 
 import pypsa
 
-from gridduet.core import groups, parts, settings
+from gridduet.core import groups, parts, settings, shapes
 from gridduet.core import selection as selecting
 from gridduet.core.grid import Json
 from gridduet.core.proposal import Proposal
@@ -59,6 +59,11 @@ class Document:
     run_key: str | None = None
     """Tells the run of the results from others, also in another session."""
     step_results: dict[str, pypsa.Network] = field(default_factory=dict)
+    same_inputs: dict[int, int] = field(default_factory=dict)
+    """Of states that differ from an earlier one only in what is not optimized, such as
+    shapes: that earlier one."""
+    carried_state_id: int | None = None
+    """The state whose shapes and labels the results have."""
     notes: Json = field(default_factory=dict)
     """What features keep beside the network, by name. Its file has it, too. It is no
     input, so that a change of it does not make the results outdated."""
@@ -88,7 +93,33 @@ class Document:
 
     @property
     def results_outdated(self) -> bool:
-        return self.results_state_id != self.state_id
+        return self._optimized(self.results_state_id) != self._optimized(self.state_id)
+
+    def _optimized(self, state_id: int | None) -> int | None:
+        return None if state_id is None else self.same_inputs.get(state_id, state_id)
+
+    def note_same_inputs(self, state_id: int, earlier: int) -> None:
+        """This state has the same results as an earlier one."""
+        self.same_inputs[state_id] = self.same_inputs.get(earlier, earlier)
+
+    def carry_shapes(self) -> bool:
+        """Give the results the shapes and labels of the network, if they are current.
+
+        They are saved with it, and the statistics can group by the labels. Returns
+        whether a label has changed.
+        """
+        known = self.carried_state_id or self.results_state_id
+        if self.solved is None or self.results_outdated or known == self.state_id:
+            return False
+        old, new = self.solved, parts.copy_network(self.solved)
+        is_changed = shapes.carry(self.network, new)
+        self.solved = new
+        self.step_results = {
+            name: new if n is old else n for name, n in self.step_results.items()
+        }
+        self.forget_results()
+        self.carried_state_id = self.state_id
+        return is_changed
 
     @property
     def is_running(self) -> bool:

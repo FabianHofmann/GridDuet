@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { callAction } from "../../core/api";
 import { chooseDrawing } from "../../core/area";
 import { useCommands } from "../../core/commands";
+import { useStore } from "../../core/store";
 import { chooseShapes, drawLayer, useShapeFile, useShapes, type OpenShapeFile } from "../../core/shapes";
 import "../../ui/Dialog.css";
 import { columnFor, INSIDE, nameOf, references, usualReference } from "./reference";
@@ -10,7 +11,10 @@ const close = () => useShapeFile.setState({ open: null });
 
 /** A dialog that asks what the shapes of a file stand for, and imports them. */
 export function ImportShapes() {
-  const open = useShapeFile((s) => s.open);
+  const file = useShapeFile((s) => s.open);
+  const network = useStore((s) => s.session!.network.id);
+  // The agent can show another network, for which the matches are wrong.
+  const open = file?.network === network ? file : null;
   const dialog = useRef<HTMLDialogElement>(null);
   // data-agent: import_shapes
   useCommands([
@@ -36,7 +40,19 @@ function ShapeForm({ file: { name, geojson, found } }: { file: OpenShapeFile }) 
   const [column, setColumn] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [isBusy, setIsBusy] = useState(false);
+  const form = useRef<HTMLFormElement>(null);
   const isInside = reference === INSIDE;
+  const usualColumn = columnFor(layer, found.references);
+  const isTaken = found.references.includes((column ?? usualColumn).trim());
+  useEffect(() => {
+    // Esc would hide whether it worked.
+    const dialog = form.current?.closest("dialog");
+    if (!isBusy || !dialog) return;
+    const stay = (event: Event) => event.preventDefault();
+    // data-agent: caller
+    dialog.addEventListener("cancel", stay);
+    return () => dialog.removeEventListener("cancel", stay);
+  }, [isBusy]);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -46,7 +62,7 @@ function ShapeForm({ file: { name, geojson, found } }: { file: OpenShapeFile }) 
         layer,
         geojson,
         name_property: property || null,
-        refers_to: isInside ? (column ?? columnFor(layer)) : (nameOf(reference) ?? ""),
+        refers_to: isInside ? (column ?? usualColumn).trim() : (nameOf(reference) ?? ""),
         place_buses: isInside,
       });
       if ("layer" in done) drawLayer(done.layer);
@@ -59,7 +75,7 @@ function ShapeForm({ file: { name, geojson, found } }: { file: OpenShapeFile }) 
   };
 
   return (
-    <form data-agent="import_shapes" onSubmit={submit}>
+    <form ref={form} data-agent="import_shapes" onSubmit={submit}>
       <h2>Import shapes</h2>
       <p className="muted">
         {found.total.toLocaleString()} {found.total === 1 ? "shape" : "shapes"}
@@ -109,11 +125,13 @@ function ShapeForm({ file: { name, geojson, found } }: { file: OpenShapeFile }) 
           <input
             data-agent="import_shapes.refers_to"
             required
-            value={column ?? columnFor(layer)}
+            value={column ?? usualColumn}
             onChange={(e) => setColumn(e.target.value)}
           />
           <small className="muted">
-            Each bus gets the name of its shape there, so you can also group and filter by it.
+            {isTaken
+              ? "The buses have this column already. Those inside a shape lose what they have there."
+              : "Each bus gets the name of its shape there, so you can also group and filter by it."}
           </small>
         </label>
       )}
@@ -124,7 +142,7 @@ function ShapeForm({ file: { name, geojson, found } }: { file: OpenShapeFile }) 
       )}
       <div className="actions">
         <button className="primary" disabled={isBusy}>{isBusy ? "Importing …" : "Import"}</button>
-        <button data-agent="step" type="button" onClick={close}>
+        <button data-agent="step" type="button" disabled={isBusy} onClick={close}>
           Cancel
         </button>
       </div>

@@ -232,3 +232,90 @@ def test_the_agent_proposes_shapes(call: Any, session: Any) -> None:
     assert "New shapes half: 2" in parts_ and "Without the shapes zone" in parts_
     call("apply_proposal", version=call("get_proposal")["version"])
     assert [each["name"] for each in call("get_shapes")["layers"]] == ["half"]
+
+
+DOUBLE = {"type": "Load", "attribute": "p_set", "change": "multiply", "value": 2}
+
+
+def test_the_results_stay_and_get_the_shapes(call: Any, session: Any) -> None:
+    call("optimize")
+    call.wait_for_run()
+    arguments = {"layer": "half", "geojson": HALVES, "place_buses": True}
+    call("import_shapes", **arguments, refers_to="region")
+    assert not session.results_outdated
+    supply = call("get_analysis", metric="supply", group_by="region")
+    assert {"North", "South"} <= {group["key"] for group in supply["groups"]}
+    call("save_network", path="solved.nc")
+    saved = parts.load(Path(session.workspace) / "solved.nc")
+    assert saved.is_solved and "North half" in saved.shapes.index
+    assert saved.buses.region["Munich"] == "South"
+    call("undo")
+    assert not session.results_outdated
+    assert "region" not in session.solved.buses
+    assert len(session.solved.shapes) == 6
+    # A real change still counts, and undo takes it back.
+    call("redo")
+    call("change_many", **DOUBLE)
+    assert session.results_outdated
+    call("undo")
+    assert not session.results_outdated
+    call.confirm(call("delete_shapes", layer="zone"))
+    assert not session.results_outdated and len(session.solved.shapes) == 2
+
+
+def test_a_proposal_of_shapes_keeps_the_results(call: Any, session: Any) -> None:
+    call("optimize")
+    call.wait_for_run()
+    session.preview = True
+    call("import_shapes", actor="agent", layer="half", geojson=HALVES)
+    call("apply_proposal", version=call("get_proposal")["version"])
+    assert not session.results_outdated and len(session.solved.shapes) == 8
+    call("import_shapes", actor="agent", layer="more", geojson=HALVES)
+    call("change_many", actor="agent", **DOUBLE)
+    call("import_shapes", actor="agent", layer="most", geojson=HALVES)
+    call("apply_proposal", version=call("get_proposal")["version"])
+    assert session.results_outdated
+
+
+def test_a_proposal_says_that_labels_change(
+    call: Any, countries: Any, session: Any
+) -> None:
+    session.preview = True
+    arguments = {"layer": "half", "geojson": HALVES, "place_buses": True}
+    call("import_shapes", actor="agent", **arguments, refers_to="country")
+    assert "7 buses with another country" in session.proposal.parts
+
+
+def test_the_agent_asks_before_it_replaces_a_layer(call: Any, session: Any) -> None:
+    waiting = call("import_shapes", actor="agent", layer="zone", geojson=HALVES)
+    assert "Replace the layer 'zone'" in waiting["reason"]
+    assert len(session.network.shapes) == 6
+    call.confirm(waiting)
+    assert len(session.network.shapes) == 2
+
+
+def test_names_that_only_count_are_not_suggested(call: Any, session: Any) -> None:
+    n = session.network
+    n.add("Bus", ["0", "1"], x=1.0, y=1.0)
+    n.buses["number"] = 1
+    text = collection(feature(NORTH, id=0), feature(SOUTH, id=1))
+    assert call("read_geojson", geojson=text)["suggested"]["refers_to"] == ""
+    result = call("import_shapes", layer="a", geojson=text, refers_to="Bus")
+    assert result["matched"] == 2
+    arguments = {"layer": "a", "geojson": text, "place_buses": True}
+    with pytest.raises(ActionError, match="no names"):
+        call("import_shapes", **arguments, refers_to="number")
+
+
+def test_a_few_names_are_enough_for_what_is_asked_for(call: Any) -> None:
+    towns = ["Munich", "x", "y", "z", "x"]
+    found = [feature(NORTH, code=i, town=town) for i, town in enumerate(towns)]
+    text = collection(*found)
+    assert call("import_shapes", layer="a", geojson=text, refers_to="Bus")["matched"]
+
+
+def test_shapes_for_nothing_can_have_the_name_of_a_column(
+    call: Any, countries: Any
+) -> None:
+    call("import_shapes", layer="country", geojson=HALVES, refers_to="")
+    assert layer(call, "country")[0] is None

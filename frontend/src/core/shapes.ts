@@ -34,6 +34,8 @@ export function drawLayer(layer: string) {
 
 /** A file with shapes that the user has chosen, while a dialog asks what they stand for. */
 export interface OpenShapeFile {
+  /** The id of the network that `found` is about. */
+  network: number;
   /** Without its ending. */
   name: string;
   geojson: string;
@@ -47,8 +49,9 @@ export async function chooseShapes() {
   if (!file) return;
   try {
     const geojson = await file.text();
+    const network = useStore.getState().session!.network.id;
     const found = await callAction("read_geojson", { geojson });
-    useShapeFile.setState({ open: { name: file.name.replace(/\.(geo)?json$/i, ""), geojson, found } });
+    useShapeFile.setState({ open: { network, name: file.name.replace(/\.(geo)?json$/i, ""), geojson, found } });
   } catch (error) {
     showError(error);
   }

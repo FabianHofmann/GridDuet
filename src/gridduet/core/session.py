@@ -455,8 +455,16 @@ class Session:
         self.document.saved = self.document.version
         self.document.saved_run = None if current is None else self.run_key
 
-    def mark_changed(self) -> None:
+    def mark_changed(self, same_as: int | None = None) -> None:
+        """With `same_as`, the results of that state count for the new one as well."""
         self.state_id = next(self._state_ids)
+        if same_as is not None:
+            self.document.note_same_inputs(self.state_id, same_as)
+
+    def carry_shapes(self, document: Document) -> None:
+        if document.carry_shapes():
+            # Views that group by the labels have to load again.
+            document.results_id = next(self._results_ids)
 
     @property
     def selection(self) -> list[Selected]:
@@ -811,6 +819,9 @@ class Session:
         document.forget_results()
         document.results_state_id = run.state_id
         document.results_id = next(self._results_ids)
+        document.carried_state_id = None
+        # Shapes can have come while it ran.
+        self.carry_shapes(document)
 
     def _end_run(self, run: Run, last_output: str) -> None:
         unfinished = [step for step in run.steps if step.status != "solved"]

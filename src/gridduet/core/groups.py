@@ -460,6 +460,10 @@ def changes(old: pypsa.Network, new: pypsa.Network) -> list[str]:
         moved = sum(assigned(old, new, type_, name) for type_ in CATALOGUE)
         if moved:
             found.append(f"{count(moved, 'component')} in another {name}")
+    for column in text_columns(new, "Bus"):
+        moved = 0 if column in after else assigned(old, new, "Bus", column)
+        if moved:
+            found.append(f"{moved} bus{'es' * (moved > 1)} with another {column}")
     types = set(new.composites), set(old.composites)
     found += [f"New composite type {name}" for name in sorted(types[0] - types[1])]
     found += [f"Without the composite type {t}" for t in sorted(types[1] - types[0])]
@@ -470,6 +474,22 @@ def changes(old: pypsa.Network, new: pypsa.Network) -> list[str]:
         elif parameters_differ(old, new, b.definition):
             found.append(f"Changed composites of the type {name}")
     return found
+
+
+def text_columns(n: pypsa.Network, type_: str) -> list[str]:
+    """Columns with text that somebody has added, without those of composites."""
+    c = grid.components(n, type_)
+    prefixes = tuple(f"{name}_" for name in n.composites)
+    return [
+        str(column)
+        for column in c.static.columns.difference(c.defaults.index, sort=False)
+        if column not in TAGS
+        and not str(column).startswith(prefixes)
+        and (
+            pd.api.types.is_string_dtype(c.static[column])
+            or c.static[column].dtype == object
+        )
+    ]
 
 
 def parameters_differ(old: pypsa.Network, new: pypsa.Network, definition: Any) -> bool:

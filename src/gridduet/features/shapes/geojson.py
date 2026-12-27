@@ -34,7 +34,7 @@ class Features:
 def read(text: str) -> Features:
     try:
         data = json.loads(text)
-    except ValueError as error:
+    except (ValueError, RecursionError) as error:
         raise ActionError(f"This is no GeoJSON: {error}") from error
     kind = data.get("type") if isinstance(data, dict) else None
     if kind == "Topology":

@@ -9,7 +9,7 @@ import shapely
 from pydantic import Field
 from pypsa.components.groups import _check_name
 
-from gridduet.core import grid, groups, shapes
+from gridduet.core import grid, groups, overrides, shapes
 from gridduet.core.catalogue import CATALOGUE
 from gridduet.core.grid import ActionError, Json
 from gridduet.core.registry import action
@@ -109,21 +109,24 @@ def names_in(n: pypsa.Network) -> dict[str, set[str]]:
     }
 
 
-def suggest(features: Features, known: dict[str, set[str]]) -> Suggestion:
+def suggest(
+    features: Features, known: dict[str, set[str]], least: float = shapes.FOUND
+) -> Suggestion:
     """The property whose values are names in the network, and what they name.
 
     A file can have all countries of the world for a network with two. So it also counts
-    how much of the network is found.
+    how much of the network is found. Numbers alone say little, because the ids of many
+    files and the names of many buses just count.
     """
     best: tuple[float, str, str] | None = None
     for name, texts in features.properties.items():
         for key, names in known.items():
             found = names.intersection(texts)
-            if not found:
+            if not found or (least and all(name.isdecimal() for name in found)):
                 continue
             of_shapes = sum(text in names for text in texts) / len(texts)
             score = max(of_shapes, len(found) / len(names))
-            if score >= shapes.FOUND and (best is None or score > best[0]):
+            if score >= least and (best is None or score > best[0]):
                 best = score, name, key
     if best is not None:
         return {"name_property": best[1], "refers_to": best[2]}
@@ -187,12 +190,32 @@ def read_geojson(s: Session, path: FilePath = None, geojson: Text = None) -> Sha
     }
 
 
+def confirm_replace(s: Session, layer: str, **_: Any) -> str | None:
+    """As for deleting, but the human sees in the dialog that a layer is replaced."""
+    names = [each.name for each in shapes.layers(s.inputs)]
+    if s.actor == "human" or layer.strip() not in names:
+        return None
+    return f"Replace the layer '{layer.strip()}' with other shapes."
+
+
+def changes_no_input(
+    s: Session, refers_to: str | None = None, place_buses: bool = False, **_: Any
+) -> bool:
+    """A custom constraint can use a column that is there already."""
+    is_known = refers_to in grid.components(s.network, "Bus").static or (
+        refers_to in groups.custom(s.network)
+    )
+    return not (place_buses and is_known and overrides.patches(s.network))
+
+
 @action(
     summary=lambda s, layer, place_buses=False, refers_to=None, **_: (
         f"Import the shapes '{layer}'"
         + (f" and set `{refers_to}` of the buses inside" if place_buses else "")
     ),
     edits_network=True,
+    confirm=confirm_replace,
+    keeps_results=changes_no_input,
 )
 def import_shapes(
     s: Session,
@@ -232,8 +255,9 @@ def import_shapes(
     """Add areas to the network from GeoJSON, such as countries or bidding zones.
 
     show_shapes then draws and colours them. Each stands for a bus, or for all buses
-    with its name in a column. This makes the results outdated, but does not change
-    what is optimized.
+    with its name in a column. The results stay up to date, unless `place_buses`
+    changes a column that a custom constraint could use. Without a preview, the human
+    must confirm that a layer is replaced.
     """
     n = s.network
     layer = layer.strip()
@@ -260,7 +284,7 @@ def import_shapes(
                 known = {refers_to: set(grid.names(n, refers_to))}
             else:
                 known = {refers_to: known[refers_to]}
-        guess = suggest(chosen, known)
+        guess = suggest(chosen, known, 0 if refers_to else shapes.FOUND)
         name_property = guess["name_property"]
         if refers_to is None:
             refers_to = guess["refers_to"]
@@ -316,12 +340,14 @@ def grid_names(n: pypsa.Network) -> list[str]:
 def unique_names(names: list[str], layer: str, taken: set[str]) -> list[str]:
     """`DE onshore`, because a country can have a shape in several layers."""
     found = []
+    numbers: dict[str, int] = {}
     for name in names:
-        start = f"{name} {layer}".strip()
-        unique, number = start, 1
+        start = unique = f"{name} {layer}".strip()
+        number = numbers.get(start, 1)
         while unique in taken:
             number += 1
             unique = f"{start} {number}"
+        numbers[start] = number
         taken.add(unique)
         found.append(unique)
     return found
@@ -351,6 +377,8 @@ def check_column(n: pypsa.Network, column: str | None) -> None:
     c = grid.components(n, "Bus")
     if column in c.defaults.index or column in groups.BUILT_IN:
         raise ActionError(f"The column '{column}' of the buses has another meaning.")
+    if column in c.static and column not in groups.text_columns(n, "Bus"):
+        raise ActionError(f"The column '{column}' of the buses has no names.")
 
 
 def remove_layer(n: pypsa.Network, name: str) -> int:
@@ -378,6 +406,7 @@ def confirm_delete(s: Session, layer: str) -> str:
     summary=lambda s, layer: f"Delete the shapes '{layer}'",
     edits_network=True,
     confirm=confirm_delete,
+    keeps_results=lambda s, **_: True,
 )
 def delete_shapes(s: Session, layer: str) -> Json:
     """Delete a layer of shapes, see get_shapes. The buses keep their columns.

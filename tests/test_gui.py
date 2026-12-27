@@ -3642,8 +3642,16 @@ def test_import_shapes(server: Any, page: Page, tmp_path: Path) -> None:
     page.get_by_role("button", name="Confirm").click()
     eventually(page, lambda: len(server.session.network.shapes), 6)
 
-    # Without any shapes, the button is still there. The palette has the import, too.
+    # What fits this network does not fit another one, which the agent shows meanwhile.
+    button.click()
+    with page.expect_file_chooser() as chooser:
+        menu.get_by_role("button", name="Import").click()
+    chooser.value.set_files(file)
+    expect(dialog).to_be_visible()
     in_thread(use_tool, server, "new_network")
+    expect(dialog).to_be_hidden()
+
+    # Without any shapes, the button is still there. The palette has the import, too.
     button.click()
     expect(menu).to_contain_text("GeoJSON")
     page.keyboard.press("Escape")

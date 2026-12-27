@@ -1822,7 +1822,7 @@ export interface Actions {
   get_solver_log: { arguments: GetSolverLogArgs; result: SolverLog };
   get_state: { arguments: GetStateArgs; result: SessionState };
   get_statistics: { arguments: GetStatisticsArgs; result: Statistics | InputSummary };
-  import_shapes: { arguments: ImportShapesArgs; result: ImportedShapes };
+  import_shapes: { arguments: ImportShapesArgs; result: ImportedShapes | Waiting };
   import_time_series: { arguments: ImportTimeSeriesArgs; result: Imported };
   list_files: { arguments: ListFilesArgs; result: Array<string> };
   list_presets: { arguments: ListPresetsArgs; result: Array<PresetInfo> };
