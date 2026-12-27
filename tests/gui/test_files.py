@@ -1,0 +1,118 @@
+"""Files, presets and shapes to import."""
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+from gui_parts import draw_as, eventually, in_thread, palette, use_tool
+from playwright.sync_api import Page, expect
+
+pytestmark = pytest.mark.e2e
+
+
+def test_import_shapes(server: Any, page: Page, tmp_path: Path) -> None:
+    def half(name: str, south: float, north: float) -> dict[str, Any]:
+        ring = [[5, south], [16, south], [16, north], [5, north], [5, south]]
+        return {
+            "type": "Feature",
+            "properties": {"code": name[0], "name": name},
+            "geometry": {"type": "Polygon", "coordinates": [ring]},
+        }
+
+    halves = [half("South", 47, 51.5), half("North", 51.5, 56)]
+    file = tmp_path / "Two halves.geojson"
+    file.write_text(json.dumps({"type": "FeatureCollection", "features": halves}))
+    network = server.session.network
+    draw_as(page, "Map")
+    button = page.get_by_role("button", name="Shapes on the map")
+    button.click()
+    menu = page.get_by_role("group", name="Shapes on the map")
+    # A new layer is drawn, also if others are hidden.
+    menu.get_by_role("checkbox", name="zone").uncheck()
+    with page.expect_file_chooser() as chooser:
+        menu.get_by_role("button", name="Import").click()
+    chooser.value.set_files(file)
+    dialog = page.get_by_role("dialog", name="Import shapes")
+    expect(dialog.get_by_label("Layer")).to_have_value("Two halves")
+    stands_for = dialog.get_by_label("Each stands for")
+    expect(stands_for.locator("option:checked")).to_have_text(
+        f"The buses inside it ({len(network.buses)} of {len(network.buses)} buses)"
+    )
+    expect(dialog.get_by_label("Column of the buses")).to_have_value("two_halves")
+    # The dialog says what is wrong, and stays.
+    dialog.get_by_label("Column of the buses").fill("carrier")
+    dialog.get_by_role("button", name="Import").click()
+    expect(dialog.get_by_role("alert")).to_be_visible()
+    dialog.get_by_label("Column of the buses").fill("half")
+    dialog.get_by_role("button", name="Import").click()
+    expect(dialog).to_be_hidden()
+    assert server.session.network.buses.half["Munich"] == "South"
+    drawn = {"layers": ["Two halves"], "colors": "layer"}
+    eventually(page, lambda: server.session.view.get("shapes"), drawn)
+
+    button.click()
+    menu.get_by_role("button", name="Delete the layer Two halves").click()
+    page.get_by_role("button", name="Confirm").click()
+    eventually(page, lambda: len(server.session.network.shapes), 6)
+
+    # What fits this network does not fit another one, which the agent shows meanwhile.
+    button.click()
+    with page.expect_file_chooser() as chooser:
+        menu.get_by_role("button", name="Import").click()
+    chooser.value.set_files(file)
+    expect(dialog).to_be_visible()
+    in_thread(use_tool, server, "new_network")
+    expect(dialog).to_be_hidden()
+
+    # Without any shapes, the button is still there. The palette has the import, too.
+    button.click()
+    expect(menu.get_by_text("GeoJSON")).to_be_visible()
+    page.keyboard.press("Escape")
+    # Early, because a key is faster than Playwright starts to watch for the dialog.
+    choosers: list[Any] = []
+    page.on("filechooser", choosers.append)
+    page.keyboard.press("Control+k")
+    expect(palette(page)).to_be_visible()
+    page.keyboard.type("import shapes")
+    expect(palette(page).get_by_role("option").first).to_contain_text("Import shapes")
+    page.keyboard.press("Enter")
+    eventually(page, lambda: len(choosers), 1)
+
+
+def test_open_a_preset(page: Page, server: Any, site: Any) -> None:
+    site.go_on.clear()
+    page.keyboard.press("Control+k")
+    page.keyboard.type("Open a preset")
+    page.keyboard.press("Enter")
+    dialog = page.get_by_role("dialog").filter(has_text="Or start with a preset")
+    dialog.get_by_role("button", name="Open SciGRID, German grid").click()
+    cancel = dialog.get_by_role("button", name="Cancel the download of SciGRID")
+    cancel.click()
+    site.go_on.set()
+    expect(cancel).to_have_count(0)
+    expect(dialog.get_by_role("alert")).to_have_count(0)
+
+    # It goes on while the dialog is closed, and then shows the network.
+    site.go_on.clear()
+    dialog.get_by_role("button", name="Open SciGRID, German grid").click()
+    expect(cancel).to_be_visible()
+    dialog.get_by_role("button", name="Close").click()
+    expect(page.locator("header > .incoming")).to_be_visible()
+    # Another dialog stays open.
+    page.get_by_role("button", name="Save as").click()
+    save = page.get_by_role("dialog").filter(has_text="File name")
+    site.go_on.set()
+    expect(page.locator("header > strong")).to_have_text("SciGRID, German grid")
+    expect(save).to_be_visible()
+    save.get_by_role("button", name="Cancel").click()
+    expect(page.locator("header > strong")).to_have_text("SciGRID, German grid")
+
+    page.get_by_role("button", name="New", exact=True).click()
+    dialog.get_by_role("button", name="Open SciGRID, German grid").click()
+    expect(dialog).to_be_hidden()
+    page.get_by_role("button", name="New", exact=True).click()
+    dialog.get_by_role("button", name="Delete the download of SciGRID").click()
+    expect(dialog.get_by_text("downloaded")).to_have_count(0)
+    dialog.get_by_role("button", name="Open Six German cities").click()
+    expect(page.locator("header > strong")).to_have_text("Six German cities")

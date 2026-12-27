@@ -7,21 +7,19 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from playwright.sync_api import Page, expect
-from test_gui import (
+from gui_parts import (
     draw_as,
     eventually,
     explorer,
     in_thread,
     listed,
     menu_of,
-    page,
     schematic,
     title,
     use_tool,
 )
+from playwright.sync_api import Page, expect
 
-__all__ = ["page"]
 pytestmark = pytest.mark.e2e
 CTRL: Any = ["ControlOrMeta"]
 WIND = {"group": "carrier", "label": "wind"}
