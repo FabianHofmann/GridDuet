@@ -4,7 +4,7 @@ import pypsa
 import pytest
 
 from gridduet.core.grid import ActionError
-from gridduet.features.results.analysis import METRICS
+from gridduet.features.results.metrics import METRICS
 
 
 def test_show_overview(call: Any, session: Any) -> None:

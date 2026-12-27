@@ -15,7 +15,7 @@ from gridduet.core.catalogue import CATALOGUE
 from gridduet.core.panels import PANELS
 from gridduet.core.registry import ACTIONS, Waiting
 from gridduet.features import load_features
-from gridduet.features.results.analysis import INPUT_METRICS
+from gridduet.features.results.metrics import INPUT_METRICS
 from gridduet.transport.chat import ChatUpdate
 from gridduet.transport.voice import VoiceUpdate
 

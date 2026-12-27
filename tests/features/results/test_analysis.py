@@ -7,7 +7,7 @@ import pytest
 
 from gridduet.core.grid import ActionError
 from gridduet.core.session import Session
-from gridduet.features.results import analysis
+from gridduet.features.results import choices, picking
 from gridduet.features.results.facts import facts
 
 AC = {"bus_carrier": ["AC"]}
@@ -266,7 +266,7 @@ def test_charts_of_a_balance_have_usual_groups(solved: Any) -> None:
         # The GUI gets what the agent asks for, and has the same defaults.
         solved("show_statistics", metric="energy_balance", chart=chart, **about)
         group, split = about.get("group_by"), about.get("split_by")
-        return analysis.usual_groups(
+        return choices.usual_groups(
             "energy_balance", chart, group, split, are_composites
         )
 
@@ -344,13 +344,13 @@ def test_large_networks_look_up_a_type_once(
     solved: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     asked: list[str] = []
-    first_port = analysis.first_port
+    first_port = picking.first_port
 
     def counting(n: pypsa.Network, type_: str) -> str:
         asked.append(type_)
         return first_port(n, type_)
 
-    monkeypatch.setattr(analysis, "first_port", counting)
+    monkeypatch.setattr(picking, "first_port", counting)
     solved("get_analysis", metric="total_cost")
     assert asked
     assert len(asked) == len(set(asked))

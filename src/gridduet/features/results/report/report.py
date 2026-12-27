@@ -16,7 +16,7 @@ from gridduet.core.grid import ActionError
 from gridduet.core.parts import Cases, ShownCases
 from gridduet.core.refs import Shown
 from gridduet.core.session import Session
-from gridduet.features.results.analysis import Metric
+from gridduet.features.results.metrics import Metric
 from gridduet.features.results.statistics import main_kind
 
 NAME = "report"

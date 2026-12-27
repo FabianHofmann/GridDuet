@@ -19,16 +19,16 @@ from gridduet.core import overrides, proposal, settings
 from gridduet.core.catalogue import CATALOGUE, ComponentType
 from gridduet.core.grid import Amount, components, snapshot_label, to_json
 from gridduet.features.results import units
-from gridduet.features.results.explain.explain import (
+from gridduet.features.results.explain.explain import explain
+from gridduet.features.results.explain.marginal import tolerance
+from gridduet.features.results.explain.wording import (
     SAME,
     Finding,
-    explain,
     finding,
     listed,
     money,
     size,
 )
-from gridduet.features.results.explain.marginal import tolerance
 from gridduet.features.results.facts import GRID, Facts, active, facts
 from gridduet.features.results.statistics import main_kind
 from gridduet.features.results.tables import output

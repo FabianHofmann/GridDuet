@@ -13,7 +13,7 @@ from gridduet.core.selection import Selected, refs
 from gridduet.core.session import Session, ViewRequest
 from gridduet.features.results import analysis
 from gridduet.features.results.actions import compared
-from gridduet.features.results.analysis import METRICS, Source, Theme
+from gridduet.features.results.metrics import METRICS, Source, Theme
 from gridduet.features.results.shapes.outlines import outlines, tints
 
 COLORING = [key for key in METRICS if key not in {"energy_balance", "net_balance"}]

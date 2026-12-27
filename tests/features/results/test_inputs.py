@@ -9,7 +9,7 @@ import pytest
 
 from gridduet.core.grid import ActionError
 from gridduet.core.session import Session
-from gridduet.features.results.analysis import INPUT_METRICS
+from gridduet.features.results.metrics import INPUT_METRICS
 
 HOURS = np.linspace(1, 3, 48)
 WIND = np.abs(np.sin(np.arange(48) / 5))
