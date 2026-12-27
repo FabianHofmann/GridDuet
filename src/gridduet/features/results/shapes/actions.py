@@ -4,11 +4,10 @@ from typing import TYPE_CHECKING, Annotated, Any, Literal, TypedDict
 
 from pydantic import Field
 
-from gridduet.core import grid, groups, shapes
+from gridduet.core import groups, shapes
 from gridduet.core.catalogue import CATALOGUE
 from gridduet.core.grid import ActionError, Amount
 from gridduet.core.parts import Cases
-from gridduet.core.refs import Shown
 from gridduet.core.registry import action
 from gridduet.core.selection import Selected, refs
 from gridduet.core.session import Session, ViewRequest
@@ -89,16 +88,14 @@ def values_by(
     here = Cases(networks=[s.document.id])
     rows, _ = compared(s, info.source, None, here, single=True)
 
-    def analyze(key: str, chosen: list[Shown] | None = None) -> Any:
+    def analyze(key: str, regions: dict[str, str] | None = None) -> Any:
         return analysis.analyze(
-            rows, s.inputs, metric, key, None, None, chosen, EVERYTHING
+            rows, s.inputs, metric, key, None, None, None, EVERYTHING, regions
         )
 
     refers_to = layer.refers_to
-    if refers_to in CATALOGUE and refers_to != "Bus":
-        found = analyze("name")
-    else:
-        found = analyze("bus")
+    is_other = refers_to in CATALOGUE and refers_to != "Bus"
+    found = analyze("name" if is_other else "bus")
     values = {g["key"]: g["total"] for g in found["groups"]}
     if snapshot is not None:
         values = prices_at(s, values, snapshot)
@@ -107,25 +104,13 @@ def values_by(
             for name, behind in members.items()
             if (known := [values[bus] for _, bus in behind if bus in values])
         }, found["unit"]
-    if refers_to in CATALOGUE:
-        return values, found["unit"]
-    # Not grouped by the column, because the statistics leave out columns with one label
-    # or with one for each bus, and groups that are inside others.
-    regions: dict[str, Amount] = {}
-    for name, behind in members.items():
-        buses = [bus for _, bus in behind if bus in values]
-        if not buses:
-            continue
-        if analysis.is_sum(info) or len(buses) == 1:
-            # So all areas together have what the network has.
-            amounts = [values[bus] for bus in buses]
-            regions[name] = grid.to_json(
-                sum(float(x) for x in amounts if x is not None)
-            )
-            continue
-        own = analyze("bus", [Shown(type="Bus", name=bus) for bus in buses])
-        regions[name] = own["total"]
-    return regions, found["unit"]
+    if refers_to not in CATALOGUE:
+        # Not grouped by the column, because the statistics leave out columns with one
+        # label or with one for each bus, and groups that are inside others.
+        label_of = {bus: name for name, behind in members.items() for _, bus in behind}
+        found = analyze("bus", label_of)
+        values = {g["key"]: g["total"] for g in found["groups"]}
+    return values, found["unit"]
 
 
 def prices_at(s: Session, known: dict[str, Amount], snapshot: int) -> dict[str, Any]:

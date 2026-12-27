@@ -181,8 +181,11 @@ def test_outlines_keep_what_is_empty_or_crosses_itself() -> None:
 def test_outlines_of_odd_geometries() -> None:
     square = shapely.box(0, 0, 1, 1)
     mixed = shapely.GeometryCollection([square, shapely.LineString([(1, 1), (2, 2)])])
+    nested = shapely.GeometryCollection([mixed, shapely.Point(3, 3)])
     far = shapely.Point(float("inf"), 0)
-    found = outlines(gpd.GeoSeries([mixed, square, far], crs="EPSG:4326"))
+    gap = shapely.Polygon([(0, 0), (float("nan"), 0), (1, 1), (0, 1)])
+    found = outlines(gpd.GeoSeries([mixed, square, far, nested, gap], crs="EPSG:4326"))
+    assert found[3] is not None and found[3]["type"] == "Polygon" and found[4] is None
     assert found[0] is not None and found[0]["type"] == "Polygon"
     assert found[1] is not None and found[2] is None
 
@@ -238,3 +241,19 @@ def test_a_country_and_its_sea_have_the_same_tint(call: Any, countries: Any) -> 
     found = call("get_shapes", with_geometry=True)
     land, sea = by_label(found, "land"), by_label(found, "sea")
     assert land["N"]["tint"] == sea["N"]["tint"] != land["S"]["tint"]
+
+
+@pytest.mark.parametrize("metric", ["marginal_cost", "demand", "installed_capacity"])
+def test_a_link_between_areas_counts_as_in_the_statistics(
+    call: Any, countries: Any, metric: str
+) -> None:
+    n = countries
+    n.buses.loc["Cologne", "country"] = "W"
+    link = {"p_nom": 100, "marginal_cost": 7, "efficiency": 0.9}
+    n.add("Link", "tie", bus0="Hannover", bus1="Cologne", carrier="tie", **link)
+    add(n, ["N", "S", "W"], type="country")
+    found = by_label(call("get_shapes", colors=metric), "country")
+    expected = call("get_analysis", metric=metric, group_by="country")
+    totals = {group["key"]: group["total"] for group in expected["groups"]}
+    for label in "NSW":
+        assert found[label]["value"] == pytest.approx(totals[label])
