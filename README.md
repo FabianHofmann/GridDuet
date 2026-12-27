@@ -515,7 +515,7 @@ npm --prefix frontend run check
 npm --prefix frontend test
 ```
 
-The browser tests need the built frontend. `uv run pytest -m "not e2e"` skips them. Set `CHROMIUM_PATH` to use a Chromium you already have.
+The browser tests are in `tests/gui`, one file for each topic. They share the page, from `conftest.py` there, and the helpers in `tests/gui_parts.py`. They need the frontend, built with `npm --prefix frontend run build`. `uv run pytest -m "not e2e"` skips them. Set `CHROMIUM_PATH` to use a Chromium you already have.
 
 For a frontend that reloads as you edit:
 

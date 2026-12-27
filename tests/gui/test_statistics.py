@@ -1,0 +1,311 @@
+"""The statistics of the inputs and the results."""
+
+import re
+from functools import partial
+from typing import Any
+
+import pytest
+from gui_parts import MUNICH, eventually, explorer, in_thread, listed, use_tool
+from playwright.sync_api import Page, expect
+
+pytestmark = pytest.mark.e2e
+
+
+def test_the_inputs_have_statistics_without_a_run(server: Any, page: Page) -> None:
+    show = partial(in_thread, use_tool, server)
+    page.get_by_role("tab", name="Statistics").click()
+    area = page.get_by_role("region", name="Statistics of the inputs")
+    bars = area.get_by_role("figure", name="Installed capacity")
+    expect(bars.get_by_role("button", name="wind")).to_contain_text("6")
+
+    # A click on a bar selects what is behind it, and the chart follows each edit.
+    bars.get_by_role("button", name="lignite").locator(".bars-name").click()
+    eventually(page, lambda: len(server.session.selection), 2)
+    wind = {"type": "Generator", "name": "Hamburg wind", "values": {"p_nom": 9000}}
+    show("update_components", components=[wind])
+    expect(bars.get_by_role("button", name="wind")).to_contain_text("9")
+
+    area.get_by_role("button", name="Demand", exact=True).click()
+    expect(area.get_by_label("Group by")).to_have_value("bus")
+    area.get_by_label("Chart", exact=True).select_option("Over time")
+    demand = area.get_by_role("img", name="Demand over time")
+    expect(demand.locator(".area")).to_have_count(6)
+    # There is no moment of the results to go to.
+    demand.click()
+    page.wait_for_timeout(300)
+    assert "error" not in page.locator("body").inner_text().lower()
+    area.get_by_role("button", name="Availability", exact=True).click()
+    lines = area.get_by_role("img", name="Availability over time")
+    expect(lines.locator(".line")).to_have_count(2)
+
+    # Each request goes to its own tab, and each tab keeps its choices.
+    show("optimize")
+    show("get_state", wait=50)
+    show("show_statistics", metric="supply")
+    results = page.get_by_role("region", name="Statistics", exact=True)
+    expect(results.get_by_role("heading", name="Supply")).to_be_visible()
+    show("show_statistics", metric="marginal_cost", group_by="name")
+    expect(area.get_by_role("heading", name="Marginal cost")).to_be_visible()
+    page.wait_for_timeout(500)
+    view = server.session.view
+    assert view["panel"] == "input_statistics"
+    # Both follow the same selection.
+    listed(page, "Bus", "Munich").click()
+    expect(area.get_by_role("note")).to_contain_text("Only Munich")
+    assert view["statistics"]["metric"] == "marginal_cost"
+    page.get_by_role("tab", name="Output").click()
+    expect(results.get_by_role("heading", name="Supply")).to_be_visible()
+
+
+def test_each_statistics_tab_takes_its_requests(server: Any, page: Page) -> None:
+    show = partial(in_thread, use_tool, server)
+    show("optimize")
+    show("get_state", wait=50)
+    # Both reach the page at once, so the tab of the first one does not open.
+    with server.session.lock:
+        for metric in ("demand", "supply"):
+            server.session.show("show_statistics", metric=metric)
+    server.session.publish()
+    results = page.get_by_role("region", name="Statistics", exact=True)
+    expect(results.get_by_role("heading", name="Supply")).to_be_visible()
+    show("show_statistics", metric="price")
+    expect(results.get_by_role("heading", name="Price")).to_be_visible()
+    page.get_by_role("tab", name="Input").click()
+    page.get_by_role("tab", name="Statistics").click()
+    area = page.get_by_role("region", name="Statistics of the inputs")
+    expect(area.get_by_role("heading", name="Demand")).to_be_visible()
+
+
+def test_the_inputs_of_one_day_and_one_period(server: Any, page: Page) -> None:
+    show = partial(in_thread, use_tool, server)
+    show("new_network", hours=72)
+    load = {"type": "Load", "name": "town", "values": {"bus": "b", "p_set": 5}}
+    show("create_components", components=[{"type": "Bus", "name": "b"}, load])
+    show("show_statistics", metric="demand", chart="time", snapshot=30, span="Day")
+    area = page.get_by_role("region", name="Statistics of the inputs")
+    slider = area.get_by_role("slider", name="Day")
+    expect(slider).to_have_attribute("aria-valuetext", "Day 2 of 3")
+    slider.press("ArrowRight")
+    expect(area).to_contain_text("Day 3 of 3")
+    page.wait_for_timeout(500)
+    assert server.session.view["statistics"]["snapshot"] == 48
+
+    show("set_investment_periods", years=[2030, 2040])
+    choice = page.get_by_role("group", name="Period")
+    choice.get_by_role("button", name="2040").click()
+    expect(choice.get_by_role("button", name="2040")).to_have_attribute(
+        "aria-pressed", "true"
+    )
+    expect(area.get_by_role("img", name="Demand over time")).to_be_visible()
+
+
+def test_the_statistics_follow_the_selection(server: Any, page: Page) -> None:
+    show = partial(in_thread, use_tool, server)
+    show("optimize")
+    show("get_state", wait=50)
+    show("show_statistics", metric="net_balance")
+    area = page.get_by_role("region", name="Statistics")
+    note = area.get_by_role("note", name="Selection")
+    bars = area.get_by_role("figure").get_by_role("button")
+    everything = note.get_by_role("button", name="Show the whole network")
+    only = note.get_by_role("button", name="Only the selection")
+    expect(note).to_contain_text("Shows the whole network")
+    expect(everything).to_have_count(0)
+    expect(bars.filter(has_text="lignite")).to_have_count(1)
+
+    # A click on the left is enough, also for a group.
+    listed(page, "Bus", "Munich").click()
+    expect(note).to_contain_text("Only Munich")
+    expect(bars.filter(has_text="solar")).to_have_count(1)
+    expect(bars.filter(has_text="lignite")).to_have_count(0)
+    show("select", groups=[{"group": "carrier", "label": "lignite"}])
+    expect(note).to_contain_text("Only lignite")
+    expect(bars).to_have_count(1)
+
+    # One click resets it, together with the selection.
+    everything.click()
+    expect(note).to_contain_text("Shows the whole network")
+    expect(bars.filter(has_text="solar")).to_have_count(1)
+    assert server.session.selection == []
+
+    # A click on the chart keeps it, until something else is selected.
+    count = bars.count()
+    bars.filter(has_text="lignite").locator(".bars-name").click()
+    expect(only).to_have_attribute("title", re.compile("Berlin lignite and"))
+    expect(bars).to_have_count(count)
+    page.wait_for_timeout(500)
+    assert len(server.session.selection) == 2
+    assert server.session.view["statistics"]["components"] is None
+    only.click()
+    expect(note).to_contain_text("Only Berlin lignite and Cologne lignite")
+    expect(bars).to_have_count(1)
+    # The same selection counts if it is made on the left.
+    everything.click()
+    bars.filter(has_text="lignite").locator(".bars-name").click()
+    expect(only).to_be_visible()
+    show("select", groups=[{"group": "carrier", "label": "lignite"}])
+    expect(note).to_contain_text("Only lignite")
+    expect(bars).to_have_count(1)
+    listed(page, "Bus", "Munich").click()
+    expect(bars.filter(has_text="solar")).to_have_count(1)
+    solar = bars.filter(has_text="solar").locator(".bars-name")
+    # What the chart shows is no part of what is picked in it, also taken back.
+    solar.click(modifiers=["ControlOrMeta"])
+    expect(only).to_have_attribute("title", re.compile("Munich solar"))
+    solar.click(modifiers=["ControlOrMeta"])
+    expect(only).to_have_count(0)
+    expect(note).to_contain_text("Only Munich")
+    solar.click()
+    expect(note).to_contain_text("Only Munich")
+    expect(only).to_have_attribute("title", re.compile("Munich solar"))
+    # Selected again on the left, after something else, it counts.
+    listed(page, "Bus", "Hamburg").click()
+    expect(note).to_contain_text("Only Hamburg")
+    listed(page, "Generator", "Munich solar").click()
+    expect(note).to_contain_text("Only Munich solar")
+    expect(only).to_have_count(0)
+
+    # What has nothing in the chart says so beside the way back.
+    area.get_by_role("button", name="Curtailment").click()
+    listed(page, "Line", "Berlin-Munich").click()
+    expect(note).to_contain_text("No curtailment for Berlin-Munich")
+    expect(everything).to_be_visible()
+    # Its two ends cancel out in total, but not on the map.
+    show("show_statistics", metric="curtailment", chart="map")
+    expect(note).to_contain_text("No curtailment for Berlin-Munich")
+    expect(area.get_by_text("no coordinates")).to_have_count(0)
+    show("show_statistics", metric="energy_balance", chart="map")
+    expect(note).to_contain_text("Only Berlin-Munich")
+
+    # The agent can do the same.
+    show("show_statistics", metric="supply", components=[MUNICH])
+    expect(note).to_contain_text("Only Munich")
+    assert server.session.selection == [MUNICH]
+    show("show_statistics", metric="supply", chart="time")
+    expect(note).to_contain_text("Only Munich")
+    page.wait_for_timeout(500)
+    assert server.session.view["statistics"]["components"] == [MUNICH]
+    show("show_statistics", metric="supply", components=[])
+    expect(note).to_contain_text("Shows the whole network")
+
+
+def test_an_energy_carrier_is_selected_on_the_left(server: Any, page: Page) -> None:
+    show = partial(in_thread, use_tool, server)
+    show("optimize")
+    show("get_state", wait=50)
+    show("show_statistics", metric="supply")
+    area = page.get_by_role("region", name="Statistics")
+    note = area.get_by_role("note", name="Selection")
+    expect(area.get_by_label("Energy carrier")).to_have_count(0)
+    mixed = area.get_by_text("Adds up AC and hydrogen")
+    expect(mixed).to_be_visible()
+    bars = area.get_by_role("figure").get_by_role("button")
+    expect(bars.filter(has_text="wind")).to_have_count(1)
+    tree = explorer(page).get_by_role("region", name="Energy carrier")
+    tree.get_by_role("button", name="hydrogen", exact=True).click()
+    expect(note).to_contain_text("Only hydrogen")
+    expect(bars).to_have_count(1)
+    expect(mixed).to_have_count(0)
+    # What is stored and used again cancels out, unless each component is apart.
+    show("show_statistics", metric="net_balance")
+    expect(note).to_contain_text("the net balance is zero for hydrogen")
+    area.get_by_label("Group by").select_option("name")
+    expect(bars).to_have_count(2)
+    show("show_statistics", metric="supply")
+    # Side by side, they are not added up.
+    note.get_by_role("button", name="Show the whole network").click()
+    area.get_by_label("Group by").select_option("bus_carrier")
+    expect(bars).to_have_count(2)
+    expect(mixed).to_have_count(0)
+
+
+def test_the_statistics_answer_with_charts(server: Any, page: Page) -> None:
+    page.get_by_role("button", name="Optimize", exact=True).click()
+    page.get_by_role("tab", name="Output").click()
+    page.get_by_role("tab", name="Statistics").click()
+    area = page.get_by_role("region", name="Statistics")
+    kind = area.get_by_label("Chart", exact=True)
+    # The energy balance has a bar for each energy carrier, with all technologies.
+    balance = area.get_by_role("figure", name="Energy balance")
+    expect(balance.get_by_role("button")).to_have_count(2, timeout=60_000)
+    key = area.get_by_role("table")
+    expect(key).to_contain_text("Withdrawal")
+    expect(key.get_by_role("row", name="wind")).to_be_visible()
+    group, split = area.get_by_label("Group by"), area.get_by_label("Split by")
+    expect(group).to_have_value("bus_carrier")
+    expect(split).to_have_value("carrier")
+
+    # What the balance splits by itself is no choice for other statistics.
+    group.select_option("bus")
+    expect(split).to_have_value("carrier")
+    area.get_by_role("button", name="Capacity", exact=True).click()
+    expect(split).to_have_value("")
+    area.get_by_role("button", name="Energy balance").click()
+    group.select_option("bus_carrier")
+    split.select_option("carrier")
+
+    split.select_option("")
+    expect(key).to_have_count(0)
+    expect(split).to_have_value("")
+    split.select_option("carrier")
+    expect(key).to_be_visible()
+
+    # What is stored and used again cancels out in the net balance only.
+    group.select_option("carrier")
+    both = balance.locator(".bars-row").filter(has_text="battery").locator(".piece")
+    expect(both).to_have_count(2)
+    kind.select_option("Table")
+    expect(area.get_by_role("columnheader")).to_have_text(
+        [re.compile("Wh"), "Supply", "Withdrawal", "Net"]
+    )
+    kind.select_option("Bars")
+    area.get_by_role("button", name="Net balance").click()
+    bars = area.get_by_role("figure", name="Net balance")
+    expect(bars.get_by_role("button")).to_have_count(6)
+
+    # A click on a bar selects what is behind it, and the chart can stay with that.
+    bars.get_by_role("button", name="lignite").locator(".bars-name").click()
+    eventually(page, lambda: len(server.session.selection), 2)
+    area.get_by_role("button", name="Only the selection").click()
+    expect(bars.get_by_role("button")).to_have_count(1)
+    area.get_by_role("button", name="Show the whole network").click()
+    expect(bars.get_by_role("button")).to_have_count(6)
+
+    area.get_by_role("button", name="Energy balance").click()
+    kind.select_option("Over time")
+    chart = area.get_by_role("img", name="Energy balance over time")
+    expect(chart.locator(".area").first).to_be_visible()
+    kind.select_option("Duration")
+    expect(area.get_by_role("img", name="Energy balance, sorted")).to_be_visible()
+    kind.select_option("Day pattern")
+    expect(area).to_contain_text("at least two days")
+
+    # Costs have no values over time, so they are shown as bars.
+    area.get_by_role("button", name="Total cost").click()
+    expect(area.get_by_role("figure", name="Total cost")).to_be_visible()
+    expect(kind.get_by_role("option", name="Over time")).to_be_disabled()
+    area.get_by_role("button", name="Filter").click()
+    area.get_by_role("checkbox", name="lignite").check()
+    expect(area.get_by_role("figure").get_by_role("button")).to_have_count(1)
+    area.get_by_role("button", name="Show everything").click()
+    page.keyboard.press("Escape")
+
+    area.get_by_role("button", name="Capacity", exact=True).click()
+    kind.select_option("Table")
+    area.get_by_label("Split by").select_option("bus")
+    with page.expect_download() as download:
+        area.get_by_role("button", name="Save as CSV").click()
+    text = download.value.path().read_text()
+    assert text.splitlines()[0].endswith('"Capacity, MW"')
+    assert len(text.splitlines()) == 6
+    kind.select_option("Map")
+    # Five cities have power plants, and hydrogen has a bus of its own.
+    spots = area.get_by_role("group", name="Capacity on the map").get_by_role("button")
+    expect(spots).to_have_count(6)
+    area.get_by_role("button", name="Price", exact=True).click()
+    # The scale has the colours of the circles.
+    ramp = area.locator(".ramp").evaluate("e => getComputedStyle(e).backgroundImage")
+    lowest, *_, highest = re.findall(r"rgb\([^)]+\)", ramp)
+    circles = area.locator(".pie-map .spot circle:not(.target)")
+    fills = circles.evaluate_all("all => all.map(e => getComputedStyle(e).fill)")
+    assert {lowest, highest} <= set(fills)

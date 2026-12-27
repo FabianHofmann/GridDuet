@@ -1,0 +1,355 @@
+"""The table of the components, and their time series."""
+
+import re
+from functools import partial
+from typing import Any
+
+import pytest
+from gui_parts import (
+    MUNICH,
+    draw_as,
+    eventually,
+    in_thread,
+    large_network,
+    listed,
+    map_view,
+    schematic,
+    title,
+    use_tool,
+)
+from playwright.sync_api import Page, Route, expect
+
+from gridduet.core import registry
+
+pytestmark = pytest.mark.e2e
+
+
+def test_the_menu_of_a_component(server: Any, page: Page) -> None:
+    chosen = lambda: sorted(ref["name"] for ref in server.session.selection)  # noqa: E731
+    menu = page.get_by_role("dialog", name="Selection", exact=True)
+    lignite = schematic(page).get_by_role("button", name="Cologne lignite")
+
+    # A right-click selects it first. Escape closes the menu before it clears.
+    lignite.click(button="right")
+    expect(menu.get_by_role("heading").first).to_have_text("Generator Cologne lignite")
+    expect(menu.get_by_role("button", name="Explain")).to_have_count(0)
+    page.keyboard.press("Escape")
+    expect(menu).to_have_count(0)
+    assert chosen() == ["Cologne lignite"]
+
+    # To its row in the table, also if a filter hides that.
+    page.get_by_role("tab", name="Components").click()
+    page.get_by_label("Filter").fill("wind")
+    page.get_by_role("tab", name="Overview").click()
+    lignite.click(button="right")
+    menu.get_by_role("button", name="Edit in the table").click()
+    cell = page.get_by_label("p_nom of Cologne lignite", exact=True)
+    expect(cell).to_be_focused()
+    expect(menu).to_have_count(0)
+    # A value for each time can start from any cell.
+    marginal = page.get_by_label("marginal_cost of Cologne lignite", exact=True)
+    marginal.hover()
+    page.get_by_role("button", name="Cologne lignite: marginal_cost over time").click()
+    dialog = page.get_by_role("dialog", name="Time series")
+    expect(dialog).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(dialog).to_have_count(0)
+    page.get_by_label("Add a column").select_option("*")
+    expect(page.get_by_role("columnheader", name="ramp_limit_up")).to_have_count(1)
+
+    # The list on the left, a branch, and several at once.
+    item = listed(page, "Generator", "Munich gas")
+    item.click(button="right")
+    menu.get_by_role("button", name="Same carrier 2").click()
+    eventually(page, chosen, ["Frankfurt gas", "Munich gas"])
+    item.click(button="right")
+    expect(menu.get_by_role("list", name="Selected items")).to_contain_text(
+        "Munich gas"
+    )
+    assert chosen() == ["Frankfurt gas", "Munich gas"]
+    menu.get_by_role("button", name="Delete").click()
+    page.get_by_role("dialog", name="Confirmation").get_by_role(
+        "button", name="Confirm"
+    ).click()
+    expect(item).to_have_count(0)
+    page.get_by_role("tab", name="Overview").click()
+    line = schematic(page).get_by_role("group", name="Line Berlin-Munich")
+    box = line.locator(".react-flow__edge-path").bounding_box()
+    assert box
+    middle = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    page.mouse.click(*middle, button="right")
+    expect(menu.get_by_role("heading").first).to_have_text("Line Berlin-Munich")
+    page.keyboard.press("Escape")
+
+    # The map has the same.
+    draw_as(page, "Map")
+    page.wait_for_timeout(1000)
+    in_thread(use_tool, server, "look_at", components=[MUNICH])
+    page.wait_for_timeout(500)
+    area = map_view(page).bounding_box()
+    assert area
+    page.mouse.click(
+        area["x"] + area["width"] / 2, area["y"] + area["height"] / 2, button="right"
+    )
+    expect(menu.get_by_role("heading").first).to_have_text("Bus Munich")
+
+
+def test_edit_finds_a_row_far_down(server: Any, page: Page) -> None:
+    large_network().export_to_netcdf(server.session.workspace / "large.nc")
+    in_thread(use_tool, server, "load_network", path="large.nc")
+    expect(page.get_by_role("banner")).to_contain_text("Grid of 400")
+    page.get_by_role("tab", name="Components").click()
+    page.get_by_label("Component type").select_option("Bus")
+    # The filter finds some rows, but not that one.
+    page.get_by_label("Filter").fill("bus 1")
+    for name in ("bus 250", "bus 399"):
+        in_thread(
+            use_tool, server, "select", components=[{"type": "Bus", "name": name}]
+        )
+        page.keyboard.press("Control+1")
+        expect(title(page)).to_have_text(name)
+        page.keyboard.press("Control+e")
+        cell = page.locator(".grid-box input:focus")
+        expect(cell).to_have_attribute("aria-label", re.compile(f"of {name}$"))
+        expect(cell).to_be_in_viewport()
+    # The button deletes only what the filter shows.
+    delete = page.get_by_role("button", name="Delete the selected 1")
+    expect(delete).to_be_visible()
+    page.get_by_label("Filter").fill("bus 1")
+    expect(delete).to_have_count(0)
+
+
+def test_the_menu_opens_only_at_once(server: Any, page: Page) -> None:
+    menu = page.get_by_role("dialog", name="Selection", exact=True)
+    selected = partial(in_thread, use_tool, server, "select")
+    lignite = listed(page, "Generator", "Berlin lignite")
+    lignite.click(button="right")
+    expect(menu).to_be_visible()
+    # Something else is selected, and later the first one again.
+    selected(components=[MUNICH])
+    expect(menu).to_have_count(0)
+    selected(components=[{"type": "Generator", "name": "Berlin lignite"}])
+    expect(lignite).to_have_attribute("aria-pressed", "true")
+    page.wait_for_timeout(300)
+    expect(menu).to_have_count(0)
+
+    # What is only proposed has no menu, also not once it is real.
+    server.session.preview = True
+    values = {"bus": "Berlin"}
+    gas = {"type": "Generator", "name": "Berlin gas", "values": values}
+    in_thread(use_tool, server, "create_components", components=[gas])
+    asset = schematic(page).get_by_role("button", name="Berlin gas")
+    asset.click(button="right")
+    bar = page.get_by_role("region", name="Proposed changes")
+    bar.get_by_role("button", name="Apply").click()
+    expect(listed(page, "Generator", "Berlin gas")).to_be_visible()
+    asset.click()
+    expect(title(page)).to_have_text("Berlin gas")
+    page.wait_for_timeout(300)
+    expect(menu).to_have_count(0)
+
+    # With keys, it opens at its button, and Escape returns there.
+    more = page.get_by_role("button", name="More for the selection")
+    more.focus()
+    page.keyboard.press("Enter")
+    expect(menu).to_be_visible()
+    button, box = more.bounding_box(), menu.bounding_box()
+    assert button and box and abs(box["x"] - button["x"]) < 2
+    page.keyboard.press("Escape")
+    expect(menu).to_have_count(0)
+    expect(more).to_be_focused()
+
+
+def test_the_table_edits_like_a_spreadsheet(server: Any, page: Page) -> None:
+    page.get_by_role("tab", name="Components").click()
+    page.get_by_label("Component type").select_option("Generator")
+    table = page.get_by_role("table", name="generators")
+
+    def values(attribute: str) -> dict[str, Any]:
+        return dict(server.session.network.generators[attribute])
+
+    cell = table.get_by_label("p_nom of Berlin lignite")
+    cell.fill("2222")
+    cell.press("Enter")
+    expect(table.get_by_label("p_nom of Cologne lignite")).to_be_focused()
+    expect(page.get_by_role("button", name="Undo")).to_be_enabled()
+    assert values("p_nom")["Berlin lignite"] == 2222
+
+    # A block from a spreadsheet fills cells to the right and down.
+    table.get_by_label("p_nom of Frankfurt gas").focus()
+    page.evaluate(
+        """() => {
+            const data = new DataTransfer();
+            data.setData("text", "11\\t21\\n12\\t22");
+            const paste = { clipboardData: data, bubbles: true, cancelable: true };
+            document.activeElement.dispatchEvent(new ClipboardEvent("paste", paste));
+        }"""
+    )
+    expect(table.get_by_label("marginal_cost of Munich gas")).to_have_value("22")
+    assert values("p_nom")["Frankfurt gas"] == 11
+
+    # Changes of many are one step to undo.
+    listed(page, "Generator", "Frankfurt gas").click()
+    listed(page, "Generator", "Munich gas").click(modifiers=["ControlOrMeta"])
+    expect(table.locator('.grid-row[data-selected="true"]')).to_have_count(2)
+    page.get_by_label("Attribute").select_option("p_nom")
+    page.get_by_label("Change", exact=True).select_option("multiply")
+    page.get_by_label("Value", exact=True).fill("10")
+    page.get_by_role("button", name="Apply", exact=True).click()
+    expect(table.get_by_label("p_nom of Munich gas")).to_have_value("120")
+    expect(table.get_by_label("p_nom of Berlin lignite")).to_have_value("2222")
+    page.get_by_role("columnheader", name="p_nom", exact=False).first.click()
+    first = table.get_by_role("row").nth(1)
+    expect(first.get_by_label("name of")).to_have_value("Frankfurt gas")
+
+    page.get_by_role("button", name="Undo").focus()
+    page.keyboard.press("Control+z")
+    expect(table.get_by_label("p_nom of Munich gas")).to_have_value("12")
+    page.keyboard.press("Control+Shift+z")
+    expect(table.get_by_label("p_nom of Munich gas")).to_have_value("120")
+
+    # What the server refuses goes back to the old value.
+    cell = table.get_by_label("bus of Munich gas")
+    cell.fill("Atlantis")
+    cell.press("Enter")
+    expect(page.get_by_role("alert")).to_contain_text("Atlantis")
+    expect(cell).to_have_value("Munich")
+
+
+def test_the_table_protects_what_is_there(server: Any, page: Page) -> None:
+    page.get_by_role("tab", name="Components").click()
+    page.get_by_label("Component type").select_option("Generator")
+    table = page.get_by_role("table", name="generators")
+    session = server.session
+
+    # Emptying a number means its default, not an unknown number.
+    cell = table.get_by_label("p_nom of Berlin lignite")
+    cell.fill("")
+    cell.press("Enter")
+    expect(cell).to_have_value("0")
+    expect(page.get_by_role("button", name="Undo")).to_be_enabled()
+    assert session.network.generators.p_nom["Berlin lignite"] == 0
+    # The cursor is in a cell, but nothing is typed there.
+    page.keyboard.press("Control+z")
+    expect(cell).to_have_value("2500")
+
+    # A change and a selection by the agent leave alone what the human types.
+    cell.fill("12")
+    change = {"type": "Generator", "name": "Berlin lignite", "values": {"p_nom": 500}}
+    in_thread(use_tool, server, "update_components", components=[change])
+    load = {"type": "Load", "name": "Berlin load"}
+    in_thread(use_tool, server, "select", components=[load])
+    expect(listed(page, "Load", "Berlin load")).to_have_attribute(
+        "aria-pressed", "true"
+    )
+    cell.press_sequentially("3")
+    expect(cell).to_have_value("123")
+    cell.press("Enter")
+    expect(table.get_by_label("p_nom of Cologne lignite")).to_be_focused()
+    eventually(page, lambda: session.network.generators.p_nom["Berlin lignite"], 123)
+
+    # The arrows also pass a time series.
+    cell = table.get_by_label("p_max_pu of Hamburg wind")
+    cell.focus()
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("ArrowDown")
+    expect(table.get_by_label("p_max_pu of Berlin lignite")).to_be_focused()
+
+    # Fast keys are not lost while the cursor moves.
+    table.get_by_label("marginal_cost of Berlin lignite").select_text()
+    page.keyboard.type("31\n32\n33\n")
+    expect(table.get_by_label("marginal_cost of Frankfurt gas")).to_have_value("33")
+    names = ["Berlin lignite", "Cologne lignite", "Frankfurt gas"]
+
+    def costs() -> list[float]:
+        return session.network.generators.marginal_cost[names].tolist()
+
+    eventually(page, costs, [31, 32, 33])
+
+
+def test_time_series_from_a_dialog_and_from_csv(
+    server: Any, page: Page, tmp_path: Any
+) -> None:
+    listed(page, "Generator", "Munich gas").click()
+    expect(title(page)).to_have_text("Munich gas")
+    page.keyboard.press("Control+e")
+    page.get_by_label("p_max_pu of Munich gas", exact=True).focus()
+    page.get_by_role("button", name="Munich gas: p_max_pu over time").click()
+    dialog = page.get_by_role("dialog", name="Time series")
+    expect(dialog.get_by_role("status")).to_contain_text("same value")
+    dialog.get_by_label("Values").fill("1 0.5")
+    dialog.get_by_role("button", name="Repeat to fill 24").click()
+    dialog.get_by_label("Factor").fill("0.5")
+    dialog.get_by_role("button", name="Multiply").click()
+    expect(dialog.get_by_role("status")).to_contain_text("24 of 24")
+    dialog.get_by_role("button", name="Save").click()
+    cell = page.get_by_role("button", name="p_max_pu of Munich gas")
+    expect(cell).to_have_text("∿ over time")
+    series = server.session.network.generators_t.p_max_pu["Munich gas"]
+    assert series.tolist() == [0.5, 0.25] * 12
+
+    file = tmp_path / "loads.csv"
+    rows = "".join(f"{i},{2 * i}\n" for i in range(24))
+    file.write_text("Berlin load,Atlantis\n" + rows)
+    page.get_by_role("tab", name="Components").click()
+    page.get_by_label("Component type").select_option("Load")
+    with page.expect_file_chooser() as chooser:
+        page.get_by_role("button", name="Import CSV").click()
+    chooser.value.set_files(file)
+    expect(page.get_by_text("Imported 1 series, row by row.")).to_contain_text(
+        "Atlantis"
+    )
+    loads = server.session.network.loads_t.p_set["Berlin load"]
+    assert loads.tolist() == list(range(24))
+
+
+def test_the_table_has_the_headings_of_the_panel(page: Page) -> None:
+    page.get_by_role("tab", name="Components").click()
+    types = page.get_by_label("Component type")
+    expect(types.locator("optgroup[label=Components] option").first).to_have_text(
+        "Bus (7)"
+    )
+    groups = types.locator("optgroup[label=Groups] option")
+    expect(groups).to_have_text(["Carrier (7)"])
+
+
+def test_a_quick_undo_is_seen_in_the_table(server: Any, page: Page) -> None:
+    lines = lambda: server.session.network.lines.s_nom["Berlin-Munich"]  # noqa: E731
+    in_thread(use_tool, server, "show_table", type="Line")
+    cell = page.get_by_label("s_nom of Berlin-Munich")
+    before = lines()
+    expect(cell).to_have_value(f"{before:g}")
+    held: list[Route] = []
+    page.route("**/get_components", held.append)
+    cell.fill("777")
+    cell.press("Enter")
+    eventually(page, lambda: (lines(), len(held)), (777, 1))
+    page.get_by_role("button", name="Undo").click()
+    eventually(page, lambda: (lines(), len(held)), (before, 2))
+    for route in held:
+        route.continue_()
+    page.unroute("**/get_components")
+    expect(cell).to_have_value(f"{before:g}")
+    # The same value again is a new change.
+    cell.fill("777")
+    cell.press("Enter")
+    eventually(page, lines, 777)
+
+
+def test_an_infinite_value_stays(server: Any, page: Page) -> None:
+    definition = """
+parameters: {generators_cap: {description: x, dims: [generator], missing: absent}}
+"""
+    arguments = {"name": "cap", "definition": definition}
+    registry.call(server.session, "set_override", arguments, "human")
+    server.session.network.c.generators.static["cap"] = float("inf")
+    page.get_by_role("tab", name="Optimization").click()
+    panel = page.get_by_role("region", name="Optimization")
+    panel.get_by_role("button", name="cap").click()
+    field = panel.get_by_label("Munich gas")
+    expect(field).to_have_attribute("placeholder", "∞")
+    steps = len(server.session.undo_steps)
+    field.click()
+    field.press("Tab")
+    page.wait_for_timeout(500)
+    assert len(server.session.undo_steps) == steps
