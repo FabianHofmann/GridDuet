@@ -234,7 +234,10 @@ def changed_values(
 ) -> dict[str, list[ValueChange]]:
     found: dict[str, list[ValueChange]] = {}
     attrs = grid.inputs(new, type_)
+    candidates = differing(old, new, type_, names)
     for attr in attrs.index.drop("name", errors="ignore"):
+        if attr not in candidates:
+            continue
         default = attrs.at[attr, "default"]
         varying = bool(attrs.at[attr, "varying"])
         a, a_series = column(old, type_, attr, names, default, varying)
@@ -273,6 +276,32 @@ def changed_values(
                 }
             )
     return found
+
+
+def differing(
+    old: pypsa.Network, new: pypsa.Network, type_: ComponentType, names: pd.Index
+) -> set[str]:
+    """The attributes that may differ. Most do not, and this finds out much faster.
+
+    Whole tables are compared, without a look at what the values mean. So the same value
+    can count as different here, but never the other way round.
+    """
+    if names.empty:
+        return set()
+    a, b = grid.components(old, type_), grid.components(new, type_)
+    one, other = a.static.loc[names], b.static.loc[names]
+    found = {
+        attr
+        for attr in one.columns.union(other.columns)
+        if attr not in one or attr not in other or not one[attr].equals(other[attr])
+    }
+    return found | {
+        attr
+        for attr in {*a.dynamic, *b.dynamic}
+        if attr not in a.dynamic
+        or attr not in b.dynamic
+        or not a.dynamic[attr].equals(b.dynamic[attr])
+    }
 
 
 def shared(a: pd.Index, b: pd.Index) -> pd.Index:
