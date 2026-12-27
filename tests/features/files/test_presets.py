@@ -1,5 +1,4 @@
 import io
-import threading
 import time
 import zipfile
 from dataclasses import replace
@@ -11,7 +10,7 @@ from preset_site import Site
 
 from gridduet.core.grid import ActionError
 from gridduet.core.session import Session
-from gridduet.features.files import actions
+from gridduet.features.files import actions, downloads
 from gridduet.features.files.downloads import file_of, folder
 from gridduet.features.files.presets import PRESETS, Preset, place_buses
 
@@ -31,89 +30,131 @@ def listed(call: Any) -> Any:
     return next(p for p in call("list_presets") if p["id"] == "scigrid_de")
 
 
+def ready(call: Any) -> Any:
+    """Wait like the agent does."""
+    return call("get_state", wait=20, actor="agent")
+
+
 def test_open_a_preset(call: Any, session: Session, site: Site) -> None:
     assert not listed(call)["is_downloaded"]
-    opened = call("open_preset", preset="scigrid_de", actor="agent")
-    assert opened["status"] == "open"
-    assert opened["network"]["name"] == "SciGRID, German grid"
+    assert call("open_preset", preset="scigrid_de", actor="agent")["problem"] is None
+    state = ready(call)
+    assert state["downloads"] == {}
+    network = state["network"]
+    assert network["name"] == "SciGRID, German grid"
     # Nothing would be lost, so closing it asks for nothing.
-    assert not opened["network"]["unsaved_changes"]
-    assert opened["network"]["path"] is None
+    assert not network["unsaved_changes"]
+    assert network["path"] is None
     assert session.network.buses.at["Nowhere H2", "y"] == 51.0
     assert listed(call)["is_downloaded"]
-    assert session.downloads == {}
+    assert [(e["summary"], e["actor"]) for e in state["log"]] == [
+        ("Download 'SciGRID, German grid'", "agent"),
+        ("Opened 'SciGRID, German grid'", "agent"),
+    ]
 
     call("open_preset", preset="scigrid_de")
+    ready(call)
     assert len(site.requests) == 1
     assert len(session.documents) == 2
 
 
-def test_one_file_of_an_archive(
-    call: Any, session: Session, site: Site, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def in_archive(site: Site, monkeypatch: pytest.MonkeyPatch) -> int:
     archive = io.BytesIO()
     with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as zipped:
         zipped.writestr("other.txt", "something else" * 100)
         zipped.writestr("network.nc", site.content)
         info = zipped.getinfo("network.nc")
+        zipped.writestr("last.txt", "something else" * 100)
     site.content = archive.getvalue()
     start = info.header_offset + 30 + len(info.filename)
     packed = replace(preset(), start=start, size=info.compress_size)
     monkeypatch.setitem(actions.PRESETS, packed.id, packed)
+    return start
 
-    assert call("open_preset", preset=packed.id)["status"] == "open"
-    assert site.requests == [f"bytes={start}-{start + info.compress_size - 1}"]
+
+@pytest.mark.parametrize("is_packed", [False, True])
+def test_go_on_after_a_broken_connection(
+    call: Any,
+    session: Session,
+    site: Site,
+    monkeypatch: pytest.MonkeyPatch,
+    is_packed: bool,
+) -> None:
+    first = in_archive(site, monkeypatch) if is_packed else 0
+    last = first + preset().size - 1 if is_packed else ""
+    site.breaks = 1
+    call("open_preset", preset="scigrid_de")
+    assert ready(call)["downloads"] == {}
     assert "Nowhere" in session.network.buses.index
+    assert site.requests[0] == (f"bytes={first}-{last}" if is_packed else None)
+    assert len(site.requests) > 1
+    for wanted in site.requests[1:]:
+        assert wanted and wanted.endswith(f"-{last}")
 
 
-def test_wait_for_a_large_one(call: Any, session: Session, site: Site) -> None:
+def test_nobody_loses_the_place(call: Any, session: Session, site: Site) -> None:
     site.go_on.clear()
-    opened = call("open_preset", preset="scigrid_de", wait=0)
-    assert opened["status"] == "downloading"
-    assert opened["network"]["name"] == "Six German cities"
-    wait_until(lambda: call("get_state")["downloads"])
-    assert call("get_state")["downloads"]["scigrid_de"]["name"] == preset().name
-    # Others can use the session meanwhile.
-    call("new_network")
-
+    call("open_preset", preset="scigrid_de")
+    # Two that wait for the same get one network.
+    call("open_preset", preset="scigrid_de", actor="agent")
+    edit = {"type": "Bus", "name": "Munich", "values": {"x": 1.0}}
+    call("update_components", components=[edit])
     site.go_on.set()
-    assert call("open_preset", preset="scigrid_de")["status"] == "open"
+    state = ready(call)
+    assert state["network"]["name"] == "Six German cities"
+    assert [n["name"] for n in state["networks"]][1:] == ["SciGRID, German grid"]
     assert len(site.requests) == 1
+    assert "in Cases" in state["log"][-1]["summary"]
 
 
 def test_cancel_and_delete_a_download(call: Any, session: Session, site: Site) -> None:
     site.go_on.clear()
-    call("open_preset", preset="scigrid_de", wait=0)
-    answers: list[Any] = []
-    waits = threading.Thread(
-        target=lambda: answers.append(call("open_preset", preset="scigrid_de"))
-    )
-    waits.start()
+    call("open_preset", preset="scigrid_de")
+    wait_until(lambda: site.requests)
     call("discard_download", preset="scigrid_de")
+    # It is gone at once, also if the server says nothing.
+    assert ready(call)["downloads"] == {}
     site.go_on.set()
-    waits.join(20)
-    assert [each["status"] for each in answers] == ["cancelled"]
-    assert session.downloads == {}
-    assert list(folder().iterdir()) == []
+    wait_until(lambda: list(folder().iterdir()) == [])
+    assert ready(call)["network"]["name"] == "Six German cities"
 
     call("open_preset", preset="scigrid_de")
+    ready(call)
     assert file_of(preset()).is_file()
     call("discard_download", preset="scigrid_de")
     assert not file_of(preset()).exists()
     assert "Nowhere" in session.network.buses.index
 
 
-def test_refuse_another_file(call: Any, session: Session, site: Site) -> None:
-    site.content = site.content[:-1] + b"?"
-    with pytest.raises(ActionError, match="not the expected file"):
+def test_say_what_failed(
+    call: Any, session: Session, site: Site, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def problem() -> str:
         call("open_preset", preset="scigrid_de")
-    assert list(folder().iterdir()) == []
-    assert not session.downloads
+        state = ready(call)
+        assert state["log"][-1]["outcome"] == "failed"
+        assert state["network"]["name"] == "Six German cities"
+        failed = state["downloads"]["scigrid_de"]
+        assert failed["status"] == "failed"
+        return str(failed["problem"])
 
+    good, site.content = site.content, site.content[:-1] + b"?"
+    assert "not the expected file" in problem()
+    assert list(folder().iterdir()) == []
+
+    # A file that cannot be read now, for example without enough memory, stays.
+    site.content = good
+    with monkeypatch.context() as patch:
+        patch.setattr(downloads.parts, "load", lambda _: 1 / 0)
+        assert "division" in problem()
+    assert file_of(preset()).is_file()
+
+    call("discard_download", preset="scigrid_de")
+    assert call("get_state")["downloads"] == {}
     site.server.shutdown()
     site.server.server_close()
-    with pytest.raises(ActionError, match="'SciGRID, German grid' cannot be down"):
-        call("open_preset", preset="scigrid_de")
+    monkeypatch.setattr(downloads, "TRIES", 1)
+    assert "cannot be downloaded" in problem()
     with pytest.raises(ActionError, match="no preset 'x'"):
         call("open_preset", preset="x")
 
@@ -123,7 +164,9 @@ def test_presets_are_complete() -> None:
         assert each.id == id_
         assert each.url.startswith("https://")
         assert each.source.startswith("https://")
-        assert len(each.sha256) == 64
+        is_fixed = "/latest/" not in each.url
+        assert is_fixed == (each.sha256 is not None)
+        assert each.sha256 is None or len(each.sha256) == 64
         assert each.url.endswith(".zip") == (each.start is not None)
     names = [each.name for each in PRESETS.values()]
     assert len(set(names)) == len(names)

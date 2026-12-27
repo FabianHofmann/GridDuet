@@ -1,7 +1,7 @@
 import { Check, ExternalLink, Trash2, X } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { callAction } from "../../core/api";
-import type { PresetInfo } from "../../core/generated";
+import type { Download, PresetInfo } from "../../core/generated";
 import { act, showError, useStore } from "../../core/store";
 
 /** A download is shown as 1.5 MB or 724 MB. */
@@ -12,7 +12,9 @@ export function NewNetwork({ run, close }: { run: typeof act; close: () => void 
   const [presets, setPresets] = useState<PresetInfo[]>([]);
   const downloads = useStore((s) => s.session!.downloads);
   const error = useStore((s) => s.error);
-  const running = Object.keys(downloads).join();
+  const running = JSON.stringify(Object.entries(downloads).map(([id, { status }]) => [id, status]));
+  const shown = useStore((s) => s.session!.network.id);
+  const before = useRef(shown);
 
   // An older error is not about this.
   useEffect(() => useStore.setState({ error: null }), []);
@@ -20,23 +22,17 @@ export function NewNetwork({ run, close }: { run: typeof act; close: () => void 
   useEffect(() => {
     callAction("list_presets").then(setPresets, showError);
   }, [running]);
+  // The preset is there. This component is gone if the dialog shows something else.
+  useEffect(() => {
+    if (before.current !== shown) close();
+    before.current = shown;
+  });
 
   const create = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     void run("new_network", { template: "empty", hours: Number(new FormData(event.currentTarget).get("hours")) });
   };
-  const open = async (preset: string) => {
-    useStore.setState({ error: null });
-    try {
-      let answer;
-      // Each call waits for a while only, so that the agent can use the same action.
-      do answer = await callAction("open_preset", { preset });
-      while (answer.status === "downloading");
-      if (answer.status === "open") close();
-    } catch (error) {
-      showError(error);
-    }
-  };
+  const open = (preset: string) => act("open_preset", { preset });
   const discard = async (preset: string) => {
     try {
       setPresets(await callAction("discard_download", { preset }));
@@ -75,7 +71,7 @@ export function NewNetwork({ run, close }: { run: typeof act; close: () => void 
             <h4>{kind}</h4>
             <ul>
               {presets.filter((each) => each.kind === kind).map((each) => (
-                <Row key={each.id} preset={each} progress={downloads[each.id]?.progress} open={open} discard={discard} />
+                <Row key={each.id} preset={each} download={downloads[each.id]} open={open} discard={discard} />
               ))}
             </ul>
           </section>
@@ -93,15 +89,14 @@ export function NewNetwork({ run, close }: { run: typeof act; close: () => void 
 
 function Row(props: {
   preset: PresetInfo;
-  /** Of its download, if there is one now. */
-  progress: number | undefined;
-  open: (preset: string) => Promise<void>;
+  download: Download | undefined;
+  open: (preset: string) => Promise<boolean>;
   discard: (preset: string) => Promise<void>;
 }) {
-  const { preset, progress, open, discard } = props;
+  const { preset, download, open, discard } = props;
   const { id, name, description, megabytes, source, has_results, is_downloaded } = preset;
-  const [isOpening, setIsOpening] = useState(false);
-  const isIncoming = progress !== undefined;
+  const isOpening = download?.status === "opening";
+  const isIncoming = download?.status === "downloading";
   return (
     <li>
       <div>
@@ -120,15 +115,20 @@ function Row(props: {
             Source <ExternalLink />
           </a>
         </small>
-        {isIncoming && <progress value={progress} aria-label={`Download of ${name}`} />}
+        {download?.problem && (
+          <p className="failure" role="alert">
+            {download.problem}
+          </p>
+        )}
+        {isIncoming && <progress value={download.progress} aria-label={`Download of ${name}`} />}
       </div>
       {isIncoming ? (
         <button data-agent="discard_download" className="quiet" aria-label={`Cancel the download of ${name}`} onClick={() => discard(id)}>
-          <X /> {Math.round(progress * 100)} %
+          <X /> {Math.round(download.progress * 100)} %
         </button>
       ) : (
         <>
-          {is_downloaded && (
+          {is_downloaded && !isOpening && (
             <button
               data-agent="discard_download"
               className="quiet icon"
@@ -143,10 +143,7 @@ function Row(props: {
             data-agent="open_preset"
             aria-label={`Open ${name}`}
             disabled={isOpening}
-            onClick={() => {
-              setIsOpening(true);
-              void open(id).finally(() => setIsOpening(false));
-            }}
+            onClick={() => open(id)}
           >
             {isOpening ? "Opening …" : "Open"}
           </button>

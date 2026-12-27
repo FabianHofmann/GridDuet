@@ -1,6 +1,6 @@
 """Published networks to start with.
 
-Each source is a file that does not change any more, so its checksum is known. Some are
+Most sources are files that do not change any more, so their checksum is known. Some are
 one file of a large ZIP archive. `start` says where it is in there, so that only this
 part of the archive is downloaded.
 
@@ -33,7 +33,8 @@ class Preset:
     url: str
     size: int
     """Bytes to download."""
-    sha256: str
+    sha256: str | None
+    """None if the publisher still replaces the file."""
     source: str
     """A page about it, with its authors."""
     has_results: bool = False
@@ -67,7 +68,7 @@ PRESETS = {
             "hourly. From PyPSA-Eur.",
             f"{PYPSA}/latest/europe_bidding_zones.nc",
             8414342,
-            "2ca641cd95fdf2d48938242732db03aed18e9d5b8aea211824531d96f4b51d65",
+            None,
             "https://docs.pypsa.org/latest/api/other/api-examples/",
         ),
         Preset(
@@ -79,7 +80,7 @@ PRESETS = {
             "PyPSA-Eur.",
             f"{PYPSA}/latest/british_isles_grid.nc",
             2712835,
-            "b5f3bf2aa821116615efe8ef0c1c48ee07138675cc80853117b413c02afeeaa5",
+            None,
             "https://docs.pypsa.org/latest/api/other/api-examples/",
         ),
         Preset(

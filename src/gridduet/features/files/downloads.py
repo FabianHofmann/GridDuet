@@ -1,4 +1,4 @@
-"""Download presets once and keep them in a cache."""
+"""Download presets once, keep them in a cache and open them."""
 
 import hashlib
 import os
@@ -6,31 +6,22 @@ import tempfile
 import threading
 import time
 import zlib
-from collections.abc import Iterator
-from dataclasses import dataclass, field
+from collections.abc import Callable, Iterator
+from http import HTTPStatus
 from pathlib import Path
 
 import httpx
 
+from gridduet.core import parts
 from gridduet.core.grid import ActionError
-from gridduet.core.session import Session
-from gridduet.features.files.presets import Preset
+from gridduet.core.runs import Actor
+from gridduet.core.session import Download, Session
+from gridduet.features.files.presets import Preset, place_buses
 
-ONE_DAY = 24 * 60 * 60
-
-
-class Cancelled(Exception):
-    """The download is not wanted any more."""
-
-
-@dataclass
-class Running:
-    """A download, as those see it who wait for its end."""
-
-    cancelled: threading.Event = field(default_factory=threading.Event)
-    ended: threading.Event = field(default_factory=threading.Event)
-    is_cancelled: bool = False
-    problem: str | None = None
+LEFT_BEHIND = 60 * 60
+"""Seconds after which a file that does not grow belongs to no download any more."""
+TRIES = 5
+"""So often without any progress, before a download fails."""
 
 
 def folder() -> Path:
@@ -40,112 +31,168 @@ def folder() -> Path:
 
 def file_of(preset: Preset) -> Path:
     # Another version of a preset is another file.
-    return folder() / f"{preset.id}-{preset.sha256[:8]}.nc"
+    return folder() / f"{preset.id}-{(preset.sha256 or 'latest')[:8]}.nc"
 
 
-class Downloads:
-    def __init__(self) -> None:
-        self.lock = threading.Lock()
-        self.running: dict[tuple[int, str], Running] = {}
-
-    def start(self, s: Session, preset: Preset) -> Running | None:
-        """Download it in the background. None if it is there already."""
-        key = (id(s), preset.id)
-        with self.lock:
-            if key in self.running:
-                return self.running[key]
-            if file_of(preset).is_file():
-                return None
-            running = self.running[key] = Running()
-        threading.Thread(
-            target=self._follow, args=(s, preset, running), daemon=True
-        ).start()
-        return running
-
-    def find(self, s: Session, preset: Preset) -> Running | None:
-        return self.running.get((id(s), preset.id))
-
-    def discard(self, s: Session, preset: Preset) -> None:
-        """Stop the download, or delete what it has brought."""
-        running = self.find(s, preset)
-        if running is not None:
-            running.cancelled.set()
-        file_of(preset).unlink(missing_ok=True)
-
-    def _follow(self, s: Session, preset: Preset, running: Running) -> None:
-        def show(progress: float | None) -> None:
-            with s.lock:
-                downloads = {k: v for k, v in s.downloads.items() if k != preset.id}
-                if progress is not None:
-                    downloads[preset.id] = {"name": preset.name, "progress": progress}
-                s.downloads = downloads
-            s.publish()
-
-        try:
-            show(0)
-            shown = 0.0
-            received = 0
-            for size in fetch(preset, running.cancelled):
-                received += size
-                progress = min(1.0, received / preset.size)
-                if progress - shown >= 0.01:
-                    shown = progress
-                    show(progress)
-        except Cancelled:
-            running.is_cancelled = True
-        except httpx.HTTPError as error:
-            reason = str(error) or type(error).__name__
-            running.problem = f"'{preset.name}' cannot be downloaded: {reason}"
-        except Exception as error:
-            running.problem = str(error) or type(error).__name__
-        finally:
-            with self.lock:
-                del self.running[id(s), preset.id]
-            show(None)
-            running.ended.set()
+def start(s: Session, preset: Preset) -> Download:
+    """Download a preset if it is not there yet, and open it. Needs the lock."""
+    known = s.downloads.get(preset.id)
+    if known is not None and known["status"] != "failed":
+        return known
+    stop = s.download_stops[preset.id] = threading.Event()
+    download: Download = {
+        "name": preset.name,
+        "status": "opening" if file_of(preset).is_file() else "downloading",
+        "progress": 0.0,
+        "problem": None,
+    }
+    s.downloads = {**s.downloads, preset.id: download}
+    threading.Thread(
+        target=follow,
+        args=(s, preset, stop, s.actor, (s.document.id, s.document.state_id)),
+        daemon=True,
+    ).start()
+    return download
 
 
-def fetch(preset: Preset, cancelled: threading.Event) -> Iterator[int]:
-    """Put the file into the cache, and yield how many bytes each part of it had."""
+def discard(s: Session, preset: Preset) -> None:
+    """Stop the download, or delete what it has brought. Needs the lock."""
+    if preset.id in s.downloads:
+        forget(s, preset)
+    file_of(preset).unlink(missing_ok=True)
+
+
+def forget(s: Session, preset: Preset) -> None:
+    s.downloads = {k: v for k, v in s.downloads.items() if k != preset.id}
+    # The thread may wait for a server that says nothing, so it ends some time later.
+    s.download_stops.pop(preset.id).set()
+
+
+def follow(
+    s: Session,
+    preset: Preset,
+    stop: threading.Event,
+    actor: Actor,
+    shown: tuple[int, int],
+) -> None:
+    """Runs beside the session, and has the lock only to tell what is new."""
+
+    def tell(change: Callable[[], None]) -> bool:
+        """False if the download was cancelled, and then nothing changes."""
+        with s.lock:
+            if stop.is_set():
+                return False
+            before, s.actor = s.actor, actor
+            try:
+                change()
+            finally:
+                s.actor = before
+        s.publish()
+        return True
+
+    def update(**changes: object) -> Callable[[], None]:
+        def change() -> None:
+            new = {**s.downloads[preset.id], **changes}
+            s.downloads = {**s.downloads, preset.id: new}  # type: ignore[dict-item]
+
+        return change
+
+    def fail(problem: str) -> None:
+        def change() -> None:
+            update(status="failed", problem=problem)()
+            s.record("open_preset", "failed", f"Open '{preset.name}': {problem}")
+
+        tell(change)
+
+    def add() -> None:
+        network.name = preset.name
+        forget(s, preset)
+        # Someone who has gone on working shall not find another network in its place.
+        is_same = shown == (s.document.id, s.document.state_id)
+        if is_same:
+            s.add_network(network, None)
+        else:
+            s.add_behind(network)
+        where = "" if is_same else ", in Cases"
+        s.record("open_preset", "done", f"Opened '{preset.name}'{where}")
+
+    try:
+        if not file_of(preset).is_file():
+            progress = 0.0
+            for received in fetch(preset, stop):
+                if received / preset.size - progress >= 0.01:
+                    progress = received / preset.size
+                    tell(update(progress=min(1.0, progress)))
+        if not tell(update(status="opening", progress=1.0)):
+            return
+        network = parts.load(file_of(preset))
+        place_buses(network)
+        tell(add)
+    except httpx.HTTPError as error:
+        fail(f"It cannot be downloaded: {str(error) or type(error).__name__}")
+    except Exception as error:
+        fail(str(error) or type(error).__name__)
+
+
+def fetch(preset: Preset, stop: threading.Event) -> Iterator[int]:
+    """Put the file into the cache, and yield how many bytes have come so far.
+
+    It ends early without a file if `stop` is set.
+    """
     target = file_of(preset)
     target.parent.mkdir(parents=True, exist_ok=True)
     # What a killed server has left is of no use. Another one may still download.
     for old in target.parent.glob("*.partial"):
-        if time.time() - old.stat().st_mtime > ONE_DAY:
+        if time.time() - old.stat().st_mtime > LEFT_BEHIND:
             old.unlink(missing_ok=True)
-    # The bytes count as they come, so the server must not compress them.
-    headers = {"Accept-Encoding": "identity"}
-    unpack = None
-    if preset.start is not None:
-        last = preset.start + preset.size - 1
-        headers["Range"] = f"bytes={preset.start}-{last}"
-        unpack = zlib.decompressobj(-zlib.MAX_WBITS)
+    unpack = None if preset.start is None else zlib.decompressobj(-zlib.MAX_WBITS)
     found = hashlib.sha256()
+    received = 0
     descriptor, name = tempfile.mkstemp(suffix=".partial", dir=target.parent)
     partial = Path(name)
     try:
-        with (
-            os.fdopen(descriptor, "wb") as output,
-            httpx.stream(
-                "GET", preset.url, headers=headers, follow_redirects=True, timeout=30
-            ) as response,
-        ):
-            response.raise_for_status()
-            if unpack and response.status_code != httpx.codes.PARTIAL_CONTENT:
-                raise ActionError(f"The server of '{preset.name}' sends no parts.")
-            for part in response.iter_raw(1 << 18):
-                if cancelled.is_set():
-                    raise Cancelled
+        with os.fdopen(descriptor, "wb") as output:
+            for part in receive(preset, stop):
                 data = unpack.decompress(part) if unpack else part
                 found.update(data)
                 output.write(data)
-                yield len(part)
-        if found.hexdigest() != preset.sha256:
-            raise ActionError(
-                f"The download of '{preset.name}' is not the expected file."
-            )
-        if cancelled.is_set():
-            raise Cancelled
+                received += len(part)
+                yield received
+        if stop.is_set():
+            return
+        if preset.sha256 not in {None, found.hexdigest()}:
+            raise ActionError("The download is not the expected file.")
         partial.replace(target)
     finally:
         partial.unlink(missing_ok=True)
+
+
+def receive(preset: Preset, stop: threading.Event) -> Iterator[bytes]:
+    """The bytes of a preset. Where a connection breaks, another one goes on."""
+    first = preset.start or 0
+    last = "" if preset.start is None else first + preset.size - 1
+    received = failed = 0
+    while True:
+        # The bytes count as they come, so the server must not compress them.
+        headers = {"Accept-Encoding": "identity"}
+        if received or preset.start is not None:
+            headers["Range"] = f"bytes={first + received}-{last}"
+        try:
+            with httpx.stream(
+                "GET", preset.url, headers=headers, follow_redirects=True, timeout=30
+            ) as response:
+                response.raise_for_status()
+                is_part = response.status_code == HTTPStatus.PARTIAL_CONTENT
+                if "Range" in headers and not is_part:
+                    raise ActionError("The server does not send parts of a file.")
+                for part in response.iter_raw():
+                    if stop.is_set():
+                        return
+                    received += len(part)
+                    failed = 0
+                    yield part
+            return
+        except httpx.TransportError:
+            failed += 1
+            if failed == TRIES or stop.wait(failed):
+                raise

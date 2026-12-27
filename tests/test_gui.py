@@ -3406,9 +3406,18 @@ def test_open_a_preset(page: Page, server: Any, site: Any) -> None:
     expect(cancel).to_be_visible()
     dialog.get_by_role("button", name="Close").click()
     expect(page.locator("header > .incoming")).to_be_visible()
+    # Another dialog stays open.
+    page.get_by_role("button", name="Save as").click()
+    save = page.get_by_role("dialog").filter(has_text="File name")
     site.go_on.set()
     expect(page.locator("header > strong")).to_have_text("SciGRID, German grid")
+    expect(save).to_be_visible()
+    save.get_by_role("button", name="Cancel").click()
+    expect(page.locator("header > strong")).to_have_text("SciGRID, German grid")
 
+    page.get_by_role("button", name="New", exact=True).click()
+    dialog.get_by_role("button", name="Open SciGRID, German grid").click()
+    expect(dialog).to_be_hidden()
     page.get_by_role("button", name="New", exact=True).click()
     dialog.get_by_role("button", name="Delete the download of SciGRID").click()
     expect(dialog.get_by_text("downloaded")).to_have_count(0)

@@ -22,6 +22,8 @@ class Site:
     def __init__(self, content: bytes) -> None:
         self.content = content
         self.requests: list[str | None] = []
+        self.breaks = 0
+        """So often the connection ends in the middle."""
         self.go_on = threading.Event()
         self.go_on.set()
         site = self
@@ -33,13 +35,17 @@ class Site:
                 content = site.content
                 if wanted:
                     first, last = wanted.removeprefix("bytes=").split("-")
-                    content = content[int(first) : int(last) + 1]
+                    content = content[int(first) : int(last) + 1 if last else None]
                 self.send_response(206 if wanted else 200)
                 self.send_header("Content-Length", str(len(content)))
                 self.end_headers()
                 half = len(content) // 2
                 self.wfile.write(content[:half])
                 self.wfile.flush()
+                if site.breaks:
+                    site.breaks -= 1
+                    self.close_connection = True
+                    return
                 site.go_on.wait(20)
                 self.wfile.write(content[half:])
 

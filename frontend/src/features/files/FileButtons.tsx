@@ -9,7 +9,8 @@ import "./files.css";
 
 export function FileButtons() {
   const { network, workspace, downloads } = useStore((s) => s.session)!;
-  const [incoming] = Object.values(downloads);
+  const all = Object.values(downloads);
+  const incoming = all.find(({ status }) => status !== "failed") ?? all[0];
   const dialog = useRef<HTMLDialogElement>(null);
   const [mode, setMode] = useState<"new" | "open" | "save">("open");
   const [files, setFiles] = useState<string[]>([]);
@@ -61,9 +62,15 @@ export function FileButtons() {
         <FilePlus2 /> New
       </button>
       {incoming && (
-        <button data-agent="step" className="quiet incoming" title={`Downloading ${incoming.name}`} onClick={() => show("new")}>
-          <progress value={incoming.progress} aria-label={`Download of ${incoming.name}`} />
-          {Math.round(incoming.progress * 100)} %
+        <button data-agent="step" className="quiet incoming" title={incoming.problem ?? undefined} onClick={() => show("new")}>
+          {incoming.status === "failed" ? (
+            <span className="warning">Download failed</span>
+          ) : (
+            <>
+              <progress value={incoming.status === "opening" ? undefined : incoming.progress} aria-label={`Download of ${incoming.name}`} />
+              {incoming.status === "opening" ? "Opening …" : `${Math.round(incoming.progress * 100)} %`}
+            </>
+          )}
         </button>
       )}
       <button data-agent="step" className="quiet" title={withKeys("Open", "Mod+O")} onClick={() => show("open")}>

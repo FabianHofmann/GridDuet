@@ -597,7 +597,9 @@ export type Dispatch = {
 
 export type Download = {
   name: string;
+  status: "downloading" | "opening" | "failed";
   progress: number;
+  problem: string | null;
 };
 
 export type DuplicateNetworkArgs = {
@@ -1061,13 +1063,6 @@ export type OpenPanelArgs = {
 
 export type OpenPresetArgs = {
   preset: string;
-  wait?: number;
-};
-
-export type OpenedPreset = {
-  status: "open" | "downloading" | "cancelled";
-  progress: number;
-  network: NetworkInfo;
 };
 
 export type OptimizeArgs = {
@@ -1679,7 +1674,7 @@ export interface Actions {
   look_at: { arguments: LookAtArgs; result: ViewRequest };
   new_network: { arguments: NewNetworkArgs; result: NetworkInfo };
   open_panel: { arguments: OpenPanelArgs; result: ViewRequest };
-  open_preset: { arguments: OpenPresetArgs; result: OpenedPreset };
+  open_preset: { arguments: OpenPresetArgs; result: Download };
   optimize: { arguments: OptimizeArgs; result: Run };
   place_in_schematic: { arguments: PlaceInSchematicArgs; result: ViewRequest };
   play_results: { arguments: PlayResultsArgs; result: ViewRequest };

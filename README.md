@@ -54,7 +54,7 @@ To sign the macOS app, add these secrets to the repository: `APPLE_CERTIFICATE` 
 
 ## Start with a preset
 
-**New** lists published networks beside the empty one. **Open** downloads one the first time, and the bar at the top shows how far it is. You can go on working meanwhile.
+**New** lists published networks beside the empty one. **Open** downloads one the first time, and the bar at the top shows how far it is. You can go on working meanwhile. If you have changed your network by then, the preset waits under *Cases*, and otherwise it is shown.
 
 | Presets | Download | |
 | --- | --- | --- |
@@ -355,7 +355,9 @@ The human can show another network while the agent works. Then the next call of 
 
 ### Presets
 
-`features/files/presets.py` lists them. Each has a fixed address and the checksum of its file, so a changed file is refused. Archives such as those on Zenodo have up to 24 GB, so `start` and `size` say which bytes of an archive hold the one network, and only these are downloaded. `open_preset` waits for at most 50 seconds, as `get_state` does, and the caller then calls it again.
+`features/files/presets.py` lists them. A file with a checksum is refused if it is another one. PyPSA still replaces two of its examples, so these have none. Archives such as those on Zenodo have up to 24 GB, so `start` and `size` say which bytes of an archive hold the one network, and only these are downloaded. A download goes on where its connection broke.
+
+`open_preset` returns at once, as `optimize` does. A thread in `downloads.py` does the rest, and `get_state` says how far it is.
 
 ### Statistics
 

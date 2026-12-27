@@ -12,9 +12,9 @@ from gridduet.core.document import Document
 from gridduet.core.example import build_example
 from gridduet.core.grid import ActionError, Json
 from gridduet.core.registry import action
-from gridduet.core.session import NetworkInfo, OpenNetwork, Session
-from gridduet.features.files.downloads import Downloads, file_of
-from gridduet.features.files.presets import PRESETS, Kind, Preset, place_buses
+from gridduet.core.session import Download, NetworkInfo, OpenNetwork, Session
+from gridduet.features.files.downloads import discard, file_of, start
+from gridduet.features.files.presets import PRESETS, Kind, Preset
 
 
 @action()
@@ -64,16 +64,7 @@ class PresetInfo(TypedDict):
     is_downloaded: bool
 
 
-class OpenedPreset(TypedDict):
-    status: Literal["open", "downloading", "cancelled"]
-    """With 'downloading', it is not open yet."""
-    progress: float
-    network: NetworkInfo
-    """The one that is shown."""
-
-
 PresetId = Annotated[str, Field(description="From list_presets")]
-DOWNLOADS = Downloads()
 
 
 def require_preset(preset: str) -> Preset:
@@ -105,70 +96,35 @@ def list_presets(s: Session) -> list[PresetInfo]:
     ]
 
 
-def download(s: Session, preset: str, wait: int) -> None:
-    """Runs before the action, so that others can use the session meanwhile."""
-    running = DOWNLOADS.start(s, require_preset(preset))
-    if running is None or not running.ended.wait(wait):
-        return
-    if running.problem:
-        raise ActionError(running.problem)
-
-
-def name_open(s: Session, preset: str, **_: object) -> str:
+def name_open(s: Session, preset: str) -> str:
     found = require_preset(preset)
     return f"{'Open' if file_of(found).is_file() else 'Download'} '{found.name}'"
 
 
-@action(summary=name_open, shows_network=True, wait=download)
-def open_preset(
-    s: Session,
-    preset: PresetId,
-    wait: Annotated[
-        int, Field(ge=0, le=50, description="Seconds to wait for the download")
-    ] = 50,
-) -> OpenedPreset:
-    """Open a published network and show it. The first time, this downloads it.
+@action(summary=name_open, any_network=True, uses_web=True)
+def open_preset(s: Session, preset: PresetId) -> Download:
+    """Open a published network. The first time, this downloads it.
 
-    A large one takes longer than you can wait. If the answer is 'downloading', it is
-    not open yet: call this again to go on waiting. The other networks stay open, see
-    show_cases. The preset itself never changes: save_network needs a name for yours.
+    It returns at once. Call get_state with `wait` until `downloads` there does not have
+    the preset any more, or says that it failed. A large one takes minutes. It is then
+    shown, or only one of `networks` if the shown one was changed meanwhile. If it is in
+    neither, the human has cancelled it. save_network needs a file name for it.
     """
-    found = require_preset(preset)
-    file = file_of(found)
-    status: Literal["open", "downloading", "cancelled"] = "open"
-    if file.is_file():
-        try:
-            network = parts.load(file)
-        except Exception:
-            # The next try downloads it again.
-            file.unlink(missing_ok=True)
-            raise
-        place_buses(network)
-        network.name = found.name
-        s.add_network(network, None)
-    else:
-        status = "downloading" if DOWNLOADS.find(s, found) else "cancelled"
-    progress = s.downloads.get(preset, {"progress": float(status == "open")})
-    return {
-        "status": status,
-        "progress": progress["progress"],
-        "network": s.summary(0)["network"],
-    }
+    return start(s, require_preset(preset))
 
 
-@action(
-    summary=lambda s, preset: (
-        f"{'Cancel' if DOWNLOADS.find(s, require_preset(preset)) else 'Delete'} the "
-        f"download of '{require_preset(preset).name}'"
-    ),
-    any_network=True,
-)
+def name_discard(s: Session, preset: str) -> str:
+    what = "Cancel" if preset in s.downloads else "Delete"
+    return f"{what} the download of '{require_preset(preset).name}'"
+
+
+@action(summary=name_discard, any_network=True)
 def discard_download(s: Session, preset: PresetId) -> list[PresetInfo]:
     """Cancel the download of a preset, or free the space that it needs on the disk.
 
     A network that was opened from it stays open.
     """
-    DOWNLOADS.discard(s, require_preset(preset))
+    discard(s, require_preset(preset))
     return list_presets(s)
 
 

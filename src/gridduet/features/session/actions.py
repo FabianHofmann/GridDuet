@@ -17,7 +17,14 @@ from gridduet.core.session import Session, SessionState
 
 def wait_for_run(s: Session, wait: int, **_: Any) -> None:
     end = time.monotonic() + wait
-    while s.run and s.run.status == "running" and time.monotonic() < end:
+
+    def is_busy() -> bool:
+        is_running = s.run is not None and s.run.status == "running"
+        return is_running or any(
+            each["status"] != "failed" for each in s.downloads.values()
+        )
+
+    while is_busy() and time.monotonic() < end:
         time.sleep(0.1)
 
 
@@ -27,7 +34,11 @@ def get_state(
     log_entries: Annotated[int, Field(ge=0, description="How many recent ones")] = 20,
     wait: Annotated[
         int,
-        Field(ge=0, le=50, description="Seconds to wait for an optimization to end"),
+        Field(
+            ge=0,
+            le=50,
+            description="Seconds to wait for an optimization or a preset to be ready",
+        ),
     ] = 0,
 ) -> SessionState:
     """Start here. Get an overview of the shared session.
