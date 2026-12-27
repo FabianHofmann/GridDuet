@@ -3107,6 +3107,16 @@ def test_a_field_with_the_cursor_follows_the_agent(server: Any, page: Page) -> N
     expect(first).to_have_value("2030-06-01T08:00")
     first.press("Escape")
     expect(first).to_have_value("2030-06-01T06:00")
+    # Another window comes to the front, which saves, but the cursor stays in the field.
+    first.fill("2030-06-01T04:00")
+    first.dispatch_event("focusout")
+    expect(page.get_by_text("Optimizes 20 of 24 snapshots.")).to_be_visible()
+    change(snapshots={"first": "2030-06-01T09:00"})
+    expect(first).to_have_value("2030-06-01T09:00")
+    page.get_by_role("heading", name="What to optimize").click()
+    page.wait_for_timeout(300)
+    kept = {"first": "2030-06-01T09:00:00"}
+    assert read(server.session.network)["snapshots"] == kept
 
 
 def test_the_agent_sets_the_arguments(server: Any, page: Page) -> None:

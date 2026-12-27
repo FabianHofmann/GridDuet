@@ -188,7 +188,7 @@ const Check = (props: { name: Switch; settings: Settings }) => (
 /** Saves when one leaves it or presses Enter, and goes back if the server refuses. */
 function useTyping(shown: string, save: (typed: string) => Promise<boolean>) {
   const ref = useRef<HTMLInputElement>(null);
-  /** What the field had before anyone typed. */
+  /** What the field had before anyone typed, or what was sent last. */
   const start = useRef(shown);
   const latest = useRef(shown);
   latest.current = shown;
@@ -212,11 +212,16 @@ function useTyping(shown: string, save: (typed: string) => Promise<boolean>) {
       if (e.key === "Escape") put(e.currentTarget);
     },
     onBlur: async ({ currentTarget: field }: React.FocusEvent<HTMLInputElement>) => {
-      if (!isTyped(field)) return;
+      if (!isTyped(field)) return put(field);
       const typed = field.value.trim();
-      const isSaved = !field.validity.badInput && (await save(typed));
+      const isBad = field.validity.badInput;
+      // It is sent, so it does not count as typed any more. The field can still have the
+      // cursor, if another window came to the front.
+      if (!isBad) start.current = typed;
+      if (!isBad && (await save(typed))) return;
       // Unless someone types there again.
-      if (!isSaved && (field !== document.activeElement || field.value.trim() === typed)) put(field);
+      if (field !== document.activeElement || field.value.trim() === typed) put(field);
+      else start.current = latest.current;
     },
   };
 }
