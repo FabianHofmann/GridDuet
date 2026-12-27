@@ -71,6 +71,9 @@ def test_shapes_can_stand_for_a_column(
     # Munich, Cologne, Frankfurt, and the bus inside the storage.
     assert shapes["S"]["count"] == 4
     assert shapes["S"]["value"] == pytest.approx(34200 + 39600 + 32400, rel=1e-3)
+    analysis = call("get_analysis", metric="demand", group_by="country")
+    totals = {group["key"]: group["total"] for group in analysis["groups"]}
+    assert shapes["N"]["value"] == pytest.approx(totals["N"])
     assert shapes["X"]["count"] == 0 and shapes["X"]["value"] is None
     assert shapes["S"]["group"] is None
     call("edit_group", name="country")
@@ -173,3 +176,65 @@ def test_outlines_keep_what_is_empty_or_crosses_itself() -> None:
     found = outlines(gpd.GeoSeries([bow, line, None], crs="EPSG:4326"))
     assert found[0] is not None and found[2] is None
     assert found[1] is not None and found[1]["type"] == "LineString"
+
+
+def test_outlines_of_odd_geometries() -> None:
+    square = shapely.box(0, 0, 1, 1)
+    mixed = shapely.GeometryCollection([square, shapely.LineString([(1, 1), (2, 2)])])
+    far = shapely.Point(float("inf"), 0)
+    found = outlines(gpd.GeoSeries([mixed, square, far], crs="EPSG:4326"))
+    assert found[0] is not None and found[0]["type"] == "Polygon"
+    assert found[1] is not None and found[2] is None
+
+
+def test_a_column_with_a_label_for_each_bus_has_values(call: Any, session: Any) -> None:
+    n = session.network
+    n.buses["country"] = [f"C{i}" for i in range(len(n.buses))]
+    add(n, ["C0", "C1"], type="country")
+    values = by_label(call("get_shapes", colors="demand"), "country")
+    zones = by_label(call("get_shapes", colors="demand"), "zone")
+    first, second = n.buses.index[:2]
+    assert values["C0"]["value"] == zones[first]["value"]
+    assert values["C1"]["value"] == zones[second]["value"]
+
+
+def test_what_is_not_counted_has_no_value(call: Any, session: Any) -> None:
+    n = session.network
+    n.add("Bus", "air", carrier="co2", unit="t_co2")
+    n.add("Load", "air load", bus="air", p_set=7)
+    add(n, ["air"], component="Bus", type="other")
+    add(n, ["Hamburg-Berlin"], component="Line", type="corridor")
+    found = call("get_shapes", colors="demand")
+    assert by_label(found, "other")["air"]["value"] is None
+    found = call("get_shapes", colors="installed_capacity")
+    assert by_label(found, "corridor")["Hamburg-Berlin"]["value"] is None
+
+
+def test_no_value_for_a_bus_that_the_run_did_not_know(call: Any) -> None:
+    call("optimize")
+    call.wait_for_run()
+    rename = {"type": "Bus", "name": "Munich", "values": {}, "new_name": "Muc"}
+    call("update_components", components=[rename])
+    assert by_label(call("get_shapes", colors="supply"), "zone")["Muc"]["value"] is None
+
+
+def test_the_price_at_a_moment(call: Any, session: Any, countries: Any) -> None:
+    add(countries, ["N", "S"], type="country")
+    call("optimize")
+    call.wait_for_run()
+    prices = session.results.c.buses.dynamic["marginal_price"].iloc[3]
+    found = call("get_shapes", colors="price", snapshot=3)
+    assert by_label(found, "zone")["Berlin"]["value"] == pytest.approx(prices["Berlin"])
+    north = prices[["Hamburg", "Berlin", "Hannover"]].mean()
+    assert by_label(found, "country")["N"]["value"] == pytest.approx(north)
+    for wrong in ({"colors": "price", "snapshot": 24}, {"snapshot": 3}):
+        with pytest.raises(ActionError):
+            call("get_shapes", **wrong)
+
+
+def test_a_country_and_its_sea_have_the_same_tint(call: Any, countries: Any) -> None:
+    add(countries, ["N", "S"], component="country", type="land")
+    add(countries, ["S", "N"], component="country", type="sea")
+    found = call("get_shapes", with_geometry=True)
+    land, sea = by_label(found, "land"), by_label(found, "sea")
+    assert land["N"]["tint"] == sea["N"]["tint"] != land["S"]["tint"]

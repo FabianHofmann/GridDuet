@@ -40,12 +40,21 @@ def simplified(shapes: gpd.GeoSeries) -> list[Json | None]:
     if shapes.crs is not None and not shapes.crs.equals("EPSG:4326"):
         shapes = shapes.to_crs("EPSG:4326")
     found: Any = shapes.to_numpy().copy()
-    is_drawn = ~(shapely.is_missing(found) | shapely.is_empty(found))
+    # A place that a projection does not reach is infinitely far away.
+    is_drawn = np.isfinite(shapely.bounds(found)).all(axis=1)
+    found[~is_drawn] = None
     if not is_drawn.any():
         return [None] * len(found)
     west, south, east, north = shapely.total_bounds(found[is_drawn])
     tolerance = max(east - west, north - south) / DETAIL
     is_area = is_drawn & (shapely.get_dimensions(found) == 2)
+    # Repaired areas can come with loose lines and points.
+    is_mixed = is_area & (
+        shapely.get_type_id(found) == shapely.GeometryType.GEOMETRYCOLLECTION
+    )
+    for i in np.flatnonzero(is_mixed):
+        parts = shapely.get_parts(shapely.make_valid(found[i]))
+        found[i] = shapely.union_all(parts[shapely.get_dimensions(parts) == 2])
     found[is_area] = simplified_areas(found[is_area], tolerance)
     is_line = is_drawn & (shapely.get_dimensions(found) == 1)
     found[is_line] = shapely.simplify(found[is_line], tolerance)

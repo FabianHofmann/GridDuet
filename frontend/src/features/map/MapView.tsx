@@ -160,13 +160,18 @@ export default function MapView({ withResults = false }: PanelProps) {
   drawnNow.current = drawn;
   const shapes = useShapes(withResults);
   const isPriceNow = moment !== null && shapes?.colors === "price";
+  /** Without those that count something else, such as tonnes, as in the mean of the period. */
+  const priceUnit = shapes?.found.unit;
+  const allItems = useStore((s) => s.items);
+  const pricesNow = useMemo(() => {
+    const units = new Map(allItems.flatMap(({ type, name, values }) => (type === "Bus" ? [[name, values.unit]] : [])));
+    return new Map([...prices].filter(([bus]) => `per ${amountOf(units.get(bus))}` === priceUnit));
+  }, [prices, allItems, priceUnit]);
   const { areas, scale } = useMemo(() => {
     if (!shapes) return { areas: [], scale: null };
     const { found, layers, colors } = shapes;
-    // The colours of a comparison are those of the buses and lines.
-    const shown = changed && colors !== "shape" ? "layer" : colors;
-    return paint(found.layers, layers, shown, isPriceNow ? (shape) => priceOf(shape, prices) : undefined);
-  }, [shapes?.found, shapes?.layers.map(({ name }) => name).join("\n"), Boolean(changed), isPriceNow && prices]);
+    return paint(found.layers, layers, colors, isPriceNow ? (shape) => priceOf(shape, pricesNow) : undefined);
+  }, [shapes?.found, shapes?.layers.map(({ name }) => name).join("\n"), isPriceNow && pricesNow]);
   const areasNow = useRef(areas);
   areasNow.current = areas;
 

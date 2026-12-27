@@ -6,6 +6,7 @@ import { withKeys } from "../core/keys";
 import { goTo, leaveField, lookAt, openPanel, useOpened, useOpenRequest, useRequest } from "../core/opened";
 import type { Group, Panel } from "../core/panels";
 import { isOffTheMap } from "../core/places";
+import { isOfResults } from "../core/shapes";
 import { useResultsReady, useStore } from "../core/store";
 import { useTold } from "../core/view";
 import { CarrierChoice } from "./CarrierChoice";
@@ -138,7 +139,11 @@ export function MainArea() {
     else show(wanted);
   }, [requests, isReady]);
   // Only the map has shapes.
-  useRequest("show_shapes", () => (isNetworkDrawn() ? chooseDrawing("map") : show(find("map")!)));
+  useRequest("show_shapes", ({ colors }) => {
+    // The overview of the results may still load them, so it does not count as drawn yet.
+    if (isNetworkDrawn() || (colors && isOfResults(colors))) chooseDrawing("map");
+    else show(find("map")!);
+  });
 
   return (
     <main>

@@ -1,14 +1,14 @@
 """Show the shapes of the network on the map, such as bidding zones."""
 
-from contextlib import suppress
 from typing import TYPE_CHECKING, Annotated, Any, Literal, TypedDict
 
 from pydantic import Field
 
-from gridduet.core import groups, shapes
+from gridduet.core import grid, groups, shapes
 from gridduet.core.catalogue import CATALOGUE
 from gridduet.core.grid import ActionError, Amount
 from gridduet.core.parts import Cases
+from gridduet.core.refs import Shown
 from gridduet.core.registry import action
 from gridduet.core.selection import Selected, refs
 from gridduet.core.session import Session, ViewRequest
@@ -17,8 +17,8 @@ from gridduet.features.results.actions import compared
 from gridduet.features.results.analysis import METRICS, Source, Theme
 from gridduet.features.results.shapes.outlines import outlines, tints
 
-COLORING = [key for key in METRICS if key != "energy_balance"]
-"""The net balance says the same in one number."""
+COLORING = [key for key in METRICS if key not in {"energy_balance", "net_balance"}]
+"""With its lines and links, each area is balanced."""
 EVERYTHING = 1_000_000
 
 if TYPE_CHECKING:
@@ -42,7 +42,7 @@ class Shape(TypedDict):
     count: int
     """How many components it stands for."""
     value: Amount
-    """Of the metric in `colors`, for all at these components."""
+    """Of the metric in `colors`, for all at these components. Null without any."""
     components: list[Selected]
     group: str | None
     """Set if `label` is one of this group, which can then be selected as a whole."""
@@ -77,26 +77,65 @@ class Shapes(TypedDict):
     """The metrics that can colour the shapes now."""
 
 
-def values_by(s: Session, metric: str, refers_to: str) -> tuple[dict[str, Amount], str]:
-    """The metric for each name that shapes can stand for, and its unit."""
-    if refers_to == "Bus":
-        key = "bus"
-    else:
-        key = "name" if refers_to in CATALOGUE else refers_to
+def values_by(
+    s: Session,
+    metric: Any,
+    layer: shapes.Layer,
+    members: dict[str, list[groups.Member]],
+    snapshot: int | None,
+) -> tuple[dict[str, Amount], str]:
+    """The metric for each name that shapes stand for, and its unit."""
     info = METRICS[metric]
     here = Cases(networks=[s.document.id])
     rows, _ = compared(s, info.source, None, here, single=True)
-    found = analysis.analyze(
-        rows,
-        s.inputs,
-        metric,  # type: ignore[arg-type]
-        key,
-        None,
-        None,
-        None,
-        EVERYTHING,
-    )
-    return {g["key"]: g["total"] for g in found["groups"]}, found["unit"]
+
+    def analyze(key: str, chosen: list[Shown] | None = None) -> Any:
+        return analysis.analyze(
+            rows, s.inputs, metric, key, None, None, chosen, EVERYTHING
+        )
+
+    refers_to = layer.refers_to
+    if refers_to in CATALOGUE and refers_to != "Bus":
+        found = analyze("name")
+    else:
+        found = analyze("bus")
+    values = {g["key"]: g["total"] for g in found["groups"]}
+    if snapshot is not None:
+        values = prices_at(s, values, snapshot)
+        return {
+            name: sum(known) / len(known)
+            for name, behind in members.items()
+            if (known := [values[bus] for _, bus in behind if bus in values])
+        }, found["unit"]
+    if refers_to in CATALOGUE:
+        return values, found["unit"]
+    # Not grouped by the column, because the statistics leave out columns with one label
+    # or with one for each bus, and groups that are inside others.
+    regions: dict[str, Amount] = {}
+    for name, behind in members.items():
+        buses = [bus for _, bus in behind if bus in values]
+        if not buses:
+            continue
+        if analysis.is_sum(info) or len(buses) == 1:
+            # So all areas together have what the network has.
+            amounts = [values[bus] for bus in buses]
+            regions[name] = grid.to_json(
+                sum(float(x) for x in amounts if x is not None)
+            )
+            continue
+        own = analyze("bus", [Shown(type="Bus", name=bus) for bus in buses])
+        regions[name] = own["total"]
+    return regions, found["unit"]
+
+
+def prices_at(s: Session, known: dict[str, Amount], snapshot: int) -> dict[str, Any]:
+    """The prices at one moment, of the buses that have the same unit."""
+    assert s.results is not None
+    series = s.results.c.buses.dynamic["marginal_price"]
+    if snapshot >= len(series):
+        raise ActionError(f"There are only {len(series)} snapshots.")
+    now = series.iloc[snapshot].dropna()
+    return {str(bus): float(value) for bus, value in now.items() if bus in known}
 
 
 @action()
@@ -106,6 +145,10 @@ def get_shapes(
         list[str] | None, Field(description="Names of layers, by default all")
     ] = None,
     colors: Colors = "layer",
+    snapshot: Annotated[
+        int | None,
+        Field(ge=0, description="Only for the price: number of a snapshot"),
+    ] = None,
     limit: Annotated[int, Field(ge=1, description="Shapes per layer")] = 50,
     with_geometry: Annotated[
         bool,
@@ -125,32 +168,25 @@ def get_shapes(
     n = s.inputs
     known = shapes.layers(n)
     require_layers(known, layers)
+    if snapshot is not None and colors != "price":
+        raise ActionError("`snapshot` is only for the colours `price`.")
     regions, custom = shapes.regions_of(n), groups.custom(n)
     found: list[ShapeLayer] = []
     unit = ""
     metric = METRICS.get(colors)
-    values: dict[str, dict[str, Amount]] = {}
     for layer in known:
         if layers is not None and layer.name not in layers:
             continue
         refers_to = layer.refers_to
-        if metric and refers_to and refers_to not in values:
-            values[refers_to] = {}
-            # Not every metric knows every column.
-            with suppress(ActionError):
-                values[refers_to], unit = values_by(s, colors, refers_to)
         members = shapes.stands_for(n, layer, regions)
+        amounts: dict[str, Amount] = {}
+        if metric and members:
+            amounts, unit = values_by(s, colors, layer, members, snapshot)
         rows = layer.rows.head(limit)
-        amounts = values.get(refers_to or "", {})
-        # An area without any load has a demand of zero, but no price.
-        missing: Amount = (
-            0.0 if metric and amounts and analysis.is_sum(metric) else None
-        )
         labels = [
             str(idx or name) for idx, name in zip(rows.idx, rows.index, strict=True)
         ]
         drawn = outlines(rows.geometry) if with_geometry else [None] * len(rows)
-        numbers = tints(drawn, labels) if with_geometry else [0] * len(rows)
         found.append(
             {
                 "name": layer.name,
@@ -161,18 +197,20 @@ def get_shapes(
                         "name": str(name),
                         "label": label,
                         "count": len(behind := members.get(idx, [])),
-                        "value": amounts.get(label, missing) if behind else None,
+                        "value": amounts.get(idx) if behind else None,
                         "components": refs(behind) if with_geometry else [],
                         "group": refers_to if refers_to in custom else None,
-                        "tint": tint,
+                        "tint": 0,
                         "geometry": geometry,
                     }
-                    for name, idx, label, tint, geometry in zip(
-                        rows.index, rows.idx, labels, numbers, drawn, strict=True
+                    for name, idx, label, geometry in zip(
+                        rows.index, rows.idx, labels, drawn, strict=True
                     )
                 ],
             }
         )
+    if with_geometry:
+        give_tints(found)
     sources = {"inputs", *(["results"] if s.results is not None else [])}
     return {
         "layers": found,
@@ -189,6 +227,20 @@ def get_shapes(
             if METRICS[key].source in sources
         ],
     }
+
+
+def give_tints(layers: list[ShapeLayer]) -> None:
+    """Together for all that stand for the same, such as countries and their seas."""
+    for refers_to in {layer["refers_to"] for layer in layers}:
+        own = [
+            x
+            for each in layers
+            if each["refers_to"] == refers_to
+            for x in each["shapes"]
+        ]
+        numbers = tints([x["geometry"] for x in own], [x["label"] for x in own])
+        for shape, number in zip(own, numbers, strict=True):
+            shape["tint"] = number
 
 
 def require_layers(known: list[shapes.Layer], names: list[str] | None) -> None:
@@ -223,8 +275,8 @@ def show_shapes(
     colors: Annotated[
         ShapeColors | None,
         Field(
-            description="layer, shape, or a metric such as price, demand or "
-            "net_balance. By default as before"
+            description="layer, shape, or a metric such as price or demand. "
+            "By default as before"
         ),
     ] = None,
 ) -> ViewRequest:
@@ -233,7 +285,8 @@ def show_shapes(
     A metric of the results opens the overview of Output, because the map of Input
     colours by inputs only. At a chosen moment, the price is the one of that moment. If
     layers stand for different things, such as zones and countries, only the one with
-    the most areas has the colours.
+    the most areas has the colours. While the tab Changes colours the network, a metric
+    does not colour the areas.
     """
     known = shapes.layers(s.inputs)
     if not known:

@@ -14,8 +14,8 @@ export function ShapeChoice({ withResults = false }: { withResults?: boolean }) 
   const drawn = shapes?.layers.map(({ name }) => name) ?? [];
   useTold("shapes", shapes && { layers: drawn, colors: shapes.wanted });
   if (!shapes) return null;
-  const { found, wanted } = shapes;
-  const choices = found.choices.filter(({ source }) => withResults || source === "inputs");
+  const { found, wanted, isComparing } = shapes;
+  const choices = found.choices.filter(({ source }) => !isComparing && (withResults || source === "inputs"));
   const metric = choices.find(({ key }) => key === wanted);
   const names = found.layers.map(({ name }) => name);
   const label = drawn.length === 0 ? "No shapes" : metric ? `Shapes: ${metric.label}` : "Shapes";

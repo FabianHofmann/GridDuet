@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { create } from "zustand";
 import { callAction } from "./api";
+import { useDrawnChanges } from "./changes";
 import { INPUT_METRICS, type GetShapesArgs, type Shapes } from "./generated";
 import { EVERYTHING, inputsVersion, showError, useStore } from "./store";
 
@@ -24,9 +25,10 @@ export function drawShapes({ layers, colors }: { layers?: string[] | null; color
   useLook.setState({ [network]: { layers: layers ?? now.layers, colors: colors ?? now.colors } });
 }
 
+const isMetric = (colors: ShapeColors) => colors !== "layer" && colors !== "shape";
+
 /** Whether the colours come from the last run. */
-export const isOfResults = (colors: ShapeColors) =>
-  colors !== "layer" && colors !== "shape" && !INPUT_METRICS.includes(colors);
+export const isOfResults = (colors: ShapeColors) => isMetric(colors) && !INPUT_METRICS.includes(colors);
 
 const useLoaded = create<{ found: Shapes | null; network: number | null; colors: ShapeColors }>(
   () => ({ found: null, network: null, colors: "layer" }),
@@ -40,8 +42,11 @@ export function useShapes(withResults: boolean) {
   const network = useStore((s) => s.session!.network.id);
   const hasShapes = useStore((s) => (s.session!.network.other_components.Shape ?? 0) > 0);
   const look = useLook((s) => s[network] ?? START);
+  // While a comparison is drawn, its colours are those of the buses and lines.
+  const isComparing = useDrawnChanges(withResults) !== null;
   // The map of the inputs shows no results.
-  const colors = isOfResults(look.colors) && !withResults ? "layer" : look.colors;
+  const isHidden = isMetric(look.colors) && (isComparing || (isOfResults(look.colors) && !withResults));
+  const colors = isHidden ? "layer" : look.colors;
   const version = useStore(({ session }) => {
     const { parts, results } = session!;
     const shown = [network, inputsVersion(session!), parts.period, colors];
@@ -67,5 +72,5 @@ export function useShapes(withResults: boolean) {
   const { found } = loaded;
   const layers = found.layers.filter(({ name }) => look.layers?.includes(name) ?? true);
   // The colours that are loaded, because the values belong to them.
-  return { found, layers, colors: loaded.colors, wanted: colors };
+  return { found, layers, colors: loaded.colors, wanted: colors, isComparing };
 }

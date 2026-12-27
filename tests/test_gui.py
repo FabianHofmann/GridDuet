@@ -3434,3 +3434,28 @@ def test_areas_on_the_map(server: Any, page: Page) -> None:
     )
     in_thread(use_tool, server, "show_overview", snapshot=18)
     expect(map_view(page).locator(".area-scale")).to_contain_text("Price at 06-01")
+
+
+def test_areas_show_a_new_price_while_the_results_load(server: Any, page: Page) -> None:
+    def later(route: Any) -> None:
+        page.wait_for_timeout(1500)
+        route.continue_()
+
+    page.route("**/api/actions/get_results", later)
+    in_thread(use_tool, server, "optimize")
+    in_thread(use_tool, server, "get_state", wait=50)
+    in_thread(use_tool, server, "show_shapes", colors="price")
+    expect(map_view(page).locator(".area-scale")).to_contain_text("Price")
+    shapes = {"layers": ["zone"], "colors": "price"}
+    eventually(page, lambda: server.session.view.get("shapes"), shapes)
+    # A comparison has colours of its own, and the agent knows that.
+    in_thread(use_tool, server, "set_scenarios", weights={"calm": 0.5, "wind": 0.5})
+    in_thread(use_tool, server, "optimize")
+    in_thread(use_tool, server, "get_state", wait=50)
+    in_thread(use_tool, server, "show_changes")
+    expect(page.locator(".legend")).to_contain_text("calm → wind", timeout=60_000)
+    eventually(
+        page,
+        lambda: server.session.view.get("shapes"),
+        {"layers": ["zone"], "colors": "layer"},
+    )
