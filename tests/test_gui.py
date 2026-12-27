@@ -3068,18 +3068,23 @@ def test_the_arguments_of_the_optimization(server: Any, page: Page) -> None:
 
 def test_a_quick_undo_is_seen_in_the_field(server: Any, page: Page) -> None:
     def slowly(route: Any) -> None:
+        # The server has answered already, but the page does not know it yet.
+        answer = route.fetch()
         time.sleep(0.2)
-        route.continue_()
+        route.fulfill(response=answer)
 
     page.get_by_role("tab", name="Optimization").click()
     first = page.get_by_label("First snapshot")
     expect(first).to_have_value("2030-06-01T00:00")
-    page.route("**/api/actions/get_optimization_settings", slowly)
-    first.fill("2030-06-01T04:00")
-    first.press("Enter")
-    page.get_by_role("button", name="Undo").click()
-    expect(page.get_by_role("button", name="Redo")).to_be_enabled()
-    expect(first).to_have_value("2030-06-01T00:00")
+    for name in ("get_optimization_settings", "set_optimization_settings"):
+        page.route(f"**/api/actions/{name}", slowly)
+        first.fill("2030-06-01T04:00")
+        first.press("Enter")
+        page.get_by_role("button", name="Undo").click()
+        expect(page.get_by_role("button", name="Redo")).to_be_enabled()
+        expect(first).to_have_value("2030-06-01T00:00")
+        page.wait_for_timeout(700)
+        expect(first).to_have_value("2030-06-01T00:00")
 
 
 def test_the_agent_sets_the_arguments(server: Any, page: Page) -> None:

@@ -141,6 +141,19 @@ def test_the_agent_proposes_settings(call: Any, session: Session) -> None:
     assert settings.changed(session.network) == {"snapshots": {"last": NOON}}
 
 
+def test_a_proposed_step_follows_the_human(call: Any, session: Session) -> None:
+    call("set_optimization_settings", snapshots={"first": NOON})
+    session.preview = True
+    last = {"last": "2030-06-01T18:00"}
+    call("set_optimization_settings", actor="agent", snapshots=last)
+    assert session.proposal
+    (step,) = session.proposal.info()["steps"]
+    assert f"from {NOON} to" in step
+    call("set_optimization_settings", reset=True)
+    (step,) = session.proposal.info()["steps"]
+    assert step == "Snapshots to optimize: to 2030-06-01T18:00:00"
+
+
 def test_another_network_can_have_other_settings(call: Any, session: Session) -> None:
     solve(call, session)
     first = session.document.id

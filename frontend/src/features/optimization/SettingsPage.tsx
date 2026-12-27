@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Losses, OptimizationSettings, Settings } from "../../core/generated";
 import { useStore } from "../../core/store";
 import { change, useNetworkSettings } from "./network";
@@ -186,45 +186,46 @@ const Check = (props: { name: Switch; settings: Settings }) => (
 );
 
 /** Saves when one leaves it or presses Enter, and goes back if the server refuses. */
-const typing = (
-  before: string,
-  save: (typed: string) => Promise<OptimizationSettings | null>,
-  /** What the field has to show after that. The server may not have taken it as typed. */
-  shown?: (saved: OptimizationSettings) => string,
-) => ({
-  defaultValue: before,
-  onKeyDown: (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Enter") e.currentTarget.blur();
-    if (e.key === "Escape") e.currentTarget.value = before;
-  },
-  onBlur: async ({ currentTarget: field }: React.FocusEvent<HTMLInputElement>) => {
-    const typed = field.value.trim();
-    if (typed === before && !field.validity.badInput) return;
-    const saved = field.validity.badInput ? null : await save(typed);
-    if (saved === null) field.value = before;
-    else if (shown && document.activeElement !== field) field.value = shown(saved);
-  },
-});
+function useTyping(shown: string, save: (typed: string) => Promise<boolean>) {
+  const field = useRef<HTMLInputElement>(null);
+  const found = useNetworkSettings((s) => s.found);
+  // The server may not have taken it as typed, or an undo has taken it back.
+  useEffect(() => {
+    if (field.current && field.current !== document.activeElement) field.current.value = shown;
+  }, [found, shown]);
+  return {
+    ref: field,
+    defaultValue: shown,
+    onKeyDown: (e: React.KeyboardEvent<HTMLInputElement>) => {
+      if (e.key === "Enter") e.currentTarget.blur();
+      if (e.key === "Escape") e.currentTarget.value = shown;
+    },
+    onBlur: async ({ currentTarget: field }: React.FocusEvent<HTMLInputElement>) => {
+      const typed = field.value.trim();
+      if (typed === shown && !field.validity.badInput) return;
+      if (field.validity.badInput || !(await save(typed))) field.value = shown;
+    },
+  };
+}
 
 function Amount(props: {
   value: number | null;
   placeholder: string;
   isWhole?: boolean;
-  onSave: (value: number | null) => Promise<OptimizationSettings | null>;
+  onSave: (value: number | null) => Promise<boolean>;
 }) {
   const { value, onSave } = props;
+  const typing = useTyping(value === null ? "" : String(value), (typed) =>
+    onSave(typed === "" ? null : Number(typed)),
+  );
   return (
     <input
-      // It starts again with each new value, also if the agent sets it.
-      key={String(value)}
       data-agent="set_optimization_settings.committable_big_m set_optimization_settings.objective_scaling set_optimization_settings.transmission_losses"
       type="number"
       min={0}
       step={props.isWhole ? 1 : "any"}
       placeholder={props.placeholder}
-      {...typing(value === null ? "" : String(value), (typed) =>
-        onSave(typed === "" ? null : Number(typed)),
-      )}
+      {...typing}
     />
   );
 }
@@ -234,19 +235,15 @@ function Time({ end, found }: { end: "first" | "last"; found: OptimizationSettin
   const range = found.snapshots;
   // The field shows no seconds, unless there are some.
   const short = (time: string) => (range.are_times ? time.slice(0, 19).replace(/:00$/, "") : time);
-  const shown = ({ settings, snapshots }: OptimizationSettings) =>
-    short(settings.snapshots[end] ?? snapshots[end]);
+  const typing = useTyping(short(found.settings.snapshots[end] ?? range[end]), (typed) =>
+    change({ snapshots: { [end]: typed || null } }),
+  );
   return (
     <input
-      key={shown(found)}
       data-agent="set_optimization_settings.snapshots"
       type={range.are_times ? "datetime-local" : "text"}
       {...(range.are_times && { min: short(range.first), max: short(range.last), step: "any" })}
-      {...typing(
-        shown(found),
-        (typed) => change({ snapshots: { [end]: typed || null } }),
-        shown,
-      )}
+      {...typing}
     />
   );
 }

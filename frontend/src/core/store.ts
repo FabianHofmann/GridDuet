@@ -53,8 +53,13 @@ export const useStore = create<Store>(() => ({
 
 const { getState: get, setState: set } = useStore;
 
-export const showError = (error: unknown) =>
+/** Tells errors with the same text apart. */
+let errors = 0;
+
+export function showError(error: unknown) {
+  errors += 1;
   set({ error: error instanceof Error ? error.message : String(error) });
+}
 
 const running = new Set<Promise<boolean>>();
 
@@ -64,11 +69,11 @@ export const act = <N extends ActionName>(name: N, ...args: Arguments<N>): Promi
 
 /** Do a call as `act` does, for one whose answer matters. */
 export function attempt(work: () => Promise<unknown>): Promise<boolean> {
-  const { error: before } = get();
+  const before = errors;
   const done = work().then(
     () => {
       // An error that came meanwhile is about something else, and has to be read.
-      if (get().error === before) set({ error: null });
+      if (errors === before) set({ error: null });
       return true;
     },
     (error) => {
@@ -150,7 +155,7 @@ export function chooseListed(
 /** One after the other, because each click builds on the one before. */
 function enqueue(find: () => Promise<Actions["select"]["arguments"] | null>) {
   const isFirst = waiting === 0;
-  const { error: before } = get();
+  const before = errors;
   waiting += 1;
   choosing = choosing
     .then(async (last) => {
@@ -158,7 +163,7 @@ function enqueue(find: () => Promise<Actions["select"]["arguments"] | null>) {
       if (wanted === null) return isFirst ? null : last;
       const { selection } = await callAction("select", wanted);
       answered = { selection, known: get().session };
-      if (get().error === before) set({ error: null });
+      if (errors === before) set({ error: null });
       return selection;
     })
     .catch((error) => {

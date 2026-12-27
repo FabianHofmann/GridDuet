@@ -1,5 +1,6 @@
 """Set up, start, follow and cancel an optimization."""
 
+from contextlib import suppress
 from typing import Annotated, Any, Literal, TypedDict, cast
 
 import linopy
@@ -113,14 +114,30 @@ def merge_losses(before: Losses, given: Losses) -> Losses:
     return cast(Losses, found)
 
 
+def merge(
+    s: Session,
+    before: Settings,
+    snapshots: Window | None = None,
+    transmission_losses: Losses | None = None,
+    **_: Any,
+) -> Json:
+    """The arguments that have several parts, with the parts that are left out."""
+    found: Json = {}
+    if snapshots is not None:
+        window = cast(Window, {**before["snapshots"], **snapshots})
+        found["snapshots"] = settings.fit(s.network, window)
+    if transmission_losses is not None:
+        old = before["transmission_losses"]
+        found["transmission_losses"] = merge_losses(old, transmission_losses)
+    return found
+
+
 def summary(s: Session, reset: bool = False, **given: Any) -> str:
     """Says what holds from then on, also for what was changed only in part."""
     before = settings.DEFAULTS if reset else settings.read(s.network)
-    if given.get("snapshots") is not None:
-        given["snapshots"] = {**before["snapshots"], **given["snapshots"]}
-    losses = given.get("transmission_losses")
-    if losses and losses["mode"] == before["transmission_losses"]["mode"]:
-        given["transmission_losses"] = {**before["transmission_losses"], **losses}
+    # What does not fit is described as it was given. The action says what is wrong.
+    with suppress(ActionError):
+        given = {**given, **merge(s, before, **given)}
     texts = ["Reset the optimization settings"] if reset else []
     texts += [
         f"{settings.NAMES[name]}: {settings.in_words(name, value)}"
@@ -191,11 +208,7 @@ def set_optimization_settings(
     n = s.network
     before = settings.DEFAULTS if reset else settings.read(n)
     given: Json = {
-        "snapshots": None
-        if snapshots is None
-        else settings.fit(n, {**before["snapshots"], **snapshots}),
-        "transmission_losses": transmission_losses
-        and merge_losses(before["transmission_losses"], transmission_losses),
+        **merge(s, before, snapshots, transmission_losses),
         "linearized_unit_commitment": linearized_unit_commitment,
         "committable_big_m": committable_big_m,
         "include_objective_constant": include_objective_constant,
