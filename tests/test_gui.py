@@ -3126,6 +3126,9 @@ def test_the_arguments_of_the_optimization(server: Any, page: Page) -> None:
     shown = server.session.document.id
     copy = {"name": "Copy"}
     registry.call(server.session, "duplicate_network", copy, "human")
+    # Its settings are the same, so they do not tell that the page shows it.
+    opened = page.locator('button.network[aria-pressed="true"]')
+    expect(opened).to_contain_text("Copy")
     expect(first).to_have_value("2030-06-01T18:00")
     first.fill("2030-06-01T04:00")
     last.fill("2030-06-01T10:00")
@@ -3583,6 +3586,84 @@ def test_the_terminal_keeps_its_keys(page: Page) -> None:
     expect(palette(page)).to_be_visible()
     page.keyboard.press("Escape")
     expect(page.locator(".xterm textarea")).to_be_focused()
+
+
+def test_areas_on_the_map(server: Any, page: Page) -> None:
+    draw_as(page, "Map")
+    button = page.get_by_role("button", name="Shapes on the map")
+    expect(button).to_have_text("Shapes")
+    view = server.session
+    eventually(
+        page,
+        lambda: view.view.get("shapes"),
+        {"layers": ["zone"], "colors": "layer"},
+    )
+    page.wait_for_timeout(500)
+    plain = map_view(page).screenshot()
+    button.click()
+    chosen = page.get_by_role("group", name="Shapes on the map")
+    chosen.get_by_role("combobox").select_option("demand")
+    page.keyboard.press("Escape")
+    expect(map_view(page).locator(".area-scale")).to_contain_text("Demand: 16.2")
+    assert map_view(page).screenshot() != plain
+
+    # A click beside all buses selects the one of this zone, and another one nothing.
+    box = map_view(page).bounding_box()
+    assert box
+    middle = box["x"] + box["width"] / 2, box["y"] + box["height"] * 0.62
+    page.mouse.move(*middle)
+    expect(page.get_by_role("tooltip")).to_contain_text("Bus Frankfurt, Demand")
+    page.mouse.click(*middle)
+    frankfurt = [{"type": "Bus", "name": "Frankfurt"}]
+    eventually(page, lambda: view.selection, frankfurt)
+    # Only a page that knows what is selected clears it with the next click.
+    chosen = page.locator('button.item[title="Frankfurt"]')
+    expect(chosen).to_have_attribute("aria-pressed", "true")
+    page.wait_for_timeout(500)
+    page.mouse.click(*middle)
+    eventually(page, lambda: view.selection, [])
+
+    # The agent does the same, also from another tab.
+    page.get_by_role("tab", name="Components").click()
+    in_thread(use_tool, server, "show_shapes", layers=[])
+    expect(button).to_have_text("No shapes")
+    expect(map_view(page).locator(".area-scale")).to_have_count(0)
+    in_thread(use_tool, server, "optimize")
+    in_thread(use_tool, server, "get_state", wait=50)
+    assert view.run.status == "solved"
+    in_thread(use_tool, server, "show_shapes", layers=["zone"], colors="price")
+    expect(button).to_have_text("Shapes: Price")
+    expect(map_view(page).locator(".area-scale")).to_contain_text("Price")
+    expect(page.get_by_role("tab", name="Output")).to_have_attribute(
+        "aria-selected", "true"
+    )
+    in_thread(use_tool, server, "show_overview", snapshot=18)
+    expect(map_view(page).locator(".area-scale")).to_contain_text("Price at 06-01")
+
+
+def test_areas_show_a_new_price_while_the_results_load(server: Any, page: Page) -> None:
+    def later(route: Any) -> None:
+        page.wait_for_timeout(1500)
+        route.continue_()
+
+    page.route("**/api/actions/get_results", later)
+    in_thread(use_tool, server, "optimize")
+    in_thread(use_tool, server, "get_state", wait=50)
+    in_thread(use_tool, server, "show_shapes", colors="price")
+    expect(map_view(page).locator(".area-scale")).to_contain_text("Price")
+    shapes = {"layers": ["zone"], "colors": "price"}
+    eventually(page, lambda: server.session.view.get("shapes"), shapes)
+    # A comparison has colours of its own, and the agent knows that.
+    in_thread(use_tool, server, "set_scenarios", weights={"calm": 0.5, "wind": 0.5})
+    in_thread(use_tool, server, "optimize")
+    in_thread(use_tool, server, "get_state", wait=50)
+    in_thread(use_tool, server, "show_changes")
+    expect(page.locator(".legend")).to_contain_text("calm → wind", timeout=60_000)
+    eventually(
+        page,
+        lambda: server.session.view.get("shapes"),
+        {"layers": ["zone"], "colors": "layer"},
+    )
 
 
 def test_open_a_preset(page: Page, server: Any, site: Any) -> None:

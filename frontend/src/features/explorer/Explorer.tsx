@@ -38,7 +38,7 @@ export function Explorer() {
     return Map.groupBy(found, (item) => item.type);
   }, [items, wanted]);
 
-  const others = Object.entries(network.other_components);
+  const others = Object.entries(network.other_components).filter(([type]) => type !== "Shape");
   // Buses are the second level of the energy carriers, so they need no list of their own.
   const shown = groups?.groups.filter(({ name, type, total }) => type === null || (name !== "bus" && total > 0));
   const composites = groups?.composite_types ?? [];

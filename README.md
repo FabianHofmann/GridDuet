@@ -80,8 +80,9 @@ To sign the macOS app, add these secrets to the repository: `APPLE_CERTIFICATE` 
 - **Edit a component**: right-click it, on the map, in the schematic or in the panel on the left, and choose **Edit**. That opens its row in the table. The menu also explains its results, selects what is like it and deletes it. For what is selected already, the pencil and **…** beside its name below the drawing do the same.
 - The tab **Components** in *Input* edits all components of a type in a table, like a spreadsheet. You can paste a block of cells. The bar above it changes many components at once, for example to multiply all loads by 1.1: those you have selected, or else all that the filter shows.
 - **∿** in a cell of the table, or Alt+Enter, opens a time series, with a chart. Paste values, or import a CSV file. In the table, one CSV file can set the series of many components: one column for each, with its name in the first row.
-- **Select many**: hold Ctrl or ⌘ and click, in the panel on the left, in the network or in a row of the table. This mixes groups, composites and components, and means everything in any of them. The same click takes an item out again, and so does its × in the menu of the selection. Esc or a click on an empty spot clears the selection, and so does a second click on the only item that is selected in the panel on the left. In the table, the narrow column on the left selects rows, with Shift for a range. Or hold Shift and draw a box on the map or in the schematic to select its buses. In its menu, a selection can grow to the same carrier, the same bus or the whole type. What is not selected fades.
+- **Select many**: hold Ctrl or ⌘ and click, in the panel on the left, in the network or in a row of the table. This mixes groups, composites and components, and means everything in any of them. The same click takes an item out again, and so does its × in the menu of the selection. Esc or a click on an empty spot clears the selection (a click on an area of the map selects that), and so does a second click on the only item that is selected in the panel on the left. In the table, the narrow column on the left selects rows, with Shift for a range. Or hold Shift and draw a box on the map or in the schematic to select its buses. In its menu, a selection can grow to the same carrier, the same bus or the whole type. What is not selected fades.
 - **Energy carriers**: a network with many sectors is easier to read one at a time. The list above the drawing chooses which energy carriers the map, the schematic and the overview draw, with what is at them and the links between them. The numbers stay those of the whole network. Or ask the agent: *Draw only hydrogen and electricity*.
+- **Shapes**: if the network has areas such as countries or bidding zones, the map draws them. See [Areas on the map](#areas-on-the-map).
 - **Undo** and **Redo** work for your changes and for those of the agent. Press Ctrl+Z and Ctrl+Shift+Z.
 
 The sliders beside **Optimize** open the [settings of the optimization](#set-up-the-optimization). **Solver** shows its log while it runs, and **Cancel** stops it.
@@ -168,6 +169,38 @@ The tab **Statistics** in *Input* draws the inputs with the same charts as the r
 | **Money** | Marginal cost, investment cost for 1 MW, and the cost of what is installed |
 
 *Over time*, *Duration* and *Day pattern* work for the demand, the available energy, the availability and the marginal cost. With investment periods, it shows what exists in the period that you choose under *Cases*.
+
+## Areas on the map
+
+A network can have areas in [`n.shapes`](https://github.com/PyPSA/PyPSA/blob/v2/docs/user-guide/components/shapes.md), such as countries, bidding zones or the sea around them. The map draws them below the network. **Shapes**, above the map, chooses the layers and their colours:
+
+- **One for each layer** or **one for each shape**, where neighbours differ.
+- **A number**: the demand, what is installed or another statistic of the inputs, and in *Output* also those of the results, such as the price or the curtailment. At a chosen moment, the price is the one of that moment.
+
+Click an area to select what it stands for. Or ask the agent: *Colour the bidding zones by price*.
+
+PyPSA leaves open what the columns of `n.shapes` mean. GridDuet reads them like this:
+
+| Column | Meaning | Examples |
+| --- | --- | --- |
+| `component` | What `idx` is a name of: a component type, or a column or group of the buses | `Bus`, `country` |
+| `idx` | The name of the component, or a label in that column. The area then stands for all buses with this label | `DE0 1`, `DE` |
+| `type` | The layer | `onshore`, `offshore`, `bidding zone` |
+
+```python
+n.add(
+    "Shape",
+    zones.index,
+    geometry=zones.geometry,
+    component="Bus",
+    idx=zones.index,
+    type="bidding zone",
+)
+```
+
+Networks of PyPSA-Eur work as they are. Their countries have no `component`. Then `type` can name the column, or else GridDuet looks where the names in `idx` occur. An area that stands for nothing is drawn, but has no number and cannot be clicked. One without a value, such as a zone without demand, has no colour. If you rename a bus or a label, its areas follow.
+
+If the drawn layers stand for different things, such as zones and countries, only the one with the most areas has the colours, and the others have borders. The zones of the example are made up.
 
 ## Compare networks
 
@@ -467,7 +500,8 @@ Use the browser for daily work. To check the desktop window without building an 
 
 ## Limits
 
-- Line types, transformer types and shapes are kept and used, but not shown.
+- Line types and transformer types are kept and used, but not shown.
+- Areas can be drawn, but not added or changed. Only the map has them, not the schematic and not the map in *Statistics*.
 - The GUI does not offer new storage units, because PyPSA is going to replace them with stores. Existing ones can be edited.
 - A link or process gets a third bus only through the agent, with `bus2`. After that, the table shows it too.
 - Scenarios and investment periods cannot be added or removed one by one. Only undo takes them all away again.

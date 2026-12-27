@@ -3,6 +3,7 @@
 import numpy as np
 import pandas as pd
 import pypsa
+import shapely
 
 from gridduet.core import groups
 
@@ -32,6 +33,21 @@ PEAK_LOAD = {
     "Frankfurt": 1800,
     "Munich": 1900,
 }
+BORDER = """
+9.97 47.5, 8.57 47.78, 8.43 47.59, 7.57 47.61, 7.62 48.16, 8.13 48.97, 6.73 49.16,
+6.35 49.45, 6.49 49.8, 6.11 50.09, 6.34 50.45, 5.86 51.03, 6.13 51.15, 6.19 51.41,
+5.95 51.8, 6.74 51.91, 6.72 52.08, 6.98 52.21, 7.04 52.38, 6.69 52.53, 7.01 52.63,
+7.18 52.97, 7.2 53.28, 7.05 53.38, 7.21 53.66, 8.01 53.69, 8.11 53.47, 8.33 53.61,
+8.49 53.39, 8.62 53.88, 9.21 53.86, 9.59 53.6, 9.78 53.55, 9.31 53.86, 8.98 53.93,
+8.91 54.26, 8.65 54.29, 8.96 54.54, 8.67 54.9, 9.62 54.85, 10.02 54.67, 9.87 54.47,
+11.01 54.38, 11.01 54.18, 10.81 54.08, 10.92 54, 11.4 53.95, 12.58 54.47, 13.73
+54.15, 13.87 53.85, 14.26 53.73, 14.41 53.22, 14.13 52.88, 14.62 52.53, 14.55 52.36,
+14.75 52.08, 14.6 51.83, 14.73 51.52, 14.93 51.43, 14.96 51.09, 14.77 50.82, 14.32
+51.04, 14.37 50.9, 12.55 50.39, 12.28 50.18, 12.09 50.27, 12.51 49.9, 12.39 49.74,
+12.63 49.46, 13.77 48.82, 13.79 48.59, 13.49 48.58, 13.38 48.36, 12.76 48.11, 13.06
+47.66, 13.02 47.48, 12.21 47.72, 11.04 47.39, 10.44 47.55, 10.18 47.28, 9.97 47.5
+"""
+"""Germany, roughly, in degrees. From Natural Earth, which is in the public domain."""
 CARRIERS = {
     "AC": "#64748b",
     "wind": "#2a78d6",
@@ -71,6 +87,23 @@ math:
         >= hydrogen_storage_min_hours
         * at(links_p_nom_effective, by=hydrogen_storage[fuel_cell])
 """
+
+
+def add_zones(n: pypsa.Network) -> None:
+    """An area for each bus, up to halfway to its neighbours. They are made up."""
+    border = shapely.from_wkt(f"POLYGON (({BORDER}))")
+    places = shapely.points(list(BUSES.values()))
+    cells = shapely.voronoi_polygons(
+        shapely.multipoints(places), extend_to=border, ordered=True
+    )
+    n.add(
+        "Shape",
+        [f"{bus} zone" for bus in BUSES],
+        geometry=shapely.intersection(shapely.get_parts(cells), border),
+        component="Bus",
+        idx=list(BUSES),
+        type="zone",
+    )
 
 
 def build_example() -> pypsa.Network:
@@ -149,4 +182,5 @@ def build_example() -> pypsa.Network:
     n.composites.register(HYDROGEN_STORAGE)
     with groups.following_buses(n):
         n.add("hydrogen_storage", "Hamburg storage", bus="Hamburg")
+    add_zones(n)
     return n

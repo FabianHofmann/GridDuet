@@ -23,6 +23,25 @@ export const CHANGE_GRADIENT = `linear-gradient(90deg, ${CHANGE.join(", ")})`;
 /** What only one of two cases has. */
 export const UNCOMPARED: Rgb = fromHex("#e6e1d9");
 
+/** Areas on the map from the lowest value to the highest. No hue of the loading, which lies on top. */
+const AREA = ["#f3ecc8", "#8fbf8a", "#1e6b5c"];
+const AREA_STEPS = AREA.map(fromHex);
+export const AREA_GRADIENT = `linear-gradient(90deg, ${AREA.join(", ")})`;
+export const scaleArea = (share: number) => between(AREA_STEPS, share);
+/** Areas that take more than they give, are even, and give more. */
+const BALANCE = ["#a8602a", "#f4efe4", "#1e6b5c"];
+const BALANCE_STEPS = BALANCE.map(fromHex);
+export const BALANCE_GRADIENT = `linear-gradient(90deg, ${BALANCE.join(", ")})`;
+/** From -1 for the most that is taken to 1. */
+export const scaleBalance = (share: number) => between(BALANCE_STEPS, (share + 1) / 2);
+
+/** Each layer of shapes. They are calm, because the network lies on top. */
+const LAYERS = ["#a08a68", "#5f94b8", "#7f9f6a", "#a07fa6"].map(fromHex);
+export const layerColor = (index: number) => LAYERS[index % LAYERS.length]!;
+/** Neighbours. Four are mostly enough. */
+const TINTS = ["#e0b04c", "#7fa8d1", "#8fbc7a", "#d18a86", "#a994cc", "#6fbdb4"].map(fromHex);
+export const tintOf = (index: number) => TINTS[index % TINTS.length]!;
+
 /** What the agent proposes. The same as in shell/theme.css. */
 export const KIND_COLORS: Record<Kind, Rgb> = {
   added: fromHex("#2f7d4f"),
