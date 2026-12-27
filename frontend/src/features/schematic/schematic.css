@@ -8,6 +8,8 @@
 .react-flow { --xy-background-pattern-color: #dccfc0; --xy-background-color: #fdfbf8; }
 .react-flow__handle { opacity: 0; width: 11px; height: 11px; background: var(--accent); border: 2px solid var(--surface); }
 .bus-card:hover .react-flow__handle, .react-flow__handle.connectingfrom { opacity: 1; }
+/* A branch that is being drawn can end anywhere on a card. */
+.react-flow[data-connecting] .react-flow__handle.target.connectable { inset: 0; z-index: 1; width: 100%; height: 100%; transform: none; border-radius: 9px; background: color-mix(in srgb, var(--accent) 12%, transparent); border: 2px solid var(--accent); }
 .react-flow__controls { border-radius: var(--radius-small); overflow: hidden; box-shadow: var(--shadow); }
 .react-flow__controls-button { padding: 4px; border-radius: 0; border: 0; }
 .react-flow__attribution { background: none; }
@@ -22,6 +24,7 @@
    takes seconds, so only their colours are pale there. */
 .react-flow[data-far="true"][data-fading="true"] .react-flow__edge:not(.clear) .react-flow__edge-path { opacity: 1; stroke-opacity: var(--faded); }
 .react-flow[data-far="true"] .bus-card[data-faded="true"] { opacity: 1; background: none; border-color: transparent; box-shadow: none; }
+.react-flow[data-far="true"] .bus-card[data-composite="true"][data-faded="true"] { border-color: color-mix(in srgb, var(--composite) calc(var(--faded) * 100%), transparent); }
 .bus-card[data-faded="true"] .far-name { background: color-mix(in srgb, var(--fill) calc(var(--faded) * 100%), transparent); color: color-mix(in srgb, var(--text) calc(var(--faded) * 100%), var(--xy-background-color)); }
 /* The width on the screen stays the same from far away. The container knows the zoom, so that
    not each branch has to be rendered again. */

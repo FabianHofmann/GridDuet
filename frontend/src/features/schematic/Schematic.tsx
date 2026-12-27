@@ -529,6 +529,10 @@ function Canvas({ of, choice, isArranged, network, arranged, withResults }: Canv
         connectionLineStyle={{ stroke: css(ACCENT), strokeWidth: 3 }}
         onConnectStart={(_, { nodeId }) => {
           start.current = nodeId;
+          canvas.current!.dataset.connecting = "true";
+        }}
+        onConnectEnd={() => {
+          delete canvas.current!.dataset.connecting;
         }}
         isValidConnection={({ source, target }) => source !== target}
         onConnect={({ source, target }) => {

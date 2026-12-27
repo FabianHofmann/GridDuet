@@ -442,6 +442,8 @@ def test_far_away_only_the_colours_fade(server: Any, page: Page) -> None:
     # Thousands of elements with an opacity of their own take the browser seconds.
     pale = view.locator('.bus-card[data-faded="true"]').first
     expect(pale).to_have_css("opacity", "1")
+    name = pale.locator(".far-name")
+    expect(name).to_have_css("background-color", re.compile(r"/ 0\.22\)$"))
     path = view.get_by_role("group", name=f"Line {line}", exact=True)
     path = path.locator(".react-flow__edge-path")
     expect(path).to_have_css("stroke-opacity", "0.22")
@@ -1811,9 +1813,10 @@ def test_a_line_is_drawn_between_two_buses(server: Any, page: Page) -> None:
     assert handle and target
     page.mouse.move(handle["x"] + 4, handle["y"] + 4)
     page.mouse.down()
-    middle = target["x"] + target["width"] / 2
-    page.mouse.move(middle, target["y"] - 30, steps=5)
-    page.mouse.move(middle, target["y"] - 1, steps=3)
+    # It can end anywhere on the card, also far from the middle.
+    corner = target["x"] + 6
+    page.mouse.move(corner, target["y"] - 30, steps=5)
+    page.mouse.move(corner, target["y"] + target["height"] / 2, steps=3)
     page.mouse.up()
     expect(form.get_by_label("bus0")).to_have_value("Cologne")
     expect(form.get_by_label("bus1")).to_have_value("Munich")
@@ -3107,6 +3110,29 @@ def test_delete_is_about_the_network_that_is_shown(server: Any, page: Page) -> N
     eventually(page, lambda: session.document is first, True)
     [question] = session.pending.values()
     assert (question.action, question.network) == ("delete_components", copy.id)
+
+
+def test_a_quick_undo_is_seen_in_the_table(server: Any, page: Page) -> None:
+    lines = lambda: server.session.network.lines.s_nom["Berlin-Munich"]  # noqa: E731
+    in_thread(use_tool, server, "show_table", type="Line")
+    cell = page.get_by_label("s_nom of Berlin-Munich")
+    before = lines()
+    expect(cell).to_have_value(f"{before:g}")
+    held: list[Route] = []
+    page.route("**/get_components", held.append)
+    cell.fill("777")
+    cell.press("Enter")
+    eventually(page, lambda: (lines(), len(held)), (777, 1))
+    page.get_by_role("button", name="Undo").click()
+    eventually(page, lambda: (lines(), len(held)), (before, 2))
+    for route in held:
+        route.continue_()
+    page.unroute("**/get_components")
+    expect(cell).to_have_value(f"{before:g}")
+    # The same value again is a new change.
+    cell.fill("777")
+    cell.press("Enter")
+    eventually(page, lines, 777)
 
 
 def test_the_arguments_of_the_optimization(server: Any, page: Page) -> None:

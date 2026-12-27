@@ -42,3 +42,9 @@ test("values are compared to the last level", () => {
   ])
     assert.ok(!isSame(a, b));
 });
+
+test("without a proposal, an edit changes nothing for the other elements", async () => {
+  Object.assign(globalThis, { location: { hash: "" }, sessionStorage: { getItem: () => null } });
+  const { withProposal } = await import("../src/core/preview.ts");
+  assert.equal(withProposal([], null).kinds, withProposal([], null).kinds);
+});
