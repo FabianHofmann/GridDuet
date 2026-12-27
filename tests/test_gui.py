@@ -1358,6 +1358,72 @@ def test_the_menu_of_a_component(server: Any, page: Page) -> None:
     expect(menu.get_by_role("heading").first).to_have_text("Bus Munich")
 
 
+def test_edit_finds_a_row_far_down(server: Any, page: Page) -> None:
+    large_network().export_to_netcdf(server.session.workspace / "large.nc")
+    in_thread(use_tool, server, "load_network", path="large.nc")
+    expect(page.get_by_role("banner")).to_contain_text("Grid of 400")
+    page.get_by_role("tab", name="Components").click()
+    page.get_by_label("Component type").select_option("Bus")
+    # The filter finds some rows, but not that one.
+    page.get_by_label("Filter").fill("bus 1")
+    for name in ("bus 250", "bus 399"):
+        in_thread(
+            use_tool, server, "select", components=[{"type": "Bus", "name": name}]
+        )
+        page.keyboard.press("Control+1")
+        expect(title(page)).to_have_text(name)
+        page.keyboard.press("Control+e")
+        cell = page.locator(".grid-box input:focus")
+        expect(cell).to_have_attribute("aria-label", re.compile(f"of {name}$"))
+        expect(cell).to_be_in_viewport()
+    # The button deletes only what the filter shows.
+    delete = page.get_by_role("button", name="Delete the selected 1")
+    expect(delete).to_be_visible()
+    page.get_by_label("Filter").fill("bus 1")
+    expect(delete).to_have_count(0)
+
+
+def test_the_menu_opens_only_at_once(server: Any, page: Page) -> None:
+    menu = page.get_by_role("dialog", name="Selection", exact=True)
+    selected = partial(in_thread, use_tool, server, "select")
+    lignite = listed(page, "Generator", "Berlin lignite")
+    lignite.click(button="right")
+    expect(menu).to_be_visible()
+    # Something else is selected, and later the first one again.
+    selected(components=[MUNICH])
+    expect(menu).to_have_count(0)
+    selected(components=[{"type": "Generator", "name": "Berlin lignite"}])
+    expect(lignite).to_have_attribute("aria-pressed", "true")
+    page.wait_for_timeout(300)
+    expect(menu).to_have_count(0)
+
+    # What is only proposed has no menu, also not once it is real.
+    server.session.preview = True
+    values = {"bus": "Berlin"}
+    gas = {"type": "Generator", "name": "Berlin gas", "values": values}
+    in_thread(use_tool, server, "create_components", components=[gas])
+    asset = schematic(page).get_by_role("button", name="Berlin gas")
+    asset.click(button="right")
+    bar = page.get_by_role("region", name="Proposed changes")
+    bar.get_by_role("button", name="Apply").click()
+    expect(listed(page, "Generator", "Berlin gas")).to_be_visible()
+    asset.click()
+    expect(title(page)).to_have_text("Berlin gas")
+    page.wait_for_timeout(300)
+    expect(menu).to_have_count(0)
+
+    # With keys, it opens at its button, and Escape returns there.
+    more = page.get_by_role("button", name="More for the selection")
+    more.focus()
+    page.keyboard.press("Enter")
+    expect(menu).to_be_visible()
+    button, box = more.bounding_box(), menu.bounding_box()
+    assert button and box and abs(box["x"] - button["x"]) < 2
+    page.keyboard.press("Escape")
+    expect(menu).to_have_count(0)
+    expect(more).to_be_focused()
+
+
 def test_the_agent_has_the_right_side(server: Any, page: Page) -> None:
     side = page.get_by_role("region", name="Agent", exact=True)
     message = side.get_by_label("Message to the agent")
@@ -1377,6 +1443,16 @@ def test_the_agent_has_the_right_side(server: Any, page: Page) -> None:
     assert left and area and area["x"] + area["width"] <= left["x"] + 1
     page.keyboard.press("Escape")
     expect(form).to_have_count(0)
+
+    # In the smallest window of the desktop app, the form is below the network.
+    page.set_viewport_size({"width": 900, "height": 600})
+    add(page, "Line")
+    form = new(page, "Line")
+    below, area = form.bounding_box(), schematic(page).bounding_box()
+    assert below and area
+    assert area["width"] > 300 and below["y"] - area["y"] > 120
+    expect(form.get_by_role("button", name="Create")).to_be_in_viewport()
+    page.keyboard.press("Escape")
 
     # In a low window, nothing overlaps.
     page.set_viewport_size({"width": 1300, "height": 700})

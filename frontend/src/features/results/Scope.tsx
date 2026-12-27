@@ -1,5 +1,6 @@
 import { MoreHorizontal, Pencil } from "lucide-react";
 import { editSelected } from "../../core/edit";
+import { withKeys } from "../../core/keys";
 import { openMenu } from "../../core/menu";
 import { select, useStore } from "../../core/store";
 import type { Chosen } from "./chosen";
@@ -17,7 +18,7 @@ export function Scope({ chosen }: { chosen: Chosen }) {
               data-agent="show_table edit_composite"
               className="quiet icon"
               aria-label="Edit the selection"
-              title="Edit (Ctrl+E)"
+              title={withKeys("Edit", "Mod+E")}
               onClick={editSelected}
             >
               <Pencil />
@@ -27,7 +28,11 @@ export function Scope({ chosen }: { chosen: Chosen }) {
               className="quiet icon"
               aria-label="More for the selection"
               title="More, also with a right-click on a component"
-              onClick={(event) => openMenu(event, selection, () => {})}
+              onClick={({ currentTarget }) => {
+                // Keys have no place in the window, but the button has one.
+                const { left, bottom } = currentTarget.getBoundingClientRect();
+                openMenu({ clientX: left, clientY: bottom, preventDefault: () => {} }, selection, () => {});
+              }}
             >
               <MoreHorizontal />
             </button>

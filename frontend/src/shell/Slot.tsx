@@ -1,7 +1,6 @@
 import { Component, Suspense, type ReactNode, type RefObject } from "react";
 import type { Panel, Slot as SlotName } from "../core/panels";
 import { goTo, useFocusRequest } from "../core/opened";
-import { withKeys } from "../core/keys";
 import type { Command } from "../core/commands";
 import { panelsIn } from "./features";
 
@@ -41,8 +40,6 @@ export const openCommands = (panels: Panel[]): Command[] =>
     ...(keys && { keys: [keys] }),
     run: () => goTo(id),
   }));
-
-export const tabTitle = ({ title, keys }: Panel) => keys && withKeys(title, keys);
 
 /** Give the open tab the cursor if keys have opened it, unless its panel takes it. */
 export function useTabFocus(panel: Panel | undefined, tabs: RefObject<HTMLElement | null>) {

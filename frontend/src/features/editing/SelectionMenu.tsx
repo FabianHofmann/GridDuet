@@ -9,7 +9,7 @@ import { isOpen, openComposite, useOpenComposites } from "../../core/drawn";
 import { editInTable, editSelected } from "../../core/edit";
 import { explain } from "../../core/explained";
 import { onlyGroup, selectGroup } from "../../core/groups";
-import { closeMenu, useMenu } from "../../core/menu";
+import { areSelected, closeMenu, useMenu } from "../../core/menu";
 import { act, choose, deleteSelected, sameRef, select, useStore } from "../../core/store";
 import { useShortcut } from "../../ui/shortcuts";
 import { TypeDot } from "../../ui/TypeDot";
@@ -18,6 +18,9 @@ import "./menu.css";
 
 /** Between the menu and the edge of the window. */
 const EDGE = 8;
+
+/** How long the selection may take until the menu opens. */
+const PATIENCE = 3000;
 
 /** What can be done with the selection, and the keys for it. */
 export function SelectionMenu() {
@@ -44,25 +47,45 @@ export function SelectionMenu() {
     },
   ]);
   // The click that opens it may still be on its way to the selection.
-  const isReady = opened?.items.every((item) => selection.some((ref) => sameRef(ref, item)));
-  if (!opened || !isReady || selection.length === 0) return null;
+  const isReady = useMemo(
+    () => opened !== null && selection.length > 0 && areSelected(opened.items, selection),
+    [opened, selection],
+  );
+  const shown = useRef<typeof opened>(null);
+  useEffect(() => {
+    if (!opened) return;
+    if (isReady) return void (shown.current = opened);
+    // It must not open later, when nobody expects it: not after something else was
+    // selected, and not after the next click.
+    if (shown.current === opened) return closeMenu();
+    const timer = setTimeout(closeMenu, PATIENCE);
+    // data-agent: step
+    window.addEventListener("pointerdown", closeMenu, { capture: true });
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("pointerdown", closeMenu, { capture: true });
+    };
+  }, [opened, isReady]);
+  if (!opened || !isReady) return null;
   return <Opened key={`${opened.x} ${opened.y}`} x={opened.x} y={opened.y} />;
 }
 
 function Opened({ x, y }: { x: number; y: number }) {
   const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
+  // The end of a layout effect comes while the menu is still in the page.
+  useLayoutEffect(() => {
+    const menu = box.current!;
     const stop = new AbortController();
     const { signal } = stop;
     const leave = (event: Event) => {
-      if (!box.current?.contains(event.target as Node)) closeMenu();
+      if (!menu.contains(event.target as Node)) closeMenu();
     };
     // data-agent: step
     window.addEventListener("pointerdown", leave, { capture: true, signal });
     // data-agent: step
     window.addEventListener("wheel", leave, { capture: true, passive: true, signal });
     const onKey = (event: KeyboardEvent) => {
-      const buttons = [...box.current!.querySelectorAll<HTMLElement>("button")];
+      const buttons = [...menu.querySelectorAll<HTMLElement>("button")];
       const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
       if (event.key !== "Escape" && !step) return;
       // The next Escape clears the selection.
@@ -75,11 +98,11 @@ function Opened({ x, y }: { x: number; y: number }) {
     // data-agent: step
     window.addEventListener("keydown", onKey, { capture: true, signal });
     const before = document.activeElement;
-    box.current!.focus();
+    menu.focus();
     return () => {
       stop.abort();
       // Unless the user has gone elsewhere, such as into the table.
-      if (box.current?.contains(document.activeElement) && before instanceof HTMLElement) before.focus();
+      if (menu.contains(document.activeElement) && before instanceof HTMLElement) before.focus({ preventScroll: true });
     };
   }, []);
   // Within the window, also when it grows.

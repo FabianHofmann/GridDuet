@@ -12,7 +12,10 @@ export const useEdited = create<{ row: { type: ComponentType; name: string | nul
 export function editInTable(type: ComponentType, name?: string) {
   const { selection } = useStore.getState().session!;
   leaveField();
-  useEdited.setState({ row: { type, name: name ?? selection.find((ref) => ref.type === type)?.name ?? null } });
+  const row = { type, name: name ?? selection.find((ref) => ref.type === type)?.name ?? null };
+  useEdited.setState({ row });
+  // A component that is gone by now must not take the cursor when it comes back.
+  setTimeout(() => useEdited.getState().row === row && useEdited.setState({ row: null }), 3000);
   openPanel("components");
 }
 

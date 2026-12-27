@@ -37,6 +37,13 @@ interface Sorting {
   down: boolean;
 }
 
+/** If the filter finds an item by its name, composite, carrier or bus. */
+function matches({ name, composite, values }: Item, query: string) {
+  if (!query) return true;
+  const buses = Object.entries(values).flatMap(([key, value]) => (isBusAttribute(key) ? value : []));
+  return [name, composite, values.carrier, ...buses].some((text) => String(text ?? "").toLowerCase().includes(query));
+}
+
 /** All components of one type, to edit like a spreadsheet. */
 export default function TableView() {
   const counts = useStore((s) => s.session!.network.counts);
@@ -44,7 +51,8 @@ export default function TableView() {
   const [type, setType] = useState<ComponentType>(
     () => selection[0]?.type ?? TYPES.find((t) => counts[t] > 0 && t !== "Bus") ?? "Bus",
   );
-  const [query, setQuery] = useState("");
+  const [typed, setQuery] = useState("");
+  const query = typed.trim().toLowerCase();
   // Follow a selection from another view.
   const chosenType = new Set(selection.map((ref) => ref.type)).size === 1 && selection[0]!.type;
   useEffect(() => {
@@ -60,7 +68,14 @@ export default function TableView() {
     setWanted({ count: (wanted?.count ?? 0) + 1, request });
   });
 
-  const chosen = selection.filter((ref) => ref.type === type);
+  const items = useStore((s) => s.items);
+  /** The selected rows. Those that the filter hides stay as they are. */
+  const chosen = useMemo(() => {
+    const names = new Set(selection.filter((ref) => ref.type === type).map(({ name }) => name));
+    if (names.size === 0) return [];
+    const found = items.filter((item) => item.type === type && names.has(item.name) && matches(item, query));
+    return found.map(({ name }) => ({ type, name }));
+  }, [selection, items, type, query]);
   const edited = useEdited((s) => s.row);
   useEffect(() => {
     if (!edited) return;
@@ -97,7 +112,7 @@ export default function TableView() {
           type="search"
           placeholder="Filter by name, bus, carrier …"
           aria-label="Filter"
-          value={query}
+          value={typed}
           onChange={(e) => setQuery(e.target.value)}
         />
         <span className="spacer" />
@@ -110,7 +125,7 @@ export default function TableView() {
       <Table
         key={`${type} ${wanted?.count}`}
         type={type}
-        query={query.trim().toLowerCase()}
+        query={query}
         wanted={wanted?.request.type === type ? wanted.request : null}
       />
     </section>
@@ -158,12 +173,7 @@ function Table(props: { type: ComponentType; query: string; wanted: ShowTableArg
   const byName = useMemo(() => new Map(own.map((item) => [item.name, item])), [own]);
   const rows = useMemo(() => {
     const found = order.flatMap((name) => byName.get(name) ?? []);
-    if (!query) return found;
-    const texts = ({ name, composite, values }: Item) =>
-      [name, composite, values.carrier, ...Object.entries(values).flatMap(([k, v]) => (isBusAttribute(k) ? v : []))];
-    return found.filter((item) =>
-      texts(item).some((text) => String(text ?? "").toLowerCase().includes(query)),
-    );
+    return found.filter((item) => matches(item, query));
   }, [order, byName, query]);
   const chosen = useMemo(
     () => new Set(selection.filter((ref) => ref.type === type).map((ref) => ref.name)),
@@ -204,6 +214,7 @@ function Table(props: { type: ComponentType; query: string; wanted: ShowTableArg
         columns={columns}
         rows={rows}
         chosen={chosen}
+        isFiltered={query !== ""}
         sorting={sorting}
         onNote={setNote}
         onSort={(by) =>
@@ -219,12 +230,13 @@ interface GridProps {
   columns: Attribute[];
   rows: Item[];
   chosen: Set<string>;
+  isFiltered: boolean;
   sorting: Sorting | null;
   onSort: (by: string) => void;
   onNote: (note: string) => void;
 }
 
-function Grid({ type, columns, rows, chosen, sorting, onSort, onNote }: GridProps) {
+function Grid({ type, columns, rows, chosen, isFiltered, sorting, onSort, onNote }: GridProps) {
   const scenario = useStore((s) => s.session!.parts.scenario);
   const box = useRef<HTMLDivElement>(null);
   const [view, setView] = useState({ top: 0, height: 600 });
@@ -296,6 +308,9 @@ function Grid({ type, columns, rows, chosen, sorting, onSort, onNote }: GridProp
     const index = Math.min(rows.length - 1, Math.max(0, row));
     // Draw the row now if it is out of sight. The next key may follow at once.
     flushSync(() => setActive(index));
+    focusCell(index, column);
+  };
+  const focusCell = (index: number, column: number) => {
     const cell = box.current?.querySelector<HTMLInputElement>(`[data-cell="${index}/${column}"]`);
     cell?.focus();
     cell?.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -304,14 +319,22 @@ function Grid({ type, columns, rows, chosen, sorting, onSort, onNote }: GridProp
 
   // Someone wants to edit this component, so go to its first number. A bus is easier to mistype.
   const edited = useEdited((s) => s.row);
+  const [aim, setAim] = useState<{ index: number; column: number } | null>(null);
   useEffect(() => {
-    if (edited?.type !== type) return;
+    // The filter goes away first, because it may hide the row.
+    if (edited?.type !== type || isFiltered) return;
     const index = rows.findIndex(({ name }) => name === edited.name);
     // It may be new, and the page has not loaded it yet.
     if (edited.name !== null && index < 0) return;
     useEdited.setState({ row: null });
-    if (rows.length > 0) goTo(Math.max(0, index), Math.max(1, columns.findIndex(({ kind }) => kind === "number")));
-  }, [edited, rows]);
+    if (rows.length === 0) return;
+    setActive(Math.max(0, index));
+    setAim({ index: Math.max(0, index), column: Math.max(1, columns.findIndex(({ kind }) => kind === "number")) });
+  }, [edited, rows, isFiltered]);
+  // By now, the row is in the page, also if it is out of sight.
+  useEffect(() => {
+    if (aim) focusCell(aim.index, aim.column);
+  }, [aim]);
 
   const width = PICK + 200 + (columns.length - 1) * 128;
   return (
@@ -426,13 +449,14 @@ function Cell(props: {
   const shown = useRef(text);
   /** What is on its way, as the cell can be left again before the answer comes. */
   const saving = useRef<string | null>(null);
+  // Here it is, or something else has replaced it.
+  useEffect(() => void (saving.current = null), [item]);
   useEffect(() => {
     const field = input.current;
     // A change by the agent does not replace what the user is typing.
     const isTyping = field === document.activeElement && field?.value !== shown.current;
     if (field && !isTyping) field.value = text;
     shown.current = text;
-    saving.current = null;
   }, [text]);
 
   const onKeyDown = (event: KeyboardEvent) => {

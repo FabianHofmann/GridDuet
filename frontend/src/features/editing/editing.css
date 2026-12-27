@@ -16,6 +16,12 @@ dialog form.scale { display: flex; gap: 6px; margin: 0; }
 .failure { margin: 14px 0 0; color: var(--danger); }
 /* Beside the network, whose buses a click can choose. Its buttons stay in view. */
 .new-component { flex: none; display: flex; flex-direction: column; width: 290px; padding: 14px 0 0; border-top: 1px solid var(--line); border-left: 1px solid var(--line); }
+/* Below the network where both do not fit side by side. */
+@media (max-width: 1200px) {
+  .split:has(> .new-component) { flex-direction: column; }
+  .new-component { width: auto; max-height: 62%; border-left: 0; }
+  .new-component .hint { margin-bottom: 8px; padding: 4px 12px; }
+}
 .new-component > * { flex: none; margin-left: 14px; margin-right: 14px; }
 .new-component > .fields { flex: 0 1 auto; min-height: 0; margin: 0; padding: 0 14px; overflow: auto; scrollbar-width: thin; scrollbar-color: #dccfc0 transparent; }
 .new-component > .actions { margin-top: 8px; margin-bottom: 14px; }
