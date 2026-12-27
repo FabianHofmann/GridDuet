@@ -457,7 +457,8 @@ function Cell(props: {
     const isTyping = field === document.activeElement && field?.value !== shown.current;
     if (field && !isTyping) field.value = text;
     shown.current = text;
-  }, [text]);
+    // Also for the same text: an undo may come before the page has seen the change.
+  }, [text, item]);
 
   const onKeyDown = (event: KeyboardEvent) => {
     const field = input.current;

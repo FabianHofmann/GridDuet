@@ -1,5 +1,5 @@
 import { Boxes, Lightbulb, Pencil, SquareMousePointer, Tag, Trash2, X } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { CATALOGUE } from "../../core/catalogue";
 import { useCommands } from "../../core/commands";
@@ -247,7 +247,9 @@ function Picked() {
 function Chip(props: { name: string; kind: string; mark: ReactNode; onOnly: () => void; onRemove: () => void }) {
   const { name, kind, mark, onOnly, onRemove } = props;
   // What the menu was opened for may not be selected any more, and it stays open.
-  const stay = (run: () => void) => () => {
+  const stay = (run: () => void) => ({ currentTarget }: MouseEvent<HTMLElement>) => {
+    // The button may go away, and the cursor stays in the menu.
+    currentTarget.closest<HTMLElement>(".selection-menu")?.focus();
     useMenu.setState(({ opened }) => ({ opened: opened && { ...opened, items: [] } }));
     run();
   };

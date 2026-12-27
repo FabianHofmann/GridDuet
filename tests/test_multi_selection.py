@@ -64,6 +64,7 @@ def test_groups_and_components_are_picked_together(server: Any, page: Page) -> N
     expect(items(page)).to_contain_text(["wind", "G Munich gas"])
     menu.get_by_role("button", name="Take wind out").click()
     expect(title(page)).to_have_text("Munich gas")
+    expect(menu).to_be_focused()
     page.keyboard.press("Escape")
     expect(menu).to_have_count(0)
 
