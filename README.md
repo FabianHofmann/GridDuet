@@ -409,6 +409,10 @@ The human can show another network while the agent works. Then the next call of 
 
 `open_preset` returns at once, as `optimize` does. A thread in `downloads.py` does the rest, and `get_state` says how far it is.
 
+### Large networks
+
+The schematic can have thousands of cards and branches, so it has to skip what has not changed. After each edit, `core/reuse.ts` keeps the objects of all components that say the same. So an effect that has to run after each load depends on `itemsRead` in the store, and not on an item. What all cards or branches have in common, such as the zoom or whether they fade, is an attribute of the container in `schematic.css`. To see the effect of a change, open *H2 and CO2 networks, three weeks*, and select something in the schematic.
+
 ### Statistics
 
 `n.statistics` goes through all time series on every call, which takes seconds for a year of a large network. So `features/results/facts.py` calls it once per statistic, for each component and each of its buses, and keeps the result as long as the run. Groups and filters are then sums over a small table. Values over time are products of two matrices, which tests compare with PyPSA.
