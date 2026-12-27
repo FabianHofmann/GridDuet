@@ -3864,7 +3864,8 @@ def test_create_areas_around_the_buses(server: Any, page: Page) -> None:
     dialog.get_by_label("Border").select_option("land")
     dialog.get_by_role("button", name="Create").click()
     expect(dialog).to_contain_text("Without an area: Cologne, Frankfurt, Munich.")
-    dialog.get_by_role("button", name="Close").click()
+    expect(dialog.get_by_role("button", name="Close")).to_be_focused()
+    page.keyboard.press("Escape")
     expect(dialog).to_be_hidden()
 
 

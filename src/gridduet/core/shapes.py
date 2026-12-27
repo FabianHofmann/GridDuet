@@ -14,6 +14,7 @@ the column, or else the names in `idx` tell. A shape can also stand for nothing.
 from contextlib import suppress
 from dataclasses import dataclass
 
+import numpy as np
 import pandas as pd
 import pypsa
 
@@ -94,6 +95,12 @@ def outer_buses(n: pypsa.Network) -> pd.DataFrame:
     }
     buses = groups.first_scenario(n, grid.components(n, "Bus").static)
     return buses[~buses.index.isin(inner)]
+
+
+def has_place(places: pd.DataFrame) -> pd.Series:
+    """Whether `x` and `y` are set. Zero is what a bus without coordinates has."""
+    x, y = places.x.astype(float), places.y.astype(float)
+    return x.abs().lt(np.inf) & y.abs().lt(np.inf) & (x.ne(0) | y.ne(0))
 
 
 def reference(

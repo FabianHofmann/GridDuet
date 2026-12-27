@@ -7,6 +7,8 @@ import numpy as np
 import pandas as pd
 import shapely
 
+from gridduet.core.shapes import has_place
+
 DIGITS = 6
 """Buses that are closer than this share a place."""
 MARGIN = 0.1
@@ -19,10 +21,7 @@ SHIFT = 1e-8
 
 def one_for_each_place(places: pd.DataFrame) -> pd.DataFrame:
     """The first bus at each place, without those that have no coordinates."""
-    places = places.astype(float)
-    # Zero is what a bus without coordinates has.
-    is_set = np.isfinite(places).all(axis=1) & (places != 0).any(axis=1)
-    return places[is_set].round(DIGITS).drop_duplicates()
+    return places[has_place(places)].astype(float).round(DIGITS).drop_duplicates()
 
 
 def divide(
@@ -36,8 +35,9 @@ def divide(
 
     Each border is divided between its own buses, so that no area crosses one. `homes`
     has the border of a bus. A bus that is not there belongs to the border around it, or
-    else to the nearest one. With `fill`, borders without any bus are divided between
-    all that are not in `homes`, which can then have a part of several.
+    else to the nearest one if that belongs to nobody by name. With `fill`, borders
+    without any bus are divided between all that are not in `homes`, which can then have
+    a part of several.
     """
     if places.empty:
         return {}
@@ -57,14 +57,16 @@ def divide(
     is_inside = shapely.intersects(areas[nearest], points)
     own: dict[Hashable, list[int]] = {}
     outside: list[int] = []
+    named_ones = set(homes.values())
     for i, (bus, near) in enumerate(zip(places.index, nearest, strict=True)):
-        if bus not in homes and fill and not is_inside[i]:
+        if bus not in homes and not is_inside[i]:
             outside.append(i)
         else:
             own.setdefault(homes.get(bus, keys[near]), []).append(i)
     for i in outside:
-        if keys[nearest[i]] in own:
-            own[keys[nearest[i]]].append(i)
+        near = keys[nearest[i]]
+        if near in own and near not in named_ones:
+            own[near].append(i)
     divisions = [(areas[keys.index(key)], rows) for key, rows in own.items()]
     empty = [area for key, area in zip(keys, areas, strict=True) if key not in own]
     others = [i for i, bus in enumerate(places.index) if bus not in homes]

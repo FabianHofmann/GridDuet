@@ -200,6 +200,8 @@ def get_shapes(
         )
     if with_geometry:
         give_tints(found)
+    buses = shapes.outer_buses(n)
+    placed = buses[shapes.has_place(buses[["x", "y"]])]
     sources = {"inputs", *(["results"] if s.results is not None else [])}
     return {
         "layers": found,
@@ -216,7 +218,7 @@ def get_shapes(
             if METRICS[key].source in sources
         ],
         "references": ["Bus", *regions],
-        "carriers": [str(x) for x in shapes.outer_buses(n).carrier.unique() if x],
+        "carriers": [str(x) for x in placed.carrier.dropna().unique() if x],
     }
 
 

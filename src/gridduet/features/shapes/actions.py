@@ -145,9 +145,7 @@ def naming(features: Features) -> str | None:
 def places(n: pypsa.Network, areas: Any) -> dict[str, int]:
     """The number of the area that each bus lies in, the smallest if there are more."""
     buses = groups.first_scenario(n, grid.components(n, "Bus").static)[["x", "y"]]
-    buses = buses[np.isfinite(buses.astype(float)).all(axis=1)]
-    # Zero is what a bus without coordinates has.
-    buses = buses[(buses != 0).any(axis=1)]
+    buses = buses[shapes.has_place(buses)]
     if buses.empty:
         return {}
     areas = shapely.make_valid(areas)
@@ -435,8 +433,8 @@ def create_areas(
         Field(
             description="A layer of get_shapes as the border, such as countries or "
             "offshore regions. Each of its shapes is divided between its own buses, by "
-            "their name or label or else those inside. One without buses is divided "
-            "between the nearest if the layer stands for nothing, and else left out. "
+            "their name or label or else those inside. If the layer stands for "
+            "nothing, one without buses is divided between the nearest. "
             "By default the areas end a little beyond the outer buses"
         ),
     ] = None,

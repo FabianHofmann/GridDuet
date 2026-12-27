@@ -44,13 +44,16 @@ function AreaForm() {
   /** What the user typed, or null while it follows what the areas are for. */
   const [layer, setLayer] = useState<string | null>(null);
   const [reference, setReference] = useState("Bus");
-  const [carrier, setCarrier] = useState("");
-  const [border, setBorder] = useState("");
+  const [wantedCarrier, setCarrier] = useState("");
+  const [wantedBorder, setBorder] = useState("");
   const [failure, setFailure] = useState<string | null>(null);
   const [isBusy, setIsBusy] = useState(false);
   const form = useRef<HTMLFormElement>(null);
   const carriers = shapes?.carriers ?? [];
   const layers = shapes?.layers.map(({ name }) => name) ?? [];
+  // What was chosen can be gone meanwhile.
+  const carrier = carriers.includes(wantedCarrier) ? wantedCarrier : "";
+  const border = layers.includes(wantedBorder) ? wantedBorder : "";
   const name = layer ?? `${reference.toLowerCase()} areas`;
   useStayOpen(form, isBusy);
   useEffect(() => {
@@ -72,8 +75,9 @@ function AreaForm() {
       });
       if ("layer" in done) drawLayer(done.layer);
       chooseDrawing("map");
-      if ("layer" in done && done.total_without > 0) setCreated(done);
-      else close();
+      if (!("layer" in done) || done.total_without === 0) return close();
+      setCreated(done);
+      setIsBusy(false);
     } catch (error) {
       setFailure(error instanceof Error ? error.message : String(error));
       setIsBusy(false);
@@ -95,7 +99,7 @@ function AreaForm() {
           They have no coordinates, share a place with another bus, or have no part of the border.
         </p>
         <div className="actions">
-          <button data-agent="step" className="primary" onClick={close}>
+          <button data-agent="step" className="primary" autoFocus onClick={close}>
             Close
           </button>
         </div>

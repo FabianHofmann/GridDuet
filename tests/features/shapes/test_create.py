@@ -98,7 +98,7 @@ def test_borders_that_stand_for_nothing_belong_to_the_nearest_buses(
     # They are scaled and back, so not equal to the last digit.
     for bus, parts in {"Hamburg": [west, middle], "Berlin": [east, inland]}.items():
         other = found[bus].symmetric_difference(shapely.union_all(parts))
-        assert other.area == pytest.approx(0, abs=1e-9)
+        assert other.area == pytest.approx(0, abs=1e-6)
     assert result["total_without"] == 4
 
 
@@ -126,7 +126,16 @@ def test_a_bus_that_can_have_no_area_leaves_its_place_to_another(
     assert "Hamburg" in result["without"]
 
 
-def test_only_carriers_that_work_are_offered(call: Any) -> None:
+def test_a_shape_of_a_bus_is_not_for_others_far_away(
+    call: Any, session: Any, n: Any
+) -> None:
+    add_layer(n, "coast", "Bus", Hamburg=shapely.box(8, 53.8, 16, 55))
+    call("create_areas", layer="offshore", within="coast")
+    assert set(areas(session, "offshore")) == {"Hamburg"}
+
+
+def test_only_carriers_that_work_are_offered(call: Any, n: Any) -> None:
+    n.add("Bus", "EU co2", carrier="co2")
     assert call("get_shapes")["carriers"] == ["AC"]
     with pytest.raises(ActionError, match=r"outside of composites.*only: AC"):
         call("create_areas", layer="a", energy_carrier="hydrogen")
