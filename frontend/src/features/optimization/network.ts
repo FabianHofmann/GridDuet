@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { create } from "zustand";
 import { callAction } from "../../core/api";
-import type { OptimizationSettings, SetOptimizationSettingsArgs, Settings } from "../../core/generated";
+import type { OptimizationSettings, SetOptimizationSettingsArgs } from "../../core/generated";
 import { attempt, inputsVersion, showError, useStore } from "../../core/store";
 
 /** The arguments of the optimization that the shown network has. */
@@ -9,24 +9,15 @@ export const useNetworkSettings = create<{ found: OptimizationSettings | null }>
   found: null,
 }));
 
-let before: Promise<unknown> = Promise.resolve();
-
-/**
- * Change them. One change waits for the one before it and starts from what that has left,
- * because some arguments have several parts, such as both ends of the snapshots.
- */
-export function change(
-  make: SetOptimizationSettingsArgs | ((now: Settings) => SetOptimizationSettingsArgs),
-): Promise<boolean> {
-  const done = attempt(async () => {
-    await before;
-    const { settings } = await callAction("get_optimization_settings");
-    const given = typeof make === "function" ? make(settings) : make;
-    const found = await callAction("set_optimization_settings", given);
-    useNetworkSettings.setState({ found });
+/** Change some of them. The answer has what the server made of it, or is null if it refuses. */
+export async function change(
+  given: SetOptimizationSettingsArgs,
+): Promise<OptimizationSettings | null> {
+  let found: OptimizationSettings | null = null;
+  await attempt(async () => {
+    found = await callAction("set_optimization_settings", given);
   });
-  before = done;
-  return done;
+  return found;
 }
 
 /** Keep them up to date. One part of the page that is always there does it for all. */

@@ -194,6 +194,24 @@ def test_results_without_a_default_in_scenarios(
     assert session.results is not None
 
 
+def test_what_is_left_out_stays(call: Any, session: Session) -> None:
+    def change(**given: Any) -> Any:
+        return call("set_optimization_settings", **given)["settings"]
+
+    change(snapshots={"first": NOON})
+    both = {"first": NOON, "last": "2030-06-01T18:00:00"}
+    assert change(snapshots={"last": both["last"]})["snapshots"] == both
+    assert change(snapshots={"first": None})["snapshots"] == {"last": both["last"]}
+    assert change(reset=True, snapshots={"first": NOON})["snapshots"] == {"first": NOON}
+    change(transmission_losses={"mode": "secants", "atol": 2})
+    found = change(transmission_losses={"mode": "secants", "rtol": 0.2})
+    assert found["transmission_losses"] == {"mode": "secants", "atol": 2, "rtol": 0.2}
+    found = change(transmission_losses={"mode": "secants", "atol": None})
+    assert found["transmission_losses"] == {"mode": "secants", "rtol": 0.2}
+    found = change(transmission_losses={"mode": "tangents", "segments": None})
+    assert found["transmission_losses"] == {"mode": "tangents", "segments": 3}
+
+
 def test_an_explanation_mentions_losses(call: Any, session: Session) -> None:
     call("set_optimization_settings", transmission_losses={"mode": "secants"})
     solve(call, session)

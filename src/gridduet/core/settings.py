@@ -24,7 +24,7 @@ CycleBasis = Literal["bfs-refined", "paton"]
 
 @with_config(STRICT)
 class Window(TypedDict):
-    """The snapshots to optimize, both ends included. A missing end is that of all."""
+    """The snapshots to optimize, both ends included. Without one, it is that of all."""
 
     first: NotRequired[str | None]
     last: NotRequired[str | None]
@@ -35,13 +35,13 @@ class Losses(TypedDict):
     """How lines and transformers lose energy."""
 
     mode: Literal["off", "secants", "tangents"]
-    segments: NotRequired[int]
+    segments: NotRequired[int | None]
     """Only of tangents: how many for each branch."""
-    max_segments: NotRequired[int]
+    max_segments: NotRequired[int | None]
     """Only of secants, like the tolerances."""
-    atol: NotRequired[float]
+    atol: NotRequired[float | None]
     """In MW."""
-    rtol: NotRequired[float]
+    rtol: NotRequired[float | None]
     """As a share of the losses."""
 
 
@@ -120,7 +120,8 @@ def arguments(n: pypsa.Network) -> dict[str, Any]:
     chosen = window(n)
     settings["snapshots"] = None if chosen is None else n.snapshots[chosen]
     losses = settings["transmission_losses"]
-    settings["transmission_losses"] = False if losses["mode"] == "off" else losses
+    given = {k: v for k, v in losses.items() if v is not None}
+    settings["transmission_losses"] = False if losses["mode"] == "off" else given
     if settings["committable_big_m"] == "automatic":
         settings["committable_big_m"] = None
     return settings
@@ -218,12 +219,10 @@ def optimized(n: pypsa.Network) -> pypsa.Network:
 
 def in_words(name: str, value: Any) -> str:
     if name == "snapshots":
-        if not value:
-            return "all"
         ends = (("from", value.get("first")), ("to", value.get("last")))
-        return " ".join(f"{word} {end}" for word, end in ends if end)
+        return " ".join(f"{word} {end}" for word, end in ends if end) or "all"
     if name == "transmission_losses":
-        others = [f"{k} {v:g}" for k, v in value.items() if k != "mode"]
+        others = [f"{k} {v:g}" for k, v in value.items() if k != "mode" and v]
         return ", ".join([value["mode"], *others])
     if isinstance(value, bool):
         return "yes" if value else "no"

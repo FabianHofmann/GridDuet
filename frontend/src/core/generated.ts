@@ -975,10 +975,10 @@ export type LookAtArgs = {
 
 export type Losses = {
   mode: "off" | "secants" | "tangents";
-  segments?: number;
-  max_segments?: number;
-  atol?: number;
-  rtol?: number;
+  segments?: number | null;
+  max_segments?: number | null;
+  atol?: number | null;
+  rtol?: number | null;
 };
 
 export type MetricChoice = {

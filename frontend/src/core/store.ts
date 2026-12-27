@@ -59,43 +59,29 @@ export const showError = (error: unknown) =>
 const running = new Set<Promise<boolean>>();
 
 /** Do an action, and show the error if it fails. */
-export function act<N extends ActionName>(name: N, ...args: Arguments<N>): Promise<boolean> {
-  return follow(tryTo(name, ...args));
-}
+export const act = <N extends ActionName>(name: N, ...args: Arguments<N>): Promise<boolean> =>
+  attempt(() => callAction(name, ...args));
 
-/** Do several calls as one action: `settled` waits for them, and the first error is shown. */
-export const attempt = (work: () => Promise<unknown>): Promise<boolean> =>
-  follow(
-    work().then(
-      () => {
-        set({ error: null });
-        return true;
-      },
-      (error) => {
-        showError(error);
-        return false;
-      },
-    ),
+/** Do a call as `act` does, for one whose answer matters. */
+export function attempt(work: () => Promise<unknown>): Promise<boolean> {
+  const { error: before } = get();
+  const done = work().then(
+    () => {
+      // An error that came meanwhile is about something else, and has to be read.
+      if (get().error === before) set({ error: null });
+      return true;
+    },
+    (error) => {
+      showError(error);
+      return false;
+    },
   );
-
-function follow(done: Promise<boolean>): Promise<boolean> {
   running.add(done);
   return done.finally(() => running.delete(done));
 }
 
 /** Wait for the actions that the server has not answered yet. False if one of them fails. */
 export const settled = async () => (await Promise.all(running)).every(Boolean);
-
-async function tryTo<N extends ActionName>(name: N, ...args: Arguments<N>): Promise<boolean> {
-  try {
-    await callAction(name, ...args);
-    set({ error: null });
-    return true;
-  } catch (error) {
-    showError(error);
-    return false;
-  }
-}
 
 export const sameRef = (a: Ref, b: Ref) => a.type === b.type && a.name === b.name;
 

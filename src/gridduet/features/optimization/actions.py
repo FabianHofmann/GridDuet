@@ -1,6 +1,6 @@
 """Set up, start, follow and cancel an optimization."""
 
-from typing import Annotated, Any, Literal, TypedDict
+from typing import Annotated, Any, Literal, TypedDict, cast
 
 import linopy
 from pydantic import Field
@@ -90,24 +90,27 @@ def get_optimization_settings(s: Session) -> OptimizationSettings:
     }
 
 
-def check_losses(losses: Losses) -> Losses:
-    """Only what belongs to the mode, or an error that says what is wrong."""
+def merge_losses(before: Losses, given: Losses) -> Losses:
+    """Change some options of the mode, or start with another one."""
+    mode = given["mode"]
     of_mode = {
         "off": set(),
         "secants": {"max_segments", "atol", "rtol"},
         "tangents": {"segments"},
-    }[losses["mode"]]
-    if others := sorted(set(losses) - of_mode - {"mode"}):
-        raise ActionError(f"{', '.join(others)} do not belong to {losses['mode']}.")
+    }[mode]
+    if others := sorted(set(given) - of_mode - {"mode"}):
+        raise ActionError(f"{', '.join(others)} do not belong to {mode}.")
+    merged: Json = {**before, **given} if before["mode"] == mode else {**given}
+    found = {name: value for name, value in merged.items() if value is not None}
     for name in ("segments", "max_segments"):
-        if losses.get(name, 1) < 1:  # type: ignore[operator]
+        if found.get(name, 1) < 1:
             raise ActionError(f"'{name}' must be at least 1.")
     for name in ("atol", "rtol"):
-        if not 0 < losses.get(name, 1) < float("inf"):  # type: ignore[operator]
+        if not 0 < found.get(name, 1) < float("inf"):
             raise ActionError(f"'{name}' must be more than 0.")
-    if losses["mode"] == "tangents" and "segments" not in losses:
-        return {"mode": "tangents", "segments": 3}
-    return losses
+    if mode == "tangents":
+        found.setdefault("segments", 3)
+    return cast(Losses, found)
 
 
 def summary(s: Session, reset: bool = False, **given: Any) -> str:
@@ -130,7 +133,8 @@ def set_optimization_settings(
         Window | None,
         Field(
             description="Optimize only from `first` to `last`, such as '2030-01-31' or "
-            "'2030-01-31T12:00'. {} is all. With periods, it counts in each"
+            "'2030-01-31T12:00'. An end that you leave out stays, and null is that of "
+            "all. With periods, it counts in each"
         ),
     ] = None,
     transmission_losses: Annotated[
@@ -138,7 +142,7 @@ def set_optimization_settings(
         Field(
             description="Losses of lines and transformers with an `r`. 'secants' "
             "can have `atol` in MW (1), `rtol` (0.1) and `max_segments` (20), "
-            "'tangents' has `segments`"
+            "'tangents' has `segments`. What you leave out stays if the mode does"
         ),
     ] = None,
     linearized_unit_commitment: Annotated[
@@ -178,10 +182,13 @@ def set_optimization_settings(
     set_solver_settings for the human.
     """
     n = s.network
+    before = settings.DEFAULTS if reset else settings.read(n)
     given: Json = {
-        "snapshots": None if snapshots is None else settings.fit(n, snapshots),
+        "snapshots": None
+        if snapshots is None
+        else settings.fit(n, {**before["snapshots"], **snapshots}),
         "transmission_losses": transmission_losses
-        and check_losses(transmission_losses),
+        and merge_losses(before["transmission_losses"], transmission_losses),
         "linearized_unit_commitment": linearized_unit_commitment,
         "committable_big_m": committable_big_m,
         "include_objective_constant": include_objective_constant,
@@ -190,7 +197,6 @@ def set_optimization_settings(
         "assign_all_duals": assign_all_duals,
         "consistency_check": consistency_check,
     }
-    before = settings.DEFAULTS if reset else settings.read(n)
     after = {**before, **{k: v for k, v in given.items() if v is not None}}
     settings.write(n, after)  # type: ignore[arg-type]
     return get_optimization_settings(s)

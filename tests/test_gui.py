@@ -16,6 +16,7 @@ from playwright.sync_api import Page, expect, sync_playwright
 from gridduet.core import registry
 from gridduet.core.catalogue import CATALOGUE
 from gridduet.core.panels import PANELS
+from gridduet.core.settings import read
 from gridduet.transport.server import FRONTEND
 
 pytestmark = pytest.mark.e2e
@@ -3049,6 +3050,19 @@ def test_the_arguments_of_the_optimization(server: Any, page: Page) -> None:
     expect(first).to_have_value("2030-06-01T00:00")
     page.get_by_role("button", name="Undo").click()
     expect(first).to_have_value("2030-06-01T18:00")
+    # What is typed last belongs to the network that is shown then.
+    shown = server.session.document.id
+    copy = {"name": "Copy"}
+    registry.call(server.session, "duplicate_network", copy, "human")
+    expect(first).to_have_value("2030-06-01T18:00")
+    first.fill("2030-06-01T04:00")
+    last.fill("2030-06-01T10:00")
+    page.get_by_role("button", name="Six German cities").first.click()
+    expect(first).to_have_value("2030-06-01T18:00")
+    kept = {d.id: read(d.network)["snapshots"] for d in server.session.documents}
+    assert kept.pop(shown) == {"first": "2030-06-01T18:00:00"}
+    ends = {"first": "2030-06-01T04:00:00", "last": "2030-06-01T10:00:00"}
+    assert list(kept.values()) == [ends]
 
 
 def test_the_agent_sets_the_arguments(server: Any, page: Page) -> None:

@@ -151,9 +151,7 @@ function LossSettings({ losses }: { losses: Losses }) {
       value={losses[name] ?? null}
       isWhole={name.endsWith("segments")}
       onSave={(value) =>
-        change(({ transmission_losses: { [name]: _, ...others } }) => ({
-          transmission_losses: value === null ? others : { ...others, [name]: value },
-        }))
+        change({ transmission_losses: { mode: losses.mode, [name]: value } })
       }
     />
   );
@@ -190,9 +188,9 @@ const Check = (props: { name: Switch; settings: Settings }) => (
 /** Saves when one leaves it or presses Enter, and goes back if the server refuses. */
 const typing = (
   before: string,
-  save: (typed: string) => Promise<boolean>,
+  save: (typed: string) => Promise<OptimizationSettings | null>,
   /** What the field has to show after that. The server may not have taken it as typed. */
-  saved?: () => string,
+  shown?: (saved: OptimizationSettings) => string,
 ) => ({
   defaultValue: before,
   onKeyDown: (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -202,8 +200,9 @@ const typing = (
   onBlur: async ({ currentTarget: field }: React.FocusEvent<HTMLInputElement>) => {
     const typed = field.value.trim();
     if (typed === before && !field.validity.badInput) return;
-    if (field.validity.badInput || !(await save(typed))) field.value = before;
-    else if (saved && document.activeElement !== field) field.value = saved();
+    const saved = field.validity.badInput ? null : await save(typed);
+    if (saved === null) field.value = before;
+    else if (shown && document.activeElement !== field) field.value = shown(saved);
   },
 });
 
@@ -211,7 +210,7 @@ function Amount(props: {
   value: number | null;
   placeholder: string;
   isWhole?: boolean;
-  onSave: (value: number | null) => Promise<boolean>;
+  onSave: (value: number | null) => Promise<OptimizationSettings | null>;
 }) {
   const { value, onSave } = props;
   return (
@@ -245,8 +244,8 @@ function Time({ end, found }: { end: "first" | "last"; found: OptimizationSettin
       {...(range.are_times && { min: short(range.first), max: short(range.last), step: "any" })}
       {...typing(
         shown(found),
-        (typed) => change(({ snapshots }) => ({ snapshots: { ...snapshots, [end]: typed || null } })),
-        () => shown(useNetworkSettings.getState().found ?? found),
+        (typed) => change({ snapshots: { [end]: typed || null } }),
+        shown,
       )}
     />
   );
