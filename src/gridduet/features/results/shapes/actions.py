@@ -74,6 +74,10 @@ class Shapes(TypedDict):
     unit: str
     choices: list[ColorChoice]
     """The metrics that can colour the shapes now."""
+    references: list[str]
+    """What areas can be created for: Bus, or a column or group of the buses."""
+    carriers: list[str]
+    """The energy carriers of the buses that can have one."""
 
 
 def values_by(
@@ -196,6 +200,8 @@ def get_shapes(
         )
     if with_geometry:
         give_tints(found)
+    buses = shapes.outer_buses(n)
+    placed = buses[shapes.has_place(buses[["x", "y"]])]
     sources = {"inputs", *(["results"] if s.results is not None else [])}
     return {
         "layers": found,
@@ -211,6 +217,8 @@ def get_shapes(
             for key in COLORING
             if METRICS[key].source in sources
         ],
+        "references": ["Bus", *regions],
+        "carriers": [str(x) for x in placed.carrier.dropna().unique() if x],
     }
 
 

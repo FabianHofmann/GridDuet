@@ -14,7 +14,7 @@ from gridduet.core.catalogue import CATALOGUE
 from gridduet.core.grid import ActionError, Json
 from gridduet.core.registry import action
 from gridduet.core.session import Session
-from gridduet.features.shapes import geojson
+from gridduet.features.shapes import around, geojson
 from gridduet.features.shapes.geojson import Features
 
 SUFFIXES = (".geojson", ".json")
@@ -145,9 +145,7 @@ def naming(features: Features) -> str | None:
 def places(n: pypsa.Network, areas: Any) -> dict[str, int]:
     """The number of the area that each bus lies in, the smallest if there are more."""
     buses = groups.first_scenario(n, grid.components(n, "Bus").static)[["x", "y"]]
-    buses = buses[np.isfinite(buses.astype(float)).all(axis=1)]
-    # Zero is what a bus without coordinates has.
-    buses = buses[(buses != 0).any(axis=1)]
+    buses = buses[shapes.has_place(buses)]
     if buses.empty:
         return {}
     areas = shapely.make_valid(areas)
@@ -304,16 +302,7 @@ def import_shapes(
             raise ActionError("No bus lies in one of these shapes.")
         groups.place_buses(n, refers_to, placed)
 
-    remove_layer(n, layer)
-    n.add(
-        "Shape",
-        unique_names(names, layer, set(grid_names(n))),
-        geometry=areas,
-        component=refers_to or "",
-        # A name that stands for nothing would be looked up in the network.
-        idx=names if refers_to else "",
-        type=layer,
-    )
+    replace_layer(n, layer, names, areas, refers_to)
     matched = 0
     if refers_to:
         found = (
@@ -330,6 +319,180 @@ def import_shapes(
         "matched": matched,
         "buses_placed": len(placed),
         "buses_outside": len(grid.names(n, "Bus")) - len(placed) if place_buses else 0,
+    }
+
+
+def replace_layer(
+    n: pypsa.Network, layer: str, names: list[str], areas: Any, refers_to: str | None
+) -> None:
+    remove_layer(n, layer)
+    n.add(
+        "Shape",
+        unique_names(names, layer, set(grid_names(n))),
+        geometry=areas,
+        component=refers_to or "",
+        # A name that stands for nothing would be looked up in the network.
+        idx=names if refers_to else "",
+        type=layer,
+    )
+
+
+class CreatedAreas(TypedDict):
+    layer: str
+    created: int
+    refers_to: str
+    energy_carrier: str | None
+    """Of the buses that have an area."""
+    without: list[str]
+    """Buses or labels that got none, at most 20: they have no coordinates, share a
+    place with another one, or have no part of the border."""
+    total_without: int
+
+
+def usual_carrier(places: pd.DataFrame, carriers: pd.Series) -> str | None:
+    """The energy carrier whose buses are at the most places."""
+    found = around.one_for_each_place(places).index
+    if found.empty:
+        return None
+    counts = {
+        str(carrier): len(around.one_for_each_place(places.loc[buses.index]))
+        for carrier, buses in carriers.groupby(carriers, sort=False)
+    }
+    return max(counts, key=lambda carrier: counts[carrier], default=None)
+
+
+def borders_of(
+    n: pypsa.Network, name: str, regions: dict[str, pd.Series]
+) -> tuple[dict[Any, Any], dict[str, Any], bool]:
+    """The areas of a layer, which of them a bus belongs to by its name or label, and
+    whether they stand for nothing. A bus with None belongs to one without a shape.
+    """
+    layers = {layer.name: layer for layer in shapes.layers(n)}
+    if name not in layers:
+        there = ", ".join(layers) or "none"
+        raise ActionError(f"There is no layer '{name}' of shapes, only: {there}.")
+    layer = layers[name]
+    known = layer.rows[layer.rows.geometry.notna()]
+    valid = around.only_areas(shapely.make_valid(known.geometry.to_numpy()))
+    members = shapes.stands_for(n, layer, regions)
+    pieces: dict[Any, list[Any]] = {}
+    for row, idx, area in zip(known.index, known.idx, valid, strict=True):
+        if area is not None:
+            # A country can have several shapes, which are divided together.
+            key = ("name", idx) if idx in members else ("shape", row)
+            pieces.setdefault(key, []).append(area)
+    if not pieces:
+        raise ActionError(f"The layer '{name}' has no areas.")
+    borders = {key: around.joined(areas) for key, areas in pieces.items()}
+    homes: dict[str, Any] = {}
+    if layer.refers_to in regions:
+        # A bus in a country without a shape gets nothing of another country.
+        for bus, label in regions[layer.refers_to].items():
+            key = ("name", label)
+            homes[str(bus)] = key if key in borders else None
+    else:
+        for idx, behind in members.items():
+            if ("name", idx) in borders:
+                homes |= {bus: ("name", idx) for t, bus in behind if t == "Bus"}
+    return borders, homes, layer.refers_to is None
+
+
+@action(
+    summary=lambda s, layer, refers_to="Bus", within=None, **_: (
+        f"Create the areas '{layer}' around "
+        + ("the buses" if refers_to == "Bus" else f"the buses of each {refers_to}")
+        + (f", within '{within}'" if within else "")
+    ),
+    edits_network=True,
+    confirm=lambda s, layer, **_: confirm_replace(s, layer),
+    keeps_results=lambda s, **_: True,
+)
+def create_areas(
+    s: Session,
+    layer: Annotated[
+        str, Field(description="Name of the new layer. One that exists is replaced")
+    ],
+    refers_to: Annotated[
+        str,
+        Field(
+            description="What gets an area: `Bus` for each bus, or a column or group "
+            "of the buses such as `country`, for one area around all buses of a label"
+        ),
+    ] = "Bus",
+    energy_carrier: Annotated[
+        str | None,
+        Field(
+            description="Only the buses with this carrier, such as AC. Buses of "
+            "several carriers often share a place, which only one can have. By "
+            "default the one with the most places, or all for a column. Buses inside "
+            "composites never have an area"
+        ),
+    ] = None,
+    within: Annotated[
+        str | None,
+        Field(
+            description="A layer of get_shapes as the border, such as countries or "
+            "offshore regions. Each of its shapes is divided between its own buses, by "
+            "their name or label or else those inside. If the layer stands for "
+            "nothing, one without buses is divided between the nearest. "
+            "By default the areas end a little beyond the outer buses"
+        ),
+    ] = None,
+) -> CreatedAreas:
+    """Create areas around the buses, without a file: each point belongs to the nearest
+    bus.
+
+    show_shapes then draws and colours them. For areas of another form, write GeoJSON
+    yourself and use import_shapes. Without a preview, the human must confirm that a
+    layer is replaced.
+    """
+    n = s.network
+    layer = layer.strip()
+    if not layer:
+        raise ActionError("The layer needs a name.")
+    regions = shapes.regions_of(n)
+    if refers_to != "Bus" and refers_to not in regions:
+        there = ", ".join(["Bus", *regions])
+        raise ActionError(f"The buses have no column '{refers_to}', only: {there}.")
+    buses = shapes.outer_buses(n)
+    carriers = buses.carrier.astype(object).fillna("")
+    if energy_carrier is None and refers_to == "Bus":
+        energy_carrier = usual_carrier(buses[["x", "y"]], carriers)
+    if energy_carrier is not None:
+        buses = buses[carriers == energy_carrier]
+        if buses.empty:
+            there = ", ".join(filter(None, carriers.unique()))
+            raise ActionError(
+                f"No bus outside of composites has the carrier '{energy_carrier}', "
+                f"only: {there}."
+            )
+    labels = buses.index.to_series()
+    if refers_to != "Bus":
+        labels = regions[refers_to].reindex(buses.index)
+        labels = labels[labels.notna() & (labels != "")]
+        buses = buses.loc[labels.index]
+    borders, homes, fill = (
+        borders_of(n, within, regions) if within else (None, {}, False)
+    )
+    # Before one bus is chosen for each place, so that it is one that can have an area.
+    lost = [bus for bus, home in homes.items() if home is None]
+    places = around.one_for_each_place(buses.loc[~buses.index.isin(lost), ["x", "y"]])
+    found = around.divide(places, borders, homes, bool(n.crs.is_geographic), fill)
+    if not found:
+        raise ActionError("None of the buses has coordinates in this area.")
+    pieces: dict[str, list[Any]] = {}
+    for bus, area in found.items():
+        pieces.setdefault(str(labels[bus]), []).append(area)
+    areas = [around.joined(own) for own in pieces.values()]
+    replace_layer(n, layer, list(pieces), areas, refers_to)
+    without = [str(name) for name in labels.unique() if str(name) not in pieces]
+    return {
+        "layer": layer,
+        "created": len(pieces),
+        "refers_to": refers_to,
+        "energy_carrier": energy_carrier,
+        "without": without[:20],
+        "total_without": len(without),
     }
 
 

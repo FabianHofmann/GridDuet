@@ -80,6 +80,56 @@ def test_import_shapes(server: Any, page: Page, tmp_path: Path) -> None:
     eventually(page, lambda: len(choosers), 1)
 
 
+def test_create_areas_around_the_buses(server: Any, page: Page) -> None:
+    network = server.session.network
+    north = ["Hamburg", "Berlin", "Hannover"]
+    network.buses["country"] = ["N" if b in north else "" for b in network.buses.index]
+    draw_as(page, "Map")
+    button = page.get_by_role("button", name="Shapes on the map")
+    button.click()
+    menu = page.get_by_role("group", name="Shapes on the map")
+    menu.get_by_role("checkbox", name="zone").uncheck()
+    menu.get_by_role("button", name="Around the buses").click()
+    dialog = page.get_by_role("dialog", name="Create areas")
+    expect(dialog.get_by_label("Layer")).to_have_value("bus areas")
+    dialog.get_by_label("Border").select_option("zone")
+    dialog.get_by_role("button", name="Create").click()
+    expect(dialog).to_be_hidden()
+    created = network.shapes[network.shapes["type"] == "bus areas"]
+    assert set(created.idx) == {*network.buses.index[network.buses.carrier == "AC"]}
+    # A new layer is drawn, also if others are hidden.
+    drawn = {"layers": ["bus areas"], "colors": "layer"}
+    eventually(page, lambda: server.session.view.get("shapes"), drawn)
+
+    page.keyboard.press("Control+k")
+    page.keyboard.type("areas around")
+    page.keyboard.press("Enter")
+    # The buses inside composites get no area.
+    expect(dialog.get_by_label("Energy carrier")).to_be_hidden()
+    dialog.get_by_label("One area for").select_option("country")
+    expect(dialog.get_by_label("Layer")).to_have_value("country areas")
+    # The dialog says what is wrong, and stays.
+    dialog.get_by_label("Layer").fill(" ")
+    dialog.get_by_role("button", name="Create").click()
+    expect(dialog.get_by_role("alert")).to_be_visible()
+    dialog.get_by_label("Layer").fill("land")
+    dialog.get_by_role("button", name="Create").click()
+    expect(dialog).to_be_hidden()
+    created = server.session.network.shapes
+    assert list(created[created["type"] == "land"].idx) == ["N"]
+
+    # Who has no area is told.
+    page.keyboard.press("Control+k")
+    page.keyboard.type("areas around")
+    page.keyboard.press("Enter")
+    dialog.get_by_label("Border").select_option("land")
+    dialog.get_by_role("button", name="Create").click()
+    expect(dialog).to_contain_text("Without an area: Cologne, Frankfurt, Munich.")
+    expect(dialog.get_by_role("button", name="Close")).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(dialog).to_be_hidden()
+
+
 def test_open_a_preset(page: Page, server: Any, site: Any) -> None:
     site.go_on.clear()
     page.keyboard.press("Control+k")
