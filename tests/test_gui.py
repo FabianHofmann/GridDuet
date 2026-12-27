@@ -3036,26 +3036,50 @@ def test_a_click_does_not_overtake_what_was_typed(server: Any, page: Page) -> No
     assert shown == [{"first": "2030-06-01T04:00:00"}, {}]
 
 
-def test_a_click_does_not_overtake_a_selection(server: Any, page: Page) -> None:
-    registry.call(server.session, "duplicate_network", {"name": "Copy"}, "human")
+def hold_first(page: Page, *names: str) -> tuple[list[str], list[Route]]:
+    """Note the calls of these actions, and hold the first one back."""
     sent: list[str] = []
     held: list[Route] = []
 
-    def hold_first(route: Route) -> None:
+    def follow(route: Route) -> None:
         sent.append(route.request.url.rsplit("/", 1)[-1])
         if held:
             route.continue_()
         else:
             held.append(route)
 
+    page.route(re.compile(f"/api/actions/({'|'.join(names)})$"), follow)
+    return sent, held
+
+
+def test_a_click_does_not_overtake_a_selection(server: Any, page: Page) -> None:
+    registry.call(server.session, "duplicate_network", {"name": "Copy"}, "human")
     berlin, munich = (listed(page, "Bus", name) for name in ("Berlin", "Munich"))
-    page.route(re.compile("/api/actions/(select|show_cases)$"), hold_first)
+    sent, held = hold_first(page, "select", "show_cases")
     berlin.click()
     munich.click()
     page.get_by_role("button", name="Six German cities").first.click()
     eventually(page, lambda: len(held), 1)
     held[0].continue_()
     eventually(page, lambda: sent, ["select", "select", "show_cases"])
+
+
+def test_delete_is_about_the_network_that_is_shown(server: Any, page: Page) -> None:
+    session = server.session
+    first = session.document
+    registry.call(session, "duplicate_network", {"name": "Copy"}, "human")
+    copy = session.document
+    gas = listed(page, "Generator", "Munich gas")
+    sent, held = hold_first(page, "select", "show_cases", "delete_components")
+    gas.click()
+    page.keyboard.press("Delete")
+    page.get_by_role("button", name="Six German cities").first.click()
+    eventually(page, lambda: len(held), 1)
+    held[0].continue_()
+    eventually(page, lambda: sent, ["select", "delete_components", "show_cases"])
+    eventually(page, lambda: session.document is first, True)
+    [question] = session.pending.values()
+    assert (question.action, question.network) == ("delete_components", copy.id)
 
 
 def test_the_arguments_of_the_optimization(server: Any, page: Page) -> None:

@@ -188,9 +188,16 @@ export function chooseInChart(find: () => Promise<Ref[]>, add: boolean) {
 
 /** Delete what is selected, also if the page does not know yet what that is. */
 export async function deleteSelected() {
-  const known = waiting > 0 ? await choosing : null;
-  const components = known ?? get().session?.selection ?? [];
-  if (components.length > 0) await act("delete_components", { components });
+  const selecting = waiting > 0 ? choosing : null;
+  const known = get().session?.selection ?? [];
+  if (!selecting && known.length === 0) return;
+  await attempt(() =>
+    // It takes its place now, so that it is about the network that is shown now.
+    callWith("delete_components", async () => {
+      const components = (await selecting) ?? known;
+      return components.length > 0 ? { components } : null;
+    }),
+  );
 }
 
 /** Select components. With `add`, add them to the selection, or remove them from it. */
