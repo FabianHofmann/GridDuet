@@ -3653,12 +3653,17 @@ def test_import_shapes(server: Any, page: Page, tmp_path: Path) -> None:
 
     # Without any shapes, the button is still there. The palette has the import, too.
     button.click()
-    expect(menu).to_contain_text("GeoJSON")
+    expect(menu.get_by_text("GeoJSON")).to_be_visible()
     page.keyboard.press("Escape")
+    # Early, because a key is faster than Playwright starts to watch for the dialog.
+    choosers: list[Any] = []
+    page.on("filechooser", choosers.append)
     page.keyboard.press("Control+k")
+    expect(palette(page)).to_be_visible()
     page.keyboard.type("import shapes")
-    with page.expect_file_chooser():
-        page.keyboard.press("Enter")
+    expect(palette(page).get_by_role("option").first).to_contain_text("Import shapes")
+    page.keyboard.press("Enter")
+    eventually(page, lambda: len(choosers), 1)
 
 
 def test_open_a_preset(page: Page, server: Any, site: Any) -> None:
