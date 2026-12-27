@@ -39,14 +39,14 @@ export function suggestName({ type, values }: Draft, taken: Set<string>): string
 
 const setDraft = (draft: Draft | null) => useStore.setState({ draft });
 /** Where the user fills in a draft. */
-export const INSPECTOR = "inspector";
+export const NEW_COMPONENT = "new-component";
 
 /** Start a new component, at the selected buses if there are any. */
 export function startDraft(type: ComponentType, buses?: string[]) {
   const { selection } = useStore.getState().session!;
   const chosen = buses ?? selection.filter((ref) => ref.type === "Bus").map((ref) => ref.name);
   setDraft(chosen.reduce(withBus, { type, values: {} }));
-  openPanel(INSPECTOR);
+  openPanel(NEW_COMPONENT);
 }
 
 export function editDraft(values: Draft["values"]) {

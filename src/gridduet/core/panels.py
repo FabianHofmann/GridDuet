@@ -16,27 +16,23 @@ PANELS: dict[str, str] = {
     "as the human left them. See show_statistics",
     "overview": "the Overview of Output: the network with its flows and prices, above "
     "totals, supply and demand over time and tables of what is selected, as the human "
-    "left it. See show_overview",
+    "left it. It can also explain them. See show_overview",
     "statistics": "charts and maps of the results, as the human left them. See "
     "show_statistics",
     "changes": "what differs between two networks, scenarios or periods, from the "
     "inputs to their effects, below the network in the colours of the change. See "
     "explain_changes, show_changes",
     "report": "the report about the network and its results. See get_report",
-    "inspector": "Properties: inputs of what is selected, below the chat",
-    "explain": "Results: those of the selection and what drives them, at the time "
-    "that the overview shows, below the chat. See explain_result",
-    "agent": "the chat with you, which is always visible. This gives it more room if "
-    "the pane below is tall",
+    "agent": "the chat with you, which is always visible",
     "log": "what the human and the agent did",
     "solver": "log of the solver",
     "terminal": "Claude Code in a terminal, for the human only",
     "proposal": "details of your proposed changes, value by value",
 }
 #: They are empty until there are results.
-RESULTS = {"overview", "statistics", "explain"}
-#: Panels at the bottom, and in the pane below the chat. Both places have a size.
-SIZED = {"log", "solver", "terminal", "inspector", "explain"}
+RESULTS = {"overview", "statistics"}
+#: Panels at the bottom.
+BOTTOM = {"log", "solver", "terminal"}
 
 Drawing = Literal["map", "schematic"]
 

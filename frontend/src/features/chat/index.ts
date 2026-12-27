@@ -6,7 +6,7 @@ export default defineFeature({
     {
       id: "agent",
       title: "Agent",
-      slot: "conversation",
+      slot: "right",
       order: 5,
       keys: "Mod+I",
       takesFocus: true,

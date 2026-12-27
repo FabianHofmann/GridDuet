@@ -656,6 +656,13 @@ def show_overview(
     ] = None,
     snapshot: Moment = None,
     span: Span = "All",
+    explained: Annotated[
+        bool | None,
+        Field(
+            description="Also say what drives these results, as explain_result does, "
+            "above the chart or the table. By default as before"
+        ),
+    ] = None,
 ) -> ViewRequest:
     """Show the results to the human: the network with its flows, above their numbers.
 
@@ -698,6 +705,7 @@ def show_overview(
         drawing=drawing,
         snapshot=snapshot,
         span=span,
+        explained=explained,
     )
 
 

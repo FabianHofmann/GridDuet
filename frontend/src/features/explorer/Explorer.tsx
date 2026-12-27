@@ -2,11 +2,12 @@ import { Boxes, Pencil, Plus, Search, Table2, Tag } from "lucide-react";
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { CATALOGUE, COMPONENT_TYPES, GROUP_TYPES } from "../../core/catalogue";
 import { useCommands } from "../../core/commands";
-import { INSPECTOR, startDraft } from "../../core/draft";
+import { NEW_COMPONENT, startDraft } from "../../core/draft";
 import type { ComponentType, CompositeTypeInfo, Item } from "../../core/generated";
 import { withKeys } from "../../core/keys";
+import { openMenu } from "../../core/menu";
 import { goTo, openPanel } from "../../core/opened";
-import { chooseListed, useStore } from "../../core/store";
+import { chooseListed, select, useStore } from "../../core/store";
 import { useTold } from "../../core/view";
 import { TypeDot } from "../../ui/TypeDot";
 import { Dialogs } from "./Dialogs";
@@ -14,7 +15,7 @@ import { AddButton } from "./AddButton";
 import { Fold } from "./Fold";
 import { GroupList } from "./GroupList";
 import { Menu } from "../../ui/Menu";
-import { edit, onlyGroup, useEditing, useGroups, useIsWhole } from "../../core/groups";
+import { edit, onlyGroup, selectGroup, useEditing, useGroups, useIsWhole } from "../../core/groups";
 import { useOnly, usePage, useReveal } from "./lists";
 import { moveInList } from "./moveInList";
 import "./explorer.css";
@@ -57,7 +58,7 @@ export function Explorer() {
       words: "new create",
       run: () => {
         startDraft(type);
-        goTo(INSPECTOR);
+        goTo(NEW_COMPONENT);
       },
     })),
     { title: "Add group …", section: "Add", words: "new create", run: () => edit({ kind: "group" }) },
@@ -230,6 +231,7 @@ function TypeList(props: { type: ComponentType; items: Item[]; count: number; is
           title={item.name}
           aria-pressed={chosen.has(item.name)}
           onClick={(e) => chooseListed({ components: [item] }, e)}
+          onContextMenu={(e) => openMenu(e, [item], () => select([item]))}
         >
           <span className="name">{item.name}</span>
         </button>
@@ -302,6 +304,7 @@ function CompositeList(props: {
             aria-label={name}
             aria-pressed={isWhole(members)}
             onClick={(e) => chooseListed({ groups: [{ group: "composite", label: name }] }, e, members)}
+            onContextMenu={(e) => openMenu(e, members, () => selectGroup("composite", name))}
           >
             <span className="name">{name}</span>
             <small>{members.length}</small>

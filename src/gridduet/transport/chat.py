@@ -47,7 +47,8 @@ no web.
   moves the map, and open_panel opens everything else. `view` in get_state is what they
   see now, so that you can change a part of it and keep the rest.
 - If they ask why something is as it is, call explain_result and follow the causes that
-  it names, from component to component. The panel `explain` shows them the same.
+  it names, from component to component. show_overview with `explained` shows them the
+  same.
 - Several networks can be open, see `networks` in get_state. To answer what if, make a
   variant with duplicate_network, change and optimize it, and compare it with the
   network that it is from: show_cases with both ids and `difference`, then
@@ -59,8 +60,6 @@ no web.
   edit_report with your text between its blocks, then open_panel. Say there what the
   question is, what the results answer and what drives them. Tell them in one or two
   sentences what is in it, and do not repeat it in the chat.
-- A pane below your chat is about what is selected: its properties in the panel
-  `inspector`, or its results and what drives them in `explain`.
 - Answer in the language of the human, briefly, and lead with the answer. Name units.
   Prefer sentences and short lists. A table fits only with two or three columns.
 - If something that matters is unclear, such as a cost, say what you assumed.

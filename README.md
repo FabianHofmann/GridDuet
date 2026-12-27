@@ -56,17 +56,14 @@ To sign the macOS app, add these secrets to the repository: `APPLE_CERTIFICATE` 
 
 - **Draw a line**: press **+** beside *Components* in the panel on the left, choose *Line* and click two buses, on the map or in the schematic. Or drag from the dot below a bus to another bus. Links and other branches work the same way. A new bus goes where you click on the map.
 - **Click what is at a bus on the map**: rest the pointer on the bus or on the symbols beside it. A list opens with all buses at this place and everything attached to them. Click a line to select it, or hold Ctrl or ⌘ to select several.
+- **Edit a component**: right-click it, on the map, in the schematic or in the panel on the left, and choose **Edit**. That opens its row in the table. The menu also explains its results, selects what is like it and deletes it. For what is selected already, the pencil and **…** beside its name below the drawing do the same.
 - The tab **Components** in *Input* edits all components of a type in a table, like a spreadsheet. You can paste a block of cells. The bar above it changes many components at once, for example to multiply all loads by 1.1: those you have selected, or else all that the filter shows.
-- **∿** opens a time series, with a chart. Paste values, or import a CSV file. In the table, one CSV file can set the series of many components: one column for each, with its name in the first row.
-- **Select many**: hold Ctrl or ⌘ and click, in the panel on the left, in the network or in a row of the table. This mixes groups, composites and components, and means everything in any of them. The same click takes an item out again, and so does its × in **Properties**. Esc or a click on an empty spot clears the selection, and so does a second click on the only item that is selected in the panel on the left. In the table, the narrow column on the left selects rows, with Shift for a range. Or hold Shift and draw a box on the map or in the schematic to select its buses. In the inspector, a selection can grow to the same carrier, the same bus or the whole type. What is not selected fades.
+- **∿** in a cell of the table opens a time series, with a chart. Paste values, or import a CSV file. In the table, one CSV file can set the series of many components: one column for each, with its name in the first row.
+- **Select many**: hold Ctrl or ⌘ and click, in the panel on the left, in the network or in a row of the table. This mixes groups, composites and components, and means everything in any of them. The same click takes an item out again, and so does its × in the menu of the selection. Esc or a click on an empty spot clears the selection, and so does a second click on the only item that is selected in the panel on the left. In the table, the narrow column on the left selects rows, with Shift for a range. Or hold Shift and draw a box on the map or in the schematic to select its buses. In its menu, a selection can grow to the same carrier, the same bus or the whole type. What is not selected fades.
 - **Energy carriers**: a network with many sectors is easier to read one at a time. The list above the drawing chooses which energy carriers the map, the schematic and the overview draw, with what is at them and the links between them. The numbers stay those of the whole network. Or ask the agent: *Draw only hydrogen and electricity*.
 - **Undo** and **Redo** work for your changes and for those of the agent. Press Ctrl+Z and Ctrl+Shift+Z.
 
 The sliders beside **Optimize** choose the solver, its method, a time limit and more. **Solver** shows its log while it runs, and **Cancel** stops it.
-
-### The right side
-
-The upper part is the chat with the agent, which is always there. The pane below it is about what you have selected: **Properties** are its inputs, to edit them, and **Results** says what came out and why. The arrows at its top make it larger or fold it, and then it stays folded until you open it again or add a component.
 
 ## Keyboard
 
@@ -78,7 +75,7 @@ Press **Ctrl+K** for the command palette, a small window that finds all commands
 | Ctrl+1 to Ctrl+5 | *Input*: Overview, Components, Composites, Constraints, Statistics |
 | Ctrl+6 to Ctrl+9 | *Output*: Overview, Statistics, Changes, Report |
 | Ctrl+F | Groups and components. The arrows move in the lists, → opens a line and ← folds it. Enter selects, and Ctrl+Enter adds to the selection |
-| Ctrl+E | Properties |
+| Ctrl+E | Edit the selection in the table |
 | Ctrl+I | Agent |
 | Ctrl+J | Open or fold the panel at the bottom |
 | F | Zoom to the selection, or to the whole network |
@@ -99,9 +96,9 @@ The panel on the left has two blocks. A line opens to show what is in it, and **
 - **Composite type** is a kind of technology with several components, such as a hydrogen storage. It opens to its composites. A click selects all of them, and the results count each as one element.
 - **Your own groups**, such as countries or operators, have any labels and columns you like. If your buses have a column such as `country` already, one click makes it a group. To put components into a label, select them and press the folder beside it. What is at a bus belongs to the label of its bus, and a line belongs to a label if both of its ends do. A group can be inside another one: give the countries a column `bidding_zone`, and each zone opens to its countries.
 
-**Components** are what you pick one by one, buses included, along with the composites made of them. Here a click on a bus selects the bus only, while in *Groups* it selects all that is attached, too. A **composite** is a technology of several components with the constraints that tie them, such as a battery whose charger and discharger share one inverter. Define a type once, in YAML and starting from an example, and then add as many as you need. A click on one selects all of its parts, and **Properties** then shows its parameters above them. PyPSA needs it complete, so deleting a part deletes all of it.
+**Components** are what you pick one by one, buses included, along with the composites made of them. Here a click on a bus selects the bus only, while in *Groups* it selects all that is attached, too. A **composite** is a technology of several components with the constraints that tie them, such as a battery whose charger and discharger share one inverter. Define a type once, in YAML and starting from an example, and then add as many as you need. A click on one selects all of its parts, and **Edit** opens its parameters. PyPSA needs it complete, so deleting a part deletes all of it.
 
-The map and the schematic draw each composite as **one element**: at its bus if it has only one, and else between its buses. What is connected to a bus inside of it stays visible. Double-click it to see its parts, in the schematic with a frame around them, or press *Show the parts* in **Properties**. The button above the drawing opens or folds all of them. Or ask the agent: *Show me the parts of the storage in Hamburg*. To connect something to a bus inside, open the composite first.
+The map and the schematic draw each composite as **one element**: at its bus if it has only one, and else between its buses. What is connected to a bus inside of it stays visible. Double-click it to see its parts, in the schematic with a frame around them, or choose *Show its parts* in its menu. The button above the drawing opens or folds all of them. Or ask the agent: *Show me the parts of the storage in Hamburg*. To connect something to a bus inside, open the composite first.
 
 Results treat a composite in the same way. **Overview** and **Statistics** count only what a selected composite gives to the network and takes from it, not what goes round inside. If you connect something else to a bus inside, each part at that bus counts: the balance is still what leaves the composite, but supply and withdrawal include what its parts pass on to each other there. The drawing says how much that is at each bus, and *Statistics* can compare composites, or their types, by energy and money. If you select several composites and nothing else, or a *Composite type* with several, it does so by itself. **Filter** can keep one type. Cost and capacity are those of all parts. If you select only some of its parts, or a *Technology*, you see the results of those parts.
 
@@ -183,11 +180,11 @@ The main area has two groups. **Input** is what goes into the optimization: an o
 - **Filter** by any of these groups. To see one energy carrier, select it in the panel on the left. A chart that adds up several of them says so. Group or split by energy carrier to tell them apart.
 - **Click a bar, a pie or an entry of the legend** to select the components behind it. The chart stays as it is, so that you can still compare. Press **Only the selection** to see just these.
 
-**Results**, on the right, has the numbers of the selected component, its values over time and what drives them.
+**Explain**, below the drawing in *Overview*, opens a section with what drives the results. For a selected component, it also has its numbers and its values over time.
 
 ### What drives a result
 
-Click a point in a chart that looks odd, then press **Explain**. **Results** on the right then says what sets the price at that moment: which units would serve one more MWh, what each adds to the price, and which full lines keep cheaper supply away. For a selected component it first says why it runs as it does, for example why wind is curtailed, or when a battery gives back what it stores now, and why it has its capacity. With no moment chosen, it sums up the whole period.
+Click a point in a chart that looks odd, then press **Explain** below the drawing. The section that opens says what sets the price at that moment: which units would serve one more MWh, what each adds to the price, and which full lines keep cheaper supply away. For a selected component it first says why it runs as it does, for example why wind is curtailed, or when a battery gives back what it stores now, and why it has its capacity. With no moment chosen, it sums up the whole period.
 
 - **Follow the causes.** Each name in the text is a link that selects the component, and the explanation follows. **Back** returns.
 - **Ask the agent** sends the question to the chat above, and the explanation stays beside the answer. The agent starts from the same explanation, and can go on from there.
@@ -208,7 +205,7 @@ Press **What changes?** under *Cases*, or open **Changes** in *Output*, to compa
 
 The tab **Report** in *Output* holds a report about the network. Let the agent write it, start with a summary, or put it together on your own.
 
-- **Add** text, a chart, numbers, an explanation or the setup with the buttons above the page. **Add to report** beside a chart in *Statistics* and in **Results** takes what you see there, also a comparison.
+- **Add** text, a chart, numbers, an explanation or the setup with the buttons above the page. **Add to report** beside a chart in *Statistics* and in an explanation takes what you see there, also a comparison.
 - **Edit** what the pointer is on: change it, move it or remove it. You and the agent work on the same report. What you have typed stays while the agent works on the rest. The report has its own undo.
 - **Charts and numbers follow each run.** Text does not. If its numbers were not written for the last run, the report says so, and the agent can correct them.
 - **Click a time in a chart** to see what drives that moment.
@@ -391,7 +388,7 @@ Nothing else needs it, and networks hold nothing of it. Delete `transport/voice`
 
 ### Add a component type
 
-Add an entry to `core/catalogue.py` and update the TypeScript types. The type then appears in the explorer, the inspector, the schematic, the map and the results, and the agent can edit it. Its attributes decide how: a type with `bus` belongs to a bus, one with `bus0` and `bus1` connects them. With `measure` it gets a result table.
+Add an entry to `core/catalogue.py` and update the TypeScript types. The type then appears in the explorer, the table, the schematic, the map and the results, and the agent can edit it. Its attributes decide how: a type with `bus` belongs to a bus, one with `bus0` and `bus1` connects them. With `measure` it gets a result table.
 
 Related types share a colour, because few colours are easy to tell apart. The symbol tells them apart.
 
@@ -428,7 +425,7 @@ Use the browser for daily work. To check the desktop window without building an 
 
 - Line types, transformer types and shapes are kept and used, but not shown.
 - The GUI does not offer new storage units, because PyPSA is going to replace them with stores. Existing ones can be edited.
-- A link or process gets a third bus only through the agent, with `bus2`. After that, the inspector shows it too.
+- A link or process gets a third bus only through the agent, with `bus2`. After that, the table shows it too.
 - Scenarios and investment periods cannot be added or removed one by one. Only undo takes them all away again.
 - Only *Statistics* and **Changes** compare networks, and only they and the charts of a report compare scenarios and investment periods. All other views show one of each.
 - One optimization runs at a time, also with several open networks.

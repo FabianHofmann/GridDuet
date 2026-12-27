@@ -23,6 +23,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type MouseEvent,
   type RefObject,
 } from "react";
 import {
@@ -38,6 +39,7 @@ import type { Exchange, Ref } from "../../core/generated";
 import { busesOf } from "../../core/look";
 import { useRequest } from "../../core/opened";
 import { keep, recall } from "../../core/kept";
+import { openMenu } from "../../core/menu";
 import { useFlows } from "../../core/moment";
 import type { PanelProps } from "../../core/panels";
 import { busesAround } from "../../core/composites";
@@ -174,6 +176,10 @@ function BusCard({ data: { spot, assets, kinds } }: NodeProps<BusNode>) {
                 e.stopPropagation();
                 pickDrawn(elements, e.ctrlKey || e.metaKey, isBus ? own[0] : undefined);
               }}
+              onContextMenu={(e) => {
+                e.stopPropagation();
+                openMenuOf(elements, e);
+              }}
               onDoubleClick={(e) => {
                 e.stopPropagation();
                 open(elements);
@@ -208,6 +214,9 @@ const onlyComposite = (elements: Element[]) =>
 const open = (elements: Element[]) => {
   if (onlyComposite(elements)) openComposite(elements[0]!.name, true);
 };
+
+const openMenuOf = (elements: Element[], event: MouseEvent) =>
+  openMenu(event, elements.flatMap(({ items }) => items), () => pickDrawn(elements, false));
 
 /** Around the buses of a composite that is open. */
 function FrameCard({ data: { frame, kinds } }: NodeProps<FrameNode>) {
@@ -509,6 +518,8 @@ function Canvas({ of, choice, isArranged, network, arranged, withResults }: Canv
         }}
         onNodeClick={(e, node) => pickDrawn([elementOf(node)], e.ctrlKey || e.metaKey)}
         onNodeDoubleClick={(_, node) => open([elementOf(node)])}
+        onNodeContextMenu={(e, node) => openMenuOf([elementOf(node)], e)}
+        onEdgeContextMenu={(e, edge) => openMenuOf([edge.data!.element], e)}
         onEdgeClick={(e, edge) => pickDrawn([edge.data!.element], e.ctrlKey || e.metaKey)}
         onEdgeDoubleClick={(_, edge) => open([edge.data!.element])}
         onPaneClick={(e) => pick([], e.ctrlKey || e.metaKey)}

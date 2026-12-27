@@ -2,7 +2,6 @@ import { lazy } from "react";
 import { defineFeature } from "../../core/panels";
 import { ChangesPanel } from "./changes/ChangesPanel";
 import { CompareCases } from "./changes/CompareCases";
-import { ExplainPanel } from "./explain/ExplainPanel";
 import { InputOverview } from "./InputOverview";
 import { Legend } from "./Legend";
 
@@ -53,7 +52,6 @@ export default defineFeature({
       worksWithoutResults: true,
       component: lazy(() => import("./report/ReportPanel")),
     },
-    { id: "explain", title: "Results", slot: "right", order: 30, component: ExplainPanel },
     { id: "compare-cases", title: "Changes", slot: "overlay", order: 20, component: CompareCases },
     { id: "input-summary", title: "Key numbers of the inputs", slot: "below-inputs", order: 10, component: InputOverview },
     { id: "legend", title: "Legend", slot: "main-status", order: 10, component: Legend },

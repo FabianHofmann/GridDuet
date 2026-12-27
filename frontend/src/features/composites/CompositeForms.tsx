@@ -66,12 +66,10 @@ export function TypeForm(props: {
 export function CompositeForm(props: {
   type: CompositeTypeInfo;
   name: string | undefined;
-  /** Beside the network instead of in a dialog. */
-  isInline?: boolean;
   /** After a change, or without one. */
   close: () => void;
 }) {
-  const { type, isInline = false, close } = props;
+  const { type, close } = props;
   const composite = type.composites.find(({ name }) => name === props.name);
   const [name, setName] = useState(composite?.name ?? "");
   const [values, setValues] = useState<Record<string, string | boolean>>({});
@@ -79,12 +77,10 @@ export function CompositeForm(props: {
   const buses = useMemo(() => items.filter((item) => item.type === "Bus"), [items]);
   const isTaken = !composite && type.composites.some((other) => other.name === name.trim());
 
-  const isChanged = Object.keys(values).length > 0;
-
   const save = async (event: FormEvent) => {
     event.preventDefault();
     if (!(await act("edit_composite", { type: type.name, name: name.trim(), values, scenario: composite ? editedScenario() : null }))) return;
-    if (!isInline) selectGroup("composite", name.trim());
+    selectGroup("composite", name.trim());
     close();
   };
   const field = ({ name, kind, default: usual, required }: Parameter) => {
@@ -131,8 +127,8 @@ export function CompositeForm(props: {
   };
   return (
     <form data-agent="edit_composite" onSubmit={save}>
-      {!isInline && <h2>{composite ? composite.name : `New ${type.name}`}</h2>}
-      {!isInline && type.description && <p className="muted">{type.description}</p>}
+      <h2>{composite ? composite.name : `New ${type.name}`}</h2>
+      {type.description && <p className="muted">{type.description}</p>}
       {!composite && (
         <label>
           name
@@ -148,10 +144,10 @@ export function CompositeForm(props: {
       {isTaken && <p className="warning">There is a {type.name} with this name.</p>}
       {type.parameters.map(field)}
       <div className="actions">
-        <button className="primary" disabled={isTaken || (isInline && !isChanged)}>
+        <button className="primary" disabled={isTaken}>
           {composite ? "Apply" : "Create"}
         </button>
-        <button data-agent="step" type="button" disabled={isInline && !isChanged} onClick={close}>
+        <button data-agent="step" type="button" onClick={close}>
           Cancel
         </button>
       </div>

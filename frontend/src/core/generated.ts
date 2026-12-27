@@ -266,7 +266,7 @@ export const CATALOGUE = {
 
 export type ComponentType = keyof typeof CATALOGUE;
 
-export type PanelName = "schematic" | "map" | "components" | "composites" | "constraints" | "input_statistics" | "overview" | "statistics" | "changes" | "report" | "inspector" | "explain" | "agent" | "log" | "solver" | "terminal" | "proposal";
+export type PanelName = "schematic" | "map" | "components" | "composites" | "constraints" | "input_statistics" | "overview" | "statistics" | "changes" | "report" | "agent" | "log" | "solver" | "terminal" | "proposal";
 
 export const INPUT_METRICS: readonly string[] = ["demand", "available_energy", "installed_capacity", "installed_storage", "expansion_limit", "availability", "marginal_cost", "investment_cost", "installed_cost"];
 
@@ -1416,6 +1416,7 @@ export type ShowOverviewArgs = {
   drawing?: "map" | "schematic" | null;
   snapshot?: number | null;
   span?: "All" | "Year" | "Month" | "Week" | "Day";
+  explained?: boolean | null;
 };
 
 export type ShowStatisticsArgs = {

@@ -4,7 +4,7 @@ import { refKey } from "../../../core/catalogue";
 import { drawChanges, hasCases, nameOf, useChanges } from "../../../core/changes";
 import type { ExplainedChanges, Finding, OneCase, TopicChanges } from "../../../core/generated";
 import { useStore } from "../../../core/store";
-import { AskButton, Findings } from "../explain/ExplainPanel";
+import { AskButton, Findings } from "../explain/Explain";
 import "./changes.css";
 
 const TOPICS: Record<TopicChanges["topic"], string> = {

@@ -1,11 +1,39 @@
-import { select } from "../../core/store";
+import { MoreHorizontal, Pencil } from "lucide-react";
+import { editSelected } from "../../core/edit";
+import { openMenu } from "../../core/menu";
+import { select, useStore } from "../../core/store";
 import type { Chosen } from "./chosen";
 
-/** What the numbers of an overview are about, and the way back to the whole network. */
+/** What the numbers of an overview are about, what to do with it, and the way back to the whole network. */
 export function Scope({ chosen }: { chosen: Chosen }) {
+  const selection = useStore((s) => s.session!.selection);
   return (
     <div className="scope">
-      <strong title={chosen.name}>{chosen.name}</strong>
+      <div>
+        <strong title={chosen.name}>{chosen.name}</strong>
+        {selection.length > 0 && (
+          <>
+            <button
+              data-agent="show_table edit_composite"
+              className="quiet icon"
+              aria-label="Edit the selection"
+              title="Edit (Ctrl+E)"
+              onClick={editSelected}
+            >
+              <Pencil />
+            </button>
+            <button
+              data-agent="step"
+              className="quiet icon"
+              aria-label="More for the selection"
+              title="More, also with a right-click on a component"
+              onClick={(event) => openMenu(event, selection, () => {})}
+            >
+              <MoreHorizontal />
+            </button>
+          </>
+        )}
+      </div>
       {chosen.refs ? (
         <button data-agent="select show_overview.components" className="link" onClick={() => select([])}>
           Show the whole network

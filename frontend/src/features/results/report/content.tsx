@@ -2,14 +2,14 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { INPUT_METRICS, type Block, type SetupSummary, type Shown, type ShownCases, type Statistics } from "../../../core/generated";
-import { openPanel } from "../../../core/opened";
+import { explain } from "../../../core/explained";
 import { useStore } from "../../../core/store";
 import { format, formatShort, readable, shortTime } from "../../../ui/scale";
 import { ChartView } from "../analysis/AnalysisPanel";
 import { Tooltip, type OnTip, type ShownTip, type Tip } from "../analysis/parts";
 import { resolve, setupOf, SetupContext, storeOf } from "../analysis/state";
 import { nameOf } from "../chosen";
-import { Answer } from "../explain/ExplainPanel";
+import { Answer } from "../explain/Explain";
 import { Figures } from "../Figures";
 import { ProblemContext, SourceContext } from "../source";
 import { useResult } from "../useResult";
@@ -131,7 +131,7 @@ function Chart({ block, onPart }: { block: Content; onPart: (part: string) => vo
           only={components}
           wanted={block.cases ?? SHOWN}
           hint="Click a time to see what drives it"
-          onMoment={() => openPanel("explain")}
+          onMoment={explain}
           onTip={onTip}
           onEmpty={setEmpty}
         />
