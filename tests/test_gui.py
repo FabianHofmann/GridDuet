@@ -12,7 +12,7 @@ import pypsa
 import pytest
 from fake_speech import FakeSpeech
 from PIL import Image, ImageColor
-from playwright.sync_api import Page, expect, sync_playwright
+from playwright.sync_api import Page, Route, expect, sync_playwright
 
 from gridduet.core import registry
 from gridduet.core.catalogue import CATALOGUE
@@ -3009,6 +3009,31 @@ def test_a_group_dialog_notices_the_agent(server: Any, page: Page) -> None:
     page.get_by_role("button", name="Edit the group region").click()
     in_thread(use_tool, server, "remove_group", name="region")
     expect(page.get_by_role("dialog")).to_have_count(0)
+
+
+def test_a_click_does_not_overtake_what_was_typed(server: Any, page: Page) -> None:
+    session = server.session
+    typed_in = session.document
+    registry.call(session, "duplicate_network", {"name": "Copy"}, "human")
+    page.get_by_role("tab", name="Optimization").click()
+    first = page.get_by_role("region", name="What to optimize").get_by_label(
+        "First snapshot"
+    )
+    expect(first).to_have_value("2030-06-01T00:00")
+    copy = session.document
+    assert copy is not typed_in
+
+    def late(route: Route) -> None:
+        time.sleep(1)
+        route.continue_()
+
+    page.route("**/set_optimization_settings", late)
+    first.fill("2030-06-01T04:00")
+    # This ends the typing and shows the other network at the same time.
+    page.get_by_role("button", name="Six German cities").first.click()
+    eventually(page, lambda: session.document is typed_in, True)
+    shown = [read(d.network)["snapshots"] for d in (copy, typed_in)]
+    assert shown == [{"first": "2030-06-01T04:00:00"}, {}]
 
 
 def test_the_arguments_of_the_optimization(server: Any, page: Page) -> None:
