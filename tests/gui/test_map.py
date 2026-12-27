@@ -28,14 +28,20 @@ from gridduet.core.catalogue import CATALOGUE
 pytestmark = pytest.mark.e2e
 
 
+ACCENT = (194, 73, 29)
+
+
 def accent_on(area: Any) -> int:
     """How many pixels have the accent colour."""
+    return pixels_of(area, ACCENT)
+
+
+def pixels_of(area: Any, wanted: tuple[int, ...]) -> int:
     image = Image.open(BytesIO(area.screenshot())).convert("RGB")
-    accent = (194, 73, 29)
     return sum(
         count
         for count, color in image.getcolors(image.width * image.height) or []
-        if all(abs(a - b) < 8 for a, b in zip(color, accent, strict=True))
+        if all(abs(a - b) < 8 for a, b in zip(color, wanted, strict=True))
     )
 
 
@@ -354,7 +360,7 @@ def test_areas_on_the_map(server: Any, page: Page) -> None:
     # A click beside all buses selects the one of this zone, and another one nothing.
     box = map_view(page).bounding_box()
     assert box
-    middle = box["x"] + box["width"] / 2, box["y"] + box["height"] * 0.62
+    middle = box["x"] + box["width"] / 2, box["y"] + box["height"] * 0.68
     page.mouse.move(*middle)
     expect(page.get_by_role("tooltip")).to_contain_text("Bus Frankfurt, Demand")
     page.mouse.click(*middle)
@@ -408,3 +414,31 @@ def test_areas_show_a_new_price_while_the_results_load(server: Any, page: Page) 
         lambda: server.session.view.get("shapes"),
         {"layers": ["zone"], "colors": "layer"},
     )
+
+
+def test_a_selected_energy_carrier_has_its_own_colour(server: Any, page: Page) -> None:
+    # No carrier of the example has it, and no part of the app.
+    teal = {"type": "Carrier", "name": "AC", "values": {"color": "#00a0a0"}}
+    in_thread(use_tool, server, "update_components", components=[teal])
+    draw_as(page, "Map")
+    page.wait_for_timeout(1000)
+    area = map_view(page)
+    color = (0, 160, 160)
+    assert pixels_of(area, color) == 0
+    group = {"group": "bus_carrier", "label": "AC"}
+    in_thread(use_tool, server, "select", groups=[group])
+    page.wait_for_timeout(700)
+    # All lines, and no mark around each.
+    assert pixels_of(area, color) > 500
+    marks = accent_on(area)
+
+    # Together with one of its buses, all of it stays, and only the bus has a mark.
+    in_thread(use_tool, server, "select", groups=[group], components=[MUNICH])
+    page.wait_for_timeout(700)
+    assert pixels_of(area, color) > 500
+    assert accent_on(area) > marks
+
+    in_thread(use_tool, server, "select", components=[MUNICH])
+    page.wait_for_timeout(700)
+    assert pixels_of(area, color) == 0
+    assert accent_on(area) > marks + 50

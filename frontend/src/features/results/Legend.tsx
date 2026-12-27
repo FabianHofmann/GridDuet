@@ -1,22 +1,50 @@
 import { X } from "lucide-react";
+import { useArea } from "../../core/area";
 import { drawChanges, useIsDrawing, largest, nameOf, useChanges } from "../../core/changes";
-import { CHANGE_GRADIENT } from "../../core/colors";
+import { CHANGE_GRADIENT, css, shadeGradient, type Rgb } from "../../core/colors";
+import { useDrawnCarriers } from "../../core/drawn";
+import { useCarrierColors, useFocus } from "../../core/focus";
+import { movedCarriers } from "../../core/standout";
 import type { ExplainedChanges } from "../../core/generated";
 import { useStore } from "../../core/store";
 import { Ramp } from "../../ui/Ramp";
 import { shortTime } from "../../ui/scale";
 import "./results.css";
 
+const MOST_NAMES = 6;
+/** Stands for the colour of any energy carrier. */
+const GREY: Rgb = [92, 86, 80];
+
 export function Legend() {
+  // The schematic keeps one scale for all energy carriers.
+  const isMap = useArea((s) => s.drawing === "map");
   const results = useStore((s) => s.results);
   const moment = useStore((s) => s.moment);
   const data = useChanges((s) => s.data);
   const isChange = useIsDrawing();
+  const focus = useFocus(false);
+  const colorOf = useCarrierColors();
+  const items = useStore((s) => s.items);
+  const drawn = useDrawnCarriers(items);
   if (!results) return null;
   if (isChange && data) return <OfChanges data={data} />;
+  const named = isMap && focus.isColored ? (focus.carriers ?? movedCarriers(items).filter((name) => !drawn || drawn.includes(name))) : [];
+  // Without the other carriers of a place, such as the heat of a city, which no line shows.
+  const colors = named.slice(0, MOST_NAMES).map((name) => [name, colorOf(name)] as const);
+  const [only, ...others] = colors;
+  /** Lines of a carrier without a colour have the usual ones. */
+  const own = colors.some(([, color]) => color) ? (others.length ? GREY : only![1]) : null;
   return (
     <span className="legend" data-floats>
-      {moment ? `Loading at ${shortTime(moment.snapshot)}` : "Highest loading"}: 0 % <Ramp /> 100 %
+      {own &&
+        others.length > 0 &&
+        colors.map(([name, color]) => (
+          <span key={name} className="carrier">
+            <i className="swatch" style={{ background: color ? css(color) : undefined }} /> {name}
+          </span>
+        ))}
+      {moment ? `Loading at ${shortTime(moment.snapshot)}` : "Highest loading"}: 0 %{" "}
+      <Ramp gradient={own ? shadeGradient(own) : undefined} /> 100 %
     </span>
   );
 }

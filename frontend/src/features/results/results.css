@@ -55,3 +55,5 @@
 .legend.of-changes > :first-child { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
 /* The map can have one button more above it. */
 @container (max-width: 920px) { .drawing:has([popovertarget="drawn-shapes"]) .legend { top: auto; bottom: 10px; left: 56px; } }
+.legend .swatch { display: inline-block; width: 9px; height: 9px; border-radius: 3px; background: var(--line); }
+.legend .carrier { margin-right: 10px; }
