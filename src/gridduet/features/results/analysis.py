@@ -859,7 +859,12 @@ def analyze(
     where: Where | None,
     chosen: list[Shown] | None,
     limit: int,
+    regions: dict[str, str] | None = None,
 ) -> Json:
+    """Sum up the metric for each group.
+
+    `regions` puts the groups into larger ones, and leaves out those that it lacks.
+    """
     known = compared.known
     info = resolve(metric, where, chosen)
     compared = require_cases(info, compared, group_by, split_by)
@@ -894,6 +899,8 @@ def analyze(
         },
         names=["case"],
     ).reset_index()
+    if regions is not None:
+        data = data.assign(group=data.group.map(regions)).dropna(subset=["group"])
 
     fill = 0.0 if is_sum(info) else None
 

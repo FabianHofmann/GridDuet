@@ -1,0 +1,76 @@
+import { useEffect } from "react";
+import { create } from "zustand";
+import { callAction } from "./api";
+import { useDrawnChanges } from "./changes";
+import { INPUT_METRICS, type GetShapesArgs, type Shapes } from "./generated";
+import { EVERYTHING, inputsVersion, showError, useStore } from "./store";
+
+/** One colour for each `layer`, another one for each `shape`, or a metric. */
+export type ShapeColors = NonNullable<GetShapesArgs["colors"]>;
+
+interface Look {
+  /** The layers to draw, or null for all. */
+  layers: string[] | null;
+  colors: ShapeColors;
+}
+const START: Look = { layers: null, colors: "layer" };
+
+/** How the user wants to see the shapes of each network. */
+const useLook = create<Record<number, Look>>(() => ({}));
+
+/** Draw other layers, or other colours. What is not given stays. */
+export function drawShapes({ layers, colors }: { layers?: string[] | null; colors?: ShapeColors | null }) {
+  const network = useStore.getState().session!.network.id;
+  const now = useLook.getState()[network] ?? START;
+  useLook.setState({ [network]: { layers: layers ?? now.layers, colors: colors ?? now.colors } });
+}
+
+const isMetric = (colors: ShapeColors) => colors !== "layer" && colors !== "shape";
+
+/** Whether the colours come from the last run. */
+export const isOfResults = (colors: ShapeColors) => isMetric(colors) && !INPUT_METRICS.includes(colors);
+
+const useLoaded = create<{ found: Shapes | null; network: number | null; colors: ShapeColors }>(
+  () => ({ found: null, network: null, colors: "layer" }),
+);
+/** What was asked for last, so that several views ask once. */
+let asked: string | null = null;
+let users = 0;
+
+/** The shapes of the network and how to draw them, or null if it has none. */
+export function useShapes(withResults: boolean) {
+  const network = useStore((s) => s.session!.network.id);
+  const hasShapes = useStore((s) => (s.session!.network.other_components.Shape ?? 0) > 0);
+  const look = useLook((s) => s[network] ?? START);
+  // While a comparison is drawn, its colours are those of the buses and lines.
+  const isComparing = useDrawnChanges(withResults) !== null;
+  // The map of the inputs shows no results.
+  const isHidden = isMetric(look.colors) && (isComparing || (isOfResults(look.colors) && !withResults));
+  const colors = isHidden ? "layer" : look.colors;
+  const version = useStore(({ session }) => {
+    const { parts, results } = session!;
+    const shown = [network, inputsVersion(session!), parts.period, colors];
+    return JSON.stringify([...shown, withResults, results?.id ?? null]);
+  });
+  const loaded = useLoaded();
+  useEffect(() => {
+    users += 1;
+    return () => {
+      users -= 1;
+      // The next one may belong to another server, after the connection was lost.
+      if (users === 0) asked = null;
+    };
+  }, []);
+  useEffect(() => {
+    if (!hasShapes || asked === version) return;
+    asked = version;
+    callAction("get_shapes", { colors, limit: EVERYTHING, with_geometry: true })
+      .then((found) => asked === version && useLoaded.setState({ found, network, colors }))
+      .catch(showError);
+  }, [hasShapes, version]);
+  if (!hasShapes || loaded.network !== network || !loaded.found) return null;
+  const { found } = loaded;
+  const layers = found.layers.filter(({ name }) => look.layers?.includes(name) ?? true);
+  // The colours that are loaded, because the values belong to them.
+  return { found, layers, colors: loaded.colors, wanted: colors, isComparing };
+}

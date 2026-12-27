@@ -5,6 +5,7 @@ import { drawCarriers, reveal, useDrawnCarriers } from "../core/drawn";
 import { refKey, useShown } from "../core/preview";
 import { useStore } from "../core/store";
 import { useTold } from "../core/view";
+import { placeBelow } from "./popover";
 
 /** Chooses the energy carriers that the map and the schematic draw. */
 export function CarrierChoice({ withResults = false }: { withResults?: boolean }) {
@@ -54,13 +55,7 @@ export function CarrierChoice({ withResults = false }: { withResults?: boolean }
         aria-label={`Energy carriers to draw: ${label}`}
         title="Choose which energy carriers to draw"
         className={drawn ? "active" : ""}
-        onClick={(e) => {
-          const { right, bottom } = e.currentTarget.getBoundingClientRect();
-          const { style } = list.current!;
-          style.top = `${bottom + 6}px`;
-          style.right = `${window.innerWidth - right}px`;
-          style.maxHeight = `${Math.max(160, window.innerHeight - bottom - 20)}px`;
-        }}
+        onClick={(e) => placeBelow(e.currentTarget, list.current!)}
       >
         <ListFilter /> <span>{label}</span>
       </button>

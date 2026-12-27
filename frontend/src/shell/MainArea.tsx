@@ -3,13 +3,15 @@ import { chooseDrawing, setUsualDrawing, useArea } from "../core/area";
 import { useCommands, type Command } from "../core/commands";
 import { NEW_COMPONENT } from "../core/draft";
 import { withKeys } from "../core/keys";
-import { goTo, leaveField, lookAt, openPanel, useOpened, useOpenRequest } from "../core/opened";
+import { goTo, leaveField, lookAt, openPanel, useOpened, useOpenRequest, useRequest } from "../core/opened";
 import type { Group, Panel } from "../core/panels";
 import { isOffTheMap } from "../core/places";
+import { isOfResults } from "../core/shapes";
 import { useResultsReady, useStore } from "../core/store";
 import { useTold } from "../core/view";
 import { CarrierChoice } from "./CarrierChoice";
 import { CompositeChoice } from "./CompositeChoice";
+import { ShapeChoice } from "./ShapeChoice";
 import { panelsIn } from "./features";
 import { Show, Slot, useTabFocus } from "./Slot";
 
@@ -136,6 +138,12 @@ export function MainArea() {
     if (isDrawn || open?.isDrawing) chooseDrawing(wanted.id);
     else show(wanted);
   }, [requests, isReady]);
+  // Only the map has shapes.
+  useRequest("show_shapes", ({ colors }) => {
+    // The overview of the results may still load them, so it does not count as drawn yet.
+    if (isNetworkDrawn() || (colors && isOfResults(colors))) chooseDrawing("map");
+    else show(find("map")!);
+  });
 
   return (
     <main>
@@ -189,6 +197,7 @@ export function MainArea() {
               <div className="corner" data-floats>
               <CarrierChoice withResults={open.hasDrawing} />
               <CompositeChoice withResults={open.hasDrawing} />
+              {drawing.id === "map" && <ShapeChoice withResults={open.hasDrawing} />}
               <div className="switch" role="group" aria-label="Draw the network as">
                 {DRAWINGS.map(({ id, title }) => (
                   <button
