@@ -187,23 +187,36 @@ const Check = (props: { name: Switch; settings: Settings }) => (
 
 /** Saves when one leaves it or presses Enter, and goes back if the server refuses. */
 function useTyping(shown: string, save: (typed: string) => Promise<boolean>) {
-  const field = useRef<HTMLInputElement>(null);
+  const ref = useRef<HTMLInputElement>(null);
+  /** What the field had before anyone typed. */
+  const start = useRef(shown);
+  const latest = useRef(shown);
+  latest.current = shown;
   const found = useNetworkSettings((s) => s.found);
-  // The server may not have taken it as typed, or an undo has taken it back.
+  const isTyped = (field: HTMLInputElement) =>
+    field.validity.badInput || field.value.trim() !== start.current;
+  const put = (field: HTMLInputElement) => {
+    field.value = start.current = latest.current;
+  };
+  // The server may not have taken it as typed, an undo has taken it back, or the agent has
+  // changed it. Only what someone types now stays.
   useEffect(() => {
-    if (field.current && field.current !== document.activeElement) field.current.value = shown;
+    const field = ref.current;
+    if (field && (field !== document.activeElement || !isTyped(field))) put(field);
   }, [found, shown]);
   return {
-    ref: field,
+    ref,
     defaultValue: shown,
     onKeyDown: (e: React.KeyboardEvent<HTMLInputElement>) => {
       if (e.key === "Enter") e.currentTarget.blur();
-      if (e.key === "Escape") e.currentTarget.value = shown;
+      if (e.key === "Escape") put(e.currentTarget);
     },
     onBlur: async ({ currentTarget: field }: React.FocusEvent<HTMLInputElement>) => {
+      if (!isTyped(field)) return;
       const typed = field.value.trim();
-      if (typed === shown && !field.validity.badInput) return;
-      if (field.validity.badInput || !(await save(typed))) field.value = shown;
+      const isSaved = !field.validity.badInput && (await save(typed));
+      // Unless someone types there again.
+      if (!isSaved && (field !== document.activeElement || field.value.trim() === typed)) put(field);
     },
   };
 }

@@ -3087,6 +3087,28 @@ def test_a_quick_undo_is_seen_in_the_field(server: Any, page: Page) -> None:
         expect(first).to_have_value("2030-06-01T00:00")
 
 
+def test_a_field_with_the_cursor_follows_the_agent(server: Any, page: Page) -> None:
+    page.get_by_role("tab", name="Optimization").click()
+    first = page.get_by_label("First snapshot")
+    first.click()
+    change = partial(in_thread, use_tool, server, "set_optimization_settings")
+    change(snapshots={"first": "2030-06-01T06:00"})
+    expect(first).to_have_value("2030-06-01T06:00")
+    # Leaving it does not take that back.
+    page.get_by_role("heading", name="What to optimize").click()
+    page.wait_for_timeout(300)
+    expect(first).to_have_value("2030-06-01T06:00")
+    kept = {"first": "2030-06-01T06:00:00"}
+    assert read(server.session.network)["snapshots"] == kept
+    # What is typed stays when the agent changes something.
+    first.fill("2030-06-01T08:00")
+    change(objective_scaling=0.1)
+    page.wait_for_timeout(300)
+    expect(first).to_have_value("2030-06-01T08:00")
+    first.press("Escape")
+    expect(first).to_have_value("2030-06-01T06:00")
+
+
 def test_the_agent_sets_the_arguments(server: Any, page: Page) -> None:
     server.session.preview = True
     losses = {"mode": "tangents", "segments": 4}
