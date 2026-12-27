@@ -18,7 +18,7 @@ const PANEL_OF: Partial<Record<ViewAction, PanelName>> = {
   show_table: "components",
   show_overview: "overview",
   show_statistics: "statistics",
-  show_constraints: "constraints",
+  show_optimization: "optimization",
   export_report: "report",
   show_changes: "changes",
 };

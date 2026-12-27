@@ -60,7 +60,7 @@ def test_infeasible_problem_is_reported(call: Any, session: Session) -> None:
 
 
 def test_solver_settings_reach_the_solver(call: Any, session: Session) -> None:
-    assert "highs" in call("list_solvers")
+    assert "highs" in call("get_optimization_settings")["solvers"]
     session.network.generators["committable"] = True
     call("optimize", options={"threads": 1, "mip_rel_gap": 0.25})
     call.wait_for_run()
@@ -69,7 +69,8 @@ def test_solver_settings_reach_the_solver(call: Any, session: Session) -> None:
     assert "tolerance: 25%" in log
     assert "integer variables" in log
 
-    call("optimize", linearized_unit_commitment=True)
+    call("set_optimization_settings", linearized_unit_commitment=True)
+    call("optimize")
     call.wait_for_run()
     assert "integer variables" not in "\n".join(
         call("get_solver_log", limit=1000)["lines"]

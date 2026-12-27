@@ -15,7 +15,7 @@ import numpy as np
 import pandas as pd
 import pypsa
 
-from gridduet.core import overrides, proposal
+from gridduet.core import overrides, proposal, settings
 from gridduet.core.catalogue import CATALOGUE, ComponentType
 from gridduet.core.grid import Amount, components, snapshot_label, to_json
 from gridduet.features.results import units
@@ -183,7 +183,7 @@ def of_inputs(before: Side, after: Side) -> tuple[list[Finding], int]:
 
 
 def of_rules(before: Side, after: Side) -> list[Finding]:
-    """Custom constraints, and the values that they read."""
+    """Custom constraints with the values that they read, and optimization settings."""
     old, new = before.n, after.n
     words = {"added": "is new", "changed": "changes", "removed": "is gone"}
     found = [
@@ -195,6 +195,7 @@ def of_rules(before: Side, after: Side) -> list[Finding]:
     values = [each["parameter"] for each in overrides.compare_values(old, new)]
     names = [name for name in dict.fromkeys(values) if name in known]
     found += [f"The values of {name} change." for name in names]
+    found += [f"{text}." for text in settings.changes(old, new)]
     return [finding(text) for text in found]
 
 

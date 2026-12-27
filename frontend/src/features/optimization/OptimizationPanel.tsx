@@ -1,4 +1,4 @@
-import { BookOpen, Plus } from "lucide-react";
+import { BookOpen, Plus, SlidersHorizontal } from "lucide-react";
 import { useEffect, useState } from "react";
 import { callAction } from "../../core/api";
 import type { OverrideInfo, Overrides } from "../../core/generated";
@@ -8,11 +8,13 @@ import { inputsVersion, showError, useStore } from "../../core/store";
 import { useTold } from "../../core/view";
 import { Editor } from "./Editor";
 import { Formulation } from "./Formulation";
+import { SettingsPage } from "./SettingsPage";
+import { useNetworkSettings } from "./network";
 import { enter, show, startNew, useConstraints } from "./drafts";
 import "./constraints.css";
 
-/** The constraints that the user adds to those of PyPSA. */
-export default function ConstraintsPanel() {
+/** What PyPSA optimizes and how: its arguments, the solver, and the constraints of the user. */
+export default function OptimizationPanel() {
   const version = useStore((s) => inputsVersion(s.session!));
   const network = useStore((s) => s.session!.network.id);
   const [found, setFound] = useState<Overrides | null>(null);
@@ -26,11 +28,13 @@ export default function ConstraintsPanel() {
       isCurrent = false;
     };
   }, [version]);
-  useRequest("show_constraints", ({ override, search = "", kind = "constraints" }) => {
+  useRequest("show_optimization", ({ part, override, search = "", kind = "constraints" }) => {
     enter(network);
     if (override) show({ override });
-    else useConstraints.setState({ open: "formulation", search, kind });
+    else if (part === "formulation") useConstraints.setState({ open: "formulation", search, kind });
+    else show("settings");
   });
+  const changed = useNetworkSettings((s) => s.found?.changed.length ?? 0);
 
   const own = found?.overrides ?? [];
   const name = open !== null && typeof open === "object" && "override" in open ? open.override : null;
@@ -40,8 +44,10 @@ export default function ConstraintsPanel() {
   const draft = unsaved.find(([key]) => key === draftKey)?.[0];
   const chosen = own.find((o) => o.name === name);
   const proposal = proposed.find((o) => o.name === name);
-  const isNew = open === null || open === "new";
-  useTold("constraints", {
+  const isNew = open === "new";
+  const isSettings = open === null || open === "settings";
+  useTold("optimization", {
+    part: isSettings || open === "formulation" ? (open ?? "settings") : null,
     override: name,
     ...(open === "formulation" ? { search, kind } : {}),
     is_editing: Object.keys(drafts).length > 0,
@@ -49,8 +55,19 @@ export default function ConstraintsPanel() {
   if (!found) return null;
 
   return (
-    <section className="view constraints" aria-label="Constraints">
+    <section className="view constraints" aria-label="Optimization">
       <div className="constraints-list">
+        <button
+          data-agent="show_optimization.part"
+          className="entry"
+          aria-pressed={isSettings}
+          onClick={() => show("settings")}
+        >
+          <span>
+            <SlidersHorizontal /> Settings
+          </span>
+          <small>{changed > 0 ? `${changed} changed` : "arguments and solver"}</small>
+        </button>
         <h3>
           Custom constraints
           <button
@@ -67,7 +84,7 @@ export default function ConstraintsPanel() {
           const mark = proposed.find((o) => o.name === override.name)?.kind;
           return (
             <button
-              data-agent="show_constraints.override"
+              data-agent="show_optimization.override"
               key={override.name}
               className="entry"
               aria-pressed={override.name === name}
@@ -86,7 +103,7 @@ export default function ConstraintsPanel() {
           .filter((o) => o.kind === "added")
           .map((o) => (
             <button
-              data-agent="show_constraints.override"
+              data-agent="show_optimization.override"
               key={`proposed ${o.name}`}
               className="entry"
               aria-pressed={o.name === name}
@@ -116,7 +133,7 @@ export default function ConstraintsPanel() {
         ))}
         {own.length === 0 && unsaved.length === 0 && <p className="muted">None yet.</p>}
         <button
-          data-agent="show_constraints"
+          data-agent="show_optimization.part"
           className="entry formulation-entry"
           aria-pressed={open === "formulation"}
           onClick={() => show("formulation")}
@@ -128,7 +145,7 @@ export default function ConstraintsPanel() {
         </button>
       </div>
       <div className="constraints-main">
-        {found.problem && (
+        {found.problem && !isSettings && (
           <p className="warning" role="alert">
             PyPSA cannot use these constraints: {found.problem} Check all of them. Saving one accepts
             the others as they are, too.
@@ -149,7 +166,9 @@ export default function ConstraintsPanel() {
             <pre>{proposal.definition}</pre>
           </div>
         )}
-        {open === "formulation" ? (
+        {isSettings ? (
+          <SettingsPage key={network} />
+        ) : open === "formulation" ? (
           <Formulation version={version} />
         ) : chosen && !proposal ? (
           <Editor

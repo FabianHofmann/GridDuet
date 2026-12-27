@@ -64,7 +64,7 @@ To sign the macOS app, add these secrets to the repository: `APPLE_CERTIFICATE` 
 - **Shapes**: if the network has areas such as countries or bidding zones, the map draws them. See [Areas on the map](#areas-on-the-map).
 - **Undo** and **Redo** work for your changes and for those of the agent. Press Ctrl+Z and Ctrl+Shift+Z.
 
-The sliders beside **Optimize** choose the solver, its method, a time limit and more. **Solver** shows its log while it runs, and **Cancel** stops it.
+The sliders beside **Optimize** open the [settings of the optimization](#set-up-the-optimization). **Solver** shows its log while it runs, and **Cancel** stops it.
 
 ## Keyboard
 
@@ -73,7 +73,7 @@ Press **Ctrl+K** for the command palette, a small window that finds all commands
 | Keys | |
 | --- | --- |
 | Ctrl+K, Ctrl+P or Ctrl+Shift+P | Command palette |
-| Ctrl+1 to Ctrl+5 | *Input*: Overview, Components, Composites, Constraints, Statistics |
+| Ctrl+1 to Ctrl+5 | *Input*: Overview, Components, Composites, Optimization, Statistics |
 | Ctrl+6 to Ctrl+9 | *Output*: Overview, Statistics, Changes, Report |
 | Ctrl+F | Groups and components. The arrows move in the lists, → opens a line and ← folds it. Enter selects, and Ctrl+Enter adds to the selection |
 | Ctrl+E | Edit the selection in the table |
@@ -107,9 +107,26 @@ The tab **Composites** in *Input* compares them. For each type, it draws how the
 
 Groups and composites are those of PyPSA, [`n.groups`](https://github.com/PyPSA/PyPSA/blob/v2/docs/api/components/groups.md) and [`n.composites`](https://github.com/PyPSA/PyPSA/blob/v2/docs/user-guide/optimization/composites.md), and are saved with the network.
 
-## Custom constraints
+## Set up the optimization
 
-The tab **Constraints** in *Input* adds constraints to the optimization, and changes what PyPSA optimizes by itself.
+The tab **Optimization** in *Input* has all that decides what PyPSA optimizes and how: the settings, your own constraints and the formulation.
+
+**What to optimize** has the arguments of [`n.optimize`](https://github.com/PyPSA/PyPSA/blob/v2/pypsa/optimization/optimize.py). They are saved with the network, undo takes them back, and they count for your runs and for those of the agent. So two open networks can differ in them, and **What changes?** says so.
+
+| | |
+| --- | --- |
+| **First and last snapshot** | Optimize only a part of the time, for example one week to try something. The results then show only this part, and the network keeps all of its snapshots. With investment periods, it counts in each, as they repeat the same hours |
+| **Transmission losses** | Lines and transformers with a resistance lose energy. *Secants* add segments until a tolerance is met, *tangents* use a fixed number |
+| **Let units be partly on** | Units with unit commitment need not be on or off as a whole. This is faster, and the results have prices |
+| **More arguments** | The cost of existing capacity in the objective, the big-M, the scale of the objective, the cycle basis, all shadow prices in the file, and the check of the inputs |
+
+**Solver** has the solver, its method, a time limit and more. This stays in your browser and is the same for all networks. The agent chooses its own solver for its runs, and can change yours if you ask it to.
+
+Or ask the agent: *Optimize only the first week, with losses in the lines*.
+
+### Custom constraints
+
+Below the settings, the tab adds constraints to the optimization, and changes what PyPSA optimizes by itself.
 
 - **Start with an example**, such as a limit for the energy of a carrier or a minimum share, and change its names and numbers. Or ask the agent: *Lignite may produce at most 20 GWh*.
 - PyPSA checks the names and dimensions when you save. If something is misspelled, it says what you may have meant.
@@ -198,7 +215,7 @@ Networks are compared by name:
 
 ## Explore the results
 
-The main area has two groups. **Input** is what goes into the optimization: an overview with the network as a map or a schematic (the schematic comes first if no bus has coordinates in degrees), the components in a table, the composites, your own constraints and statistics of the inputs. **Output** is what comes out. A dot appears there when a run is done, and it says *outdated* once you change the network.
+The main area has two groups. **Input** is what goes into the optimization: an overview with the network as a map or a schematic (the schematic comes first if no bus has coordinates in degrees), the components in a table, the composites, the setup of the optimization and statistics of the inputs. **Output** is what comes out. A dot appears there when a run is done, and it says *outdated* once you change the network.
 
 - **Overview** draws the network with its flows, as a map or a schematic, above the numbers. Colours show the loading, arrows the direction of flow. *Over time* has supply, demand and price of the main energy carrier. To see another one, select it in the panel on the left. Move the slider or click the chart to go to a moment. *By technology* and *By component* have energy, capacities, costs and what was earned.
 - **The overview follows the selection.** Select a bus, a group or any components, on the left or in the drawing, and all of its numbers are those of the selection. A bus stands for everything at it. With nothing selected, it shows the whole network.
@@ -464,6 +481,8 @@ Use the browser for daily work. To check the desktop window without building an 
 - Only *Statistics* and **Changes** compare networks, and only they and the charts of a report compare scenarios and investment periods. All other views show one of each.
 - One optimization runs at a time, also with several open networks.
 - Custom constraints lose comments in their YAML. Python code for linopy (`extra_functionality`) is not supported.
+- An explanation cannot trace transmission losses. With them, it often finds nothing that sets a price, and says so.
+- The other ways of PyPSA to optimize, such as a rolling horizon, are not in the settings.
 - A number that a custom constraint reads from a component is the same in all scenarios.
 - The results do not show the shadow price of a custom constraint yet. An explanation counts its effect as part of the cost of a unit.
 - A report is about one network and has no maps yet. Only its charts compare scenarios and investment periods.
