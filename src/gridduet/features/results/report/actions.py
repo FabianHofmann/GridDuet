@@ -4,6 +4,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import Field
 
+from gridduet.core import settings
 from gridduet.core.grid import ActionError
 from gridduet.core.parts import Cases
 from gridduet.core.registry import action
@@ -24,7 +25,7 @@ ONLY_CHART = ("metric", "group_by", "split_by", "where", "cases", "part")
 @action()
 def get_setup_summary(s: Session) -> SetupSummary:
     """Sum up the inputs: time, demand, technologies with their costs, and limits."""
-    return summarize(s.period_inputs, s.state_id, s.inputs)
+    return summarize(settings.optimized(s.period_inputs), s.state_id, s.inputs)
 
 
 @action()

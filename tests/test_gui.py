@@ -1,6 +1,7 @@
 import asyncio
 import os
 import re
+import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
@@ -16,6 +17,7 @@ from playwright.sync_api import Page, expect, sync_playwright
 from gridduet.core import registry
 from gridduet.core.catalogue import CATALOGUE
 from gridduet.core.panels import PANELS
+from gridduet.core.settings import read
 from gridduet.transport.server import FRONTEND
 
 pytestmark = pytest.mark.e2e
@@ -1950,10 +1952,9 @@ def test_time_series_from_a_dialog_and_from_csv(
 
 
 def test_solver_settings_log_and_cancel(server: Any, page: Page) -> None:
-    page.get_by_role("button", name="Solver settings").click()
-    settings = page.get_by_role("dialog", name="Solver settings")
+    page.get_by_role("button", name="Optimization settings").click()
+    settings = page.get_by_role("region", name="Solver", exact=True)
     settings.get_by_label("Method").select_option("ipm")
-    settings.get_by_role("button", name="Done").click()
     page.get_by_role("tab", name="Solver").click()
 
     page.get_by_role("button", name="Optimize", exact=True).click()
@@ -1965,7 +1966,7 @@ def test_solver_settings_log_and_cancel(server: Any, page: Page) -> None:
     expect(status).to_contain_text("Solved", timeout=60_000)
     expect(page.get_by_label("Solver log")).to_contain_text("IPX")
     page.reload()
-    page.get_by_role("button", name="Solver settings").click()
+    page.get_by_role("button", name="Optimization settings").click()
     expect(settings.get_by_label("Method")).to_have_value("ipm")
 
 
@@ -2519,8 +2520,8 @@ def test_the_agent_catches_up_after_a_lost_connection(server: Any, page: Page) -
 def test_the_agent_changes_the_solver_settings(server: Any, page: Page) -> None:
     options = {"solver": "ipm", "time_limit": 60, "mip_rel_gap": 0.07, "presolve": "on"}
     in_thread(use_tool, server, "set_solver_settings", options=options)
-    page.get_by_role("button", name="Solver settings").click()
-    dialog = page.get_by_role("dialog", name="Solver settings")
+    in_thread(use_tool, server, "show_optimization")
+    dialog = page.get_by_role("region", name="Solver", exact=True)
     expect(dialog.get_by_label("Method")).to_have_value("ipm")
     expect(dialog.get_by_label("Time limit, seconds")).to_have_value("60")
     expect(dialog.get_by_label("Accepted gap, %")).to_have_value("7")
@@ -3010,9 +3011,135 @@ def test_a_group_dialog_notices_the_agent(server: Any, page: Page) -> None:
     expect(page.get_by_role("dialog")).to_have_count(0)
 
 
+def test_the_arguments_of_the_optimization(server: Any, page: Page) -> None:
+    page.get_by_role("tab", name="Optimization").click()
+    settings = page.get_by_role("region", name="What to optimize")
+    first = settings.get_by_label("First snapshot")
+    expect(first).to_have_value("2030-06-01T00:00")
+    settings.get_by_label("Transmission losses").select_option("secants")
+    tolerance = settings.get_by_label("Tolerance, MW")
+    tolerance.fill("0.5")
+    tolerance.press("Enter")
+    expect(page.get_by_role("button", name="Reset")).to_be_visible()
+    # The click on Optimize ends the typing, and the run already has the new value.
+    first.fill("2030-06-01T18:00")
+    page.get_by_role("button", name="Optimize", exact=True).click()
+    expect(page.get_by_role("img", name="new")).to_be_visible()
+    expect(settings).to_contain_text("Optimizes 6 of 24 snapshots.")
+    n = server.session.results
+    assert len(n.snapshots) == 6
+    assert (n.lines_t.p0 + n.lines_t.p1).sum().sum() > 0
+    # Two quick changes do not undo each other.
+    last = settings.get_by_label("Last snapshot")
+    first.fill("2030-06-01T06:00")
+    last.fill("2030-06-01T18:00")
+    last.press("Enter")
+    expect(settings).to_contain_text("Optimizes 13 of 24 snapshots.")
+    # The field shows what the server made of it.
+    last.fill("2030-07-15T00:00")
+    last.press("Enter")
+    expect(last).to_have_value("2030-06-01T23:00")
+    first.fill("2030-06-01T18:00")
+    first.press("Enter")
+    expect(settings).to_contain_text("Optimizes 6 of 24 snapshots.")
+    # What does not fit goes back.
+    last.fill("2030-06-01T03:00")
+    last.press("Enter")
+    expect(page.get_by_text("is before the first one")).to_be_visible()
+    expect(last).to_have_value("2030-06-01T23:00")
+    settings.get_by_role("button", name="Reset").click()
+    expect(first).to_have_value("2030-06-01T00:00")
+    page.get_by_role("button", name="Undo").click()
+    expect(first).to_have_value("2030-06-01T18:00")
+    # What is typed last belongs to the network that is shown then.
+    shown = server.session.document.id
+    copy = {"name": "Copy"}
+    registry.call(server.session, "duplicate_network", copy, "human")
+    expect(first).to_have_value("2030-06-01T18:00")
+    first.fill("2030-06-01T04:00")
+    last.fill("2030-06-01T10:00")
+    page.get_by_role("button", name="Six German cities").first.click()
+    expect(first).to_have_value("2030-06-01T18:00")
+    kept = {d.id: read(d.network)["snapshots"] for d in server.session.documents}
+    assert kept.pop(shown) == {"first": "2030-06-01T18:00:00"}
+    ends = {"first": "2030-06-01T04:00:00", "last": "2030-06-01T10:00:00"}
+    assert list(kept.values()) == [ends]
+
+
+def test_a_quick_undo_is_seen_in_the_field(server: Any, page: Page) -> None:
+    def slowly(route: Any) -> None:
+        # The server has answered already, but the page does not know it yet.
+        answer = route.fetch()
+        time.sleep(0.2)
+        route.fulfill(response=answer)
+
+    page.get_by_role("tab", name="Optimization").click()
+    first = page.get_by_label("First snapshot")
+    expect(first).to_have_value("2030-06-01T00:00")
+    for name in ("get_optimization_settings", "set_optimization_settings"):
+        page.route(f"**/api/actions/{name}", slowly)
+        first.fill("2030-06-01T04:00")
+        first.press("Enter")
+        page.get_by_role("button", name="Undo").click()
+        expect(page.get_by_role("button", name="Redo")).to_be_enabled()
+        expect(first).to_have_value("2030-06-01T00:00")
+        page.wait_for_timeout(700)
+        expect(first).to_have_value("2030-06-01T00:00")
+
+
+def test_a_field_with_the_cursor_follows_the_agent(server: Any, page: Page) -> None:
+    page.get_by_role("tab", name="Optimization").click()
+    first = page.get_by_label("First snapshot")
+    first.click()
+    change = partial(in_thread, use_tool, server, "set_optimization_settings")
+    change(snapshots={"first": "2030-06-01T06:00"})
+    expect(first).to_have_value("2030-06-01T06:00")
+    # Leaving it does not take that back.
+    page.get_by_role("heading", name="What to optimize").click()
+    page.wait_for_timeout(300)
+    expect(first).to_have_value("2030-06-01T06:00")
+    kept = {"first": "2030-06-01T06:00:00"}
+    assert read(server.session.network)["snapshots"] == kept
+    # What is typed stays when the agent changes something.
+    first.fill("2030-06-01T08:00")
+    change(objective_scaling=0.1)
+    page.wait_for_timeout(300)
+    expect(first).to_have_value("2030-06-01T08:00")
+    first.press("Escape")
+    expect(first).to_have_value("2030-06-01T06:00")
+    # Another window comes to the front, which saves, but the cursor stays in the field.
+    first.fill("2030-06-01T04:00")
+    first.dispatch_event("focusout")
+    expect(page.get_by_text("Optimizes 20 of 24 snapshots.")).to_be_visible()
+    change(snapshots={"first": "2030-06-01T09:00"})
+    expect(first).to_have_value("2030-06-01T09:00")
+    page.get_by_role("heading", name="What to optimize").click()
+    page.wait_for_timeout(300)
+    kept = {"first": "2030-06-01T09:00:00"}
+    assert read(server.session.network)["snapshots"] == kept
+
+
+def test_the_agent_sets_the_arguments(server: Any, page: Page) -> None:
+    server.session.preview = True
+    losses = {"mode": "tangents", "segments": 4}
+    change = partial(use_tool, server, "set_optimization_settings")
+    in_thread(change, transmission_losses=losses, objective_scaling=0.01)
+    bar = page.get_by_role("region", name="Proposed changes")
+    bar.get_by_role("button", name="Details").click()
+    expect(bar).to_contain_text("Transmission losses: tangents, segments 4")
+    in_thread(use_tool, server, "show_optimization", part="settings")
+    settings = page.get_by_role("region", name="What to optimize")
+    expect(settings.get_by_label("Transmission losses")).to_have_value("off")
+    bar.get_by_role("button", name="Apply").click()
+    expect(settings.get_by_label("Transmission losses")).to_have_value("tangents")
+    expect(settings.get_by_label("Segments")).to_have_value("4")
+    expect(settings.get_by_label("Scale of the objective")).to_have_value("0.01")
+
+
 def test_a_custom_constraint_from_an_example(server: Any, page: Page) -> None:
-    page.get_by_role("tab", name="Constraints").click()
-    panel = page.get_by_role("region", name="Constraints")
+    page.get_by_role("tab", name="Optimization").click()
+    panel = page.get_by_role("region", name="Optimization")
+    panel.get_by_role("button", name="New constraint").click()
     panel.get_by_role("button", name="Give each generator its own limit").click()
     text = panel.get_by_label("Definition")
     good = text.input_value()
@@ -3021,7 +3148,7 @@ def test_a_custom_constraint_from_an_example(server: Any, page: Page) -> None:
     expect(panel.get_by_role("alert")).to_contain_text("Did you mean")
     # What is typed stays while another tab is open.
     page.get_by_role("tab", name="Components").click()
-    page.get_by_role("tab", name="Constraints").click()
+    page.get_by_role("tab", name="Optimization").click()
     text.fill(good)
     panel.get_by_role("button", name="Add", exact=True).click()
     expect(
@@ -3041,8 +3168,8 @@ def test_a_custom_constraint_from_an_example(server: Any, page: Page) -> None:
 
 
 def test_a_rule_of_pypsa_is_changed_and_switched_off(server: Any, page: Page) -> None:
-    page.get_by_role("tab", name="Constraints").click()
-    panel = page.get_by_role("region", name="Constraints")
+    page.get_by_role("tab", name="Optimization").click()
+    panel = page.get_by_role("region", name="Optimization")
     panel.get_by_role("button", name="Formulation").click()
     panel.get_by_label("Search the formulation").fill("generators_ramp_limit_up")
     rule = panel.get_by_role("listitem", name="generators_ramp_limit_up", exact=True)
@@ -3071,8 +3198,8 @@ def test_the_agent_proposes_and_shows_a_constraint(server: Any, page: Page) -> N
     expect(bar).to_contain_text("New custom constraint no_ramps")
     bar.get_by_role("button", name="Details").click()
     expect(bar.locator("pre")).to_contain_text("generators_ramp_limit_up: null")
-    in_thread(use_tool, server, "show_constraints", override="no_ramps")
-    panel = page.get_by_role("region", name="Constraints")
+    in_thread(use_tool, server, "show_optimization", override="no_ramps")
+    panel = page.get_by_role("region", name="Optimization")
     expect(panel.get_by_text("The agent proposes this.")).to_be_visible()
     bar.get_by_role("button", name="Apply").click()
     expect(panel.get_by_label("Definition")).to_have_value(re.compile("null"))
@@ -3086,7 +3213,7 @@ def test_the_agent_proposes_and_shows_a_constraint(server: Any, page: Page) -> N
     expect(panel.get_by_label("Definition")).to_have_value("constraints: {}")
     panel.get_by_role("button", name="Discard changes").click()
     expect(panel.get_by_label("Definition")).to_have_value(re.compile("down"))
-    in_thread(use_tool, server, "show_constraints", search="ramp", kind="constraints")
+    in_thread(use_tool, server, "show_optimization", search="ramp", kind="constraints")
     expect(panel.get_by_label("Search the formulation")).to_have_value("ramp")
 
 
@@ -3098,8 +3225,8 @@ def test_drafts_of_constraints_are_not_lost(server: Any, page: Page) -> None:
         {"name": "ramps", "definition": definition},
         "human",
     )
-    page.get_by_role("tab", name="Constraints").click()
-    panel = page.get_by_role("region", name="Constraints")
+    page.get_by_role("tab", name="Optimization").click()
+    panel = page.get_by_role("region", name="Optimization")
     text = panel.get_by_label("Definition")
     panel.get_by_role("button", name="New constraint").click()
     panel.get_by_role("button", name="Require a share for a carrier").click()
@@ -3126,8 +3253,8 @@ parameters: {generators_cap: {description: x, dims: [generator], missing: absent
     arguments = {"name": "cap", "definition": definition}
     registry.call(server.session, "set_override", arguments, "human")
     server.session.network.c.generators.static["cap"] = float("inf")
-    page.get_by_role("tab", name="Constraints").click()
-    panel = page.get_by_role("region", name="Constraints")
+    page.get_by_role("tab", name="Optimization").click()
+    panel = page.get_by_role("region", name="Optimization")
     panel.get_by_role("button", name="cap").click()
     field = panel.get_by_label("Munich gas")
     expect(field).to_have_attribute("placeholder", "∞")
@@ -3153,7 +3280,7 @@ def test_keys_go_to_the_panels(server: Any, page: Page) -> None:
     for key, name in [
         ("2", "Components"),
         ("3", "Composites"),
-        ("4", "Constraints"),
+        ("4", "Optimization"),
         ("5", "Statistics"),
         ("6", "Overview"),
         ("7", "Statistics"),

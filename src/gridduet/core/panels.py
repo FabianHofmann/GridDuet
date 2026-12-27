@@ -10,8 +10,8 @@ PANELS: dict[str, str] = {
     "show_table",
     "composites": "the composite types with their parts and math, and a table of the "
     "composites with their parameters. See get_groups, edit_composite",
-    "constraints": "custom constraints, and the formulation that PyPSA optimizes. See "
-    "show_constraints",
+    "optimization": "the settings of the optimization and its solver, custom "
+    "constraints, and the formulation that PyPSA optimizes. See show_optimization",
     "input_statistics": "charts and maps of the inputs, such as demand and capacities, "
     "as the human left them. See show_statistics",
     "overview": "the Overview of Output: the network with its flows and prices, above "

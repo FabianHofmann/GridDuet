@@ -180,7 +180,7 @@ def test_the_human_sees_proposed_constraints(call: Any, session: Session) -> Non
     (shown,) = call("get_proposal")["overrides"]
     assert (shown["name"], shown["kind"]) == ("budget", "added")
     assert "generators_within_budget" in shown["definition"]
-    call("show_constraints", actor="agent", override="budget")
+    call("show_optimization", actor="agent", override="budget")
     call("apply_proposal", version=session.proposal.state_id)
     assert list(session.network.optimize.overrides) == ["budget"]
     call("remove_override", actor="agent", name="budget")
@@ -217,9 +217,9 @@ def test_the_formulation_can_be_searched(call: Any) -> None:
     assert len(found["entries"]) == 2 < found["total"]
     (objective,) = call("get_formulation", kind="objective")["entries"]
     assert "total_cost" in objective["definition"]
-    call("show_constraints", search="ramp")
+    call("show_optimization", search="ramp")
     with pytest.raises(ActionError):
-        call("show_constraints", override="nothing")
+        call("show_optimization", override="nothing")
 
 
 def test_values_count_in_all_scenarios(call: Any, session: Session) -> None:

@@ -53,31 +53,40 @@ export const useStore = create<Store>(() => ({
 
 const { getState: get, setState: set } = useStore;
 
-export const showError = (error: unknown) =>
+/** Tells errors with the same text apart. */
+let errors = 0;
+
+export function showError(error: unknown) {
+  errors += 1;
   set({ error: error instanceof Error ? error.message : String(error) });
+}
 
 const running = new Set<Promise<boolean>>();
 
 /** Do an action, and show the error if it fails. */
-export function act<N extends ActionName>(name: N, ...args: Arguments<N>): Promise<boolean> {
-  const done = tryTo(name, ...args);
+export const act = <N extends ActionName>(name: N, ...args: Arguments<N>): Promise<boolean> =>
+  attempt(() => callAction(name, ...args));
+
+/** Do a call as `act` does, for one whose answer matters. */
+export function attempt(work: () => Promise<unknown>): Promise<boolean> {
+  const before = errors;
+  const done = work().then(
+    () => {
+      // An error that came meanwhile is about something else, and has to be read.
+      if (errors === before) set({ error: null });
+      return true;
+    },
+    (error) => {
+      showError(error);
+      return false;
+    },
+  );
   running.add(done);
   return done.finally(() => running.delete(done));
 }
 
 /** Wait for the actions that the server has not answered yet. False if one of them fails. */
 export const settled = async () => (await Promise.all(running)).every(Boolean);
-
-async function tryTo<N extends ActionName>(name: N, ...args: Arguments<N>): Promise<boolean> {
-  try {
-    await callAction(name, ...args);
-    set({ error: null });
-    return true;
-  } catch (error) {
-    showError(error);
-    return false;
-  }
-}
 
 export const sameRef = (a: Ref, b: Ref) => a.type === b.type && a.name === b.name;
 
@@ -146,6 +155,7 @@ export function chooseListed(
 /** One after the other, because each click builds on the one before. */
 function enqueue(find: () => Promise<Actions["select"]["arguments"] | null>) {
   const isFirst = waiting === 0;
+  const before = errors;
   waiting += 1;
   choosing = choosing
     .then(async (last) => {
@@ -153,7 +163,7 @@ function enqueue(find: () => Promise<Actions["select"]["arguments"] | null>) {
       if (wanted === null) return isFirst ? null : last;
       const { selection } = await callAction("select", wanted);
       answered = { selection, known: get().session };
-      set({ error: null });
+      if (errors === before) set({ error: null });
       return selection;
     })
     .catch((error) => {

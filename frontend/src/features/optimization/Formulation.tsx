@@ -47,7 +47,7 @@ export function Formulation({ version }: { version: string }) {
       </p>
       <div className="formulation-search">
         <input
-          data-agent="show_constraints.search"
+          data-agent="show_optimization.search"
           type="search"
           aria-label="Search the formulation"
           placeholder="Search, such as ramp or generators_p"
@@ -55,7 +55,7 @@ export function Formulation({ version }: { version: string }) {
           onChange={(e) => useConstraints.setState({ search: e.target.value })}
         />
         <select
-          data-agent="show_constraints.kind"
+          data-agent="show_optimization.kind"
           aria-label="Kind"
           value={kind ?? ""}
           onChange={(e) => useConstraints.setState({ kind: (e.target.value || null) as Kind | null })}
@@ -94,7 +94,7 @@ function Row({ entry }: { entry: FormulationEntry }) {
         <span className="spacer" />
         {origin === "override" && source && (
           <button
-            data-agent="show_constraints.override"
+            data-agent="show_optimization.override"
             className="quiet"
             onClick={() => show({ override: source })}
           >
