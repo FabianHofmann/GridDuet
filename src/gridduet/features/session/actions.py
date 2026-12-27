@@ -15,9 +15,18 @@ from gridduet.core.selection import Mode, Selected, reverse
 from gridduet.core.session import Session, SessionState
 
 
+def busy_with(s: Session) -> set[str]:
+    """The optimization and the presets that are not ready yet."""
+    loads = {id_ for id_, each in s.downloads.items() if each["status"] != "failed"}
+    is_running = s.run is not None and s.run.status == "running"
+    return loads | ({"optimization"} if is_running else set())
+
+
 def wait_for_run(s: Session, wait: int, **_: Any) -> None:
+    """Until one of them is ready, so that the agent can go on with it."""
     end = time.monotonic() + wait
-    while s.run and s.run.status == "running" and time.monotonic() < end:
+    before = busy_with(s)
+    while before and before <= busy_with(s) and time.monotonic() < end:
         time.sleep(0.1)
 
 
@@ -27,7 +36,11 @@ def get_state(
     log_entries: Annotated[int, Field(ge=0, description="How many recent ones")] = 20,
     wait: Annotated[
         int,
-        Field(ge=0, le=50, description="Seconds to wait for an optimization to end"),
+        Field(
+            ge=0,
+            le=50,
+            description="Seconds to wait for an optimization or a preset to be ready",
+        ),
     ] = 0,
 ) -> SessionState:
     """Start here. Get an overview of the shared session.

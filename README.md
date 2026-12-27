@@ -52,6 +52,27 @@ The workflow *Desktop app* on GitHub builds both packages, installs them and sta
 
 To sign the macOS app, add these secrets to the repository: `APPLE_CERTIFICATE` (a *Developer ID Application* certificate as `.p12`, in base64), `APPLE_CERTIFICATE_PASSWORD`, `APPLE_ID`, `APPLE_PASSWORD` (an app-specific password) and `APPLE_TEAM_ID`. Then start the workflow by hand. It signs the app and has Apple check it. Everyone who can push to the repository can use these secrets.
 
+## Start with a preset
+
+**New** lists published networks beside the empty one. **Open** downloads one the first time, and the bar at the top shows how far it is. You can go on working meanwhile. If you have changed your network by then, the preset waits under *Cases*, and otherwise it is shown.
+
+| Presets | Download | |
+| --- | --- | --- |
+| European bidding zones, British Isles grid, SciGRID | 2 to 8 MB | Power systems for some days, quick to optimize |
+| [PyPSA-Eur](https://github.com/PyPSA/pypsa-eur), electricity | 4 MB | Europe in 37 regions for a year, with new capacities to find |
+| PyPSA-Eur, all sectors | 10 MB | Europe in 50 regions. Only 24 moments, for a first look |
+| [Open-TYNDP](https://github.com/open-energy-transition/open-tyndp), 2030 and 2040 | 400 MB | Power and hydrogen, hourly for a year |
+| [PyPSA-DE](https://github.com/PyPSA/pypsa-de), 2030 and 2045 | 690 MB | Germany with all sectors, for a year |
+| [Carbon management in Europe](https://doi.org/10.1038/s41560-025-01752-6) | 670 to 720 MB each | With and without H2 and CO2 networks, for a year. A version with three weeks has 38 MB |
+| Constant power from wind and sun, three futures, Nigeria and Benin | below 1 MB | Small ones to try things out |
+
+- Those from 400 MB on come with their results. Each needs about 2.5 GB of memory, and they are too large to optimize on most computers.
+- To compare the scenarios of the carbon management paper, open several and hold Ctrl or ⌘ in *Cases*.
+- Or ask the agent: *Open PyPSA-DE for 2045 and explain what sets the power price*.
+- A preset has no file in your folder until you press **Save as**. The downloads are in `~/.cache/gridduet/networks`, and the bin beside a preset deletes its download.
+
+**Source** leads to the authors of each one. If you publish something with it, cite them.
+
 ## Edit a network
 
 - **Draw a line**: press **+** beside *Components* in the panel on the left, choose *Line* and click two buses, on the map or in the schematic. Or drag from the dot below a bus to another bus. Links and other branches work the same way. A new bus goes where you click on the map.
@@ -320,7 +341,7 @@ The **Terminal** is for those who know Claude Code. There it can also use files 
 
 The server listens on `127.0.0.1` only. It checks the host name, the `Origin` header and a token for every request, and for all WebSockets. You and the agent have different tokens. The agent's token cannot grant confirmations, and applying a proposal needs one.
 
-**In the chat**, the agent has only the PyPSA tools: no shell, no web, and no files except networks and CSV files in the workspace. It ignores your other MCP servers and any Claude Code settings in the workspace folder. Hooks in your own Claude Code settings still run.
+**In the chat**, the agent has only the PyPSA tools: no shell, no web except the download of the presets, and no files except networks and CSV files in the workspace. It ignores your other MCP servers and any Claude Code settings in the workspace folder. Hooks in your own Claude Code settings still run.
 
 > [!WARNING]
 > **The terminal can do more than the chat.** Claude Code runs there with the rights of your user account. It can run commands and change files outside the workspace. Previews and confirmations cover the PyPSA tools only. A shell command such as `rm network.nc` does not pass through them.
@@ -397,6 +418,12 @@ The code has three layers in the backend and four in the frontend. Each may use 
 A `Document` in `core/document.py` is one open network with its undo steps, runs, results and proposal. The session has all of them, and `s.network`, `s.inputs`, `s.results` and so on are those of the shown one. So a feature works with one simple network and need not know that there are more. Only what compares goes through `s.documents`, as `compared` in `features/results/actions.py` does.
 
 The human can show another network while the agent works. Then the next call of the agent fails and says so, so that it never changes the wrong one. An action that names its network itself, or tells which one is shown, has `any_network`.
+
+### Presets
+
+`features/files/presets.py` lists them. A file with a checksum is refused if it is another one. PyPSA still replaces two of its examples, so these have none. Archives such as those on Zenodo have up to 24 GB, so `start` and `size` say which bytes of an archive hold the one network, and only these are downloaded. A download goes on where its connection broke.
+
+`open_preset` returns at once, as `optimize` does. A thread in `downloads.py` does the rest, and `get_state` says how far it is.
 
 ### Statistics
 

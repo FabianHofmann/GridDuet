@@ -54,6 +54,7 @@ def build_app(
         await chat.close()
         with session.lock:
             session.stop_runs()
+            session.stop_downloads()
 
     app = FastAPI(
         title="GridDuet",

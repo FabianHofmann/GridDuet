@@ -117,6 +117,14 @@ class ResultsInfo(TypedDict):
     """What the statistics of the results compare."""
 
 
+class Download(TypedDict):
+    name: str
+    status: Literal["downloading", "opening", "failed"]
+    progress: float
+    """From 0 to 1."""
+    problem: str | None
+
+
 class ViewRequest(TypedDict):
     """What the agent wants the views of the human to show."""
 
@@ -134,6 +142,9 @@ class SessionState(TypedDict):
     networks: list[OpenNetwork]
     """All that are open, in the order in which the human sees them."""
     workspace: str
+    downloads: dict[str, Download]
+    """The presets that are being opened, by their id, and those that failed. One that
+    is open is in `networks` instead."""
     parts: Parts
     selection: list[Selected]
     selected_groups: list[SelectedGroup]
@@ -255,6 +266,9 @@ class Session:
     """What the statistics compare. Empty lists stand for what is shown."""
     known_to_agent: int | None = None
     """The network that was shown when the agent looked last."""
+    downloads: dict[str, Download] = field(default_factory=dict)
+    download_stops: dict[str, threading.Event] = field(default_factory=dict)
+    """Set one to end that download."""
     lock: threading.RLock = field(default_factory=threading.RLock)
     listeners: list[Callable[[], None]] = field(default_factory=list)
 
@@ -586,6 +600,12 @@ class Session:
         self._start_with(document)
         return document
 
+    def add_behind(self, network: pypsa.Network) -> Document:
+        """Open a network beside the others, and go on showing the same one."""
+        document = self._as_document(network, None)
+        self.documents.append(document)
+        return document
+
     def replace_network(self, network: pypsa.Network, path: str | None) -> Document:
         """Open a network in the place of the shown one."""
         old, document = self.document, self._as_document(network, path)
@@ -735,6 +755,10 @@ class Session:
         process = self.document.process
         return process.output() if process else self.document.solver_log
 
+    def stop_downloads(self) -> None:
+        for stop in self.download_stops.values():
+            stop.set()
+
     def stop_runs(self) -> None:
         for document in self.documents:
             document.stop_run()
@@ -843,6 +867,7 @@ class Session:
                 for d in self.documents
             ],
             "workspace": str(self.workspace),
+            "downloads": self.downloads,
             "parts": {
                 "scenarios": parts.scenarios(n),
                 "periods": parts.periods(n),
