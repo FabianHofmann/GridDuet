@@ -3039,19 +3039,22 @@ def test_a_click_does_not_overtake_what_was_typed(server: Any, page: Page) -> No
 def test_a_click_does_not_overtake_a_selection(server: Any, page: Page) -> None:
     registry.call(server.session, "duplicate_network", {"name": "Copy"}, "human")
     sent: list[str] = []
+    held: list[Route] = []
 
-    def late(route: Route) -> None:
-        name = route.request.url.rsplit("/", 1)[-1]
-        sent.append(name)
-        if sent == ["select"]:
-            time.sleep(1)
-        route.continue_()
+    def hold_first(route: Route) -> None:
+        sent.append(route.request.url.rsplit("/", 1)[-1])
+        if held:
+            route.continue_()
+        else:
+            held.append(route)
 
     berlin, munich = (listed(page, "Bus", name) for name in ("Berlin", "Munich"))
-    page.route(re.compile("/api/actions/(select|show_cases)$"), late)
+    page.route(re.compile("/api/actions/(select|show_cases)$"), hold_first)
     berlin.click()
     munich.click()
     page.get_by_role("button", name="Six German cities").first.click()
+    eventually(page, lambda: len(held), 1)
+    held[0].continue_()
     eventually(page, lambda: sent, ["select", "select", "show_cases"])
 
 
