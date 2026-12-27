@@ -565,6 +565,10 @@ export type DeleteComponentsArgs = {
   components: Array<Ref>;
 };
 
+export type DeleteShapesArgs = {
+  layer: string;
+};
+
 export type Demand = {
   unit: string;
   amount: number | "inf" | "-inf" | null;
@@ -892,6 +896,15 @@ export type Groups = {
   composite_example: string;
 };
 
+export type ImportShapesArgs = {
+  layer: string;
+  path?: string | null;
+  geojson?: string | null;
+  name_property?: string | null;
+  refers_to?: string | null;
+  place_buses?: boolean;
+};
+
 export type ImportTimeSeriesArgs = {
   type: ComponentType;
   attribute: string;
@@ -905,6 +918,16 @@ export type Imported = {
   imported: Array<string>;
   ignored: Array<string>;
   matched_by: "time" | "order";
+};
+
+export type ImportedShapes = {
+  layer: string;
+  imported: number;
+  skipped: number;
+  refers_to: string | null;
+  matched: number;
+  buses_placed: number;
+  buses_outside: number;
 };
 
 export type InputRow = {
@@ -994,6 +1017,11 @@ export type Losses = {
   max_segments?: number | null;
   atol?: number | null;
   rtol?: number | null;
+};
+
+export type Matches = {
+  refers_to: string;
+  count: number;
 };
 
 export type MetricChoice = {
@@ -1179,6 +1207,13 @@ export type PriceDrivers = {
   findings: Array<Finding>;
 };
 
+export type Property = {
+  name: string;
+  examples: Array<string>;
+  distinct: number;
+  matches: Array<Matches>;
+};
+
 export type ProposalInfo = {
   id: number;
   version: number;
@@ -1207,6 +1242,11 @@ export type ProposedValue = {
   component: string;
   before: string | number | boolean | null;
   after: string | number | boolean | null;
+};
+
+export type ReadGeojsonArgs = {
+  path?: string | null;
+  geojson?: string | null;
 };
 
 export type RedoArgs = {
@@ -1454,6 +1494,16 @@ export type Shape = {
   geometry: Record<string, unknown> | null;
 };
 
+export type ShapeFile = {
+  total: number;
+  skipped: number;
+  properties: Array<Property>;
+  references: Array<string>;
+  buses: number;
+  buses_inside: number;
+  suggested: Suggestion;
+};
+
 export type ShapeLayer = {
   name: string;
   refers_to: string | null;
@@ -1592,6 +1642,11 @@ export type Step = {
   message: string;
 };
 
+export type Suggestion = {
+  name_property: string | null;
+  refers_to: string;
+};
+
 export type Table = {
   type: ComponentType;
   columns: Array<gridduet__features__results__tables__Column>;
@@ -1706,6 +1761,7 @@ export interface Actions {
   create_components: { arguments: CreateComponentsArgs; result: Record<string, unknown> };
   define_composite: { arguments: DefineCompositeArgs; result: Record<string, unknown> };
   delete_components: { arguments: DeleteComponentsArgs; result: Record<string, unknown> | Waiting };
+  delete_shapes: { arguments: DeleteShapesArgs; result: Record<string, unknown> | Waiting };
   describe_type: { arguments: DescribeTypeArgs; result: Array<Attribute> };
   discard_proposal: { arguments: DiscardProposalArgs; result: Record<string, unknown> };
   duplicate_network: { arguments: DuplicateNetworkArgs; result: OpenNetwork };
@@ -1735,6 +1791,7 @@ export interface Actions {
   get_solver_log: { arguments: GetSolverLogArgs; result: SolverLog };
   get_state: { arguments: GetStateArgs; result: SessionState };
   get_statistics: { arguments: GetStatisticsArgs; result: Statistics | InputSummary };
+  import_shapes: { arguments: ImportShapesArgs; result: ImportedShapes };
   import_time_series: { arguments: ImportTimeSeriesArgs; result: Imported };
   list_files: { arguments: ListFilesArgs; result: Array<string> };
   load_network: { arguments: LoadNetworkArgs; result: NetworkInfo | Waiting };
@@ -1745,6 +1802,7 @@ export interface Actions {
   place_in_schematic: { arguments: PlaceInSchematicArgs; result: ViewRequest };
   play_results: { arguments: PlayResultsArgs; result: ViewRequest };
   propose_changes: { arguments: ProposeChangesArgs; result: ProposalInfo };
+  read_geojson: { arguments: ReadGeojsonArgs; result: ShapeFile };
   redo: { arguments: RedoArgs; result: Record<string, unknown> | Waiting };
   remove_group: { arguments: RemoveGroupArgs; result: Record<string, unknown> };
   remove_override: { arguments: RemoveOverrideArgs; result: Record<string, unknown> };

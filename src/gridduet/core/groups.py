@@ -223,6 +223,27 @@ def assign(
         set_labels(c, group, labels)
 
 
+def place_buses(n: pypsa.Network, column: str, labels: dict[str, str]) -> None:
+    """Give each of these buses its label in a column or an added group."""
+    c = grid.components(n, "Bus")
+    if column not in custom(n):
+        names = c.static.index.get_level_values("name")
+        old = c.static.get(column, pd.Series("", index=c.static.index))
+        given = pd.Series(names.map(labels), index=c.static.index, dtype=object)
+        c.static[column] = given.where(given.notna(), old).fillna("").astype(str)
+        return
+    known = labels_of(n, column)
+    new = [label for label in dict.fromkeys(labels.values()) if label not in known]
+    with following_buses(n):
+        if new:
+            n.groups[column].add(new)
+        found = resolved(c, column)
+        given = pd.Series(
+            found.index.get_level_values("name").map(labels), found.index, dtype=object
+        )
+        set_labels(c, column, given.where(given.notna(), found))
+
+
 def set_labels(c: Any, group: str, labels: pd.Series) -> None:
     """Write a column only if it says more than the other tables do."""
     is_kept = c.name == "Bus" and group in c.static and not labels.any()

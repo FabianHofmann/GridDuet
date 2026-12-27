@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 import pypsa
 
-from gridduet.core import grid, groups, overrides, parts, settings
+from gridduet.core import grid, groups, overrides, parts, settings, shapes
 from gridduet.core.catalogue import CATALOGUE, ComponentType
 from gridduet.core.grid import Json, Value
 from gridduet.core.runs import Actor
@@ -53,8 +53,8 @@ class ProposalInfo(TypedDict):
     """Steps that do not fit now, because the human has changed the network."""
     counts: Counts
     parts: list[str]
-    """New scenarios or periods, and changed groups, composites, custom constraints
-    or optimization settings, in words."""
+    """New scenarios or periods, and changed groups, composites, custom constraints,
+    shapes or optimization settings, in words."""
 
 
 @dataclass
@@ -200,6 +200,7 @@ def new_parts(old: pypsa.Network, new: pypsa.Network) -> list[str]:
         )
         found.append(f"Investment periods: {', '.join(texts)}")
     found += groups.changes(old, new) + overrides.changes(old, new)
+    found += shapes.changes(old, new)
     return found + settings.changes(old, new)
 
 

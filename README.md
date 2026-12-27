@@ -61,7 +61,7 @@ To sign the macOS app, add these secrets to the repository: `APPLE_CERTIFICATE` 
 - **∿** in a cell of the table, or Alt+Enter, opens a time series, with a chart. Paste values, or import a CSV file. In the table, one CSV file can set the series of many components: one column for each, with its name in the first row.
 - **Select many**: hold Ctrl or ⌘ and click, in the panel on the left, in the network or in a row of the table. This mixes groups, composites and components, and means everything in any of them. The same click takes an item out again, and so does its × in the menu of the selection. Esc or a click on an empty spot clears the selection (a click on an area of the map selects that), and so does a second click on the only item that is selected in the panel on the left. In the table, the narrow column on the left selects rows, with Shift for a range. Or hold Shift and draw a box on the map or in the schematic to select its buses. In its menu, a selection can grow to the same carrier, the same bus or the whole type. What is not selected fades.
 - **Energy carriers**: a network with many sectors is easier to read one at a time. The list above the drawing chooses which energy carriers the map, the schematic and the overview draw, with what is at them and the links between them. The numbers stay those of the whole network. Or ask the agent: *Draw only hydrogen and electricity*.
-- **Shapes**: if the network has areas such as countries or bidding zones, the map draws them. See [Areas on the map](#areas-on-the-map).
+- **Shapes**: the map can draw areas such as countries or bidding zones, also from a GeoJSON file. See [Areas on the map](#areas-on-the-map).
 - **Undo** and **Redo** work for your changes and for those of the agent. Press Ctrl+Z and Ctrl+Shift+Z.
 
 The sliders beside **Optimize** open the [settings of the optimization](#set-up-the-optimization). **Solver** shows its log while it runs, and **Cancel** stops it.
@@ -157,6 +157,22 @@ A network can have areas in [`n.shapes`](https://github.com/PyPSA/PyPSA/blob/v2/
 - **A number**: the demand, what is installed or another statistic of the inputs, and in *Output* also those of the results, such as the price or the curtailment. At a chosen moment, the price is the one of that moment.
 
 Click an area to select what it stands for. Or ask the agent: *Colour the bidding zones by price*.
+
+### Add areas
+
+Press **Shapes** above the map, then **Import …**, and choose a GeoJSON file. A dialog asks for:
+
+- **Layer**: the name to draw them under. If the network has this layer, the file replaces it.
+- **Name of each shape**: the property of the file that has it.
+- **Each stands for**: the bus with this name, or all buses with this name in a column, such as `country`. If the network does not know the names, choose **The buses inside it**. Each bus then gets the name of its shape in a column, so you can also group by it. Buses in no shape keep what they had.
+
+GridDuet looks which names the network has, and suggests what fits. The bin beside a layer deletes it. Undo takes back both.
+
+Or put the file into the workspace folder and ask the agent: *Import zones.geojson and colour the zones by demand*. It cannot see files elsewhere on your computer.
+
+The coordinates must be in degrees, as GeoJSON has them. If the file names another system by its EPSG number, they are converted. Other formats, such as shapefiles, need to be converted to GeoJSON first.
+
+### What an area stands for
 
 PyPSA leaves open what the columns of `n.shapes` mean. GridDuet reads them like this:
 
@@ -474,7 +490,7 @@ Use the browser for daily work. To check the desktop window without building an 
 ## Limits
 
 - Line types and transformer types are kept and used, but not shown.
-- Areas can be drawn, but not added or changed. Only the map has them, not the schematic and not the map in *Statistics*.
+- Areas can be imported and deleted, but not drawn by hand or changed one by one. An import makes the results count as outdated, although it does not change them. The proposal of the agent names new areas, and the map draws them once you apply it. Only the map has them, not the schematic and not the map in *Statistics*.
 - The GUI does not offer new storage units, because PyPSA is going to replace them with stores. Existing ones can be edited.
 - A link or process gets a third bus only through the agent, with `bus2`. After that, the table shows it too.
 - Scenarios and investment periods cannot be added or removed one by one. Only undo takes them all away again.

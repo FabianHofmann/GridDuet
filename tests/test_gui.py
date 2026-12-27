@@ -1,4 +1,5 @@
 import asyncio
+import json
 import os
 import re
 import time
@@ -6,6 +7,7 @@ from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from io import BytesIO
+from pathlib import Path
 from typing import Any
 
 import pypsa
@@ -3590,3 +3592,59 @@ def test_areas_show_a_new_price_while_the_results_load(server: Any, page: Page) 
         lambda: server.session.view.get("shapes"),
         {"layers": ["zone"], "colors": "layer"},
     )
+
+
+def test_import_shapes(server: Any, page: Page, tmp_path: Path) -> None:
+    def half(name: str, south: float, north: float) -> dict[str, Any]:
+        ring = [[5, south], [16, south], [16, north], [5, north], [5, south]]
+        return {
+            "type": "Feature",
+            "properties": {"code": name[0], "name": name},
+            "geometry": {"type": "Polygon", "coordinates": [ring]},
+        }
+
+    halves = [half("South", 47, 51.5), half("North", 51.5, 56)]
+    file = tmp_path / "Two halves.geojson"
+    file.write_text(json.dumps({"type": "FeatureCollection", "features": halves}))
+    network = server.session.network
+    draw_as(page, "Map")
+    button = page.get_by_role("button", name="Shapes on the map")
+    button.click()
+    menu = page.get_by_role("group", name="Shapes on the map")
+    # A new layer is drawn, also if others are hidden.
+    menu.get_by_role("checkbox", name="zone").uncheck()
+    with page.expect_file_chooser() as chooser:
+        menu.get_by_role("button", name="Import").click()
+    chooser.value.set_files(file)
+    dialog = page.get_by_role("dialog", name="Import shapes")
+    expect(dialog.get_by_label("Layer")).to_have_value("Two halves")
+    stands_for = dialog.get_by_label("Each stands for")
+    expect(stands_for.locator("option:checked")).to_have_text(
+        f"The buses inside it ({len(network.buses)} of {len(network.buses)} buses)"
+    )
+    expect(dialog.get_by_label("Column of the buses")).to_have_value("two_halves")
+    # The dialog says what is wrong, and stays.
+    dialog.get_by_label("Column of the buses").fill("carrier")
+    dialog.get_by_role("button", name="Import").click()
+    expect(dialog.get_by_role("alert")).to_be_visible()
+    dialog.get_by_label("Column of the buses").fill("half")
+    dialog.get_by_role("button", name="Import").click()
+    expect(dialog).to_be_hidden()
+    assert server.session.network.buses.half["Munich"] == "South"
+    drawn = {"layers": ["Two halves"], "colors": "layer"}
+    eventually(page, lambda: server.session.view.get("shapes"), drawn)
+
+    button.click()
+    menu.get_by_role("button", name="Delete the layer Two halves").click()
+    page.get_by_role("button", name="Confirm").click()
+    eventually(page, lambda: len(server.session.network.shapes), 6)
+
+    # Without any shapes, the button is still there. The palette has the import, too.
+    in_thread(use_tool, server, "new_network")
+    button.click()
+    expect(menu).to_contain_text("GeoJSON")
+    page.keyboard.press("Escape")
+    page.keyboard.press("Control+k")
+    page.keyboard.type("import shapes")
+    with page.expect_file_chooser():
+        page.keyboard.press("Enter")

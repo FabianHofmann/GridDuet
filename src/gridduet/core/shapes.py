@@ -136,3 +136,16 @@ def follow_renames(n: pypsa.Network, refers_to: str, names: dict[str, str]) -> N
         rows = layer.rows.index[layer.rows.idx.isin(names)]
         is_meant = static.index.get_level_values("name").isin(rows)
         static.loc[is_meant, "idx"] = static.loc[is_meant, "idx"].map(names)
+
+
+def changes(old: pypsa.Network, new: pypsa.Network) -> list[str]:
+    """What differs in the layers, in words."""
+    before = {layer.name: layer.rows for layer in layers(old)}
+    after = {layer.name: layer.rows for layer in layers(new)}
+    found = [f"Without the shapes {name}" for name in before if name not in after]
+    for name, rows in after.items():
+        if name not in before:
+            found.append(f"New shapes {name}: {len(rows)}")
+        elif not rows.equals(before[name]):
+            found.append(f"Changed shapes {name}")
+    return found
