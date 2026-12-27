@@ -449,8 +449,9 @@ function Cell(props: {
   const shown = useRef(text);
   /** What is on its way, as the cell can be left again before the answer comes. */
   const saving = useRef<string | null>(null);
+  const read = useStore((s) => s.itemsRead);
   // Here it is, or something else has replaced it.
-  useEffect(() => void (saving.current = null), [item]);
+  useEffect(() => void (saving.current = null), [item, read]);
   useEffect(() => {
     const field = input.current;
     // A change by the agent does not replace what the user is typing.
@@ -458,7 +459,7 @@ function Cell(props: {
     if (field && !isTyping) field.value = text;
     shown.current = text;
     // Also for the same text: an undo may come before the page has seen the change.
-  }, [text, item]);
+  }, [text, item, read]);
 
   const onKeyDown = (event: KeyboardEvent) => {
     const field = input.current;

@@ -9,13 +9,16 @@ export type Kind = Change["kind"];
 export const SIGNS: Record<Kind, string> = { added: "+", changed: "~", removed: "−" };
 export type Kinds = Map<string, Kind>;
 
+/** Always the same one, so that nothing seems to have changed without a proposal. */
+const NONE: Kinds = new Map();
+
 /**
  * The network as the agent proposes it. Removed components stay, so that the views can
  * mark them.
  */
 export function withProposal(items: Item[], preview: Preview | null) {
-  const kinds: Kinds = new Map(preview?.changes.map((change) => [refKey(change), change.kind]));
-  if (!preview || kinds.size === 0) return { items, kinds };
+  if (!preview?.changes.length) return { items, kinds: NONE };
+  const kinds: Kinds = new Map(preview.changes.map((change) => [refKey(change), change.kind]));
   const proposed = new Map(preview.items.map((item) => [refKey(item), item]));
   const added = preview.items.filter((item) => kinds.get(refKey(item)) === "added");
   return { items: [...items.map((item) => proposed.get(refKey(item)) ?? item), ...added], kinds };

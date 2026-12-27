@@ -1,5 +1,6 @@
 import {
   Background,
+  BezierEdge,
   ConnectionMode,
   Controls,
   Handle,
@@ -10,6 +11,7 @@ import {
   useReactFlow,
   useViewportStore,
   type Edge,
+  type EdgeProps,
   type FitViewOptions,
   type Node,
   type NodeProps,
@@ -23,6 +25,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type MouseEvent,
   type RefObject,
 } from "react";
@@ -34,7 +37,7 @@ import {
   type Element,
 } from "../../core/catalogue";
 import { useDrawnChanges } from "../../core/changes";
-import { ACCENT, FADED, KIND_COLORS, UNCOMPARED, branchColor, css, isLight } from "../../core/colors";
+import { ACCENT, KIND_COLORS, UNCOMPARED, branchColor, css, isLight } from "../../core/colors";
 import type { Exchange, Ref } from "../../core/generated";
 import { busesOf } from "../../core/look";
 import { useRequest } from "../../core/opened";
@@ -48,6 +51,7 @@ import { draftBuses, pick, pickDrawn, startDraft } from "../../core/draft";
 import { openComposite, useDrawn } from "../../core/drawn";
 import { refKey, type Kinds } from "../../core/preview";
 import { compositeId, kindOf, type Frame, type Sketch, type Spot } from "../../core/sketch";
+import { reuse, useReused } from "../../core/reuse";
 import { sameRef, useStore } from "../../core/store";
 import { useRoom } from "../../ui/room";
 import { inWords, signed, together } from "../../ui/exchange";
@@ -58,7 +62,7 @@ import "./schematic.css";
 type BusNode = Node<{ spot: Spot; assets: Element[]; kinds: Kinds }, "bus">;
 type FrameNode = Node<{ frame: Frame; kinds: Kinds }, "frame">;
 type CardNode = BusNode | FrameNode;
-type BranchEdge = Edge<{ element: Element }>;
+type BranchEdge = Edge<{ element: Element; shift: number }, "branch">;
 interface Network {
   drawing: Sketch;
   /** What the agent proposes to do with each component. */
@@ -70,8 +74,10 @@ const FAR = 0.3;
 const MOST_ASSETS = 8;
 /** Between two buses that the agent puts side by side. */
 const GAP = 70;
-/** Where branches meet a bus, from its middle. Parallel branches use one each. */
+/** Where branches meet a bus, from its middle. Parallel branches use one place each. */
 const PORTS = [0, -26, 26, -52, 52, -78, 78];
+/** A length for a branch that is the same at each zoom. */
+const onScreen = (pixels: number) => `calc(${pixels}px / var(--scale))`;
 const shown = (assets: Element[]) => grouped(assets, MOST_ASSETS);
 const height = (assets: Element[] = []) => 34 + shown(assets).length * 26;
 
@@ -79,10 +85,20 @@ const height = (assets: Element[] = []) => 34 + shown(assets).length * 26;
 const Fading = createContext(false);
 /** Whether a bus stands for everything at it, as in the numbers of the results. */
 const Together = createContext(false);
-/** What each composite gives and takes, if the drawing has results. */
 /** What the colours say about a bus while the drawing compares two cases. */
 const Changed = createContext<ReturnType<typeof useDrawnChanges>>(null);
+/** What each composite gives and takes, if the drawing has results. */
 const Exchanges = createContext<Map<string, Exchange[]>>(new Map());
+
+/** Values for the style sheet. */
+const asStyle = (values: CSSProperties & Record<`--${string}`, string | number>): CSSProperties => values;
+
+/** What is selected, to look it up. All cards ask for it with each change. */
+let lookup: { selection: Ref[]; keys: Set<string> } = { selection: [], keys: new Set() };
+function keysOf(selection: Ref[]): Set<string> {
+  if (lookup.selection !== selection) lookup = { selection, keys: new Set(selection.map(refKey)) };
+  return lookup.keys;
+}
 
 /** Shows a bus, or a composite between several buses. */
 function BusCard({ data: { spot, assets, kinds } }: NodeProps<BusNode>) {
@@ -92,18 +108,16 @@ function BusCard({ data: { spot, assets, kinds } }: NodeProps<BusNode>) {
   const all = [...own, ...assets.flatMap(({ items }) => items)];
   const far = useViewportStore((s) => s.transform[2] < FAR);
   // A plain text, so that only the cards with a change are drawn again.
-  const chosen = useStore((s) =>
-    s
-      .session!.selection.filter((ref) => all.some((item) => sameRef(item, ref)))
-      .map((ref) => `${ref.type}/${ref.name}`)
-      .join("\n"),
-  ).split("\n");
+  const chosen = useStore((s) => {
+    const keys = keysOf(s.session!.selection);
+    return all.map(refKey).filter((key) => keys.has(key)).join("\n");
+  }).split("\n");
   const isDrafted = useStore((s) => draftBuses(s.draft).includes(spot.id));
   const selected = (items: Ref[]) =>
-    items.some((item) => chosen.includes(`${item.type}/${item.name}`));
+    items.some((item) => chosen.includes(refKey(item)));
   /** Only some parts of a composite are selected. */
   const partly = (items: Ref[]) =>
-    selected(items) && !items.every((item) => chosen.includes(`${item.type}/${item.name}`));
+    selected(items) && !items.every((item) => chosen.includes(refKey(item)));
   const proposed = (items: Ref[]) => kindOf(items, kinds);
   const isFading = useContext(Fading);
   const isTogether = useContext(Together);
@@ -119,7 +133,7 @@ function BusCard({ data: { spot, assets, kinds } }: NodeProps<BusNode>) {
     isFading &&
     !selected(isTogether ? [...own, ...items] : items) &&
     !items.some((item) => kinds.has(refKey(item)));
-  const size = { width: WIDTH, height: height(assets) };
+  const size = asStyle({ width: WIDTH, height: height(assets), "--height": `${height(assets)}px` });
 
   return (
     <div
@@ -131,18 +145,9 @@ function BusCard({ data: { spot, assets, kinds } }: NodeProps<BusNode>) {
       data-drafted={far && isDrafted}
       data-faded={faded(all)}
     >
-      {PORTS.map((shift, port) => (
-        <Handle
-          key={shift}
-          id={`in${port}`}
-          type="target"
-          position={Position.Top}
-          isConnectable={isBus}
-          style={{ left: WIDTH / 2 + shift }}
-        />
-      ))}
+      <Handle id="in" type="target" position={Position.Top} isConnectable={isBus} />
       {far ? (
-        <div className="far-name" style={colored}>{element.name}</div>
+        <div className="far-name" style={changed && !isDrafted ? asStyle({ "--fill": css(color), "--text": isLight(color) ? "var(--ink)" : "#fff" }) : undefined}>{element.name}</div>
       ) : (
         <>
           <div
@@ -193,16 +198,7 @@ function BusCard({ data: { spot, assets, kinds } }: NodeProps<BusNode>) {
           ))}
         </>
       )}
-      {PORTS.map((shift, port) => (
-        <Handle
-          key={shift}
-          id={`out${port}`}
-          type="source"
-          position={Position.Bottom}
-          isConnectable={isBus}
-          style={{ left: WIDTH / 2 + shift }}
-        />
-      ))}
+      <Handle id="out" type="source" position={Position.Bottom} isConnectable={isBus} />
     </div>
   );
 }
@@ -223,8 +219,8 @@ function FrameCard({ data: { frame, kinds } }: NodeProps<FrameNode>) {
   const { name, kind, items } = frame.element;
   const isFading = useContext(Fading);
   const chosen = useStore((s) => {
-    const refs = s.session!.selection;
-    return items.filter((item) => refs.some((ref) => sameRef(item, ref))).length;
+    const keys = keysOf(s.session!.selection);
+    return items.filter((item) => keys.has(refKey(item))).length;
   });
   return (
     <div
@@ -254,7 +250,17 @@ function FrameCard({ data: { frame, kinds } }: NodeProps<FrameNode>) {
   );
 }
 
+/**
+ * A branch between the middles of two cards, moved to its own place there. The library could
+ * do that with more handles, but those would be most of what a large drawing consists of.
+ */
+function BranchPath({ data, sourceX, targetX, ...rest }: EdgeProps<BranchEdge>) {
+  const shift = data?.shift ?? 0;
+  return <BezierEdge {...rest} sourceX={sourceX + shift} targetX={targetX + shift} />;
+}
+
 const nodeTypes = { bus: BusCard, frame: FrameCard };
+const edgeTypes = { branch: BranchPath };
 
 /** Under which name the canvas remembers where the user has put something. */
 const placeKeys = ({ frames }: Sketch) => {
@@ -301,19 +307,10 @@ function toNodes({ drawing, kinds }: Network, { positions, sizes }: Arranged, pl
         width: WIDTH,
         height: bottom,
         measured: { width: WIDTH, height: bottom },
-        handles: PORTS.flatMap((shift, port) => {
-          const place = { x: middle + shift, width: 1, height: 1 };
-          return [
-            { ...place, id: `in${port}`, type: "target" as const, position: Position.Top, y: 0 },
-            {
-              ...place,
-              id: `out${port}`,
-              type: "source" as const,
-              position: Position.Bottom,
-              y: bottom,
-            },
-          ];
-        }),
+        handles: [
+          { id: "in", type: "target", position: Position.Top, x: middle, y: 0, width: 1, height: 1 },
+          { id: "out", type: "source", position: Position.Bottom, x: middle, y: bottom, width: 1, height: 1 },
+        ],
       };
     });
   return [...frameNodes, ...cards];
@@ -433,11 +430,11 @@ function Canvas({ of, choice, isArranged, network, arranged, withResults }: Canv
   const viewport = `${withResults ? "schematic with results" : "schematic"} ${choice}`;
 
   useEffect(
-    () => setNodes(toNodes(network, arranged, placed.current)),
+    () => setNodes((old) => reuse(old, toNodes(network, arranged, placed.current), idOf)),
     [network, arranged],
   );
 
-  const edges = useMemo<BranchEdge[]>(() => {
+  const drawnEdges = useMemo<BranchEdge[]>(() => {
     const chosen = new Set(selection.map(refKey));
     const isAtChosen = (bus: string) => withResults && chosen.has(refKey({ type: "Bus", name: bus }));
     const siblings = parallel(drawing.links);
@@ -472,24 +469,23 @@ function Canvas({ of, choice, isArranged, network, arranged, withResults }: Canv
         id,
         source: upwards ? to : from,
         target: upwards ? from : to,
-        sourceHandle: `out${port}`,
-        targetHandle: `in${port}`,
-        data: { element },
+        type: "branch",
+        data: { element, shift: PORTS[port]! },
         // Below the frames. The library raises it by as much as the cards inside.
         zIndex: -2,
         ariaLabel: `${type} ${name}${kind ? `, ${kind} by the agent` : ""}${change ? `, ${change.text}` : ""}`,
         ...(given && !far ? { label: signed(given), labelShowBg: true, labelBgPadding: [5, 2], labelBgBorderRadius: 5 } : {}),
-        interactionWidth: 16 / scale,
         ...arrow,
+        className: selected || kind || isAtChosen(from) || isAtChosen(to) ? "clear" : "",
         style: {
           stroke: color,
-          strokeDasharray: kind && kind !== "changed" ? `${7 / scale} ${5 / scale}` : undefined,
-          opacity: isFading && !selected && !kind && !isAtChosen(from) && !isAtChosen(to) ? FADED : undefined,
-          strokeWidth: (selected ? 5 : far ? 1.5 : 3) / scale,
+          strokeDasharray: kind && kind !== "changed" ? `${onScreen(7)} ${onScreen(5)}` : undefined,
+          strokeWidth: onScreen(selected ? 5 : far ? 1.5 : 3),
         },
       };
     });
-  }, [network, positions, flows, exchanges, changed, moment, selection, isFading, withResults, far, scale]);
+  }, [network, positions, flows, exchanges, changed, moment, selection, withResults, far]);
+  const edges = useReused(drawnEdges, idOf);
 
   const [before] = useState(() => recall<Viewport>(viewport, of));
   const moved = useRef(before !== undefined);
@@ -508,20 +504,19 @@ function Canvas({ of, choice, isArranged, network, arranged, withResults }: Canv
     <Fading value={isFading}>
       <ReactFlow
         ref={canvas}
+        style={asStyle({ "--scale": scale })}
+        data-fading={isFading}
+        data-far={far}
         data-agent="select look_at.open_composites place_in_schematic create_components"
         nodes={nodes}
         edges={edges}
         nodeTypes={nodeTypes}
+        edgeTypes={edgeTypes}
         onNodesChange={(changes) => setNodes((old) => changes.applyTo(old))}
         onNodeDragStop={(_, node) => {
           remember(node.id, node.position);
         }}
-        onNodeClick={(e, node) => pickDrawn([elementOf(node)], e.ctrlKey || e.metaKey)}
-        onNodeDoubleClick={(_, node) => open([elementOf(node)])}
-        onNodeContextMenu={(e, node) => openMenuOf([elementOf(node)], e)}
-        onEdgeContextMenu={(e, edge) => openMenuOf([edge.data!.element], e)}
-        onEdgeClick={(e, edge) => pickDrawn([edge.data!.element], e.ctrlKey || e.metaKey)}
-        onEdgeDoubleClick={(_, edge) => open([edge.data!.element])}
+        {...CLICKS}
         onPaneClick={(e) => pick([], e.ctrlKey || e.metaKey)}
         onMoveStart={(event) => {
           if (event) moved.current = true;
@@ -534,6 +529,10 @@ function Canvas({ of, choice, isArranged, network, arranged, withResults }: Canv
         connectionLineStyle={{ stroke: css(ACCENT), strokeWidth: 3 }}
         onConnectStart={(_, { nodeId }) => {
           start.current = nodeId;
+          canvas.current!.dataset.connecting = "true";
+        }}
+        onConnectEnd={() => {
+          delete canvas.current!.dataset.connecting;
         }}
         isValidConnection={({ source, target }) => source !== target}
         onConnect={({ source, target }) => {
@@ -573,6 +572,18 @@ function Canvas({ of, choice, isArranged, network, arranged, withResults }: Canv
     </Changed>
   );
 }
+
+/** Always the same functions, or the library would render each card and branch with every change. */
+const CLICKS = {
+  onNodeClick: (e: MouseEvent, node: CardNode) => pickDrawn([elementOf(node)], e.ctrlKey || e.metaKey),
+  onNodeDoubleClick: (_: MouseEvent, node: CardNode) => open([elementOf(node)]),
+  onNodeContextMenu: (e: MouseEvent, node: CardNode) => openMenuOf([elementOf(node)], e),
+  onEdgeContextMenu: (e: MouseEvent, edge: BranchEdge) => openMenuOf([edge.data!.element], e),
+  onEdgeClick: (e: MouseEvent, edge: BranchEdge) => pickDrawn([edge.data!.element], e.ctrlKey || e.metaKey),
+  onEdgeDoubleClick: (_: MouseEvent, edge: BranchEdge) => open([edge.data!.element]),
+};
+
+const idOf = ({ id }: { id: string }) => id;
 
 const elementOf = ({ data }: CardNode): Element => ("spot" in data ? data.spot : data.frame).element;
 

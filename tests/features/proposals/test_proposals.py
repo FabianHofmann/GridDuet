@@ -2,7 +2,10 @@ from typing import Any
 
 import pytest
 
+from gridduet.core import grid, proposal
 from gridduet.core.grid import ActionError
+from gridduet.core.parts import copy_network
+from gridduet.core.proposal import compare
 from gridduet.core.session import Session
 
 BREMEN = {"type": "Bus", "name": "Bremen", "values": {"x": 8.8, "y": 53.08}}
@@ -262,3 +265,48 @@ def test_the_agent_learns_that_its_changes_were_applied(
     call("apply_proposal", version=info["version"])
     with pytest.raises(ActionError, match="applied your last changes already"):
         agent("propose_changes", title="Add Bremen")
+
+
+def test_the_quick_look_misses_no_change(
+    session: Session, call: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    old = copy_network(session.network)
+    hours = len(old.snapshots)
+    call(
+        "update_components",
+        components=[
+            {"type": "Generator", "name": "Munich gas", "values": {"p_nom": 1}},
+            {"type": "Load", "name": "Berlin load", "values": {"p_set": [5] * hours}},
+            {"type": "Bus", "name": "Berlin", "values": {"unit": "MWh"}},
+        ],
+    )
+    call("delete_components", components=[{"type": "Line", "name": "Berlin-Munich"}])
+    quick = compare(old, session.network)
+    assert {change["name"] for change in quick} >= {"Munich gas", "Berlin load"}
+
+    def everything(_: Any, new: Any, type_: Any, names: Any) -> set[str]:
+        return set(grid.inputs(new, type_).index)
+
+    monkeypatch.setattr(proposal, "differing", everything)
+    assert compare(old, session.network) == quick
+
+
+def test_what_only_one_of_both_networks_has_is_a_change(session: Session) -> None:
+    old = copy_network(session.network)
+    generators, loads = session.network.c.generators, old.c.loads
+    # A column can be missing in one, and so can a table of time series.
+    old.c.generators.static = old.c.generators.static.drop(columns="marginal_cost")
+    series = session.network.c.loads.dynamic["p_set"]
+    assert not series.empty
+    del loads.dynamic["p_set"]
+    found = {
+        (change["type"], change["name"]): [v["attribute"] for v in change["values"]]
+        for change in compare(old, session.network)
+    }
+    costly = generators.static.index[generators.static.marginal_cost != 0]
+    assert {("Generator", name): ["marginal_cost"] for name in costly}.items() <= (
+        found.items()
+    )
+    assert {("Load", name): ["p_set"] for name in series.columns}.items() <= (
+        found.items()
+    )

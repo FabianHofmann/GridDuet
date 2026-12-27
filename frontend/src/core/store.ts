@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { callAction, callWith, openSocket, type ActionName, type Arguments } from "./api";
+import { refKey } from "./catalogue";
 import type { Draft } from "./draft";
 import type {
   Actions,
@@ -12,6 +13,7 @@ import type {
   SessionState,
   SnapshotState,
 } from "./generated";
+import { reuse } from "./reuse";
 import { tellThrough } from "./view";
 
 export const EVERYTHING = 1_000_000;
@@ -24,6 +26,8 @@ interface Store {
   itemsOf: number | null;
   /** The inputs that `items` show, see `inputsVersion`. */
   itemsVersion: string | null;
+  /** Rises each time they were read. An item stays the same object if nothing in it is new. */
+  itemsRead: number;
   results: ResultTables | null;
   /** Changes with each run and each opened network. */
   resultsId: number | null;
@@ -42,6 +46,7 @@ export const useStore = create<Store>(() => ({
   items: [],
   itemsOf: null,
   itemsVersion: null,
+  itemsRead: 0,
   results: null,
   resultsId: null,
   preview: null,
@@ -246,7 +251,14 @@ async function receive(session: SessionState) {
       const { items } = await callAction("get_components", {
         limit: EVERYTHING,
       });
-      if (isCurrent()) set({ items, itemsOf: session.network.id, itemsVersion: inputs });
+      if (isCurrent())
+        set((s) => ({
+          // Another network is always new, also a copy with the same components.
+          items: s.itemsOf === session.network.id ? reuse(s.items, items, refKey) : items,
+          itemsOf: session.network.id,
+          itemsVersion: inputs,
+          itemsRead: s.itemsRead + 1,
+        }));
     }
     const version = session.proposal?.version ?? null;
     if (version !== (previous?.proposal?.version ?? null) || (isNew && version !== null)) await loadPreview(version);

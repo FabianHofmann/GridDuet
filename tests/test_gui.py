@@ -423,6 +423,35 @@ def test_what_is_not_selected_fades(server: Any, page: Page) -> None:
     expect(munich.locator('[data-faded="true"]')).to_have_count(0)
 
 
+def test_far_away_only_the_colours_fade(server: Any, page: Page) -> None:
+    session = server.session
+    with session.lock:
+        session.add_network(large_network(), None)
+    session.publish()
+    draw_as(page, "Schematic")
+    view = schematic(page)
+    cards = view.locator(".bus-card")
+    expect(cards).to_have_count(400)
+    edges = view.locator(".react-flow__edge")
+    # The library draws a branch only where it finds the handles of both cards.
+    expect(edges).to_have_count(len(session.network.lines) + len(session.network.links))
+    first = session.network.lines.iloc[0]
+    bus, line = {"type": "Bus", "name": first.bus0}, first.name
+    in_thread(use_tool, server, "select", components=[bus])
+    expect(view.locator('.bus-card[data-faded="false"]')).to_have_count(1)
+    # Thousands of elements with an opacity of their own take the browser seconds.
+    pale = view.locator('.bus-card[data-faded="true"]').first
+    expect(pale).to_have_css("opacity", "1")
+    name = pale.locator(".far-name")
+    expect(name).to_have_css("background-color", re.compile(r"/ 0\.22\)$"))
+    path = view.get_by_role("group", name=f"Line {line}", exact=True)
+    path = path.locator(".react-flow__edge-path")
+    expect(path).to_have_css("stroke-opacity", "0.22")
+    selected = {"type": "Line", "name": line}
+    in_thread(use_tool, server, "select", components=[selected])
+    expect(path).to_have_css("stroke-opacity", "1")
+
+
 def large_network() -> pypsa.Network:
     n = pypsa.Network(name="Grid of 400")
     buses = [f"bus {i}" for i in range(400)]
@@ -859,6 +888,35 @@ def test_a_network_without_coordinates_starts_with_the_schematic(
     expect(page.get_by_role("banner")).to_contain_text("Six German cities")
     page.wait_for_timeout(500)
     expect(schematic(page)).to_be_visible()
+
+
+def test_an_edit_of_a_copy_does_not_change_the_drawing(server: Any, page: Page) -> None:
+    session = server.session
+    do = partial(registry.call, session, actor="human")
+    n = pypsa.Network(name="Nowhere")
+    n.add("Bus", ["a", "b"])
+    n.add("Line", "a-b", bus0="a", bus1="b", x=1)
+    with session.lock:
+        session.add_network(n, None)
+    session.publish()
+    # A page that has just been opened has no choice of a drawing yet.
+    page.reload()
+    drawn = lambda name: expect(switch(page, name)).to_have_attribute(  # noqa: E731
+        "aria-pressed", "true"
+    )
+    drawn("Schematic")
+    places = [
+        {"type": "Bus", "name": "a", "values": {"x": 10, "y": 50}},
+        {"type": "Bus", "name": "b", "values": {"x": 11, "y": 51}},
+    ]
+    do("update_components", {"components": places})
+    drawn("Schematic")
+    do("duplicate_network", {"name": "Copy"})
+    drawn("Map")
+    edit = {"type": "Line", "name": "a-b", "values": {"s_nom": 5}}
+    do("update_components", {"components": [edit]})
+    page.wait_for_timeout(500)
+    drawn("Map")
 
 
 def test_a_proposal_without_coordinates_is_seen(server: Any, page: Page) -> None:
@@ -1779,14 +1837,15 @@ def test_a_line_is_drawn_between_two_buses(server: Any, page: Page) -> None:
     page.wait_for_timeout(1000)
     card = schematic(page).get_by_role("group").filter(has_text="Cologne load")
     card.hover()
-    handle = card.locator('[data-handleid="out0"]').bounding_box()
+    handle = card.locator('[data-handleid="out"]').bounding_box()
     target = schematic(page).get_by_text("Munich", exact=True).bounding_box()
     assert handle and target
     page.mouse.move(handle["x"] + 4, handle["y"] + 4)
     page.mouse.down()
-    middle = target["x"] + target["width"] / 2
-    page.mouse.move(middle, target["y"] - 30, steps=5)
-    page.mouse.move(middle, target["y"] - 1, steps=3)
+    # It can end anywhere on the card, also far from the middle.
+    corner = target["x"] + 6
+    page.mouse.move(corner, target["y"] - 30, steps=5)
+    page.mouse.move(corner, target["y"] + target["height"] / 2, steps=3)
     page.mouse.up()
     expect(form.get_by_label("bus0")).to_have_value("Cologne")
     expect(form.get_by_label("bus1")).to_have_value("Munich")
@@ -3080,6 +3139,29 @@ def test_delete_is_about_the_network_that_is_shown(server: Any, page: Page) -> N
     eventually(page, lambda: session.document is first, True)
     [question] = session.pending.values()
     assert (question.action, question.network) == ("delete_components", copy.id)
+
+
+def test_a_quick_undo_is_seen_in_the_table(server: Any, page: Page) -> None:
+    lines = lambda: server.session.network.lines.s_nom["Berlin-Munich"]  # noqa: E731
+    in_thread(use_tool, server, "show_table", type="Line")
+    cell = page.get_by_label("s_nom of Berlin-Munich")
+    before = lines()
+    expect(cell).to_have_value(f"{before:g}")
+    held: list[Route] = []
+    page.route("**/get_components", held.append)
+    cell.fill("777")
+    cell.press("Enter")
+    eventually(page, lambda: (lines(), len(held)), (777, 1))
+    page.get_by_role("button", name="Undo").click()
+    eventually(page, lambda: (lines(), len(held)), (before, 2))
+    for route in held:
+        route.continue_()
+    page.unroute("**/get_components")
+    expect(cell).to_have_value(f"{before:g}")
+    # The same value again is a new change.
+    cell.fill("777")
+    cell.press("Enter")
+    eventually(page, lines, 777)
 
 
 def test_the_arguments_of_the_optimization(server: Any, page: Page) -> None:
