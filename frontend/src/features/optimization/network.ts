@@ -13,9 +13,14 @@ export const useNetworkSettings = create<{ found: OptimizationSettings | null }>
 export async function change(
   given: SetOptimizationSettingsArgs,
 ): Promise<OptimizationSettings | null> {
+  const shown = () => useStore.getState().session!.network.id;
+  const network = shown();
   let found: OptimizationSettings | null = null;
   await attempt(async () => {
     found = await callAction("set_optimization_settings", given);
+    // At once, because an undo can come before they are read again. Each field starts
+    // again with a new value, so it would keep what was typed.
+    if (shown() === network) useNetworkSettings.setState({ found });
   });
   return found;
 }

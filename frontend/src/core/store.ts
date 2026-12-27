@@ -150,6 +150,7 @@ export function chooseListed(
 /** One after the other, because each click builds on the one before. */
 function enqueue(find: () => Promise<Actions["select"]["arguments"] | null>) {
   const isFirst = waiting === 0;
+  const { error: before } = get();
   waiting += 1;
   choosing = choosing
     .then(async (last) => {
@@ -157,7 +158,7 @@ function enqueue(find: () => Promise<Actions["select"]["arguments"] | null>) {
       if (wanted === null) return isFirst ? null : last;
       const { selection } = await callAction("select", wanted);
       answered = { selection, known: get().session };
-      set({ error: null });
+      if (get().error === before) set({ error: null });
       return selection;
     })
     .catch((error) => {

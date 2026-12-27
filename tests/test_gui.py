@@ -1,6 +1,7 @@
 import asyncio
 import os
 import re
+import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
@@ -3063,6 +3064,22 @@ def test_the_arguments_of_the_optimization(server: Any, page: Page) -> None:
     assert kept.pop(shown) == {"first": "2030-06-01T18:00:00"}
     ends = {"first": "2030-06-01T04:00:00", "last": "2030-06-01T10:00:00"}
     assert list(kept.values()) == [ends]
+
+
+def test_a_quick_undo_is_seen_in_the_field(server: Any, page: Page) -> None:
+    def slowly(route: Any) -> None:
+        time.sleep(0.2)
+        route.continue_()
+
+    page.get_by_role("tab", name="Optimization").click()
+    first = page.get_by_label("First snapshot")
+    expect(first).to_have_value("2030-06-01T00:00")
+    page.route("**/api/actions/get_optimization_settings", slowly)
+    first.fill("2030-06-01T04:00")
+    first.press("Enter")
+    page.get_by_role("button", name="Undo").click()
+    expect(page.get_by_role("button", name="Redo")).to_be_enabled()
+    expect(first).to_have_value("2030-06-01T00:00")
 
 
 def test_the_agent_sets_the_arguments(server: Any, page: Page) -> None:

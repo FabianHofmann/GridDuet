@@ -114,6 +114,13 @@ def merge_losses(before: Losses, given: Losses) -> Losses:
 
 
 def summary(s: Session, reset: bool = False, **given: Any) -> str:
+    """Says what holds from then on, also for what was changed only in part."""
+    before = settings.DEFAULTS if reset else settings.read(s.network)
+    if given.get("snapshots") is not None:
+        given["snapshots"] = {**before["snapshots"], **given["snapshots"]}
+    losses = given.get("transmission_losses")
+    if losses and losses["mode"] == before["transmission_losses"]["mode"]:
+        given["transmission_losses"] = {**before["transmission_losses"], **losses}
     texts = ["Reset the optimization settings"] if reset else []
     texts += [
         f"{settings.NAMES[name]}: {settings.in_words(name, value)}"

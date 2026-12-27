@@ -202,6 +202,8 @@ def test_what_is_left_out_stays(call: Any, session: Session) -> None:
     both = {"first": NOON, "last": "2030-06-01T18:00:00"}
     assert change(snapshots={"last": both["last"]})["snapshots"] == both
     assert change(snapshots={"first": None})["snapshots"] == {"last": both["last"]}
+    summary = session.undo_steps[-1].summary
+    assert summary == "Snapshots to optimize: to 2030-06-01T18:00:00"
     assert change(reset=True, snapshots={"first": NOON})["snapshots"] == {"first": NOON}
     change(transmission_losses={"mode": "secants", "atol": 2})
     found = change(transmission_losses={"mode": "secants", "rtol": 0.2})
