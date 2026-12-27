@@ -4,10 +4,12 @@ import { callAction } from "../../core/api";
 import { useCommands } from "../../core/commands";
 import { withKeys } from "../../core/keys";
 import { act, settled, showError, useStore } from "../../core/store";
+import { NewNetwork } from "./NewNetwork";
 import "./files.css";
 
 export function FileButtons() {
-  const { network, workspace } = useStore((s) => s.session)!;
+  const { network, workspace, downloads } = useStore((s) => s.session)!;
+  const [incoming] = Object.values(downloads);
   const dialog = useRef<HTMLDialogElement>(null);
   const [mode, setMode] = useState<"new" | "open" | "save">("open");
   const [files, setFiles] = useState<string[]>([]);
@@ -27,11 +29,8 @@ export function FileButtons() {
   };
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const data = new FormData(event.currentTarget);
-    if (mode === "save") {
-      const path = String(data.get("path"));
-      void run("save_network", { path: path.endsWith(".nc") ? path : `${path}.nc` });
-    } else void run("new_network", { template: "empty", hours: Number(data.get("hours")) });
+    const path = String(new FormData(event.currentTarget).get("path"));
+    void run("save_network", { path: path.endsWith(".nc") ? path : `${path}.nc` });
   };
 
   const save = async () => {
@@ -47,9 +46,10 @@ export function FileButtons() {
     await save();
     if (document.activeElement === document.body && !document.querySelector("dialog[open]")) field.focus();
   };
-  // data-agent: new_network load_network save_network
+  // data-agent: new_network open_preset load_network save_network
   useCommands([
     { title: "New network …", section: "Network", words: "create example", run: () => show("new") },
+    { title: "Open a preset …", section: "Network", words: "example download pypsa-eur pypsa-de published", run: () => show("new") },
     { title: "Open a network …", section: "Network", words: "file load", keys: ["Mod+O"], run: () => show("open") },
     { title: "Save", section: "Network", words: "file", keys: ["Mod+S"], run: saveWithKeys },
     { title: "Save as …", section: "Network", words: "file", keys: ["Mod+Shift+S"], run: () => show("save") },
@@ -60,6 +60,12 @@ export function FileButtons() {
       <button data-agent="step" className="quiet" onClick={() => show("new")}>
         <FilePlus2 /> New
       </button>
+      {incoming && (
+        <button data-agent="step" className="quiet incoming" title={`Downloading ${incoming.name}`} onClick={() => show("new")}>
+          <progress value={incoming.progress} aria-label={`Download of ${incoming.name}`} />
+          {Math.round(incoming.progress * 100)} %
+        </button>
+      )}
       <button data-agent="step" className="quiet" title={withKeys("Open", "Mod+O")} onClick={() => show("open")}>
         <FolderOpen /> Open
       </button>
@@ -75,7 +81,7 @@ export function FileButtons() {
         <SaveAll /> Save as
       </button>
 
-      <dialog ref={dialog}>
+      <dialog ref={dialog} className={mode === "new" ? "new-network" : undefined}>
         {mode === "open" ? (
           <>
             <h2>Open a network</h2>
@@ -89,32 +95,19 @@ export function FileButtons() {
               ))}
             </ul>
           </>
+        ) : mode === "new" ? (
+          <NewNetwork run={run} close={() => dialog.current?.close()} />
         ) : (
-          <form data-agent="save_network.path new_network.hours" onSubmit={submit} key={mode}>
-            {mode === "save" ? (
-              <>
-                <h2>Save as</h2>
-                <label>
-                  File name
-                  <input name="path" required defaultValue={network.path ?? "network.nc"} />
-                </label>
-              </>
-            ) : (
-              <>
-                <h2>New network</h2>
-                <label>
-                  Hours
-                  <input name="hours" type="number" min={1} max={8784} defaultValue={24} />
-                </label>
-                <button data-agent="new_network.template" type="button" onClick={() => run("new_network", { template: "example" })}>
-                  Open the example instead
-                </button>
-              </>
-            )}
-            <button className="primary">{mode === "save" ? "Save" : "Create"}</button>
+          <form data-agent="save_network.path" onSubmit={submit}>
+            <h2>Save as</h2>
+            <label>
+              File name
+              <input name="path" required defaultValue={network.path ?? "network.nc"} />
+            </label>
+            <button className="primary">Save</button>
           </form>
         )}
-        <button data-agent="step" onClick={() => dialog.current?.close()}>Cancel</button>
+        <button data-agent="step" onClick={() => dialog.current?.close()}>{mode === "new" ? "Close" : "Cancel"}</button>
       </dialog>
     </>
   );

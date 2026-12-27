@@ -117,6 +117,12 @@ class ResultsInfo(TypedDict):
     """What the statistics of the results compare."""
 
 
+class Download(TypedDict):
+    name: str
+    progress: float
+    """From 0 to 1."""
+
+
 class ViewRequest(TypedDict):
     """What the agent wants the views of the human to show."""
 
@@ -134,6 +140,8 @@ class SessionState(TypedDict):
     networks: list[OpenNetwork]
     """All that are open, in the order in which the human sees them."""
     workspace: str
+    downloads: dict[str, Download]
+    """The presets that are downloaded now, by their id. See list_presets."""
     parts: Parts
     selection: list[Selected]
     selected_groups: list[SelectedGroup]
@@ -255,6 +263,7 @@ class Session:
     """What the statistics compare. Empty lists stand for what is shown."""
     known_to_agent: int | None = None
     """The network that was shown when the agent looked last."""
+    downloads: dict[str, Download] = field(default_factory=dict)
     lock: threading.RLock = field(default_factory=threading.RLock)
     listeners: list[Callable[[], None]] = field(default_factory=list)
 
@@ -843,6 +852,7 @@ class Session:
                 for d in self.documents
             ],
             "workspace": str(self.workspace),
+            "downloads": self.downloads,
             "parts": {
                 "scenarios": parts.scenarios(n),
                 "periods": parts.periods(n),

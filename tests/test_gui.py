@@ -3385,3 +3385,32 @@ def test_the_terminal_keeps_its_keys(page: Page) -> None:
     expect(palette(page)).to_be_visible()
     page.keyboard.press("Escape")
     expect(page.locator(".xterm textarea")).to_be_focused()
+
+
+def test_open_a_preset(page: Page, server: Any, site: Any) -> None:
+    site.go_on.clear()
+    page.keyboard.press("Control+k")
+    page.keyboard.type("Open a preset")
+    page.keyboard.press("Enter")
+    dialog = page.get_by_role("dialog").filter(has_text="Or start with a preset")
+    dialog.get_by_role("button", name="Open SciGRID, German grid").click()
+    cancel = dialog.get_by_role("button", name="Cancel the download of SciGRID")
+    cancel.click()
+    site.go_on.set()
+    expect(cancel).to_have_count(0)
+    expect(dialog.get_by_role("alert")).to_have_count(0)
+
+    # It goes on while the dialog is closed, and then shows the network.
+    site.go_on.clear()
+    dialog.get_by_role("button", name="Open SciGRID, German grid").click()
+    expect(cancel).to_be_visible()
+    dialog.get_by_role("button", name="Close").click()
+    expect(page.locator("header > .incoming")).to_be_visible()
+    site.go_on.set()
+    expect(page.locator("header > strong")).to_have_text("SciGRID, German grid")
+
+    page.get_by_role("button", name="New", exact=True).click()
+    dialog.get_by_role("button", name="Delete the download of SciGRID").click()
+    expect(dialog.get_by_text("downloaded")).to_have_count(0)
+    dialog.get_by_role("button", name="Open Six German cities").click()
+    expect(page.locator("header > strong")).to_have_text("Six German cities")

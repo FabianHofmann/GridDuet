@@ -1,7 +1,7 @@
 """Create, open and save networks."""
 
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated, Literal, TypedDict
 
 import pandas as pd
 import pypsa
@@ -13,6 +13,8 @@ from gridduet.core.example import build_example
 from gridduet.core.grid import ActionError, Json
 from gridduet.core.registry import action
 from gridduet.core.session import NetworkInfo, OpenNetwork, Session
+from gridduet.features.files.downloads import Downloads, file_of
+from gridduet.features.files.presets import PRESETS, Kind, Preset, place_buses
 
 
 @action()
@@ -36,6 +38,8 @@ def new_network(
 ) -> NetworkInfo:
     """Make a new network: empty with hourly snapshots, or the example.
 
+    list_presets has published ones, such as those of PyPSA-Eur.
+
     It is shown from then on, and the others stay open. show_cases goes back to them.
     """
     if template == "example":
@@ -45,6 +49,127 @@ def new_network(
         network = pypsa.Network(name="New network", snapshots=snapshots)
     s.add_network(network, None)
     return s.summary(0)["network"]
+
+
+class PresetInfo(TypedDict):
+    id: str
+    name: str
+    kind: Kind
+    description: str
+    megabytes: float
+    """To download."""
+    source: str
+    has_results: bool
+    """Whether it comes with the results of an optimization."""
+    is_downloaded: bool
+
+
+class OpenedPreset(TypedDict):
+    status: Literal["open", "downloading", "cancelled"]
+    """With 'downloading', it is not open yet."""
+    progress: float
+    network: NetworkInfo
+    """The one that is shown."""
+
+
+PresetId = Annotated[str, Field(description="From list_presets")]
+DOWNLOADS = Downloads()
+
+
+def require_preset(preset: str) -> Preset:
+    if preset not in PRESETS:
+        known = ", ".join(PRESETS)
+        raise ActionError(f"There is no preset '{preset}'. Choose from {known}.")
+    return PRESETS[preset]
+
+
+@action()
+def list_presets(s: Session) -> list[PresetInfo]:
+    """List published networks to start with, for example from PyPSA-Eur or PyPSA-DE.
+
+    Those of several hundred MB cover a full year with all sectors. They need about
+    2.5 GB of memory each, and are too large to optimize on most computers.
+    """
+    return [
+        {
+            "id": each.id,
+            "name": each.name,
+            "kind": each.kind,
+            "description": each.description,
+            "megabytes": round(each.size / 1e6, 1),
+            "source": each.source,
+            "has_results": each.has_results,
+            "is_downloaded": file_of(each).is_file(),
+        }
+        for each in PRESETS.values()
+    ]
+
+
+def download(s: Session, preset: str, wait: int) -> None:
+    """Runs before the action, so that others can use the session meanwhile."""
+    running = DOWNLOADS.start(s, require_preset(preset))
+    if running is None or not running.ended.wait(wait):
+        return
+    if running.problem:
+        raise ActionError(running.problem)
+
+
+def name_open(s: Session, preset: str, **_: object) -> str:
+    found = require_preset(preset)
+    return f"{'Open' if file_of(found).is_file() else 'Download'} '{found.name}'"
+
+
+@action(summary=name_open, shows_network=True, wait=download)
+def open_preset(
+    s: Session,
+    preset: PresetId,
+    wait: Annotated[
+        int, Field(ge=0, le=50, description="Seconds to wait for the download")
+    ] = 50,
+) -> OpenedPreset:
+    """Open a published network and show it. The first time, this downloads it.
+
+    A large one takes longer than you can wait. If the answer is 'downloading', it is
+    not open yet: call this again to go on waiting. The other networks stay open, see
+    show_cases. The preset itself never changes: save_network needs a name for yours.
+    """
+    found = require_preset(preset)
+    file = file_of(found)
+    status: Literal["open", "downloading", "cancelled"] = "open"
+    if file.is_file():
+        try:
+            network = parts.load(file)
+        except Exception:
+            # The next try downloads it again.
+            file.unlink(missing_ok=True)
+            raise
+        place_buses(network)
+        network.name = found.name
+        s.add_network(network, None)
+    else:
+        status = "downloading" if DOWNLOADS.find(s, found) else "cancelled"
+    progress = s.downloads.get(preset, {"progress": float(status == "open")})
+    return {
+        "status": status,
+        "progress": progress["progress"],
+        "network": s.summary(0)["network"],
+    }
+
+
+@action(
+    summary=lambda s, preset: (
+        f"{'Cancel' if DOWNLOADS.find(s, require_preset(preset)) else 'Delete'} the "
+        f"download of '{require_preset(preset).name}'"
+    ),
+    any_network=True,
+)
+def discard_download(s: Session, preset: PresetId) -> list[PresetInfo]:
+    """Cancel the download of a preset, or free the space that it needs on the disk.
+
+    A network that was opened from it stays open.
+    """
+    DOWNLOADS.discard(s, require_preset(preset))
+    return list_presets(s)
 
 
 def opened(s: Session, path: str) -> Document | None:

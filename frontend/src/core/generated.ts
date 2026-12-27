@@ -569,6 +569,10 @@ export type DescribeTypeArgs = {
   type: ComponentType;
 };
 
+export type DiscardDownloadArgs = {
+  preset: string;
+};
+
 export type DiscardProposalArgs = {
 };
 
@@ -589,6 +593,11 @@ export type Dispatch = {
   price: Array<number | "inf" | "-inf" | null>;
   mean_price: number | "inf" | "-inf" | null;
   missing: Array<Missing>;
+};
+
+export type Download = {
+  name: string;
+  progress: number;
 };
 
 export type DuplicateNetworkArgs = {
@@ -948,6 +957,9 @@ export type Label = {
 export type ListFilesArgs = {
 };
 
+export type ListPresetsArgs = {
+};
+
 export type ListSolversArgs = {
 };
 
@@ -1047,6 +1059,17 @@ export type OpenPanelArgs = {
   size?: "folded" | "normal" | "tall" | null;
 };
 
+export type OpenPresetArgs = {
+  preset: string;
+  wait?: number;
+};
+
+export type OpenedPreset = {
+  status: "open" | "downloading" | "cancelled";
+  progress: number;
+  network: NetworkInfo;
+};
+
 export type OptimizeArgs = {
   solver?: string;
   options?: Record<string, string | number | boolean> | null;
@@ -1121,6 +1144,17 @@ export type PlaceInSchematicArgs = {
 
 export type PlayResultsArgs = {
   playing: boolean;
+};
+
+export type PresetInfo = {
+  id: string;
+  name: string;
+  kind: "Europe" | "Germany" | "Carbon management in Europe" | "Small";
+  description: string;
+  megabytes: number;
+  source: string;
+  has_results: boolean;
+  is_downloaded: boolean;
 };
 
 export type Preview = {
@@ -1290,6 +1324,7 @@ export type SessionState = {
   network: NetworkInfo;
   networks: Array<OpenNetwork>;
   workspace: string;
+  downloads: Record<string, Download>;
   parts: Parts;
   selection: Array<Selected>;
   selected_groups: Array<SelectedGroup>;
@@ -1609,6 +1644,7 @@ export interface Actions {
   define_composite: { arguments: DefineCompositeArgs; result: Record<string, unknown> };
   delete_components: { arguments: DeleteComponentsArgs; result: Record<string, unknown> | Waiting };
   describe_type: { arguments: DescribeTypeArgs; result: Array<Attribute> };
+  discard_download: { arguments: DiscardDownloadArgs; result: Array<PresetInfo> };
   discard_proposal: { arguments: DiscardProposalArgs; result: Record<string, unknown> };
   duplicate_network: { arguments: DuplicateNetworkArgs; result: OpenNetwork };
   edit_composite: { arguments: EditCompositeArgs; result: Record<string, unknown> };
@@ -1637,11 +1673,13 @@ export interface Actions {
   get_statistics: { arguments: GetStatisticsArgs; result: Statistics | InputSummary };
   import_time_series: { arguments: ImportTimeSeriesArgs; result: Imported };
   list_files: { arguments: ListFilesArgs; result: Array<string> };
+  list_presets: { arguments: ListPresetsArgs; result: Array<PresetInfo> };
   list_solvers: { arguments: ListSolversArgs; result: Array<string> };
   load_network: { arguments: LoadNetworkArgs; result: NetworkInfo | Waiting };
   look_at: { arguments: LookAtArgs; result: ViewRequest };
   new_network: { arguments: NewNetworkArgs; result: NetworkInfo };
   open_panel: { arguments: OpenPanelArgs; result: ViewRequest };
+  open_preset: { arguments: OpenPresetArgs; result: OpenedPreset };
   optimize: { arguments: OptimizeArgs; result: Run };
   place_in_schematic: { arguments: PlaceInSchematicArgs; result: ViewRequest };
   play_results: { arguments: PlayResultsArgs; result: ViewRequest };
