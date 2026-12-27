@@ -1,10 +1,8 @@
-import type { ReactNode } from "react";
-import type { Losses, OptimizationSettings, SetOptimizationSettingsArgs } from "../../core/generated";
-import { act, useStore } from "../../core/store";
-import { useNetworkSettings } from "./network";
+import { useEffect, useState, type ReactNode } from "react";
+import type { Losses, OptimizationSettings, Settings } from "../../core/generated";
+import { useStore } from "../../core/store";
+import { change, useNetworkSettings } from "./network";
 import { choose, DEFAULTS, isChanged, useSolver } from "./settings";
-
-const change = (settings: SetOptimizationSettingsArgs) => act("set_optimization_settings", settings);
 
 /** The arguments of the optimization, which belong to the network, and the solver. */
 export function SettingsPage() {
@@ -22,8 +20,12 @@ function NetworkSettings({ found }: { found: OptimizationSettings }) {
   const { settings, changed, snapshots, optimized, problem } = found;
   const periods = useStore((s) => s.session!.parts.periods.length);
   const hasProposal = useStore((s) => s.session!.proposal !== null);
-  const { first, last } = settings.snapshots;
   const losses = settings.transmission_losses;
+  const hasAdvanced = changed.some((name) => ADVANCED.includes(name));
+  const [isOpen, setOpen] = useState(hasAdvanced);
+  useEffect(() => {
+    if (hasAdvanced) setOpen(true);
+  }, [hasAdvanced]);
   const total = snapshots.count * Math.max(1, periods);
   return (
     <section aria-label="What to optimize">
@@ -49,12 +51,7 @@ function NetworkSettings({ found }: { found: OptimizationSettings }) {
         </p>
       )}
       <Setting label="First snapshot">
-        <Time
-          label="First snapshot"
-          value={first ?? snapshots.first}
-          range={snapshots}
-          onSave={(value) => change({ snapshots: { first: value, last: last ?? null } })}
-        />
+        <Time end="first" found={found} />
       </Setting>
       <Setting
         label="Last snapshot"
@@ -64,12 +61,7 @@ function NetworkSettings({ found }: { found: OptimizationSettings }) {
             : `Optimizes all ${total.toLocaleString("en")} snapshots.`
         }
       >
-        <Time
-          label="Last snapshot"
-          value={last ?? snapshots.last}
-          range={snapshots}
-          onSave={(value) => change({ snapshots: { first: first ?? null, last: value } })}
-        />
+        <Time end="last" found={found} />
       </Setting>
       {periods > 0 && (
         <p className="muted">
@@ -96,8 +88,8 @@ function NetworkSettings({ found }: { found: OptimizationSettings }) {
       >
         <Check name="linearized_unit_commitment" settings={settings} />
       </Setting>
-      <details open={changed.some((name) => ADVANCED.includes(name)) || undefined}>
-        <summary data-agent="page">More arguments</summary>
+      <details data-agent="page" open={isOpen} onToggle={(e) => setOpen(e.currentTarget.open)}>
+        <summary>More arguments</summary>
         <Setting
           label="Cost of what exists in the objective"
           hint="The capital cost of capacity that is there and can expand."
@@ -158,12 +150,11 @@ function LossSettings({ losses }: { losses: Losses }) {
       placeholder={placeholder}
       value={losses[name] ?? null}
       isWhole={name.endsWith("segments")}
-      onSave={(value) => {
-        const { [name]: _, ...others } = losses;
-        return change({
+      onSave={(value) =>
+        change(({ transmission_losses: { [name]: _, ...others } }) => ({
           transmission_losses: value === null ? others : { ...others, [name]: value },
-        });
-      }}
+        }))
+      }
     />
   );
   return (
@@ -182,12 +173,12 @@ function LossSettings({ losses }: { losses: Losses }) {
 }
 
 type Switch = {
-  [K in keyof OptimizationSettings["settings"]]: OptimizationSettings["settings"][K] extends boolean
+  [K in keyof Settings]: Settings[K] extends boolean
     ? K
     : never;
-}[keyof OptimizationSettings["settings"]];
+}[keyof Settings];
 
-const Check = (props: { name: Switch; settings: OptimizationSettings["settings"] }) => (
+const Check = (props: { name: Switch; settings: Settings }) => (
   <input
     data-agent="set_optimization_settings"
     type="checkbox"
@@ -197,7 +188,12 @@ const Check = (props: { name: Switch; settings: OptimizationSettings["settings"]
 );
 
 /** Saves when one leaves it or presses Enter, and goes back if the server refuses. */
-const typing = (before: string, save: (typed: string) => Promise<boolean>) => ({
+const typing = (
+  before: string,
+  save: (typed: string) => Promise<boolean>,
+  /** What the field has to show after that. The server may not have taken it as typed. */
+  saved?: () => string,
+) => ({
   defaultValue: before,
   onKeyDown: (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Enter") e.currentTarget.blur();
@@ -207,6 +203,7 @@ const typing = (before: string, save: (typed: string) => Promise<boolean>) => ({
     const typed = field.value.trim();
     if (typed === before && !field.validity.badInput) return;
     if (field.validity.badInput || !(await save(typed))) field.value = before;
+    else if (saved && document.activeElement !== field) field.value = saved();
   },
 });
 
@@ -234,22 +231,23 @@ function Amount(props: {
 }
 
 /** One end of the snapshots. An empty field means the end of all. */
-function Time(props: {
-  label: string;
-  value: string;
-  range: OptimizationSettings["snapshots"];
-  onSave: (value: string | null) => Promise<boolean>;
-}) {
-  const { value, range, onSave } = props;
+function Time({ end, found }: { end: "first" | "last"; found: OptimizationSettings }) {
+  const range = found.snapshots;
   // The field shows no seconds, unless there are some.
   const short = (time: string) => (range.are_times ? time.slice(0, 19).replace(/:00$/, "") : time);
+  const shown = ({ settings, snapshots }: OptimizationSettings) =>
+    short(settings.snapshots[end] ?? snapshots[end]);
   return (
     <input
-      key={value}
+      key={shown(found)}
       data-agent="set_optimization_settings.snapshots"
       type={range.are_times ? "datetime-local" : "text"}
       {...(range.are_times && { min: short(range.first), max: short(range.last), step: "any" })}
-      {...typing(short(value), (typed) => onSave(typed || null))}
+      {...typing(
+        shown(found),
+        (typed) => change(({ snapshots }) => ({ snapshots: { ...snapshots, [end]: typed || null } })),
+        () => shown(useNetworkSettings.getState().found ?? found),
+      )}
     />
   );
 }

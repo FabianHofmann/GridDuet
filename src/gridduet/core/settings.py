@@ -140,6 +140,8 @@ def position(n: pypsa.Network, text: str, is_end: bool) -> int:
     """Where a time is. A day without an hour is all of its hours."""
     index = times(n)
     if isinstance(index, pd.DatetimeIndex):
+        if not index.is_monotonic_increasing:
+            raise ActionError("The snapshots are not in the order of time.")
         try:
             found = index.slice_indexer(*((None, text) if is_end else (text, None)))
         except (ValueError, KeyError, TypeError):

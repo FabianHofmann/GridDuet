@@ -114,7 +114,7 @@ The tab **Optimization** in *Input* has all that decides what PyPSA optimizes an
 
 | | |
 | --- | --- |
-| **First and last snapshot** | Optimize only a part of the time, for example one week to try something. The results then show only this part, and the network keeps all of its snapshots. With investment periods, it counts in each |
+| **First and last snapshot** | Optimize only a part of the time, for example one week to try something. The results then show only this part, and the network keeps all of its snapshots. With investment periods, it counts in each, as they repeat the same hours |
 | **Transmission losses** | Lines and transformers with a resistance lose energy. *Secants* add segments until a tolerance is met, *tangents* use a fixed number |
 | **Let units be partly on** | Units with unit commitment need not be on or off as a whole. This is faster, and the results have prices |
 | **More arguments** | The cost of existing capacity in the objective, the big-M, the scale of the objective, the cycle basis, all shadow prices in the file, and the check of the inputs |
@@ -447,7 +447,7 @@ Use the browser for daily work. To check the desktop window without building an 
 - Only *Statistics* and **Changes** compare networks, and only they and the charts of a report compare scenarios and investment periods. All other views show one of each.
 - One optimization runs at a time, also with several open networks.
 - Custom constraints lose comments in their YAML. Python code for linopy (`extra_functionality`) is not supported.
-- An explanation does not trace transmission losses. Where they move a price, it says so.
+- An explanation cannot trace transmission losses. With them, it often finds nothing that sets a price, and says so.
 - The other ways of PyPSA to optimize, such as a rolling horizon, are not in the settings.
 - A number that a custom constraint reads from a component is the same in all scenarios.
 - The results do not show the shadow price of a custom constraint yet. An explanation counts its effect as part of the cost of a unit.

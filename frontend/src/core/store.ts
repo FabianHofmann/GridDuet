@@ -60,7 +60,25 @@ const running = new Set<Promise<boolean>>();
 
 /** Do an action, and show the error if it fails. */
 export function act<N extends ActionName>(name: N, ...args: Arguments<N>): Promise<boolean> {
-  const done = tryTo(name, ...args);
+  return follow(tryTo(name, ...args));
+}
+
+/** Do several calls as one action: `settled` waits for them, and the first error is shown. */
+export const attempt = (work: () => Promise<unknown>): Promise<boolean> =>
+  follow(
+    work().then(
+      () => {
+        set({ error: null });
+        return true;
+      },
+      (error) => {
+        showError(error);
+        return false;
+      },
+    ),
+  );
+
+function follow(done: Promise<boolean>): Promise<boolean> {
   running.add(done);
   return done.finally(() => running.delete(done));
 }

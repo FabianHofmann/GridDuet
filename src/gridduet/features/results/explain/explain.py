@@ -51,6 +51,11 @@ SAME = 0.005
 
 Topic = Literal["price", "operation", "capacity"]
 
+LOSSES = (
+    "The run has transmission losses, which move the price from bus to bus and are not "
+    "traced here."
+)
+
 
 class Finding(TypedDict):
     text: str
@@ -329,19 +334,20 @@ class Explainer:
         found |= {key: to_json(value + 0.0) for key, value in numbers.items()}
         return cast(Setter, found)
 
+    @property
+    def _has_losses(self) -> bool:
+        return settings.read(self.n)["transmission_losses"]["mode"] != "off"
+
     def _price_now(self, moment: Moment, demand: np.ndarray, price: float) -> Json:
         head = {"price": to_json(price), "others": 0, "rest": None}
         answer = self._answer(moment, demand, price)
         if answer is None:
-            text = (
-                "No simple reason was found. The price may come from limits over time, "
-                "such as ramping, or from a constraint of your own."
+            text = "No simple reason was found. " + (
+                LOSSES
+                if self._has_losses
+                else "The price may come from limits over time, such as ramping, or "
+                "from a constraint of your own."
             )
-            if settings.read(self.n)["transmission_losses"]["mode"] != "off":
-                text = (
-                    "No simple reason was found. The run has transmission losses, "
-                    "which move the price from bus to bus and are not traced here."
-                )
             return head | {"setters": [], "findings": [finding(text)]}
         sign = -1.0 if answer.is_less else 1.0
         least = 0.005 * demand.max()
@@ -587,8 +593,13 @@ class Explainer:
         if unknown:
             share = 100 * unknown / len(asked)
             text = (
-                f"In about {share:.0f} % of the time, no simple reason was found. The "
-                "price may then come from limits over time or a constraint of your own."
+                f"In about {share:.0f} % of the time, no simple reason was found. "
+                + (
+                    LOSSES
+                    if self._has_losses
+                    else "The price may then come from limits over time or a "
+                    "constraint of your own."
+                )
             )
             found.append(finding(text))
         if blocked:

@@ -179,6 +179,44 @@ def test_each_scenario_has_the_chosen_snapshots(call: Any, session: Session) -> 
     assert len(solve(call, session).snapshots) == 12
 
 
+@pytest.mark.parametrize(
+    "given",
+    [{"transmission_losses": {"mode": "tangents"}}, {"assign_all_duals": True}],
+)
+def test_results_without_a_default_in_scenarios(
+    call: Any, session: Session, given: Any
+) -> None:
+    call("set_scenarios", weights={"calm": 0.5, "windy": 0.5})
+    call("set_optimization_settings", **given)
+    solve(call, session)
+    call("save_network", path="both.nc")
+    call("load_network", path="both.nc")
+    assert session.results is not None
+
+
+def test_an_explanation_mentions_losses(call: Any, session: Session) -> None:
+    call("set_optimization_settings", transmission_losses={"mode": "secants"})
+    solve(call, session)
+    for moment in ({}, {"snapshot": 3}):
+        findings = call("explain_result", **moment)["price"]["findings"]
+        assert any("transmission losses" in each["text"] for each in findings)
+
+
+def test_snapshots_that_are_not_in_order(call: Any, session: Session) -> None:
+    times = pd.DatetimeIndex(["2030-01-02", "2030-01-01", "2030-01-03"])
+    with pytest.raises(ActionError, match="order of time"):
+        settings.fit(pypsa.Network(snapshots=times), {"first": "2030-01-02"})
+
+
+def test_the_agent_shows_each_part(call: Any, session: Session) -> None:
+    def part(**given: Any) -> Any:
+        return call("show_optimization", **given)["arguments"]["part"]
+
+    assert part() == "settings"
+    assert part(kind="variables") == part(search="ramp") == "formulation"
+    assert part(part="formulation") == "formulation"
+
+
 def test_snapshots_without_a_time(call: Any, session: Session) -> None:
     n = pypsa.Network(snapshots=pd.Index(["a", "b", "c"]))
     assert settings.fit(n, {"first": "b", "last": "c"}) == {"first": "b"}

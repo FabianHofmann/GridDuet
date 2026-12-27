@@ -302,7 +302,8 @@ def complete(n: pypsa.Network, c: Any) -> None:
         )
         known = series.loc[:, series.notna().any()]
         missing = every.difference(known.columns)
-        is_input = c.defaults.status[attr].startswith("Input")
+        # Some results, such as losses and most shadow prices, have no default.
+        is_input = str(c.defaults.status.get(attr, "")).startswith("Input")
         if is_input and len(known.columns):
             steady = known.columns[(known == known.iloc[0]).all()]
             c.static.loc[steady, attr] = known.iloc[0][steady]
@@ -311,7 +312,8 @@ def complete(n: pypsa.Network, c: Any) -> None:
         if is_input:
             values = c.static.loc[missing, attr].to_numpy()
         else:
-            values = [c.defaults.default[attr]] * len(missing)
+            default = math.nan if attr.startswith("mu_") else 0.0
+            values = [c.defaults.default.get(attr, default)] * len(missing)
         constant = pd.DataFrame(
             [values] * len(series), index=series.index, columns=missing
         )

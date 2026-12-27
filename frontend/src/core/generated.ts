@@ -1444,7 +1444,7 @@ export type ShowChangesArgs = {
 };
 
 export type ShowOptimizationArgs = {
-  part?: "settings" | "formulation";
+  part?: "settings" | "formulation" | null;
   override?: string | null;
   search?: string;
   kind?: "constraints" | "objective" | "variables" | "expressions" | "parameters" | "conditions" | "mappings" | "dimensions" | "piecewise" | "assumptions" | "macros" | null;

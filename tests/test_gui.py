@@ -3027,8 +3027,20 @@ def test_the_arguments_of_the_optimization(server: Any, page: Page) -> None:
     n = server.session.results
     assert len(n.snapshots) == 6
     assert (n.lines_t.p0 + n.lines_t.p1).sum().sum() > 0
-    # What does not fit goes back.
+    # Two quick changes do not undo each other.
     last = settings.get_by_label("Last snapshot")
+    first.fill("2030-06-01T06:00")
+    last.fill("2030-06-01T18:00")
+    last.press("Enter")
+    expect(settings).to_contain_text("Optimizes 13 of 24 snapshots.")
+    # The field shows what the server made of it.
+    last.fill("2030-07-15T00:00")
+    last.press("Enter")
+    expect(last).to_have_value("2030-06-01T23:00")
+    first.fill("2030-06-01T18:00")
+    first.press("Enter")
+    expect(settings).to_contain_text("Optimizes 6 of 24 snapshots.")
+    # What does not fit goes back.
     last.fill("2030-06-01T03:00")
     last.press("Enter")
     expect(page.get_by_text("is before the first one")).to_be_visible()
