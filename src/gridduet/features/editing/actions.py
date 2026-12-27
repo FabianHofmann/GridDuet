@@ -4,7 +4,7 @@ from typing import Annotated, Any, Literal, NotRequired, TypedDict
 
 from pydantic import Field
 
-from gridduet.core import grid, groups, parts
+from gridduet.core import grid, groups, parts, shapes
 from gridduet.core.catalogue import CATALOGUE, ComponentType
 from gridduet.core.grid import ActionError, Attribute, Item, Json
 from gridduet.core.refs import Ref, label
@@ -151,6 +151,7 @@ def update_components(
             grid.set_values(s.network, type_, values, scenario)
     for c in components:
         if c.new_name is not None and c.new_name != c.name:
+            shapes.follow_renames(s.network, c.type, {c.name: c.new_name})
             grid.rename(s.network, c.type, c.name, c.new_name)
             s.follow_renames([(c.type, c.name, c.new_name)])
     return {"updated": [c.new_name or c.name for c in components]}

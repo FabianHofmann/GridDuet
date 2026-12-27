@@ -3,7 +3,8 @@ import { create } from "zustand";
 import { chooseDrawing } from "./area";
 import { partsByComposite } from "./composites";
 import { drawCarriers, openAround, openComposites, reveal } from "./drawn";
-import { INPUT_METRICS, type Actions, type LookAtArgs, type OpenPanelArgs, type PanelName, type PlaceInSchematicArgs, type Ref, type Shown, type ViewRequest } from "./generated";
+import { INPUT_METRICS, type Actions, type LookAtArgs, type OpenPanelArgs, type PanelName, type PlaceInSchematicArgs, type Ref, type ShowShapesArgs, type Shown, type ViewRequest } from "./generated";
+import { drawShapes, isOfResults } from "./shapes";
 import { inputsVersion, showError, useStore } from "./store";
 
 /** The actions of the agent that change only what the views show. */
@@ -142,6 +143,11 @@ function follow({ action, arguments: asked }: Omit<ViewRequest, "id">) {
     const buses = [bus, beside].map((name) => ({ type: "Bus" as const, name }));
     openAround(buses);
     reveal(buses);
+  }
+  if (name === "show_shapes") {
+    const { layers, colors } = given as unknown as ShowShapesArgs;
+    drawShapes({ layers, colors });
+    if (colors && isOfResults(colors)) openPanel("overview");
   }
   ask(name, given);
   const isOfInputs = name === "show_statistics" && INPUT_METRICS.includes(String(given.metric));

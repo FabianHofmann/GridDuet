@@ -480,6 +480,13 @@ export type CloseNetworkArgs = {
   network: number;
 };
 
+export type ColorChoice = {
+  key: string;
+  label: string;
+  theme: "Energy" | "Capacity" | "Money";
+  source: "results" | "inputs";
+};
+
 export type Component = {
   type: ComponentType;
   name: string;
@@ -814,6 +821,13 @@ export type GetResultsArgs = {
 };
 
 export type GetSetupSummaryArgs = {
+};
+
+export type GetShapesArgs = {
+  layers?: Array<string> | null;
+  colors?: "layer" | "shape" | "net_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "total_cost" | "capital_cost" | "fixed_cost" | "operating_cost" | "revenue" | "market_value" | "price" | "demand" | "available_energy" | "installed_capacity" | "installed_storage" | "expansion_limit" | "availability" | "marginal_cost" | "investment_cost" | "installed_cost";
+  limit?: number;
+  with_geometry?: boolean;
 };
 
 export type GetSnapshotArgs = {
@@ -1388,6 +1402,31 @@ export type SetupSummary = {
   limits: Array<SetupLimit>;
 };
 
+export type Shape = {
+  name: string;
+  label: string;
+  count: number;
+  value: number | "inf" | "-inf" | null;
+  components: Array<Selected>;
+  group: string | null;
+  tint: number;
+  geometry: Record<string, unknown> | null;
+};
+
+export type ShapeLayer = {
+  name: string;
+  refers_to: string | null;
+  total: number;
+  shapes: Array<Shape>;
+};
+
+export type Shapes = {
+  layers: Array<ShapeLayer>;
+  label: string;
+  unit: string;
+  choices: Array<ColorChoice>;
+};
+
 export type ShowCasesArgs = {
   networks?: Array<number> | null;
   scenarios?: Array<string> | null;
@@ -1417,6 +1456,11 @@ export type ShowOverviewArgs = {
   snapshot?: number | null;
   span?: "All" | "Year" | "Month" | "Week" | "Day";
   explained?: boolean | null;
+};
+
+export type ShowShapesArgs = {
+  layers?: Array<string> | null;
+  colors?: "layer" | "shape" | "net_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "total_cost" | "capital_cost" | "fixed_cost" | "operating_cost" | "revenue" | "market_value" | "price" | "demand" | "available_energy" | "installed_capacity" | "installed_storage" | "expansion_limit" | "availability" | "marginal_cost" | "investment_cost" | "installed_cost" | null;
 };
 
 export type ShowStatisticsArgs = {
@@ -1631,6 +1675,7 @@ export interface Actions {
   get_report: { arguments: GetReportArgs; result: Report | null };
   get_results: { arguments: GetResultsArgs; result: ResultTables | ResultSeries };
   get_setup_summary: { arguments: GetSetupSummaryArgs; result: SetupSummary };
+  get_shapes: { arguments: GetShapesArgs; result: Shapes };
   get_snapshot: { arguments: GetSnapshotArgs; result: SnapshotState };
   get_solver_log: { arguments: GetSolverLogArgs; result: SolverLog };
   get_state: { arguments: GetStateArgs; result: SessionState };
@@ -1662,6 +1707,7 @@ export interface Actions {
   show_changes: { arguments: ShowChangesArgs; result: ViewRequest };
   show_constraints: { arguments: ShowConstraintsArgs; result: ViewRequest };
   show_overview: { arguments: ShowOverviewArgs; result: ViewRequest };
+  show_shapes: { arguments: ShowShapesArgs; result: ViewRequest };
   show_statistics: { arguments: ShowStatisticsArgs; result: ViewRequest };
   show_table: { arguments: ShowTableArgs; result: ViewRequest };
   show_time_series: { arguments: ShowTimeSeriesArgs; result: ViewRequest };

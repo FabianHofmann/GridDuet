@@ -1,11 +1,11 @@
 import type { PickingInfo } from "@deck.gl/core";
-import { LineLayer, ScatterplotLayer, TextLayer } from "@deck.gl/layers";
+import { GeoJsonLayer, LineLayer, ScatterplotLayer, TextLayer } from "@deck.gl/layers";
 import { MapboxOverlay } from "@deck.gl/mapbox";
 import type { Map as MapLibre } from "maplibre-gl";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useDrawnChanges } from "../../core/changes";
-import { ACCENT, KIND_COLORS, TYPE_COLORS, UNCOMPARED, branchColor, faded, type Rgb } from "../../core/colors";
-import { isBranch, type Connection, type Element } from "../../core/catalogue";
+import { ACCENT, AREA_GRADIENT, BALANCE_GRADIENT, KIND_COLORS, TYPE_COLORS, UNCOMPARED, branchColor, faded, type Rgb } from "../../core/colors";
+import { CATALOGUE, isBranch, type Connection, type Element } from "../../core/catalogue";
 import type { Exchange, Item } from "../../core/generated";
 import { busesOf, covers } from "../../core/look";
 import { useRequest } from "../../core/opened";
@@ -18,10 +18,13 @@ import { openComposite, useDrawn } from "../../core/drawn";
 import { SIGNS, refKey as key } from "../../core/preview";
 import { kindOf as sharedKind } from "../../core/sketch";
 import type { Point } from "../../core/places";
-import { useStore } from "../../core/store";
+import { useShapes } from "../../core/shapes";
+import { chooseListed, useStore } from "../../core/store";
 import { createMap, lookAt, paddingOf } from "../../ui/basemap";
 import { inWords } from "../../ui/exchange";
+import { Ramp } from "../../ui/Ramp";
 import { useRoom } from "../../ui/room";
+import { formatShort, readable, shortTime } from "../../ui/scale";
 import { Tip } from "../../ui/Tip";
 import {
   badgeOffset,
@@ -32,6 +35,7 @@ import {
   unproject,
   worldSize,
 } from "./declutter";
+import { areaAt, paint, priceOf, type Area } from "./areas";
 import { arrange, badgeWidth, type Badge, type Branch, type Bus, type Drawn } from "./arrange";
 import { amountOf, rateOf } from "../../core/units";
 import { fading, layered } from "./fading";
@@ -86,6 +90,11 @@ function describe(
   return lines;
 }
 
+/** A click on an area selects what it stands for. */
+function pickArea({ shape: { label, group, components } }: Area, event: MouseEvent) {
+  chooseListed(group ? { groups: [{ group, label }] } : { components }, event);
+}
+
 /** The event of the browser. The one that deck.gl hands on comes from the map and only wraps it. */
 const mouseOf = ({ srcEvent }: { srcEvent: unknown }) =>
   (srcEvent as { originalEvent?: MouseEvent }).originalEvent ?? (srcEvent as MouseEvent);
@@ -126,7 +135,7 @@ export default function MapView({ withResults = false }: PanelProps) {
   const overlay = useRef<MapboxOverlay>(null);
   const fitted = useRef<number>(null);
   /** What is under the pointer, and where that is in the window. */
-  const [hovered, setHovered] = useState<{ elements: Element[]; x: number; y: number } | null>(null);
+  const [hovered, setHovered] = useState<{ elements: Element[]; area?: Area; x: number; y: number } | null>(null);
   /** Everything at the bus under the pointer, to click it more easily. */
   const card = useSiteCard();
   const fit = useRef(() => {});
@@ -142,11 +151,24 @@ export default function MapView({ withResults = false }: PanelProps) {
   const { flows, prices, exchanges, moment } = useFlows(withResults);
   const changed = useDrawnChanges(withResults);
   const selection = useStore((s) => s.session!.selection);
+  const picked = useStore((s) => s.session!.selected_components);
+  const pickedGroups = useStore((s) => s.session!.selected_groups);
   const draft = useStore((s) => s.draft);
   const [pointer, setPointer] = useState<Point | null>(null);
   const drawn = useMemo(() => arrange(drawing), [drawing]);
   const drawnNow = useRef(drawn);
   drawnNow.current = drawn;
+  const shapes = useShapes(withResults);
+  const isPriceNow = moment !== null && shapes?.colors === "price";
+  const { areas, scale } = useMemo(() => {
+    if (!shapes) return { areas: [], scale: null };
+    const { found, layers, colors } = shapes;
+    // The colours of a comparison are those of the buses and lines.
+    const shown = changed && colors !== "shape" ? "layer" : colors;
+    return paint(found.layers, layers, shown, isPriceNow ? (shape) => priceOf(shape, prices) : undefined);
+  }, [shapes?.found, shapes?.layers.map(({ name }) => name).join("\n"), Boolean(changed), isPriceNow && prices]);
+  const areasNow = useRef(areas);
+  areasNow.current = areas;
 
   useEffect(() => {
     // data-agent: look_at select
@@ -175,14 +197,18 @@ export default function MapView({ withResults = false }: PanelProps) {
           const [x, y] = coordinate.map((value) => value.toFixed(4)) as [string, string];
           return editDraft({ x, y });
         }
+        const area = coordinate && !object && !useStore.getState().draft && areaAt(areasNow.current, coordinate as Point);
+        if (area) return pickArea(area, mouseOf(event));
         const host = object && "bus" in object ? object.bus.elements[0] : undefined;
         const bus = host?.type === "Bus" ? host.items[0] : undefined;
         pickDrawn(object?.elements ?? [], ctrlKey || metaKey, bus);
       },
       onHover: ({ object, x, y, coordinate }: PickingInfo<Bus | Badge | Branch>, event) => {
         const { left, top } = container.current!.getBoundingClientRect();
-        view.getCanvas().style.cursor = object ? "pointer" : "";
-        setHovered(object ? { elements: object.elements, x: left + x, y: top + y } : null);
+        // While something new is drawn, a click on an area does nothing.
+        const area = object || !coordinate || useStore.getState().draft ? undefined : areaAt(areasNow.current, coordinate as Point);
+        view.getCanvas().style.cursor = object || area ? "pointer" : "";
+        setHovered(object || area ? { elements: object?.elements ?? [], area, x: left + x, y: top + y } : null);
         const bus = object && ("bus" in object ? object.bus : "position" in object ? object : undefined);
         const place = bus?.position.join();
         const isPressed = mouseOf(event).buttons > 0;
@@ -327,8 +353,35 @@ export default function MapView({ withResults = false }: PanelProps) {
     const { x, y } = draft?.type === "Bus" ? draft.values : {};
     const newBus: Point[] = x && y ? [[Number(x), Number(y)]] : [];
 
+    const singles = new Set(picked.map(key));
+    const isPicked = ({ shape: { label, group, components } }: Area) =>
+      pickedGroups.some((one) => one.group === group && one.label === label) ||
+      (components.length > 0 && components.every((ref) => singles.has(key(ref))));
+
     overlay.current?.setProps({
       layers: [
+        new GeoJsonLayer({
+          id: "areas",
+          data: areas.filter(({ fill }) => fill) as never,
+          stroked: false,
+          getFillColor: (area) => (area as unknown as Area).fill!,
+        }),
+        // All of them above the colours, so that a zone does not hide the border of its country.
+        new GeoJsonLayer({
+          id: "borders",
+          // Those that are selected last, and so on top.
+          data: [...areas.filter((a) => !isPicked(a)), ...areas.filter(isPicked)] as never,
+          filled: false,
+          lineWidthUnits: "pixels",
+          pointRadiusUnits: "pixels",
+          getPointRadius: 4,
+          getLineColor: (area) => {
+            const own = area as unknown as Area;
+            return isPicked(own) ? ACCENT : [...own.border, 200];
+          },
+          getLineWidth: (area) => (isPicked(area as unknown as Area) ? 2.5 : 1),
+          updateTriggers: { getLineColor: [picked, pickedGroups], getLineWidth: [picked, pickedGroups] },
+        }),
         // Below all else, so that it hides nothing. A proposal has its own halo.
         new ScatterplotLayer<Bus>({
           id: "selected-buses",
@@ -502,7 +555,7 @@ export default function MapView({ withResults = false }: PanelProps) {
         }),
       ],
     });
-  }, [drawn, items, withResults, kinds, flows, changed, moment, selection, visible, radius, zoom, draft, pointer]);
+  }, [drawn, items, withResults, kinds, flows, changed, moment, selection, visible, radius, zoom, draft, pointer, areas, picked, pickedGroups]);
 
   useEffect(() => {
     const points = drawn.buses.map((bus) => bus.position);
@@ -557,6 +610,19 @@ export default function MapView({ withResults = false }: PanelProps) {
       map.current.panTo(bus.position, { duration: 300 });
   }, [only?.type, only?.name]);
 
+  const measured = scale ? [scale.low, scale.high] : [];
+  const { factor, unit } = readable(measured, shapes?.found.unit ?? "");
+  const amount = (value: number) => formatShort(value / factor);
+  const label = `${shapes?.found.label}${isPriceNow ? ` at ${shortTime(moment.snapshot)}` : ""}`;
+  /** What an area stands for, and its value. */
+  const describeArea = ({ shape, refersTo, value }: Area) => {
+    const isRegion = !refersTo || !(refersTo in CATALOGUE);
+    const buses = isRegion ? [`${shape.count} ${shape.count === 1 ? "bus" : "buses"}`] : [];
+    const facts = value === null ? [] : [`${label}: ${amount(value)} ${unit}`.trim()];
+    return [`${refersTo} ${shape.label}`, ...buses, ...facts].join(", ");
+  };
+  const most = scale && (scale.isBalance ? Math.max(-scale.low, scale.high) : scale.high);
+
   return (
     <section className="view" aria-label="Map" data-drawing={draft !== null}>
       <div ref={container} className="map" onPointerLeave={() => { setHovered(null); card.leave(); }} />
@@ -572,10 +638,17 @@ export default function MapView({ withResults = false }: PanelProps) {
       )}
       {hovered && !card.shown && (
         <Tip x={hovered.x} y={hovered.y}>
+          {hovered.area && <div>{describeArea(hovered.area)}</div>}
           {describe(hovered.elements, flows, prices, exchanges, drawn.byName, changed).map(({ name, facts }) => (
             <div key={name}>{[name, ...facts].join(", ")}</div>
           ))}
         </Tip>
+      )}
+      {scale && most !== null && (
+        <p className="area-scale" data-floats>
+          {label}: {amount(scale.isBalance ? -most : scale.low)}{" "}
+          <Ramp gradient={scale.isBalance ? BALANCE_GRADIENT : AREA_GRADIENT} /> {amount(most)} {unit}
+        </p>
       )}
       {drawn.unplaced > 0 && (
         <p className="unplaced">

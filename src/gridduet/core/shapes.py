@@ -1,0 +1,138 @@
+"""Read the shapes of a network: areas such as countries or bidding zones.
+
+PyPSA keeps them in `n.shapes` and leaves open what its columns mean. Here:
+
+- `component` says what `idx` is a name of: a component type, such as `Bus`, or a column
+  or group of the buses, such as `country`.
+- `idx` is that name. The shape then stands for this component, or for all buses there.
+- `type` is the layer that the shape is drawn in, such as `onshore`.
+
+PyPSA-Eur leaves `component` empty for its countries. So without one, `type` can name
+the column, or else the names in `idx` tell. A shape can also stand for nothing.
+"""
+
+from contextlib import suppress
+from dataclasses import dataclass
+
+import pandas as pd
+import pypsa
+
+from gridduet.core import grid, groups
+from gridduet.core.catalogue import CATALOGUE
+
+TYPES = {name: name for name in CATALOGUE} | {
+    info.plural: name for name, info in CATALOGUE.items()
+}
+FOUND = 0.5
+"""The share of the names that must exist to guess what they are names of."""
+
+
+@dataclass(frozen=True)
+class Layer:
+    name: str
+    refers_to: str | None
+    """A component type, or a column or group of the buses."""
+    rows: pd.DataFrame
+
+
+def table(n: pypsa.Network) -> pd.DataFrame:
+    """All shapes, with empty texts for what is not set."""
+    found = groups.first_scenario(n, n.c.shapes.static)
+    texts = {
+        column: found[column].astype(object).where(found[column].notna(), "").map(str)
+        for column in ("component", "idx", "type")
+    }
+    return found.assign(**texts)
+
+
+def layers(n: pypsa.Network) -> list[Layer]:
+    """The shapes by layer, in the order in which the network has them."""
+    if n.c.shapes.static.empty:
+        return []
+    rows = table(n)
+    kinds = rows[["component", "type"]].drop_duplicates()
+    regions = regions_of(n)
+    found: list[Layer] = []
+    for component, type_ in kinds.itertuples(index=False):
+        # Not `rows.type`, which is the kind of geometry.
+        own = rows[(rows["component"] == component) & (rows["type"] == type_)]
+        name = type_ or component or "shapes"
+        if type_ and (kinds["type"] == type_).sum() > 1:
+            name = f"{type_} ({component or 'other'})"
+        found.append(Layer(name, reference(n, regions, component, type_, own), own))
+    return found
+
+
+def regions_of(n: pypsa.Network) -> dict[str, pd.Series]:
+    """The label of each bus, for each group and each other column with text."""
+    found: dict[str, pd.Series] = {}
+    for group in groups.custom(n):
+        # A group can be impossible to resolve, as in a cycle.
+        with suppress(ValueError):
+            if not groups.keys(n, group):
+                found[group] = groups.belongs(n, "Bus", group)
+    c = grid.components(n, "Bus")
+    static = groups.first_scenario(n, c.static)
+    for column in static.columns:
+        is_own = column not in c.defaults.index or column == "location"
+        if column in found or column in groups.TAGS or not is_own:
+            continue
+        values = static[column]
+        if pd.api.types.is_string_dtype(values) or values.dtype == object:
+            texts = values[values.notna()].map(str)
+            found[str(column)] = texts[texts != ""]
+    return found
+
+
+def reference(
+    n: pypsa.Network,
+    regions: dict[str, pd.Series],
+    component: str,
+    type_: str,
+    rows: pd.DataFrame,
+) -> str | None:
+    if component in TYPES:
+        return TYPES[component]
+    if component in regions:
+        return component
+    if component:
+        return None
+    if type_ in regions:
+        return type_
+    names = rows.idx[rows.idx != ""]
+    if names.empty:
+        return None
+    known = {"Bus": grid.names(n, "Bus"), **regions}
+    shares = {key: names.isin(values).mean() for key, values in known.items()}
+    best = max(shares, key=lambda key: shares[key])
+    return best if shares[best] >= FOUND else None
+
+
+def stands_for(
+    n: pypsa.Network, layer: Layer, regions: dict[str, pd.Series]
+) -> dict[str, list[groups.Member]]:
+    """The components behind each name in `idx`, without those that do not exist."""
+    names = layer.rows.idx.unique()
+    if layer.refers_to is None:
+        return {}
+    if layer.refers_to in CATALOGUE:
+        known = grid.names(n, layer.refers_to)
+        return {name: [(layer.refers_to, name)] for name in names if name in known}
+    labels = regions[layer.refers_to]
+    buses = labels.index.to_series().groupby(labels).apply(list)
+    return {
+        name: [("Bus", str(bus)) for bus in buses[name]]
+        for name in names
+        if name in buses
+    }
+
+
+def follow_renames(n: pypsa.Network, refers_to: str, names: dict[str, str]) -> None:
+    """Keep the shapes of what is about to get another name."""
+    static = n.c.shapes.static
+    for layer in layers(n):
+        if layer.refers_to != refers_to:
+            continue
+        rows = layer.rows.index[layer.rows.idx.isin(names)]
+        is_meant = static.index.get_level_values("name").isin(rows)
+        static.loc[is_meant, "idx"] = static.loc[is_meant, "idx"].map(names)

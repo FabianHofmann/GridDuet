@@ -9,7 +9,7 @@ from pydantic import Field
 from pypsa.components.groups import _check_name
 from pypsa.components.types import component_types_df
 
-from gridduet.core import grid, groups
+from gridduet.core import grid, groups, shapes
 from gridduet.core.catalogue import CATALOGUE, ComponentType
 from gridduet.core.grid import ActionError, Json, Value
 from gridduet.core.refs import Ref
@@ -367,6 +367,7 @@ def edit_group(
     if rename:
         if any(not new.strip() for new in rename.values()):
             raise ActionError("A label needs a name.")
+        shapes.follow_renames(n, name, rename)
         try:
             n.groups[name].rename_component_names(**rename)
         except ValueError as error:
