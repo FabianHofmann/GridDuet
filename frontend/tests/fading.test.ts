@@ -12,13 +12,14 @@ const drawing = {
   badges: [{ bus: north, items: [gas] }],
   branches: [{ items: [line] }],
 };
-const select = (names: string[], proposed: string[] = [], shown = true) =>
-  fading(
+const select = (names: string[], proposed: string[] = [], shown = true) => {
+  const found = fading(
     drawing,
     ({ name }) => names.includes(name),
     ({ name }) => proposed.includes(name),
-    () => shown,
   );
+  return { ...found, isDotFaded: (one: typeof north) => found.isDotFaded(one, shown) };
+};
 
 test("nothing fades without a selection on the map", () => {
   for (const names of [[], ["some carrier"]]) {
@@ -53,7 +54,7 @@ test("faded branches between the same two places are drawn once, below the other
   const drawn = layered(
     all,
     ({ name }) => !name.includes("chosen"),
-    ({ from, to }) => [from, to],
+    ({ from, to }) => [from, to].sort().join(),
   );
   assert.deepEqual(
     drawn.map(({ name }) => name),

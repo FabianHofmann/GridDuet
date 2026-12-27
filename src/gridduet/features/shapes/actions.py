@@ -1,5 +1,7 @@
 """Add areas to the network, such as countries or bidding zones, and delete them."""
 
+import re
+from itertools import compress
 from typing import Annotated, Any, TypedDict
 
 import numpy as np
@@ -53,7 +55,8 @@ class ShapeFile(TypedDict):
     """Features without a geometry that can be read."""
     properties: list[Property]
     references: list[str]
-    """What shapes can stand for by name: Bus, or a column or group of the buses."""
+    """What shapes can stand for by name: Bus, or a column or group of the buses. For
+    lines also Line, Link and other types that connect buses."""
     buses: int
     buses_inside: int
     """How many buses lie in one of the shapes."""
@@ -109,8 +112,55 @@ def names_in(n: pypsa.Network) -> dict[str, set[str]]:
     }
 
 
+def routes_in(n: pypsa.Network) -> dict[str, set[str]]:
+    """The same for what a line can be the route of."""
+    return {
+        type_: names
+        for type_, info in CATALOGUE.items()
+        if "bus0" in info.main_attributes and (names := set(grid.names(n, type_)))
+    }
+
+
+def are_lines(features: Features) -> Any:
+    return shapely.get_dimensions(features.geometry.to_numpy()) == 1
+
+
+def guess(n: pypsa.Network, features: Features) -> Suggestion:
+    """What fits best if nothing is given.
+
+    Lines are routes if they can be, also with points such as substations beside them.
+    Their files often have the buses at both ends, which are not what they stand for.
+    """
+    dimensions = shapely.get_dimensions(features.geometry.to_numpy())
+    if not (dimensions == 1).any() or (dimensions == 2).any():
+        return suggest(features, names_in(n))
+    is_line = dimensions == 1
+    others = {
+        name: texts
+        for name, texts in features.properties.items()
+        if not re.fullmatch(r"bus_?\d*", name.lower())
+    }
+    lines = {name: list(compress(texts, is_line)) for name, texts in others.items()}
+    routes = routes_in(n)
+    # PyPSA exports have the names in one of these, so numbers there are no chance.
+    exact = {
+        name: texts
+        for name, texts in lines.items()
+        if name.lower() in {"name", *(type_.lower() for type_ in routes)}
+    }
+    for properties, numbers in ((lines, False), (exact, True)):
+        own = Features(features.geometry[is_line], properties, 0)
+        found = suggest(own, routes, numbers=numbers)
+        if found["refers_to"]:
+            return found
+    return suggest(Features(features.geometry, others, 0), names_in(n))
+
+
 def suggest(
-    features: Features, known: dict[str, set[str]], least: float = shapes.FOUND
+    features: Features,
+    known: dict[str, set[str]],
+    least: float = shapes.FOUND,
+    numbers: bool = False,
 ) -> Suggestion:
     """The property whose values are names in the network, and what they name.
 
@@ -122,7 +172,8 @@ def suggest(
     for name, texts in features.properties.items():
         for key, names in known.items():
             found = names.intersection(texts)
-            if not found or (least and all(name.isdecimal() for name in found)):
+            is_number = all(name.isdecimal() for name in found)
+            if not found or (least and is_number and not numbers):
                 continue
             of_shapes = sum(text in names for text in texts) / len(texts)
             score = max(of_shapes, len(found) / len(names))
@@ -169,6 +220,8 @@ def read_geojson(s: Session, path: FilePath = None, geojson: Text = None) -> Sha
     n = s.inputs
     features = read_file(s, path, geojson)
     known = names_in(n)
+    is_line = are_lines(features)
+    routes = routes_in(n) if is_line.any() else {}
     return {
         "total": len(features.geometry),
         "skipped": features.skipped,
@@ -177,14 +230,21 @@ def read_geojson(s: Session, path: FilePath = None, geojson: Text = None) -> Sha
                 "name": name,
                 "examples": list(dict.fromkeys(filter(None, texts)))[:EXAMPLES],
                 "distinct": len(set(filter(None, texts))),
-                "matches": matches_of(texts, known),
+                # Buses and links often have the same names, but no area is a route.
+                "matches": sorted(
+                    [
+                        *matches_of(list(compress(texts, is_line)), routes),
+                        *matches_of(texts, known),
+                    ],
+                    key=lambda each: -each["count"],
+                ),
             }
             for name, texts in features.properties.items()
         ],
-        "references": list(known),
+        "references": [*routes, *known],
         "buses": len(grid.names(n, "Bus")),
         "buses_inside": len(places(n, features.geometry.to_crs(n.crs).to_numpy())),
-        "suggested": suggest(features, known),
+        "suggested": guess(n, features),
     }
 
 
@@ -237,8 +297,8 @@ def import_shapes(
         str | None,
         Field(
             description="What these names are names of: `Bus` or another component "
-            "type, or a column or group of the buses such as `country`. An empty text: "
-            "nothing. By default what fits best"
+            "type such as `Line`, or a column or group of the buses such as `country`. "
+            "An empty text: nothing. By default what fits best"
         ),
     ] = None,
     place_buses: Annotated[
@@ -253,7 +313,8 @@ def import_shapes(
     """Add areas to the network from GeoJSON, such as countries or bidding zones.
 
     show_shapes then draws and colours them. Each stands for a bus, or for all buses
-    with its name in a column. The results stay up to date, unless `place_buses`
+    with its name in a column. A line can also be the route of a Line or Link, which the
+    map then draws along it. The results stay up to date, unless `place_buses`
     changes a column that a custom constraint could use. Without a preview, the human
     must confirm that a layer is replaced.
     """
@@ -282,10 +343,10 @@ def import_shapes(
                 known = {refers_to: set(grid.names(n, refers_to))}
             else:
                 known = {refers_to: known[refers_to]}
-        guess = suggest(chosen, known, 0 if refers_to else shapes.FOUND)
-        name_property = guess["name_property"]
+        fits = suggest(chosen, known, 0) if refers_to else guess(n, chosen)
+        name_property = fits["name_property"]
         if refers_to is None:
-            refers_to = guess["refers_to"]
+            refers_to = fits["refers_to"]
     if name_property is None and refers_to:
         raise ActionError("The shapes have no properties, so they have no names.")
     count = len(features.geometry)

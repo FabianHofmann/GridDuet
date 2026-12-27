@@ -1,11 +1,11 @@
 import type { PickingInfo } from "@deck.gl/core";
-import { GeoJsonLayer, LineLayer, ScatterplotLayer, TextLayer } from "@deck.gl/layers";
+import { GeoJsonLayer, LineLayer, PathLayer, ScatterplotLayer, TextLayer } from "@deck.gl/layers";
 import { MapboxOverlay } from "@deck.gl/mapbox";
 import type { Map as MapLibre } from "maplibre-gl";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useDrawnChanges } from "../../core/changes";
 import { ACCENT, AREA_GRADIENT, BALANCE_GRADIENT, KIND_COLORS, TYPE_COLORS, UNCOMPARED, branchColor, faded, type Rgb } from "../../core/colors";
-import { CATALOGUE, isBranch, type Connection, type Element } from "../../core/catalogue";
+import { CATALOGUE, isBranch, type Element } from "../../core/catalogue";
 import type { Exchange, Item } from "../../core/generated";
 import { busesOf, covers } from "../../core/look";
 import { useRequest } from "../../core/opened";
@@ -32,13 +32,13 @@ import {
   declutter,
   dotRadius,
   outline,
-  unproject,
   worldSize,
 } from "./declutter";
 import { areaAt, paint, priceOf, type Area } from "./areas";
 import { arrange, badgeWidth, type Badge, type Branch, type Bus, type Drawn } from "./arrange";
 import { amountOf, rateOf } from "../../core/units";
 import { fading, layered } from "./fading";
+import { middleOf, routesOf } from "./routes";
 import { SiteCard, useSiteCard } from "./SiteCard";
 import "./map.css";
 
@@ -116,16 +116,12 @@ interface Arrow {
 }
 
 /** One arrow in the middle of each branch that is long enough, in the direction of flow. */
-function arrows({ branches, byName }: Drawn, flows: Map<string, Flow>, zoom: number): Arrow[] {
-  return branches.flatMap(({ element, from, to }) => {
+function arrows({ branches }: Drawn, flows: Map<string, Flow>, zoom: number): Arrow[] {
+  return branches.flatMap(({ element, path }) => {
     const power = flowOf(element, flows)?.power;
-    if (!power) return [];
-    const ends = [byName.get(from)!, byName.get(to)!] as const;
-    const [a, b] = power > 0 ? ends : [ends[1], ends[0]];
-    if (Math.hypot(b.x - a.x, b.y - a.y) * worldSize(zoom) < SHORTEST_ARROW) return [];
-    const middle = unproject((a.x + b.x) / 2, (a.y + b.y) / 2);
-    const angle = (Math.atan2(a.y - b.y, b.x - a.x) * 180) / Math.PI;
-    return [{ element, position: middle, angle }];
+    const middle = power ? middleOf(path, SHORTEST_ARROW / worldSize(zoom)) : null;
+    if (!power || !middle) return [];
+    return [{ element, position: middle.position, angle: middle.angle + (power > 0 ? 0 : 180) }];
   });
 }
 
@@ -155,10 +151,12 @@ export default function MapView({ withResults = false }: PanelProps) {
   const pickedGroups = useStore((s) => s.session!.selected_groups);
   const draft = useStore((s) => s.draft);
   const [pointer, setPointer] = useState<Point | null>(null);
-  const drawn = useMemo(() => arrange(drawing), [drawing]);
+  const shapes = useShapes(withResults);
+  const shownLayers = shapes?.layers.map(({ name }) => name).join("\n");
+  const routes = useMemo(() => routesOf(shapes?.layers ?? []), [shapes?.found, shownLayers]);
+  const drawn = useMemo(() => arrange(drawing, routes), [drawing, routes]);
   const drawnNow = useRef(drawn);
   drawnNow.current = drawn;
-  const shapes = useShapes(withResults);
   const isPriceNow = moment !== null && shapes?.colors === "price";
   /** Without those that count something else, such as tonnes, as in the mean of the period. */
   const priceUnit = shapes?.found.unit;
@@ -171,7 +169,7 @@ export default function MapView({ withResults = false }: PanelProps) {
     if (!shapes) return { areas: [], scale: null };
     const { found, layers, colors } = shapes;
     return paint(found.layers, layers, colors, isPriceNow ? (shape) => priceOf(shape, pricesNow) : undefined);
-  }, [shapes?.found, shapes?.layers.map(({ name }) => name).join("\n"), isPriceNow && pricesNow]);
+  }, [shapes?.found, shownLayers, isPriceNow && pricesNow]);
   const areasNow = useRef(areas);
   areasNow.current = areas;
 
@@ -296,6 +294,25 @@ export default function MapView({ withResults = false }: PanelProps) {
     return declutter(order, zoom, radius);
   }, [drawn, zoom, radius, selection, kinds]);
 
+  /** What fades, and the lines in the order to draw. Not again for each zoom or moment, because the
+      routes of thousands of lines take a while. */
+  const { isFading, isFaded, isNameFaded, isDotFaded: isUnderBadge, lines } = useMemo(() => {
+    const chosen = new Set(selection.map(key));
+    /** With results, a bus stands for everything at it, as in the numbers below. */
+    const stays = withResults ? covers(items, selection) : (item: Item) => chosen.has(key(item));
+    const found = fading(
+      drawn,
+      // While something new is drawn, all buses can be clicked.
+      (item) => !draft && stays(item),
+      (item) => kinds.has(key(item)),
+    );
+    const { branches } = drawn;
+    const lines = found.isFading
+      ? layered(branches, (b) => found.isFaded(b.element.items), (b) => b.way)
+      : branches;
+    return { ...found, lines };
+  }, [drawn, items, withResults, selection, kinds, draft === null]);
+
   useEffect(() => {
     const { buses, byName, badges, branches } = drawn;
     const drafted = draftBuses(draft);
@@ -307,31 +324,15 @@ export default function MapView({ withResults = false }: PanelProps) {
     const anySelected = ({ items }: { items: Item[] }) => items.some(selected);
     /** What the agent proposes for these. */
     const kindOf = (items: Item[]) => sharedKind(items, kinds);
-    /** With results, a bus stands for everything at it, as in the numbers below. */
-    const stays = withResults ? covers(items, selection) : selected;
-    const { isFading, isFaded, isNameFaded, isDotFaded } = fading(
-      drawn,
-      // While something new is drawn, all buses can be clicked.
-      (item) => !draft && stays(item),
-      (item) => kinds.has(key(item)),
-      (bus) => visible.badges.has(bus.name),
-    );
+    const isDotFaded = (bus: Bus) => isUnderBadge(bus, visible.badges.has(bus.name));
     /** What the colours depend on. */
     const stands = [selection, draft, kinds, drawn, visible];
-    const placeAt = (bus: string) => byName.get(bus)!.position.join();
-    const lines = isFading
-      ? layered(
-          branches,
-          (b) => isFaded(b.element.items),
-          (b) => [placeAt(b.from), placeAt(b.to)],
-        )
-      : branches;
     const allArrows = moment && !changed ? arrows(drawn, flows, zoom) : [];
     const flowArrows = isFading
       ? layered(
           allArrows,
           (a) => isFaded(a.element.items),
-          (a) => [a.position.join(), ""],
+          (a) => a.position.join(),
         )
       : allArrows;
     const lineWidth = Math.max(1.25, radius / 2);
@@ -346,10 +347,10 @@ export default function MapView({ withResults = false }: PanelProps) {
       const inside = markedAt.get(bus.position.join())?.filter((rank) => rank < bus.rank).length;
       return outline(radius, bus.rank, isMarked(bus), inside ?? 0);
     };
-    const ends = {
+    const along = {
       widthUnits: "pixels" as const,
-      getSourcePosition: (b: Connection) => byName.get(b.from)!.position,
-      getTargetPosition: (b: Connection) => byName.get(b.to)!.position,
+      jointRounded: true,
+      getPath: (b: Branch) => b.path,
     };
 
     const [from, to] = drafted.map((name) => byName.get(name)?.position);
@@ -397,10 +398,10 @@ export default function MapView({ withResults = false }: PanelProps) {
           getFillColor: [...ACCENT, 70],
           updateTriggers: { getRadius: [selection, radius] },
         }),
-        new LineLayer<Branch>({
+        new PathLayer<Branch>({
           id: "proposed-lines",
           data: branches.filter((b) => kindOf(b.element.items)),
-          ...ends,
+          ...along,
           getColor: (b) => [...KIND_COLORS[kindOf(b.element.items)!], 110],
           getWidth: lineWidth * 2 + 8,
           updateTriggers: { getColor: [kinds] },
@@ -425,11 +426,11 @@ export default function MapView({ withResults = false }: PanelProps) {
           getRadius: clickRadius(radius, drawn.distance, zoom),
           getFillColor: [0, 0, 0, 0],
         }),
-        new LineLayer<Branch>({
+        new PathLayer<Branch>({
           id: "lines",
           data: lines,
           pickable: true,
-          ...ends,
+          ...along,
           getColor: (b) =>
             faded(
               changed
@@ -560,7 +561,7 @@ export default function MapView({ withResults = false }: PanelProps) {
         }),
       ],
     });
-  }, [drawn, items, withResults, kinds, flows, changed, moment, selection, visible, radius, zoom, draft, pointer, areas, picked, pickedGroups]);
+  }, [drawn, lines, isFaded, kinds, flows, changed, moment, selection, visible, radius, zoom, draft, pointer, areas, picked, pickedGroups]);
 
   useEffect(() => {
     const points = drawn.buses.map((bus) => bus.position);

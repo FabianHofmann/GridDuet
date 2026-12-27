@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from gui_parts import draw_as, eventually, in_thread, palette, use_tool
+from gui_parts import draw_as, eventually, in_thread, map_view, palette, use_tool
 from playwright.sync_api import Page, expect
 
 pytestmark = pytest.mark.e2e
@@ -78,6 +78,52 @@ def test_import_shapes(server: Any, page: Page, tmp_path: Path) -> None:
     expect(palette(page).get_by_role("option").first).to_contain_text("Import shapes")
     page.keyboard.press("Enter")
     eventually(page, lambda: len(choosers), 1)
+
+
+def test_import_the_route_of_a_line(server: Any, page: Page, tmp_path: Path) -> None:
+    # It passes 0.1 degrees east of Berlin.
+    way = [[13.4, 52.52], [13.4, 52.6], [13.5, 52.6], [13.5, 52], [11.58, 48.14]]
+    route = {
+        "type": "Feature",
+        "properties": {"line": "Berlin-Munich"},
+        "geometry": {"type": "LineString", "coordinates": way},
+    }
+    file = tmp_path / "routes.geojson"
+    file.write_text(json.dumps({"type": "FeatureCollection", "features": [route]}))
+    draw_as(page, "Map")
+    button = page.get_by_role("button", name="Shapes on the map")
+    button.click()
+    menu = page.get_by_role("group", name="Shapes on the map")
+    menu.get_by_role("checkbox", name="zone").uncheck()
+    with page.expect_file_chooser() as chooser:
+        menu.get_by_role("button", name="Import").click()
+    chooser.value.set_files(file)
+    dialog = page.get_by_role("dialog", name="Import shapes")
+    expect(
+        dialog.get_by_label("Each stands for").locator("option:checked")
+    ).to_have_text("The line of this name (1 of 1 found)")
+    dialog.get_by_role("button", name="Import").click()
+    expect(dialog).to_be_hidden()
+
+    # At zoom 9, a degree has 728 pixels.
+    berlin = [{"type": "Bus", "name": "Berlin"}]
+    in_thread(use_tool, server, "look_at", components=berlin)
+    page.wait_for_timeout(1000)
+    box = map_view(page).bounding_box()
+    assert box
+    beside = box["x"] + box["width"] / 2 + 73, box["y"] + box["height"] / 2
+    page.mouse.click(*beside)
+    line = [{"type": "Line", "name": "Berlin-Munich"}]
+    eventually(page, lambda: server.session.selection, line)
+    # Without the layer, the line is straight, and nothing is there.
+    page.mouse.click(beside[0], beside[1] - 150)
+    eventually(page, lambda: server.session.selection, [])
+    in_thread(use_tool, server, "show_shapes", layers=[])
+    expect(button).to_have_text("No shapes")
+    page.wait_for_timeout(500)
+    page.mouse.click(*beside)
+    page.wait_for_timeout(500)
+    assert server.session.selection == []
 
 
 def test_create_areas_around_the_buses(server: Any, page: Page) -> None:

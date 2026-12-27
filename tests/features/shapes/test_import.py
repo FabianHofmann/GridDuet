@@ -375,3 +375,64 @@ def test_shapes_for_nothing_can_have_the_name_of_a_column(
 ) -> None:
     call("import_shapes", layer="country", geojson=HALVES, refers_to="")
     assert layer(call, "country")[0] is None
+
+
+def test_lines_get_their_routes(call: Any, session: Any) -> None:
+    route = shapely.LineString([(9.99, 53.55), (10.5, 53), (9.73, 52.37)])
+    name = "Hamburg-Hannover"
+    text = collection(feature(route, id=name), feature(route, id="another one"))
+    found = call("read_geojson", geojson=text)
+    assert "Line" in found["references"]
+    assert found["suggested"] == {"name_property": "id", "refers_to": "Line"}
+    result = call("import_shapes", layer="routes", geojson=text)
+    assert (result["refers_to"], result["matched"]) == ("Line", 1)
+    refers_to, routes = layer(call, "routes", with_geometry=True)
+    assert refers_to == "Line"
+    assert routes[name]["components"] == [{"type": "Line", "name": name}]
+    assert routes[name]["geometry"]["type"] == "LineString"
+    assert routes["another one"]["components"] == []
+
+
+def test_lines_are_routes_even_with_the_names_of_buses(call: Any, session: Any) -> None:
+    lines = session.network.lines
+    route = shapely.LineString([(8, 50), (9, 51)])
+    # Some names are unknown, but those of all buses are not.
+    names = [name if i else "other" for i, name in enumerate(lines.index)]
+    parts = [
+        feature(route, bus0=bus0, bus1=bus1, name=name)
+        for bus0, bus1, name in zip(lines.bus0, lines.bus1, names, strict=True)
+    ]
+    found = call("read_geojson", geojson=collection(*parts))
+    assert found["suggested"] == {"name_property": "name", "refers_to": "Line"}
+    result = call("import_shapes", layer="routes", geojson=collection(*parts))
+    assert (result["refers_to"], result["matched"]) == ("Line", len(lines) - 1)
+    # With a substation in the file, the user can still choose the lines.
+    mixed = collection(*parts, feature(shapely.Point(8, 50), name=names[1]))
+    found = call("read_geojson", geojson=mixed)
+    named = next(each for each in found["properties"] if each["name"] == "name")
+    assert named["matches"] == [{"refers_to": "Line", "count": len(lines) - 1}]
+    assert found["suggested"] == {"name_property": "name", "refers_to": "Line"}
+
+
+def test_lines_with_numbers_as_names(call: Any, session: Any) -> None:
+    n = session.network
+    n.add("Line", ["1", "2"], bus0="Hamburg", bus1="Munich", x=1, s_nom=1)
+    route = shapely.LineString([(8, 50), (9, 51)])
+
+    def suggested(name: str, values: list[str]) -> Any:
+        ends = {"bus0": "Hamburg", "bus1": "Munich"}
+        parts = [feature(route, **ends, **{name: value}) for value in values]
+        return call("read_geojson", geojson=collection(*parts))["suggested"]
+
+    is_line = {"name_property": "name", "refers_to": "Line"}
+    assert suggested("name", ["1", "2"]) == is_line
+    # It can be by chance, but then the lines do not stand for their first bus.
+    assert suggested("OBJECTID", ["1", "2"])["refers_to"] == ""
+    assert suggested("name", ["8", "9"])["refers_to"] == ""
+
+
+def test_an_area_is_no_route(call: Any) -> None:
+    text = collection(feature(NORTH, id="Hamburg-Hannover"))
+    found = call("read_geojson", geojson=text)
+    assert "Line" not in found["references"]
+    assert found["suggested"]["refers_to"] == ""

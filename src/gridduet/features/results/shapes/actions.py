@@ -275,6 +275,9 @@ def show_shapes(
 ) -> ViewRequest:
     """Draw areas such as countries or bidding zones on the map, and colour them.
 
+    Lines and links follow the routes of a drawn layer that refers to them, in their own
+    colours. Without this layer, they are straight.
+
     A metric of the results opens the overview of Output, because the map of Input
     colours by inputs only. At a chosen moment, the price is the one of that moment. If
     layers stand for different things, such as zones and countries, only the one with

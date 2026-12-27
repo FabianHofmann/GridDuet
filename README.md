@@ -203,13 +203,17 @@ Without a file, press **Shapes** above the map, then **Around the buses …**. E
 
 Or ask the agent: *Divide the countries between their buses*.
 
+### Routes of lines and links
+
+The map draws a line or link straight from bus to bus, unless the network has its route. Import a GeoJSON file with lines the same way, and choose **The line of this name** or **The link of this name** for **Each stands for**. The map then draws it along its route, and its colours, arrow and clicks stay as they are. A route can have several parts. Of two circuits in one shape, the map draws the shorter. Names that are only numbers are suggested only if the property is called `name`, `line` or `link`, but you can choose them. Untick its layer under **Shapes** to get straight lines again. A route of a line that the network does not have is not drawn, and a composite that is folded has straight lines. Such a shape has the type `Line` or `Link` as its `component`, and the name in `idx`.
+
 ### What an area stands for
 
 PyPSA leaves open what the columns of `n.shapes` mean. GridDuet reads them like this:
 
 | Column | Meaning | Examples |
 | --- | --- | --- |
-| `component` | What `idx` is a name of: a component type, or a column or group of the buses | `Bus`, `country` |
+| `component` | What `idx` is a name of: a component type, or a column or group of the buses | `Bus`, `Line`, `country` |
 | `idx` | The name of the component, or a label in that column. The area then stands for all buses with this label | `DE0 1`, `DE` |
 | `type` | The layer | `onshore`, `offshore`, `bidding zone` |
 
