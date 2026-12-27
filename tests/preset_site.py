@@ -24,6 +24,8 @@ class Site:
         self.requests: list[str | None] = []
         self.breaks = 0
         """So often the connection ends in the middle."""
+        self.refusals = 0
+        """So often it answers after that with an error that passes."""
         self.go_on = threading.Event()
         self.go_on.set()
         site = self
@@ -32,6 +34,10 @@ class Site:
             def do_GET(self) -> None:
                 wanted = self.headers.get("Range")
                 site.requests.append(wanted)
+                if site.refusals and not site.breaks:
+                    site.refusals -= 1
+                    self.send_error(503)
+                    return
                 content = site.content
                 if wanted:
                     first, last = wanted.removeprefix("bytes=").split("-")

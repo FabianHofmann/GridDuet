@@ -82,7 +82,7 @@ def test_go_on_after_a_broken_connection(
 ) -> None:
     first = in_archive(site, monkeypatch) if is_packed else 0
     last = first + preset().size - 1 if is_packed else ""
-    site.breaks = 1
+    site.breaks = site.refusals = 1
     call("open_preset", preset="scigrid_de")
     assert ready(call)["downloads"] == {}
     assert "Nowhere" in session.network.buses.index
@@ -92,19 +92,45 @@ def test_go_on_after_a_broken_connection(
         assert wanted and wanted.endswith(f"-{last}")
 
 
-def test_nobody_loses_the_place(call: Any, session: Session, site: Site) -> None:
+@pytest.mark.parametrize("is_edit", [True, False])
+def test_nobody_loses_the_place(
+    call: Any, session: Session, site: Site, is_edit: bool
+) -> None:
     site.go_on.clear()
     call("open_preset", preset="scigrid_de")
     # Two that wait for the same get one network.
     call("open_preset", preset="scigrid_de", actor="agent")
     edit = {"type": "Bus", "name": "Munich", "values": {"x": 1.0}}
-    call("update_components", components=[edit])
+    if is_edit:
+        call("update_components", components=[edit])
+    else:
+        call("rename_network", network=session.document.id, name="Mine")
+        session.document.name = "Six German cities"
+        session.note("report", ["A block"])
     site.go_on.set()
     state = ready(call)
     assert state["network"]["name"] == "Six German cities"
     assert [n["name"] for n in state["networks"]][1:] == ["SciGRID, German grid"]
     assert len(site.requests) == 1
     assert "in Cases" in state["log"][-1]["summary"]
+
+
+def test_open_several_at_once(
+    call: Any, session: Session, site: Site, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """netCDF crashes the process if two threads use it at once."""
+    ids = list(PRESETS)[:6]
+    for id_ in ids:
+        same = replace(preset(), id=id_, name=id_)
+        monkeypatch.setitem(actions.PRESETS, id_, same)
+        file_of(same).parent.mkdir(parents=True, exist_ok=True)
+        file_of(same).write_bytes(site.content)
+    for id_ in ids:
+        call("open_preset", preset=id_)
+    for number in range(3):
+        call("save_network", path=f"{number}.nc")
+    wait_until(lambda: not session.downloads)
+    assert {d.name for d in session.documents} >= set(ids)
 
 
 def test_cancel_and_delete_a_download(call: Any, session: Session, site: Site) -> None:

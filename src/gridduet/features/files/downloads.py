@@ -49,7 +49,7 @@ def start(s: Session, preset: Preset) -> Download:
     s.downloads = {**s.downloads, preset.id: download}
     threading.Thread(
         target=follow,
-        args=(s, preset, stop, s.actor, (s.document.id, s.document.state_id)),
+        args=(s, preset, stop, s.actor, work_on(s)),
         daemon=True,
     ).start()
     return download
@@ -68,14 +68,21 @@ def forget(s: Session, preset: Preset) -> None:
     s.download_stops.pop(preset.id).set()
 
 
+def work_on(s: Session) -> tuple[object, ...]:
+    """Changes when someone goes on working on the shown network."""
+    document = s.document
+    proposal, run = document.proposal, document.run
+    return document.id, document.version, proposal and proposal.id, run and run.id
+
+
 def follow(
     s: Session,
     preset: Preset,
     stop: threading.Event,
     actor: Actor,
-    shown: tuple[int, int],
+    work: tuple[object, ...],
 ) -> None:
-    """Runs beside the session, and has the lock only to tell what is new."""
+    """Runs beside the session, which others can use during the download."""
 
     def tell(change: Callable[[], None]) -> bool:
         """False if the download was cancelled, and then nothing changes."""
@@ -105,14 +112,17 @@ def follow(
         tell(change)
 
     def add() -> None:
+        # With the lock, because netCDF crashes if two threads use it at once.
+        network = parts.load(file_of(preset))
+        place_buses(network)
         network.name = preset.name
-        forget(s, preset)
         # Someone who has gone on working shall not find another network in its place.
-        is_same = shown == (s.document.id, s.document.state_id)
+        is_same = work == work_on(s) and not s.document.is_running
         if is_same:
             s.add_network(network, None)
         else:
             s.add_behind(network)
+        forget(s, preset)
         where = "" if is_same else ", in Cases"
         s.record("open_preset", "done", f"Opened '{preset.name}'{where}")
 
@@ -123,11 +133,8 @@ def follow(
                 if received / preset.size - progress >= 0.01:
                     progress = received / preset.size
                     tell(update(progress=min(1.0, progress)))
-        if not tell(update(status="opening", progress=1.0)):
-            return
-        network = parts.load(file_of(preset))
-        place_buses(network)
-        tell(add)
+        if tell(update(status="opening", progress=1.0)):
+            tell(add)
     except httpx.HTTPError as error:
         fail(f"It cannot be downloaded: {str(error) or type(error).__name__}")
     except Exception as error:
@@ -172,11 +179,14 @@ def receive(preset: Preset, stop: threading.Event) -> Iterator[bytes]:
     first = preset.start or 0
     last = "" if preset.start is None else first + preset.size - 1
     received = failed = 0
+    version = None
     while True:
         # The bytes count as they come, so the server must not compress them.
         headers = {"Accept-Encoding": "identity"}
         if received or preset.start is not None:
             headers["Range"] = f"bytes={first + received}-{last}"
+        if received and preset.sha256 is None and version:
+            headers["If-Range"] = version
         try:
             with httpx.stream(
                 "GET", preset.url, headers=headers, follow_redirects=True, timeout=30
@@ -184,7 +194,12 @@ def receive(preset: Preset, stop: threading.Event) -> Iterator[bytes]:
                 response.raise_for_status()
                 is_part = response.status_code == HTTPStatus.PARTIAL_CONTENT
                 if "Range" in headers and not is_part:
-                    raise ActionError("The server does not send parts of a file.")
+                    raise ActionError(
+                        "The server sent another file than before. Try again."
+                        if received
+                        else "The server does not send parts of a file."
+                    )
+                version = response.headers.get("ETag")
                 for part in response.iter_raw():
                     if stop.is_set():
                         return
@@ -192,7 +207,13 @@ def receive(preset: Preset, stop: threading.Event) -> Iterator[bytes]:
                     failed = 0
                     yield part
             return
-        except httpx.TransportError:
+        except (httpx.TransportError, httpx.HTTPStatusError) as error:
+            if preset.sha256 and received == preset.size:
+                return
+            if isinstance(error, httpx.HTTPStatusError):
+                status = error.response.status_code
+                if status != HTTPStatus.TOO_MANY_REQUESTS and status < 500:
+                    raise
             failed += 1
             if failed == TRIES or stop.wait(failed):
                 raise

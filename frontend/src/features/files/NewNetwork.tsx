@@ -128,7 +128,18 @@ function Row(props: {
         </button>
       ) : (
         <>
-          {is_downloaded && !isOpening && (
+          {download?.status === "failed" && (
+            <button
+              data-agent="discard_download"
+              className="quiet icon"
+              aria-label={`Forget the failed download of ${name}`}
+              title="Do not try again"
+              onClick={() => discard(id)}
+            >
+              <X />
+            </button>
+          )}
+          {is_downloaded && !download && (
             <button
               data-agent="discard_download"
               className="quiet icon"

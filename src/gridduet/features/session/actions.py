@@ -15,16 +15,18 @@ from gridduet.core.selection import Mode, Selected, reverse
 from gridduet.core.session import Session, SessionState
 
 
+def busy_with(s: Session) -> set[str]:
+    """The optimization and the presets that are not ready yet."""
+    loads = {id_ for id_, each in s.downloads.items() if each["status"] != "failed"}
+    is_running = s.run is not None and s.run.status == "running"
+    return loads | ({"optimization"} if is_running else set())
+
+
 def wait_for_run(s: Session, wait: int, **_: Any) -> None:
+    """Until one of them is ready, so that the agent can go on with it."""
     end = time.monotonic() + wait
-
-    def is_busy() -> bool:
-        is_running = s.run is not None and s.run.status == "running"
-        return is_running or any(
-            each["status"] != "failed" for each in s.downloads.values()
-        )
-
-    while is_busy() and time.monotonic() < end:
+    before = busy_with(s)
+    while before and before <= busy_with(s) and time.monotonic() < end:
         time.sleep(0.1)
 
 
