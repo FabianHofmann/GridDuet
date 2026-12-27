@@ -1,5 +1,6 @@
 """Download presets once, keep them in a cache and open them."""
 
+import gc
 import hashlib
 import os
 import tempfile
@@ -156,7 +157,9 @@ def load(preset: Preset) -> pypsa.Network:
         return parts.load(file_of(preset))
     except Exception as error:
         problem = str(error) or type(error).__name__
-    # The first error would keep the file open until the lock is free again.
+    # The first error is gone here, and would keep the file open until the lock is free.
+    # A damaged file can also stay open in a cycle of objects.
+    gc.collect()
     raise ActionError(problem)
 
 

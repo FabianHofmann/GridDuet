@@ -194,12 +194,13 @@ def test_an_error_while_reading_keeps_nothing_open(
     """Closing the file later, without the lock, could crash another thread."""
 
     class File:
-        pass
+        itself: Any
 
     files: list[Any] = []
 
     def fail(_: Any) -> None:
         file = File()
+        file.itself = file
         files.append(weakref.ref(file))
         raise MemoryError
 
