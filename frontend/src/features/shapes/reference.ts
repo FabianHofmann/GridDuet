@@ -17,7 +17,7 @@ export function references(file: ShapeFile, property: string): Reference[] {
   return [
     ...matches.map(({ refers_to, count }) => ({
       value: BY_NAME + refers_to,
-      label: `${refers_to === "Bus" ? "The bus" : `All buses with the ${refers_to}`} of this name (${count} of ${file.total} found)`,
+      label: `${refers_to in CATALOGUE ? `The ${refers_to.toLowerCase()}` : `All buses with the ${refers_to}`} of this name (${count} of ${file.total} found)`,
     })),
     ...(property && file.buses_inside > 0 ? [{ value: INSIDE, label: `The buses inside it (${inside})` }] : []),
     { value: NOTHING, label: "Nothing, only draw it" },

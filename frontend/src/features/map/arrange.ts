@@ -3,6 +3,7 @@ import type { Item } from "../../core/generated";
 import { coordinatesOf, isLocated, locate, type Point } from "../../core/places";
 import { compositeId, type Sketch } from "../../core/sketch";
 import { project, usualDistance, type Place } from "./declutter";
+import { connect, routeOf, type Routes } from "./routes";
 
 const MOST_BADGES = 4;
 const MOST_RINGS = 3;
@@ -27,6 +28,8 @@ export interface Branch extends Connection {
   /** This one, and others that it covers. */
   elements: Element[];
   items: Item[];
+  /** Straight, or along the route that a shape has for it. */
+  path: Point[];
 }
 /** A bus with what is attached to it. */
 export interface Site {
@@ -52,7 +55,7 @@ export const badgeWidth = (text: string) => 14 + text.length * 8;
 const pointOf = (bus: Item) => (isLocated(bus) ? coordinatesOf(bus) : undefined);
 
 /** What the map draws, and where. */
-export function arrange(drawing: Sketch): Drawn {
+export function arrange(drawing: Sketch, routes: Routes = new Map()): Drawn {
   const { spots, at, links } = drawing;
   const { points, beside } = locate(spots, pointOf);
   const byName = new Map<string, Bus>();
@@ -122,6 +125,23 @@ export function arrange(drawing: Sketch): Drawn {
       bus.badgesWidth += badgeWidth(text);
     }
   const siblings = parallel(branches);
+  const paths = new Map<Connection, Point[]>();
+  const routed = new Set<Element>();
+  for (const branch of branches) {
+    const ends = [byName.get(branch.from)!.position, byName.get(branch.to)!.position] as const;
+    // A link can have more than two buses. Its route goes to the first of them.
+    const route = routed.has(branch.element) ? undefined : routeOf(routes, branch.element);
+    if (route) routed.add(branch.element);
+    paths.set(branch, route ? connect(ends[0], route, ends[1]) : [...ends]);
+  }
+  /** Those that a branch covers: they are between the same buses, and take the same way. */
+  const covered = (branch: Connection) => {
+    const all = siblings(branch);
+    if (!all.some(({ element }) => routed.has(element))) return all;
+    const wayOf = (one: Connection) => paths.get(one)!.map(String).sort().join(" ");
+    const way = wayOf(branch);
+    return all.filter((one) => one === branch || wayOf(one) === way);
+  };
   const importance = (bus: Bus) => degree.get(bus.name) ?? 0;
   buses.sort((a, b) => importance(b) - importance(a));
   return {
@@ -129,8 +149,8 @@ export function arrange(drawing: Sketch): Drawn {
     byName,
     badges,
     branches: branches.map((b) => {
-      const elements = siblings(b).map(({ element }) => element);
-      return { ...b, elements, items: elements.flatMap(({ items }) => items) };
+      const elements = covered(b).map(({ element }) => element);
+      return { ...b, path: paths.get(b)!, elements, items: elements.flatMap(({ items }) => items) };
     }),
     sites,
     distance: usualDistance(buses),

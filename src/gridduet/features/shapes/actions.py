@@ -53,7 +53,8 @@ class ShapeFile(TypedDict):
     """Features without a geometry that can be read."""
     properties: list[Property]
     references: list[str]
-    """What shapes can stand for by name: Bus, or a column or group of the buses."""
+    """What shapes can stand for by name: Bus, or a column or group of the buses. For
+    lines also Line, Link and other types that connect buses."""
     buses: int
     buses_inside: int
     """How many buses lie in one of the shapes."""
@@ -100,10 +101,20 @@ def matches_of(texts: list[str], known: dict[str, set[str]]) -> list[Matches]:
     return sorted(found, key=lambda each: -each["count"])
 
 
-def names_in(n: pypsa.Network) -> dict[str, set[str]]:
+def names_in(n: pypsa.Network, features: Features) -> dict[str, set[str]]:
     """The names that a shape can have, for each thing it can stand for."""
     regions = shapes.regions_of(n)
+    # Links and buses often have the same names, and only a line can be a route.
+    is_route = bool((shapely.get_dimensions(features.geometry.to_numpy()) == 1).all())
+    routes = {
+        type_: names
+        for type_, info in CATALOGUE.items()
+        if is_route
+        and "bus0" in info.main_attributes
+        and (names := set(grid.names(n, type_)))
+    }
     return {
+        **routes,
         "Bus": set(grid.names(n, "Bus")),
         **{key: set(labels) for key, labels in regions.items()},
     }
@@ -168,7 +179,7 @@ def read_geojson(s: Session, path: FilePath = None, geojson: Text = None) -> Sha
     """
     n = s.inputs
     features = read_file(s, path, geojson)
-    known = names_in(n)
+    known = names_in(n, features)
     return {
         "total": len(features.geometry),
         "skipped": features.skipped,
@@ -237,8 +248,8 @@ def import_shapes(
         str | None,
         Field(
             description="What these names are names of: `Bus` or another component "
-            "type, or a column or group of the buses such as `country`. An empty text: "
-            "nothing. By default what fits best"
+            "type such as `Line`, or a column or group of the buses such as `country`. "
+            "An empty text: nothing. By default what fits best"
         ),
     ] = None,
     place_buses: Annotated[
@@ -253,7 +264,8 @@ def import_shapes(
     """Add areas to the network from GeoJSON, such as countries or bidding zones.
 
     show_shapes then draws and colours them. Each stands for a bus, or for all buses
-    with its name in a column. The results stay up to date, unless `place_buses`
+    with its name in a column. A line can also be the route of a Line or Link, which the
+    map then draws along it. The results stay up to date, unless `place_buses`
     changes a column that a custom constraint could use. Without a preview, the human
     must confirm that a layer is replaced.
     """
@@ -266,7 +278,7 @@ def import_shapes(
     if name_property is not None and name_property not in texts:
         there = ", ".join(texts) or "none"
         raise ActionError(f"No shape has a property '{name_property}', only: {there}.")
-    known = names_in(n)
+    known = names_in(n, features)
     chosen = Features(
         features.geometry,
         texts if name_property is None else {name_property: texts[name_property]},

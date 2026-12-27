@@ -375,3 +375,26 @@ def test_shapes_for_nothing_can_have_the_name_of_a_column(
 ) -> None:
     call("import_shapes", layer="country", geojson=HALVES, refers_to="")
     assert layer(call, "country")[0] is None
+
+
+def test_lines_get_their_routes(call: Any, session: Any) -> None:
+    route = shapely.LineString([(9.99, 53.55), (10.5, 53), (9.73, 52.37)])
+    name = "Hamburg-Hannover"
+    text = collection(feature(route, id=name), feature(route, id="another one"))
+    found = call("read_geojson", geojson=text)
+    assert "Line" in found["references"]
+    assert found["suggested"] == {"name_property": "id", "refers_to": "Line"}
+    result = call("import_shapes", layer="routes", geojson=text)
+    assert (result["refers_to"], result["matched"]) == ("Line", 1)
+    refers_to, routes = layer(call, "routes", with_geometry=True)
+    assert refers_to == "Line"
+    assert routes[name]["components"] == [{"type": "Line", "name": name}]
+    assert routes[name]["geometry"]["type"] == "LineString"
+    assert routes["another one"]["components"] == []
+
+
+def test_an_area_is_no_route(call: Any) -> None:
+    text = collection(feature(NORTH, id="Hamburg-Hannover"))
+    found = call("read_geojson", geojson=text)
+    assert "Line" not in found["references"]
+    assert found["suggested"]["refers_to"] == ""

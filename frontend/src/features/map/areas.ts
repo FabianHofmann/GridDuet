@@ -2,6 +2,7 @@ import { layerColor, scaleArea, scaleBalance, tintOf, type Rgb } from "../../cor
 import type { Shape, ShapeLayer } from "../../core/generated";
 import type { Point } from "../../core/places";
 import type { ShapeColors } from "../../core/shapes";
+import { isRoute } from "./routes";
 
 type Ring = Point[];
 interface Geometry {
@@ -50,7 +51,7 @@ function finest(layers: ShapeLayer[], counts: (shape: Shape) => boolean): string
   return [...labels].sort(([, a], [, b]) => b.size - a.size)[0]?.[0];
 }
 
-/** The areas of the drawn layers, the largest first, and what their colours mean. */
+/** The areas of the drawn layers without routes, the largest first, and what their colours mean. */
 export function paint(
   all: ShapeLayer[],
   drawn: ShapeLayer[],
@@ -59,10 +60,13 @@ export function paint(
 ): { areas: Area[]; scale: Scale | null } {
   const isMetric = colors !== "layer" && colors !== "shape";
   // Colours on top of each other would mix to one that means something else.
-  const filled = colors === "layer" ? undefined : finest(drawn, (shape) => !isMetric || valueOf(shape) !== null);
+  const filled =
+    colors === "layer"
+      ? undefined
+      : finest(drawn, (shape) => !isRoute(shape) && (!isMetric || valueOf(shape) !== null));
   const isFilled = ({ refers_to }: ShapeLayer) => colors === "layer" || refers_to === filled;
   const values = isMetric
-    ? drawn.filter(isFilled).flatMap(({ shapes }) => shapes.flatMap((shape) => valueOf(shape) ?? []))
+    ? drawn.filter(isFilled).flatMap(({ shapes }) => shapes.flatMap((shape) => (isRoute(shape) ? [] : (valueOf(shape) ?? []))))
     : [];
   const low = values.reduce((a, b) => Math.min(a, b), Infinity);
   const high = values.reduce((a, b) => Math.max(a, b), -Infinity);
@@ -71,7 +75,7 @@ export function paint(
   const areas = drawn.flatMap((layer) => {
     const color = layerColor(all.indexOf(layer));
     return layer.shapes.flatMap((shape): Area[] => {
-      if (!shape.geometry) return [];
+      if (!shape.geometry || isRoute(shape)) return [];
       const geometry = shape.geometry as unknown as Geometry;
       const value = isMetric && isFilled(layer) ? valueOf(shape) : null;
       const fill = (): Area["fill"] => {

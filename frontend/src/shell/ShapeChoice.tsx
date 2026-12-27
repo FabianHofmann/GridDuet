@@ -1,10 +1,18 @@
 import { Hexagon, Shapes, Trash2, Upload } from "lucide-react";
 import { useRef } from "react";
-import { css, layerColor } from "../core/colors";
+import { CATALOGUE, isBranch } from "../core/catalogue";
+import type { ComponentType, ShapeLayer } from "../core/generated";
+import { TYPE_COLORS, css, layerColor } from "../core/colors";
 import { chooseShapes, createAreas, drawShapes, useShapes, type ShapeColors } from "../core/shapes";
 import { act, useStore } from "../core/store";
 import { useTold } from "../core/view";
 import { placeBelow } from "./popover";
+
+/** Lines and links follow the shapes that stand for them, in their own colours. */
+const branchOf = ({ refers_to }: ShapeLayer) => {
+  const type = refers_to && refers_to in CATALOGUE ? (refers_to as ComponentType) : null;
+  return type && isBranch(type) ? type : null;
+};
 
 const SOURCES = { results: "Results", inputs: "Inputs" };
 
@@ -29,7 +37,7 @@ export function ShapeChoice({ withResults = false }: { withResults?: boolean }) 
         data-agent="step"
         popoverTarget="drawn-shapes"
         aria-label={`Shapes on the map: ${label}`}
-        title="Choose which areas to draw, and their colours"
+        title="Choose which areas and routes to draw, and the colours"
         className={metric || drawn.length < names.length ? "active" : ""}
         onClick={(e) => placeBelow(e.currentTarget, list.current!)}
       >
@@ -37,9 +45,17 @@ export function ShapeChoice({ withResults = false }: { withResults?: boolean }) 
       </button>
       <div id="drawn-shapes" ref={list} popover="auto" className="drawn-carriers" role="group" aria-label="Shapes on the map">
         <ul>
-          {layers.map(({ name, refers_to, total }, i) => (
+          {layers.map((layer, i) => ({ ...layer, branch: branchOf(layer), i })).map(({ name, refers_to, total, branch, i }) => (
             <li key={name}>
-              <label title={refers_to ? `Each stands for a ${refers_to}` : "They stand for nothing in the network"}>
+              <label
+                title={
+                  branch
+                    ? `Draw each ${branch} along its route`
+                    : refers_to
+                      ? `Each stands for a ${refers_to}`
+                      : "They stand for nothing in the network"
+                }
+              >
                 <input
                   data-agent="show_shapes.layers"
                   type="checkbox"
@@ -50,7 +66,7 @@ export function ShapeChoice({ withResults = false }: { withResults?: boolean }) 
                     })
                   }
                 />
-                <i className="dot" style={{ background: css(layerColor(i)) }} />
+                <i className="dot" style={{ background: css(branch ? TYPE_COLORS[branch] : layerColor(i)) }} />
                 <span>{name}</span> <small>{total.toLocaleString()}</small>
               </label>
               <button
