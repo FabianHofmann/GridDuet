@@ -2,7 +2,8 @@ import { useEffect } from "react";
 import { create } from "zustand";
 import { callAction } from "./api";
 import { useDrawnChanges } from "./changes";
-import { INPUT_METRICS, type GetShapesArgs, type Shapes } from "./generated";
+import { chooseFile } from "./chooseFile";
+import { INPUT_METRICS, type GetShapesArgs, type ShapeFile, type Shapes } from "./generated";
 import { EVERYTHING, inputsVersion, showError, useStore } from "./store";
 
 /** One colour for each `layer`, another one for each `shape`, or a metric. */
@@ -23,6 +24,37 @@ export function drawShapes({ layers, colors }: { layers?: string[] | null; color
   const network = useStore.getState().session!.network.id;
   const now = useLook.getState()[network] ?? START;
   useLook.setState({ [network]: { layers: layers ?? now.layers, colors: colors ?? now.colors } });
+}
+
+/** Also draw this layer, if the user has chosen some of them. */
+export function drawLayer(layer: string) {
+  const { layers } = useLook.getState()[useStore.getState().session!.network.id] ?? START;
+  if (layers) drawShapes({ layers: [...new Set([...layers, layer])] });
+}
+
+/** A file with shapes that the user has chosen, while a dialog asks what they stand for. */
+export interface OpenShapeFile {
+  /** The id of the network that `found` is about. */
+  network: number;
+  /** Without its ending. */
+  name: string;
+  geojson: string;
+  found: ShapeFile;
+}
+export const useShapeFile = create<{ open: OpenShapeFile | null }>(() => ({ open: null }));
+
+/** Let the user choose a GeoJSON file, and open the dialog that imports it. */
+export async function chooseShapes() {
+  const file = await chooseFile(".geojson,.json,application/geo+json");
+  if (!file) return;
+  try {
+    const geojson = await file.text();
+    const network = useStore.getState().session!.network.id;
+    const found = await callAction("read_geojson", { geojson });
+    useShapeFile.setState({ open: { network, name: file.name.replace(/\.(geo)?json$/i, ""), geojson, found } });
+  } catch (error) {
+    showError(error);
+  }
 }
 
 const isMetric = (colors: ShapeColors) => colors !== "layer" && colors !== "shape";

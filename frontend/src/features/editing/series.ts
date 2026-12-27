@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { chooseFile } from "../../core/chooseFile";
 import type { ComponentType } from "../../core/generated";
 
 export interface SeriesRef {
@@ -35,18 +36,4 @@ export const repeat = (values: number[], count: number) =>
   Array.from({ length: count }, (_, i) => values[i % values.length]!);
 
 /** Let the user choose a CSV file, and read it. */
-export function chooseCsv(): Promise<string | null> {
-  return new Promise((resolve) => {
-    const input = document.createElement("input");
-    input.type = "file";
-    input.accept = ".csv,.txt,.tsv,text/csv";
-    // data-agent: caller
-    input.addEventListener("change", () => {
-      const file = input.files?.[0];
-      resolve(file ? file.text() : null);
-    });
-    // data-agent: caller
-    input.addEventListener("cancel", () => resolve(null));
-    input.click();
-  });
-}
+export const chooseCsv = async () => (await chooseFile(".csv,.txt,.tsv,text/csv"))?.text() ?? null;

@@ -49,6 +49,7 @@ class Action:
     shows_network: bool
     about: Callable[..., int] | None
     uses_web: bool
+    keeps_results: Callable[..., bool] | None
 
     @property
     def read_only(self) -> bool:
@@ -69,6 +70,7 @@ def action(
     shows_network: bool = False,
     about: Callable[..., int] | None = None,
     uses_web: bool = False,
+    keeps_results: Callable[..., bool] | None = None,
 ) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
     """Register a function as an action.
 
@@ -83,6 +85,8 @@ def action(
     use any other action on a network that it does not know of.
     `about` finds the network that a confirmation is about, if not the shown one.
     `uses_web` tells agents that it reaches beyond this computer.
+    `keeps_results` says if an edit changes nothing that is optimized, so that the
+    results stay up to date. It is asked before the edit.
     `wait` runs first, and does not keep others from using the session meanwhile.
     """
 
@@ -113,6 +117,7 @@ def action(
             shows_network=shows_network,
             about=about,
             uses_web=uses_web,
+            keeps_results=keeps_results,
         )
         return fn
 
@@ -234,6 +239,7 @@ def ask(
 
 def execute(session: Session, act: Action, kwargs: Json) -> Any:
     before = copy_network(session.network) if act.edits_network else None
+    same_as = state_kept(session, act, kwargs)
     result, summary = attempt(session, act, kwargs, before)
     if before is not None:
         session.undo_steps.append(
@@ -246,11 +252,19 @@ def execute(session: Session, act: Action, kwargs: Json) -> Any:
             )
         )
         session.redo_steps.clear()
-        session.mark_changed()
+        session.mark_changed(same_as)
         session.prune_selection()
     session.record(act.name, "done", summary)
+    session.carry_shapes(session.document)
     follow_network(session)
     return result
+
+
+def state_kept(session: Session, act: Action, kwargs: Json) -> int | None:
+    """The state before an edit, if its results count after it as well."""
+    if act.keeps_results and act.keeps_results(session, **kwargs):
+        return session.state_id
+    return None
 
 
 def attempt(
@@ -280,9 +294,10 @@ def propose(session: Session, act: Action, kwargs: Json) -> Any:
     kept = session.before_renames()
     try:
         with session.on_draft(proposal):
-            before = copy_network(session.network)
+            before, state_before = copy_network(session.network), session.state_id
+            same_as = state_kept(session, act, kwargs)
             result, summary = attempt(session, act, kwargs, before)
-            session.mark_changed()
+            session.mark_changed(same_as)
     except ActionError:
         if is_new:
             session.proposal = None
@@ -290,7 +305,14 @@ def propose(session: Session, act: Action, kwargs: Json) -> Any:
     finally:
         session.go_back(kept)
     proposal.steps.append(
-        ProposedStep(act.name, kwargs, summary, before, renames=session.renames)
+        ProposedStep(
+            act.name,
+            kwargs,
+            summary,
+            before,
+            renames=session.renames,
+            same_as=state_before,
+        )
     )
     proposal.follow(session.network)
     session.forget_apply()
@@ -312,16 +334,19 @@ def follow_network(session: Session) -> None:
         old.then,
     )
     kept = session.before_renames()
+    same_as: int | None = session.state_id
     with session.on_draft(new):
         for step in old.steps:
             before = copy_network(session.network)
-            problem, summary = None, step.summary
+            problem, summary, same_before = None, step.summary, same_as
             session.renames = []
             act = ACTIONS[step.action]
             try:
                 # It can name values that the human has changed.
                 summary = act.summary(session, **step.arguments) if act.summary else ""
+                is_kept = state_kept(session, act, step.arguments) is not None
                 act.run(session, **step.arguments)
+                same_as = same_as if is_kept else None
             except Exception as error:
                 session.network = before
                 problem = str(error) or type(error).__name__
@@ -334,9 +359,10 @@ def follow_network(session: Session) -> None:
                     problem=problem,
                     summary=summary,
                     renames=session.renames,
+                    same_as=same_before,
                 )
             )
-        session.mark_changed()
+        session.mark_changed(same_as)
     session.go_back(kept)
     new.follow(session.network)
     session.proposal = new

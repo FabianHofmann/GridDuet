@@ -5,6 +5,7 @@
 
 import importlib
 import importlib.metadata
+import json
 import logging
 import tempfile
 import time
@@ -55,6 +56,17 @@ def main() -> None:
         call("create_components", components=[bus, load, line])
         series = "\n".join(["Kiel load", *["7.5"] * 24])
         call("import_time_series", type="Load", attribute="p_set", csv=series)
+        # In metres, because the conversion needs data files.
+        ring = [[4.2e6, 3.3e6], [4.4e6, 3.3e6], [4.4e6, 3.5e6], [4.2e6, 3.3e6]]
+        area = {
+            "type": "Feature",
+            "properties": {"name": "Kiel"},
+            "geometry": {"type": "Polygon", "coordinates": [ring]},
+            "crs": {"type": "name", "properties": {"name": "EPSG:3035"}},
+        }
+        geojson = json.dumps(area)
+        assert call("import_shapes", layer="area", geojson=geojson)["matched"] == 1
+        given = {"read_geojson": {"geojson": geojson}}
         # Some actions compare cases, so there have to be two.
         call("set_scenarios", weights={"low": 0.5, "high": 0.5})
         optimize()
@@ -64,7 +76,7 @@ def main() -> None:
         for name, action in registry.ACTIONS.items():
             required = action.parameters.model_json_schema().get("required")
             if action.read_only and not required:
-                call(name)
+                call(name, **given.get(name, {}))
         call("get_snapshot", index=5)
         call("describe_type", type="Link")
     print("The backend works.")
