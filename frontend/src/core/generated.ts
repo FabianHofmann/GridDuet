@@ -1592,6 +1592,7 @@ export type Shapes = {
   unit: string;
   choices: Array<ColorChoice>;
   references: Array<string>;
+  carriers: Array<string>;
 };
 
 export type ShowCasesArgs = {

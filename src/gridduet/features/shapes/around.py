@@ -13,6 +13,8 @@ MARGIN = 0.1
 """How far areas without a border reach beyond the buses, as a share of the whole."""
 ALONE = 0.25
 """The same around a single bus, in degrees."""
+SHIFT = 1e-8
+"""As a share of the whole. Places in a regular grid give wrong cells without it."""
 
 
 def one_for_each_place(places: pd.DataFrame) -> pd.DataFrame:
@@ -26,14 +28,16 @@ def one_for_each_place(places: pd.DataFrame) -> pd.DataFrame:
 def divide(
     places: pd.DataFrame,
     borders: Mapping[Hashable, Any] | None,
-    homes: Mapping[str, Hashable | None],
+    homes: Mapping[str, Hashable],
     is_in_degrees: bool,
+    fill: bool = False,
 ) -> dict[str, Any]:
     """An area for each bus, by its name.
 
     Each border is divided between its own buses, so that no area crosses one. `homes`
-    has the border of a bus, or None if it can be in none. A bus that is not there
-    belongs to the border around it, or else to the nearest one.
+    has the border of a bus. A bus that is not there belongs to the border around it, or
+    else to the nearest one. With `fill`, borders without any bus are divided between
+    all that are not in `homes`, which can then have a part of several.
     """
     if places.empty:
         return {}
@@ -50,25 +54,41 @@ def divide(
     keys = list(borders)
     areas = stretched(np.array([borders[key] for key in keys], dtype=object), scale)
     nearest = shapely.STRtree(areas).nearest(points)
+    is_inside = shapely.intersects(areas[nearest], points)
     own: dict[Hashable, list[int]] = {}
+    outside: list[int] = []
     for i, (bus, near) in enumerate(zip(places.index, nearest, strict=True)):
-        home = homes[bus] if bus in homes else keys[near]
-        if home is not None:
-            own.setdefault(home, []).append(i)
-    found: dict[str, Any] = {}
-    for key, rows in own.items():
-        cells = divided(areas[keys.index(key)], points[rows])
-        found |= named(places.index[rows], stretched(cells, 1 / scale))
-    return found
+        if bus not in homes and fill and not is_inside[i]:
+            outside.append(i)
+        else:
+            own.setdefault(homes.get(bus, keys[near]), []).append(i)
+    for i in outside:
+        if keys[nearest[i]] in own:
+            own[keys[nearest[i]]].append(i)
+    divisions = [(areas[keys.index(key)], rows) for key, rows in own.items()]
+    empty = [area for key, area in zip(keys, areas, strict=True) if key not in own]
+    others = [i for i, bus in enumerate(places.index) if bus not in homes]
+    if fill and empty and others:
+        divisions.append((shapely.union_all(empty), others))
+    pieces: dict[str, list[Any]] = {}
+    for area, rows in divisions:
+        cells = stretched(divided(area, points[rows]), 1 / scale)
+        for bus, piece in named(places.index[rows], cells).items():
+            pieces.setdefault(bus, []).append(piece)
+    return {bus: joined(own) for bus, own in pieces.items()}
 
 
 def divided(area: Any, points: Any) -> Any:
     """The part of an area that is nearest to each point."""
     if len(points) == 1:
         return np.array([area], dtype=object)
-    everything = shapely.union_all([area, shapely.multipoints(points)])
+    everything = shapely.total_bounds([area, *points])
+    size = max(everything[2:] - everything[:2])
+    shift = np.random.default_rng(0).uniform(-size, size, (len(points), 2)) * SHIFT
     cells = shapely.voronoi_polygons(
-        shapely.multipoints(points), extend_to=everything, ordered=True
+        shapely.multipoints(shapely.get_coordinates(points) + shift),
+        extend_to=shapely.box(*everything),
+        ordered=True,
     )
     shapely.prepare(area)
     return only_areas(shapely.intersection(shapely.get_parts(cells), area))
@@ -99,6 +119,8 @@ def named(names: Sequence[str] | pd.Index, shapes: Any) -> dict[str, Any]:
 
 def joined(areas: Sequence[Any]) -> Any:
     """One area of several neighbours, without gaps where they meet."""
+    if len(areas) == 1:
+        return areas[0]
     west, south, east, north = shapely.total_bounds(areas)
     grid = max(east - west, north - south) * 1e-9
     return only_areas([shapely.union_all(areas, grid_size=grid)])[0]

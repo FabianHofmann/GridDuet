@@ -198,8 +198,8 @@ The coordinates must be in degrees, as GeoJSON has them. If the file names anoth
 Without a file, press **Shapes** above the map, then **Around the buses …**. Each point then belongs to the nearest bus. A dialog asks for:
 
 - **One area for**: each bus, or all buses with the same name in a column, such as `country`.
-- **Energy carrier**: buses of several carriers often share a place, which only one can have. Usually it is the carrier at the most places. For a column, all buses count.
-- **Border**: where the areas end, such as a layer of countries or offshore regions. Each of its shapes is divided between its own buses, so no area crosses a border. Without a layer, the areas end a little beyond the outer buses.
+- **Energy carrier**: buses of several carriers often share a place, which only one can have. Usually it is the carrier at the most places. For a column, all buses count. Buses inside composites get no area.
+- **Border**: where the areas end, such as a layer of countries or offshore regions. Each of its shapes is divided between its own buses, so no area crosses a border. If the layer stands for nothing, a shape without a bus goes to the nearest ones. Without a layer, the areas end a little beyond the outer buses.
 
 Or ask the agent: *Divide the countries between their buses*.
 

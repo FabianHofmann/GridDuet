@@ -84,6 +84,18 @@ def regions_of(n: pypsa.Network) -> dict[str, pd.Series]:
     return found
 
 
+def outer_buses(n: pypsa.Network) -> pd.DataFrame:
+    """Those that can have an area. The buses inside a composite are where that is."""
+    inner = {
+        name
+        for _, parts in groups.instances(n).values()
+        for type_, name in parts
+        if type_ == "Bus"
+    }
+    buses = groups.first_scenario(n, grid.components(n, "Bus").static)
+    return buses[~buses.index.isin(inner)]
+
+
 def reference(
     n: pypsa.Network,
     regions: dict[str, pd.Series],

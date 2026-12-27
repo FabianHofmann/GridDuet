@@ -1,10 +1,13 @@
 from typing import Any
 
 import geopandas as gpd
+import numpy as np
+import pandas as pd
 import pytest
 import shapely
 
 from gridduet.core.grid import ActionError
+from gridduet.features.shapes import around
 
 NORTH = ["Hamburg", "Berlin", "Hannover"]
 
@@ -82,15 +85,51 @@ def test_a_bus_of_a_country_without_a_shape_gets_nothing(
     assert result["without"] == ["Cologne", "Frankfurt", "Munich"]
 
 
-def test_a_border_that_stands_for_nothing_belongs_to_the_nearest_buses(
+def test_borders_that_stand_for_nothing_belong_to_the_nearest_buses(
     call: Any, session: Any, n: Any
 ) -> None:
-    sea = shapely.box(6, 54, 12, 55)
-    add_layer(n, "sea", **{"Some sea": sea})
-    call("create_areas", layer="offshore", within="sea")
+    west, middle = shapely.box(6, 54, 7, 55), shapely.box(9.5, 54, 10.5, 55)
+    east, inland = shapely.box(18, 54, 20, 55), shapely.box(13, 52, 14, 53)
+    seas = {"a": west, "b": middle, "c": east, "d": inland}
+    add_layer(n, "sea", **seas)
+    result = call("create_areas", layer="offshore", within="sea")
     found = areas(session, "offshore")
-    assert "Hamburg" in found
-    assert shapely.union_all(list(found.values())).area == pytest.approx(sea.area)
+    assert set(found) == {"Hamburg", "Berlin"}
+    # They are scaled and back, so not equal to the last digit.
+    for bus, parts in {"Hamburg": [west, middle], "Berlin": [east, inland]}.items():
+        other = found[bus].symmetric_difference(shapely.union_all(parts))
+        assert other.area == pytest.approx(0, abs=1e-9)
+    assert result["total_without"] == 4
+
+
+def test_buses_in_a_grid() -> None:
+    for seed in range(20):
+        rng = np.random.default_rng(seed)
+        places = rng.permutation([(x, y) for x in range(11) for y in range(45, 54)])
+        places = pd.DataFrame(places[:60].astype(float), columns=["x", "y"])
+        cells = around.divide(places.set_axis(places.index.map(str)), None, {}, True)
+        whole = shapely.union_all(list(cells.values()))
+        assert len(cells) == 60
+        assert sum(x.area for x in cells.values()) == pytest.approx(whole.area)
+        assert whole.area > 80
+
+
+def test_a_bus_that_can_have_no_area_leaves_its_place_to_another(
+    call: Any, session: Any, n: Any
+) -> None:
+    place = {"x": n.buses.x["Hamburg"], "y": n.buses.y["Hamburg"], "carrier": "AC"}
+    n.add("Bus", "Twin", **place)
+    n.buses.loc[["Hamburg", "Twin"], "country"] = ["X", "N"]
+    add_layer(n, "land", "country", N=shapely.box(5, 47, 16, 56))
+    result = call("create_areas", layer="parts", within="land")
+    assert "Twin" in areas(session, "parts")
+    assert "Hamburg" in result["without"]
+
+
+def test_only_carriers_that_work_are_offered(call: Any) -> None:
+    assert call("get_shapes")["carriers"] == ["AC"]
+    with pytest.raises(ActionError, match=r"outside of composites.*only: AC"):
+        call("create_areas", layer="a", energy_carrier="hydrogen")
 
 
 def test_buses_at_one_place_or_without_a_place(call: Any, session: Any, n: Any) -> None:

@@ -76,6 +76,8 @@ class Shapes(TypedDict):
     """The metrics that can colour the shapes now."""
     references: list[str]
     """What areas can be created for: Bus, or a column or group of the buses."""
+    carriers: list[str]
+    """The energy carriers of the buses that can have one."""
 
 
 def values_by(
@@ -214,6 +216,7 @@ def get_shapes(
             if METRICS[key].source in sources
         ],
         "references": ["Bus", *regions],
+        "carriers": [str(x) for x in shapes.outer_buses(n).carrier.unique() if x],
     }
 
 
