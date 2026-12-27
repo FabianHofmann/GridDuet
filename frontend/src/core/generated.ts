@@ -266,7 +266,7 @@ export const CATALOGUE = {
 
 export type ComponentType = keyof typeof CATALOGUE;
 
-export type PanelName = "schematic" | "map" | "components" | "composites" | "constraints" | "input_statistics" | "overview" | "statistics" | "changes" | "report" | "agent" | "log" | "solver" | "terminal" | "proposal";
+export type PanelName = "schematic" | "map" | "components" | "composites" | "optimization" | "input_statistics" | "overview" | "statistics" | "changes" | "report" | "agent" | "log" | "solver" | "terminal" | "proposal";
 
 export const INPUT_METRICS: readonly string[] = ["demand", "available_energy", "installed_capacity", "installed_storage", "expansion_limit", "availability", "marginal_cost", "investment_cost", "installed_cost"];
 
@@ -807,6 +807,9 @@ export type GetGroupsArgs = {
   label?: string | null;
 };
 
+export type GetOptimizationSettingsArgs = {
+};
+
 export type GetOverridesArgs = {
 };
 
@@ -962,9 +965,6 @@ export type ListFilesArgs = {
 export type ListPresetsArgs = {
 };
 
-export type ListSolversArgs = {
-};
-
 export type LoadNetworkArgs = {
   path: string;
 };
@@ -985,6 +985,14 @@ export type LookAtArgs = {
   drawing?: "map" | "schematic" | null;
   carriers?: Array<string> | null;
   open_composites?: Array<string> | "all" | null;
+};
+
+export type Losses = {
+  mode: "off" | "secants" | "tangents";
+  segments?: number | null;
+  max_segments?: number | null;
+  atol?: number | null;
+  rtol?: number | null;
 };
 
 export type MetricChoice = {
@@ -1065,10 +1073,18 @@ export type OpenPresetArgs = {
   preset: string;
 };
 
+export type OptimizationSettings = {
+  settings: Settings;
+  changed: Array<string>;
+  snapshots: TimeRange;
+  optimized: number;
+  problem: string | null;
+  solvers: Array<string>;
+};
+
 export type OptimizeArgs = {
   solver?: string;
   options?: Record<string, string | number | boolean> | null;
-  linearized_unit_commitment?: boolean;
 };
 
 export type OverrideInfo = {
@@ -1344,6 +1360,19 @@ export type SetInvestmentPeriodsArgs = {
   discount_rate?: number;
 };
 
+export type SetOptimizationSettingsArgs = {
+  snapshots?: Window | null;
+  transmission_losses?: Losses | null;
+  linearized_unit_commitment?: boolean | null;
+  committable_big_m?: number | "automatic" | null;
+  include_objective_constant?: boolean | null;
+  objective_scaling?: number | null;
+  cycle_basis_method?: "bfs-refined" | "paton" | null;
+  assign_all_duals?: boolean | null;
+  consistency_check?: boolean | null;
+  reset?: boolean;
+};
+
 export type SetOverrideArgs = {
   name: string;
   definition?: string | null;
@@ -1362,7 +1391,6 @@ export type SetScenariosArgs = {
 export type SetSolverSettingsArgs = {
   solver?: string;
   options?: Record<string, string | number | boolean> | null;
-  linearized_unit_commitment?: boolean;
 };
 
 export type SetVoiceArgs = {
@@ -1383,6 +1411,18 @@ export type Setter = {
   cost: number | "inf" | "-inf" | null;
   amount: number | "inf" | "-inf" | null;
   share: number | "inf" | "-inf" | null;
+};
+
+export type Settings = {
+  snapshots: Window;
+  transmission_losses: Losses;
+  linearized_unit_commitment: boolean;
+  committable_big_m: number | "automatic";
+  include_objective_constant: boolean;
+  objective_scaling: number;
+  cycle_basis_method: "bfs-refined" | "paton";
+  assign_all_duals: boolean;
+  consistency_check: boolean;
 };
 
 export type SetupDemand = {
@@ -1433,7 +1473,8 @@ export type ShowChangesArgs = {
   draw?: boolean;
 };
 
-export type ShowConstraintsArgs = {
+export type ShowOptimizationArgs = {
+  part?: "settings" | "formulation" | null;
   override?: string | null;
   search?: string;
   kind?: "constraints" | "objective" | "variables" | "expressions" | "parameters" | "conditions" | "mappings" | "dimensions" | "piecewise" | "assumptions" | "macros" | null;
@@ -1552,6 +1593,13 @@ export type TimePart = {
   mean: number | "inf" | "-inf" | null;
 };
 
+export type TimeRange = {
+  count: number;
+  first: string;
+  last: string;
+  are_times: boolean;
+};
+
 export type TopicChanges = {
   topic: "inputs" | "costs" | "supply" | "capacity" | "prices" | "grid";
   findings: Array<Finding>;
@@ -1615,6 +1663,11 @@ export type Waiting = {
   hint: string;
 };
 
+export type Window = {
+  first?: string | null;
+  last?: string | null;
+};
+
 export type gridduet__features__groups__actions__Column = {
   name: string;
   types: Array<ComponentType>;
@@ -1657,6 +1710,7 @@ export interface Actions {
   get_dispatch: { arguments: GetDispatchArgs; result: Dispatch };
   get_formulation: { arguments: GetFormulationArgs; result: Formulation };
   get_groups: { arguments: GetGroupsArgs; result: Groups };
+  get_optimization_settings: { arguments: GetOptimizationSettingsArgs; result: OptimizationSettings };
   get_overrides: { arguments: GetOverridesArgs; result: Overrides };
   get_proposal: { arguments: GetProposalArgs; result: Preview | null };
   get_report: { arguments: GetReportArgs; result: Report | null };
@@ -1669,7 +1723,6 @@ export interface Actions {
   import_time_series: { arguments: ImportTimeSeriesArgs; result: Imported };
   list_files: { arguments: ListFilesArgs; result: Array<string> };
   list_presets: { arguments: ListPresetsArgs; result: Array<PresetInfo> };
-  list_solvers: { arguments: ListSolversArgs; result: Array<string> };
   load_network: { arguments: LoadNetworkArgs; result: NetworkInfo | Waiting };
   look_at: { arguments: LookAtArgs; result: ViewRequest };
   new_network: { arguments: NewNetworkArgs; result: NetworkInfo };
@@ -1686,6 +1739,7 @@ export interface Actions {
   save_network: { arguments: SaveNetworkArgs; result: Record<string, unknown> | Waiting };
   select: { arguments: SelectArgs; result: SelectResult };
   set_investment_periods: { arguments: SetInvestmentPeriodsArgs; result: Parts };
+  set_optimization_settings: { arguments: SetOptimizationSettingsArgs; result: OptimizationSettings };
   set_override: { arguments: SetOverrideArgs; result: OverrideInfo };
   set_preview: { arguments: SetPreviewArgs; result: Record<string, unknown> | Waiting };
   set_scenarios: { arguments: SetScenariosArgs; result: Parts };
@@ -1693,7 +1747,7 @@ export interface Actions {
   set_voice: { arguments: SetVoiceArgs; result: ViewRequest | Waiting };
   show_cases: { arguments: ShowCasesArgs; result: Parts };
   show_changes: { arguments: ShowChangesArgs; result: ViewRequest };
-  show_constraints: { arguments: ShowConstraintsArgs; result: ViewRequest };
+  show_optimization: { arguments: ShowOptimizationArgs; result: ViewRequest };
   show_overview: { arguments: ShowOverviewArgs; result: ViewRequest };
   show_statistics: { arguments: ShowStatisticsArgs; result: ViewRequest };
   show_table: { arguments: ShowTableArgs; result: ViewRequest };

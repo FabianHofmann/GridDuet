@@ -315,17 +315,26 @@ def follow_network(session: Session) -> None:
     with session.on_draft(new):
         for step in old.steps:
             before = copy_network(session.network)
-            problem = None
+            problem, summary = None, step.summary
             session.renames = []
+            act = ACTIONS[step.action]
             try:
-                ACTIONS[step.action].run(session, **step.arguments)
+                # It can name values that the human has changed.
+                summary = act.summary(session, **step.arguments) if act.summary else ""
+                act.run(session, **step.arguments)
             except Exception as error:
                 session.network = before
                 problem = str(error) or type(error).__name__
                 session.renames = []
             # It stays in the list, because it may fit again after the next change.
             new.steps.append(
-                replace(step, before=before, problem=problem, renames=session.renames)
+                replace(
+                    step,
+                    before=before,
+                    problem=problem,
+                    summary=summary,
+                    renames=session.renames,
+                )
             )
         session.mark_changed()
     session.go_back(kept)

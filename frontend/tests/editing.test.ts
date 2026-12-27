@@ -45,7 +45,6 @@ test("solver settings become options of the solver", () => {
   assert.deepEqual(toArguments(DEFAULTS), {
     solver: "highs",
     options: {},
-    linearized_unit_commitment: false,
   });
   const chosen = { method: "ipm", timeLimit: "60", gap: "1", others: "presolve = off\nbad\nx=2" };
   assert.deepEqual(toArguments({ ...DEFAULTS, ...chosen }).options, {
