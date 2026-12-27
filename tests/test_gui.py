@@ -3055,6 +3055,9 @@ def test_the_arguments_of_the_optimization(server: Any, page: Page) -> None:
     shown = server.session.document.id
     copy = {"name": "Copy"}
     registry.call(server.session, "duplicate_network", copy, "human")
+    # Its settings are the same, so they do not tell that the page shows it.
+    opened = page.locator('button.network[aria-pressed="true"]')
+    expect(opened).to_contain_text("Copy")
     expect(first).to_have_value("2030-06-01T18:00")
     first.fill("2030-06-01T04:00")
     last.fill("2030-06-01T10:00")
