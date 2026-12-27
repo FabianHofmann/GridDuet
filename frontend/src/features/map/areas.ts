@@ -59,14 +59,18 @@ export function paint(
   valueOf: (shape: Shape) => number | null = ({ value }) => finite(value),
 ): { areas: Area[]; scale: Scale | null } {
   const isMetric = colors !== "layer" && colors !== "shape";
+  const areaLayers = drawn.map((layer) => ({
+    ...layer,
+    shapes: layer.shapes.filter((shape) => !isRoute(layer.refers_to, shape)),
+  }));
   // Colours on top of each other would mix to one that means something else.
   const filled =
     colors === "layer"
       ? undefined
-      : finest(drawn, (shape) => !isRoute(shape) && (!isMetric || valueOf(shape) !== null));
+      : finest(areaLayers, (shape) => !isMetric || valueOf(shape) !== null);
   const isFilled = ({ refers_to }: ShapeLayer) => colors === "layer" || refers_to === filled;
   const values = isMetric
-    ? drawn.filter(isFilled).flatMap(({ shapes }) => shapes.flatMap((shape) => (isRoute(shape) ? [] : (valueOf(shape) ?? []))))
+    ? areaLayers.filter(isFilled).flatMap(({ shapes }) => shapes.flatMap((shape) => valueOf(shape) ?? []))
     : [];
   const low = values.reduce((a, b) => Math.min(a, b), Infinity);
   const high = values.reduce((a, b) => Math.max(a, b), -Infinity);
@@ -75,7 +79,7 @@ export function paint(
   const areas = drawn.flatMap((layer) => {
     const color = layerColor(all.indexOf(layer));
     return layer.shapes.flatMap((shape): Area[] => {
-      if (!shape.geometry || isRoute(shape)) return [];
+      if (!shape.geometry || isRoute(layer.refers_to, shape)) return [];
       const geometry = shape.geometry as unknown as Geometry;
       const value = isMetric && isFilled(layer) ? valueOf(shape) : null;
       const fill = (): Area["fill"] => {

@@ -205,7 +205,7 @@ Or ask the agent: *Divide the countries between their buses*.
 
 ### Routes of lines and links
 
-The map draws a line or link straight from bus to bus, unless the network has its route. Import a GeoJSON file with lines the same way, and choose **The line of this name** or **The link of this name** for **Each stands for**. The map then draws it along its route, and its colours, arrow and clicks stay as they are. A route can have several parts. Untick its layer under **Shapes** to get straight lines again. Such a shape has the type `Line` or `Link` as its `component`, and the name in `idx`.
+The map draws a line or link straight from bus to bus, unless the network has its route. Import a GeoJSON file with lines the same way, and choose **The line of this name** or **The link of this name** for **Each stands for**. The map then draws it along its route, and its colours, arrow and clicks stay as they are. A route can have several parts. Of two circuits in one shape, the map draws the shorter. Names that are only numbers are not suggested, but you can choose them. Untick its layer under **Shapes** to get straight lines again. A route of a line that the network does not have is not drawn, and a composite that is folded has straight lines. Such a shape has the type `Line` or `Link` as its `component`, and the name in `idx`.
 
 ### What an area stands for
 

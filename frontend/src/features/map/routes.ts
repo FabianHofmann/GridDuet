@@ -1,5 +1,5 @@
-import { isBranch, refKey, type Element } from "../../core/catalogue";
-import type { Shape, ShapeLayer } from "../../core/generated";
+import { CATALOGUE, isBranch, refKey, type Element } from "../../core/catalogue";
+import type { ComponentType, Shape, ShapeLayer } from "../../core/generated";
 import type { Point } from "../../core/places";
 import { project, unproject } from "./declutter";
 
@@ -8,20 +8,26 @@ interface Lines {
   coordinates: unknown;
 }
 
-/** Whether a shape says where a line or link runs. It is then drawn as this line, and not as an area. */
-export const isRoute = ({ components: [first], geometry }: Shape) =>
-  first !== undefined && isBranch(first.type) && /^(Multi)?LineString$/.test(String(geometry?.type));
+/** Whether a shape of a layer says where a line or link runs. It is then no area, even if the
+    network does not have this line. */
+export const isRoute = (refersTo: string | null, { geometry }: Shape) =>
+  refersTo !== null &&
+  refersTo in CATALOGUE &&
+  isBranch(refersTo as ComponentType) &&
+  /^(Multi)?LineString$/.test(String(geometry?.type));
 
 /** Where the lines and links run, by type and name, in one or more parts. The first layer wins. */
 export type Routes = Map<string, Point[][]>;
 export function routesOf(layers: ShapeLayer[]): Routes {
   const found: Routes = new Map();
-  for (const { shapes } of layers) {
+  for (const { refers_to, shapes } of layers) {
     const own: Routes = new Map();
-    for (const shape of shapes.filter(isRoute)) {
+    for (const shape of shapes) {
+      const [branch] = shape.components;
+      if (!branch || !isRoute(refers_to, shape)) continue;
       const { type, coordinates } = shape.geometry as unknown as Lines;
       const parts = (type === "LineString" ? [coordinates] : coordinates) as Point[][];
-      const key = refKey(shape.components[0]!);
+      const key = refKey(branch);
       own.set(key, [...(own.get(key) ?? []), ...parts.filter(({ length }) => length > 1)]);
     }
     for (const [key, parts] of own) if (parts.length && !found.has(key)) found.set(key, parts);
@@ -37,34 +43,51 @@ const apart = ([ax, ay]: Point, [bx, by]: Point) => {
   return Math.hypot((ax - bx) * scale, ay - by);
 };
 
-/** The way from one bus to the other, whatever the order and direction of its parts. */
+/** How much a gap counts, compared to the same length along a route. */
+const GAP = 10;
+
+/**
+ * The way from one bus to the other along the parts of a route, whatever their order and
+ * direction. It is the shortest one with few gaps, so it leaves out a second circuit or a
+ * branch, and is straight if the route is somewhere else.
+ */
 export function connect(from: Point, parts: Point[][], to: Point): Point[] {
-  const ends = parts.flatMap((part) => [part[0]!, part.at(-1)!]);
-  const nearest = (point: Point) => Math.min(...ends.map((end) => apart(point, end)));
-  // A single part can start and end near the same bus, so both of its ends count.
-  const [only] = parts as [Point[]];
-  if (parts.length === 1) {
-    const [start, end] = [only[0]!, only.at(-1)!];
-    const isForward = apart(from, start) + apart(end, to) <= apart(from, end) + apart(start, to);
-    return clean([from, ...(isForward ? only : only.toReversed()), to]);
+  // Both ends of each part next to each other, and then the buses.
+  const nodes = [...parts.flatMap((part) => [part[0]!, part.at(-1)!]), from, to];
+  const [first, last] = [nodes.length - 2, nodes.length - 1];
+  const lengths = parts.map((part) => part.reduce((sum, point, i) => sum + (i ? apart(part[i - 1]!, point) : 0), 0));
+  const costs = nodes.map((_, i) => (i === first ? 0 : Infinity));
+  const before = nodes.map(() => -1);
+  const open = new Set(nodes.keys());
+  while (open.has(last)) {
+    const here = [...open].reduce((a, b) => (costs[b]! < costs[a]! ? b : a));
+    open.delete(here);
+    for (const next of open) {
+      const isPart = here < first && next === (here ^ 1);
+      const step = isPart ? lengths[here >> 1]! : GAP * apart(nodes[here]!, nodes[next]!);
+      if (costs[here]! + step >= costs[next]!) continue;
+      costs[next] = costs[here]! + step;
+      before[next] = here;
+    }
   }
-  // From the bus that the route touches, so that the first part is a certain one.
-  if (nearest(to) < nearest(from)) return connect(to, parts, from).reverse();
-  const path = [from];
-  const left = [...parts];
-  while (left.length) {
-    const here = path.at(-1)!;
-    let [best, least, isForward] = [0, Infinity, true];
-    left.forEach((part, i) => {
-      for (const forward of [true, false]) {
-        const distance = apart(here, forward ? part[0]! : part.at(-1)!);
-        if (distance < least) [best, least, isForward] = [i, distance, forward];
-      }
-    });
-    const [part] = left.splice(best, 1) as [Point[]];
-    path.push(...(isForward ? part : part.toReversed()));
+  const path: Point[] = [to];
+  for (let here = last; here !== first; here = before[here]!) {
+    const next = before[here]!;
+    const isPart = here < first && next === (here ^ 1);
+    // Backwards, from the end of the way.
+    if (isPart) path.push(...(here % 2 ? parts[here >> 1]!.toReversed() : parts[here >> 1]!));
+    path.push(nodes[next]!);
   }
-  return clean([...path, to]);
+  return clean(path.reverse());
+}
+
+/** The same for two ways between the same places, also if one is the reverse of the other. */
+export function wayOf(path: Point[]): string {
+  const ends = [path[0]!.join(), path.at(-1)!.join()].sort().join(" ");
+  if (path.length === 2) return ends;
+  // Quicker than all points as text, for thousands of lines.
+  const sums = [0, 1].map((axis) => path.reduce((sum, point) => sum + point[axis]!, 0).toFixed(6));
+  return [ends, path.length, ...sums].join(" ");
 }
 
 /** Without the same point twice in a row. */

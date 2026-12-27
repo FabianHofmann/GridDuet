@@ -294,6 +294,25 @@ export default function MapView({ withResults = false }: PanelProps) {
     return declutter(order, zoom, radius);
   }, [drawn, zoom, radius, selection, kinds]);
 
+  /** What fades, and the lines in the order to draw. Not again for each zoom or moment, because the
+      routes of thousands of lines take a while. */
+  const { isFading, isFaded, isNameFaded, isDotFaded: isUnderBadge, lines } = useMemo(() => {
+    const chosen = new Set(selection.map(key));
+    /** With results, a bus stands for everything at it, as in the numbers below. */
+    const stays = withResults ? covers(items, selection) : (item: Item) => chosen.has(key(item));
+    const found = fading(
+      drawn,
+      // While something new is drawn, all buses can be clicked.
+      (item) => !draft && stays(item),
+      (item) => kinds.has(key(item)),
+    );
+    const { branches } = drawn;
+    const lines = found.isFading
+      ? layered(branches, (b) => found.isFaded(b.element.items), (b) => b.way)
+      : branches;
+    return { ...found, lines };
+  }, [drawn, items, withResults, selection, kinds, draft === null]);
+
   useEffect(() => {
     const { buses, byName, badges, branches } = drawn;
     const drafted = draftBuses(draft);
@@ -305,32 +324,15 @@ export default function MapView({ withResults = false }: PanelProps) {
     const anySelected = ({ items }: { items: Item[] }) => items.some(selected);
     /** What the agent proposes for these. */
     const kindOf = (items: Item[]) => sharedKind(items, kinds);
-    /** With results, a bus stands for everything at it, as in the numbers below. */
-    const stays = withResults ? covers(items, selection) : selected;
-    const { isFading, isFaded, isNameFaded, isDotFaded } = fading(
-      drawn,
-      // While something new is drawn, all buses can be clicked.
-      (item) => !draft && stays(item),
-      (item) => kinds.has(key(item)),
-      (bus) => visible.badges.has(bus.name),
-    );
+    const isDotFaded = (bus: Bus) => isUnderBadge(bus, visible.badges.has(bus.name));
     /** What the colours depend on. */
     const stands = [selection, draft, kinds, drawn, visible];
-    const placeAt = (bus: string) => byName.get(bus)!.position.join();
-    const lines = isFading
-      ? layered(
-          branches,
-          (b) => isFaded(b.element.items),
-          // Those with a route of their own are not on top of others.
-          (b) => (b.path.length > 2 ? [b.path.join(), ""] : [placeAt(b.from), placeAt(b.to)]),
-        )
-      : branches;
     const allArrows = moment && !changed ? arrows(drawn, flows, zoom) : [];
     const flowArrows = isFading
       ? layered(
           allArrows,
           (a) => isFaded(a.element.items),
-          (a) => [a.position.join(), ""],
+          (a) => a.position.join(),
         )
       : allArrows;
     const lineWidth = Math.max(1.25, radius / 2);
@@ -559,7 +561,7 @@ export default function MapView({ withResults = false }: PanelProps) {
         }),
       ],
     });
-  }, [drawn, items, withResults, kinds, flows, changed, moment, selection, visible, radius, zoom, draft, pointer, areas, picked, pickedGroups]);
+  }, [drawn, lines, isFaded, kinds, flows, changed, moment, selection, visible, radius, zoom, draft, pointer, areas, picked, pickedGroups]);
 
   useEffect(() => {
     const points = drawn.buses.map((bus) => bus.position);
