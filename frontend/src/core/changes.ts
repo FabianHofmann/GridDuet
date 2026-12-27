@@ -43,6 +43,8 @@ export function hasCases(session: SessionState) {
 /** How a change reads in a tip: `use 20 % → 45 %`. */
 export interface DrawnChange {
   color: Rgb;
+  /** From 0 to 1, compared with the largest change. */
+  size: number;
   text: string;
 }
 
@@ -77,8 +79,10 @@ export function useDrawnChanges(withResults = true): ((ref: Pick<Ref, "name"> & 
       const [before, after] = [number(one.before), number(one.after)];
       if (before === null || after === null) continue;
       const end = most.get(one.unit) ?? 0;
+      const change = end > 0 ? (after - before) / end : 0;
       known.set(`${one.type}/${one.name}`, {
-        color: scaleChange(end > 0 ? (after - before) / end : 0),
+        color: scaleChange(change),
+        size: Math.abs(change),
         text: `${isBus(one) ? "mean price" : "mean use"} ${inWords(one, before)} → ${inWords(one, after)}`,
       });
     }

@@ -2,6 +2,7 @@ import { X } from "lucide-react";
 import { useArea } from "../../core/area";
 import { drawChanges, useIsDrawing, largest, nameOf, useChanges } from "../../core/changes";
 import { CHANGE_GRADIENT, css, shadeGradient, type Rgb } from "../../core/colors";
+import { useDrawnCarriers } from "../../core/drawn";
 import { useCarrierColors, useFocus } from "../../core/focus";
 import { movedCarriers } from "../../core/standout";
 import type { ExplainedChanges } from "../../core/generated";
@@ -24,22 +25,26 @@ export function Legend() {
   const focus = useFocus(false);
   const colorOf = useCarrierColors();
   const items = useStore((s) => s.items);
+  const drawn = useDrawnCarriers(items);
   if (!results) return null;
   if (isChange && data) return <OfChanges data={data} />;
-  const named = isMap && focus.isColored ? (focus.carriers ?? movedCarriers(items)) : [];
+  const named = isMap && focus.isColored ? (focus.carriers ?? movedCarriers(items).filter((name) => !drawn || drawn.includes(name))) : [];
   // Without the other carriers of a place, such as the heat of a city, which no line shows.
   const colors = named.slice(0, MOST_NAMES).map((name) => [name, colorOf(name)] as const);
   const [only, ...others] = colors;
+  /** Lines of a carrier without a colour have the usual ones. */
+  const own = colors.some(([, color]) => color) ? (others.length ? GREY : only![1]) : null;
   return (
     <span className="legend" data-floats>
-      {others.length > 0 &&
+      {own &&
+        others.length > 0 &&
         colors.map(([name, color]) => (
           <span key={name} className="carrier">
             <i className="swatch" style={{ background: color ? css(color) : undefined }} /> {name}
           </span>
         ))}
       {moment ? `Loading at ${shortTime(moment.snapshot)}` : "Highest loading"}: 0 %{" "}
-      <Ramp gradient={isMap && focus.isColored ? shadeGradient((others.length ? null : only?.[1]) ?? GREY) : undefined} /> 100 %
+      <Ramp gradient={own ? shadeGradient(own) : undefined} /> 100 %
     </span>
   );
 }

@@ -432,6 +432,12 @@ def test_a_selected_energy_carrier_has_its_own_colour(server: Any, page: Page) -
     assert pixels_of(area, color) > 500
     marks = accent_on(area)
 
+    # Together with one of its buses, all of it stays, and only the bus has a mark.
+    in_thread(use_tool, server, "select", groups=[group], components=[MUNICH])
+    page.wait_for_timeout(700)
+    assert pixels_of(area, color) > 500
+    assert accent_on(area) > marks
+
     in_thread(use_tool, server, "select", components=[MUNICH])
     page.wait_for_timeout(700)
     assert pixels_of(area, color) == 0

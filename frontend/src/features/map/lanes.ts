@@ -1,5 +1,5 @@
 import { carrierOf } from "../../core/carriers";
-import { CATALOGUE, type Element } from "../../core/catalogue";
+import { CATALOGUE, refKey, type Element } from "../../core/catalogue";
 import type { Item } from "../../core/generated";
 import type { Flow } from "../../core/moment";
 import type { Point } from "../../core/places";
@@ -45,10 +45,10 @@ const NOTHING = 1e-3;
 
 const number = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : null);
 
-/** What the optimization chose, or else what is given. */
+/** What the optimization chose, by type and name, or else what is given. */
 function capacityOf(item: Item, capacities: Map<string, number>) {
   const key = CATALOGUE[item.type].capacity;
-  return capacities.get(item.name) ?? (key ? number(item.values[key]) : null);
+  return capacities.get(refKey(item)) ?? (key ? number(item.values[key]) : null);
 }
 
 const sum = (values: (number | null)[]) => {

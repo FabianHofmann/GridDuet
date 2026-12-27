@@ -30,14 +30,15 @@ export function useFocus(withProposed = true): Focus {
   const { items } = useShown(withProposed);
   const selection = useStore((s) => s.session!.selection);
   const groups = useStore((s) => s.session!.selected_groups);
-  const singles = useStore((s) => s.session!.selected_components);
   // Whoever draws something new needs all buses.
   const isDrafting = useStore((s) => s.draft !== null);
   const drawn = useDrawnCarriers(items);
-  return useMemo(() => {
-    const carriers = isDrafting ? null : focusOf(items, selection, groups, singles, drawn);
+  const focus = useMemo(() => {
+    const carriers = isDrafting ? null : focusOf(items, selection, groups, drawn);
     return { carriers, isColored: carriers !== null || countCarriers(items).size > FEW };
-  }, [items, selection, groups, singles, drawn, isDrafting]);
+  }, [items, selection, groups, drawn, isDrafting]);
+  // The selection is a new list after each message of the server, and the map takes a while.
+  return useMemo(() => focus, [JSON.stringify(focus)]);
 }
 
 /** The network of the energy carriers that stand out, or null if all of it does. */

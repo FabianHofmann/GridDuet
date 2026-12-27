@@ -89,7 +89,14 @@ export function useAtlas(): Atlas | null {
   useEffect(() => {
     let isCurrent = true;
     drawn ??= draw();
-    void drawn.then((found) => isCurrent && setAtlas(found));
+    drawn.then(
+      (found) => isCurrent && setAtlas(found),
+      (error: unknown) => {
+        // The next map tries again.
+        drawn = undefined;
+        console.error("The pictures for the map could not be drawn.", error);
+      },
+    );
     return () => {
       isCurrent = false;
     };

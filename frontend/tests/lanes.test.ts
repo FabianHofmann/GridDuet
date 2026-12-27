@@ -53,9 +53,9 @@ test("branches of a carrier between two places are one lane, whatever their dire
   assert.deepEqual(loadsOf(all, flows, NONE).get(lane!), { power: isTurned ? -2 : 2, loading: 0.5 });
   assert.equal(measure(all, NONE, 2, 8).get(lane!)!.capacity, 40);
   // What the optimization chose counts, not what was there before.
-  assert.equal(measure(all, new Map([["cable", 90]]), 2, 8).get(lane!)!.capacity, 100);
+  assert.equal(measure(all, new Map([["Link/cable", 90], ["Generator/line", 9999]]), 2, 8).get(lane!)!.capacity, 100);
   // The loading of what was not built says nothing.
-  assert.equal(loadsOf(all, flows, new Map([["line", 0]])).get(lane!)!.loading, 0.1);
+  assert.equal(loadsOf(all, flows, new Map([["Line/line", 0]])).get(lane!)!.loading, 0.1);
 });
 
 test("lanes of several carriers are side by side, each compared with its own largest one", () => {
@@ -86,16 +86,22 @@ test("a path beside another one keeps its distance, also at a bend", () => {
 
 test("a selected carrier stands out, and so do those of a component in a network of many", () => {
   const [pipe, wind] = ["pipe", "wind"].map((name) => network.find((one) => one.name === name)!);
-  assert.deepEqual(focusOf(network, [pipe!], [group("H2")], [], null), ["H2"]);
-  assert.deepEqual(focusOf(network, [wind!], [], [wind!], null), ["AC"]);
-  assert.deepEqual(focusOf(network, [wind!], [group("onwind", "carrier")], [], null), ["AC"]);
-  assert.deepEqual(focusOf(network, [], [], [], ["gas"]), ["gas"]);
-  assert.equal(focusOf(network, [], [], [], null), null);
-  assert.equal(focusOf(network, buses, [], buses, null), null);
+  assert.deepEqual(focusOf(network, [pipe!], [group("H2")], null), ["H2"]);
+  assert.deepEqual(focusOf(network, [wind!], [], null), ["AC"]);
+  assert.deepEqual(focusOf(network, [wind!], [group("onwind", "carrier")], null), ["AC"]);
+  assert.deepEqual(focusOf(network, [], [], ["gas"]), ["gas"]);
+  assert.equal(focusOf(network, [], [], null), null);
+  assert.equal(focusOf(network, buses, [], null), null);
   // A simple network is easy to see as a whole.
   const simple = network.filter(({ name }) => !/gas|heat/.test(name));
-  assert.equal(focusOf(simple, [wind!], [], [wind!], null), null);
-  assert.deepEqual(focusOf(simple, [pipe!], [group("H2")], [], null), ["H2"]);
+  assert.equal(focusOf(simple, [wind!], [], null), null);
+  assert.deepEqual(focusOf(simple, [pipe!], [group("H2")], null), ["H2"]);
+  // Together with something of another carrier, both stand out.
+  assert.deepEqual(focusOf(simple, [pipe!, wind!], [group("H2")], null), ["H2", "AC"]);
+  const other = network.find(({ name }) => name === "west AC")!;
+  assert.deepEqual(focusOf(simple, [pipe!, other], [group("H2")], null), ["H2", "AC"]);
+  // What the user does not draw stays away.
+  assert.deepEqual(focusOf(network, [pipe!], [group("H2")], ["AC"]), ["AC"]);
 });
 
 test("the legend names only carriers that are moved", () => {

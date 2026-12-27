@@ -38,7 +38,7 @@ import {
   worldSize,
 } from "./declutter";
 import { areaAt, paint, priceOf, type Area } from "./areas";
-import { arrange, badgeWidth, type Badge, type Bus, type Drawn } from "./arrange";
+import { arrange, badgeWidth, type Badge, type Bus, type Site } from "./arrange";
 import { amountOf, rateOf } from "../../core/units";
 import { fading, layered } from "./fading";
 import { beside, bundle, flowWidth, loadsOf, measure, type Lane } from "./lanes";
@@ -106,7 +106,7 @@ const mouseOf = ({ srcEvent }: { srcEvent: unknown }) =>
   (srcEvent as { originalEvent?: MouseEvent }).originalEvent ?? (srcEvent as MouseEvent);
 
 /** Whether there is more at a place than its one dot, so that a list of it helps. */
-function hasMore({ sites }: Drawn, place: string) {
+function hasMore(sites: Map<string, Site[]>, place: string) {
   const [first, ...others] = sites.get(place) ?? [];
   return others.length > 0 || (first?.attached.length ?? 0) > 0;
 }
@@ -169,13 +169,27 @@ export default function MapView({ withResults = false }: PanelProps) {
   const front = useMemo(() => (network === drawing ? drawn : arrange(network, routes)), [network, drawing, drawn, routes]);
   const drawnNow = useRef(front);
   drawnNow.current = front;
+  /** Everything at each place, with what stands out first. */
+  const sites = useMemo(() => {
+    if (front === drawn) return drawn.sites;
+    const nameOf = ({ element }: Site) => key(element);
+    const all = new Map(front.sites);
+    for (const [place, theirs] of drawn.sites) {
+      const own = front.sites.get(place) ?? [];
+      const known = new Set(own.map(nameOf));
+      all.set(place, [...own, ...theirs.filter((site) => !known.has(nameOf(site)))]);
+    }
+    return all;
+  }, [front, drawn]);
+  const sitesNow = useRef(sites);
+  sitesNow.current = sites;
   const results = useStore((s) => (withResults ? s.results : null));
   const capacities = useMemo(
     () =>
       new Map(
-        (results?.tables ?? []).flatMap(({ rows }) =>
+        (results?.tables ?? []).flatMap(({ type, rows }) =>
           rows.flatMap(({ name, capacity }): [string, number][] =>
-            typeof capacity === "number" ? [[String(name), capacity]] : [],
+            typeof capacity === "number" ? [[key({ type, name: String(name) }), capacity]] : [],
           ),
         ),
       ),
@@ -192,10 +206,10 @@ export default function MapView({ withResults = false }: PanelProps) {
     [front, drawn, drawing],
   );
   /** What is marked. The energy carriers that are selected stand out as a whole, without marks. */
-  const marked = useMemo(
-    () => (focus.carriers && pickedGroups.every(({ group }) => group === "bus_carrier") ? picked : selection),
-    [focus, picked, pickedGroups, selection],
-  );
+  const isOfCarriers = focus.carriers !== null && pickedGroups.every(({ group }) => group === "bus_carrier");
+  const marked = isOfCarriers ? picked : selection;
+  /** What does not fade. If only energy carriers are selected, the others are behind already. */
+  const kept = isOfCarriers && picked.length === 0 ? picked : selection;
   const isPriceNow = moment !== null && shapes?.colors === "price";
   /** Without those that count something else, such as tonnes, as in the mean of the period. */
   const priceUnit = shapes?.found.unit;
@@ -254,7 +268,7 @@ export default function MapView({ withResults = false }: PanelProps) {
         const bus = object && ("bus" in object ? object.bus : "position" in object ? object : undefined);
         const place = bus?.position.join();
         const isPressed = mouseOf(event).buttons > 0;
-        if (!bus || !place || isPressed || useStore.getState().draft || !hasMore(drawnNow.current, place))
+        if (!bus || !place || isPressed || useStore.getState().draft || !hasMore(sitesNow.current, place))
           card.leave();
         else {
           const at = view.project(bus.position);
@@ -346,9 +360,9 @@ export default function MapView({ withResults = false }: PanelProps) {
   /** What fades, and the lines in the order to draw. Not again for each moment, because the
       routes of thousands of lines take a while. */
   const { isFaded, isNameFaded, isDotFaded: isUnderBadge, isAside, lines } = useMemo(() => {
-    const chosen = new Set(marked.map(key));
+    const chosen = new Set(kept.map(key));
     /** With results, a bus stands for everything at it, as in the numbers below. */
-    const stays = withResults ? covers(items, marked) : (item: Item) => chosen.has(key(item));
+    const stays = withResults ? covers(items, kept) : (item: Item) => chosen.has(key(item));
     const found = fading(
       { buses: front.buses, badges: front.badges, branches: lanes },
       // While something new is drawn, all buses can be clicked.
@@ -370,7 +384,7 @@ export default function MapView({ withResults = false }: PanelProps) {
       ? layered(sorted, ({ items }) => isFaded(items), ({ way, carrier }) => `${way} ${carrier}`)
       : sorted;
     return { ...found, isAside: (lane: Lane) => aside.has(lane), lines };
-  }, [front, lanes, sizes, items, withResults, marked, kinds, focus, draft === null]);
+  }, [front, lanes, sizes, items, withResults, kept, kinds, focus, draft === null]);
 
   useEffect(() => {
     const { buses, badges } = front;
@@ -386,7 +400,7 @@ export default function MapView({ withResults = false }: PanelProps) {
     const kindOf = (items: Item[]) => sharedKind(items, kinds);
     const isDotFaded = (bus: Bus) => isUnderBadge(bus, visible.badges.has(bus.name));
     /** What the colours depend on. */
-    const stands = [marked, draft, kinds, front, visible, focus, colorOf];
+    const stands = [marked, kept, draft, kinds, front, visible, focus, colorOf];
     const sizeOf = (lane: Lane) => sizes.get(lane)!;
     const loadOf = (lane: Lane) => loads.get(lane)!;
     const along = {
@@ -399,7 +413,10 @@ export default function MapView({ withResults = false }: PanelProps) {
     const own = ({ carrier }: Lane) => (focus.isColored && carrier !== null ? colorOf(carrier) : null);
     const colorOfLane = (lane: Lane): Rgb => {
       const [first] = lane.elements as [Element];
-      if (changed) return changed(first)?.color ?? UNCOMPARED;
+      if (changed) {
+        const all = lane.elements.flatMap((element) => changed(element) ?? []);
+        return all.length ? all.reduce((a, b) => (b.size > a.size ? b : a)).color : UNCOMPARED;
+      }
       const color = own(lane);
       const { loading } = loadOf(lane);
       if (color) return loading === null ? color : shade(color, loading);
@@ -528,6 +545,8 @@ export default function MapView({ withResults = false }: PanelProps) {
         new PathLayer<Lane>({
           id: "behind-lines",
           data: behind,
+          // Among many, a click beside a line should not find one of them.
+          pickable: !isMany,
           widthUnits: "pixels",
           getPath: ({ path }) => path,
           getColor: ({ carrier }) => [...INK, isMany ? (carrier === null ? 10 : 34) : 80],
@@ -536,6 +555,7 @@ export default function MapView({ withResults = false }: PanelProps) {
         new ScatterplotLayer<Bus>({
           id: "behind-buses",
           data: front === drawn ? [] : drawn.buses.filter(({ rank }) => rank === 0),
+          pickable: true,
           radiusUnits: "pixels",
           getPosition: (b) => b.position,
           getRadius: isMany ? 2 : radius / 2,
@@ -778,7 +798,7 @@ export default function MapView({ withResults = false }: PanelProps) {
       {card.shown && (
         <SiteCard
           {...card.shown}
-          sites={drawn.sites.get(card.shown.place) ?? []}
+          sites={sites.get(card.shown.place) ?? []}
           kinds={kinds}
           factsOf={(element) => describe([element], flows, prices, exchanges, drawn.byName, changed)[0]!.facts}
           onEnter={card.enter}
