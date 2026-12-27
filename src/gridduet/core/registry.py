@@ -48,6 +48,7 @@ class Action:
     any_network: bool
     shows_network: bool
     about: Callable[..., int] | None
+    uses_web: bool
 
     @property
     def read_only(self) -> bool:
@@ -67,6 +68,7 @@ def action(
     any_network: bool = False,
     shows_network: bool = False,
     about: Callable[..., int] | None = None,
+    uses_web: bool = False,
 ) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
     """Register a function as an action.
 
@@ -80,6 +82,7 @@ def action(
     `shows_network`, its result says which one is shown from then on. The agent cannot
     use any other action on a network that it does not know of.
     `about` finds the network that a confirmation is about, if not the shown one.
+    `uses_web` tells agents that it reaches beyond this computer.
     `wait` runs first, and does not keep others from using the session meanwhile.
     """
 
@@ -109,6 +112,7 @@ def action(
             any_network=any_network or shows_network,
             shows_network=shows_network,
             about=about,
+            uses_web=uses_web,
         )
         return fn
 

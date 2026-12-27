@@ -877,6 +877,68 @@ wheels = [
 ]
 
 [[package]]
+name = "gridduet"
+version = "0.1.0"
+source = { editable = "." }
+dependencies = [
+    { name = "fastapi" },
+    { name = "fastmcp" },
+    { name = "highspy" },
+    { name = "httpx" },
+    { name = "pydantic" },
+    { name = "pypsa" },
+    { name = "uvicorn", extra = ["standard"] },
+]
+
+[package.optional-dependencies]
+voice = [
+    { name = "num2words" },
+    { name = "sherpa-onnx" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "httpx" },
+    { name = "import-linter" },
+    { name = "mypy" },
+    { name = "num2words" },
+    { name = "pandas-stubs" },
+    { name = "playwright" },
+    { name = "pytest" },
+    { name = "pytest-xdist" },
+    { name = "ruff" },
+    { name = "websockets" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "fastapi", specifier = ">=0.168" },
+    { name = "fastmcp", specifier = ">=4.2,<5" },
+    { name = "highspy" },
+    { name = "httpx" },
+    { name = "num2words", marker = "extra == 'voice'", specifier = ">=0.5.14" },
+    { name = "pydantic", specifier = ">=2.14" },
+    { name = "pypsa", git = "https://github.com/PyPSA/PyPSA.git?rev=ac2161aaf6c6f3315b45cba55982a2262e6b251a" },
+    { name = "sherpa-onnx", marker = "extra == 'voice'", specifier = ">=2.0.4,<3" },
+    { name = "uvicorn", extras = ["standard"], specifier = ">=0.58" },
+]
+provides-extras = ["voice"]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "httpx" },
+    { name = "import-linter", specifier = ">=2.18" },
+    { name = "mypy" },
+    { name = "num2words", specifier = ">=0.5.14" },
+    { name = "pandas-stubs" },
+    { name = "playwright" },
+    { name = "pytest" },
+    { name = "pytest-xdist" },
+    { name = "ruff" },
+    { name = "websockets" },
+]
+
+[[package]]
 name = "griffelib"
 version = "2.5.0"
 source = { registry = "https://pypi.org/simple" }
@@ -2668,68 +2730,6 @@ dependencies = [
     { name = "shapely" },
     { name = "validators" },
     { name = "xarray" },
-]
-
-[[package]]
-name = "gridduet"
-version = "0.1.0"
-source = { editable = "." }
-dependencies = [
-    { name = "fastapi" },
-    { name = "fastmcp" },
-    { name = "highspy" },
-    { name = "pydantic" },
-    { name = "pypsa" },
-    { name = "uvicorn", extra = ["standard"] },
-]
-
-[package.optional-dependencies]
-voice = [
-    { name = "httpx" },
-    { name = "num2words" },
-    { name = "sherpa-onnx" },
-]
-
-[package.dev-dependencies]
-dev = [
-    { name = "httpx" },
-    { name = "import-linter" },
-    { name = "mypy" },
-    { name = "num2words" },
-    { name = "pandas-stubs" },
-    { name = "playwright" },
-    { name = "pytest" },
-    { name = "pytest-xdist" },
-    { name = "ruff" },
-    { name = "websockets" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "fastapi", specifier = ">=0.168" },
-    { name = "fastmcp", specifier = ">=4.2,<5" },
-    { name = "highspy" },
-    { name = "httpx", marker = "extra == 'voice'" },
-    { name = "num2words", marker = "extra == 'voice'", specifier = ">=0.5.14" },
-    { name = "pydantic", specifier = ">=2.14" },
-    { name = "pypsa", git = "https://github.com/PyPSA/PyPSA.git?rev=ac2161aaf6c6f3315b45cba55982a2262e6b251a" },
-    { name = "sherpa-onnx", marker = "extra == 'voice'", specifier = ">=2.0.4,<3" },
-    { name = "uvicorn", extras = ["standard"], specifier = ">=0.58" },
-]
-provides-extras = ["voice"]
-
-[package.metadata.requires-dev]
-dev = [
-    { name = "httpx" },
-    { name = "import-linter", specifier = ">=2.18" },
-    { name = "mypy" },
-    { name = "num2words", specifier = ">=0.5.14" },
-    { name = "pandas-stubs" },
-    { name = "playwright" },
-    { name = "pytest" },
-    { name = "pytest-xdist" },
-    { name = "ruff" },
-    { name = "websockets" },
 ]
 
 [[package]]

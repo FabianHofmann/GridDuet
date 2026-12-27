@@ -15,12 +15,13 @@ dependencies = [
     "highspy",
     "fastapi>=0.168",
     "fastmcp>=4.2,<5",
+    "httpx",
     "pydantic>=2.14",
     "uvicorn[standard]>=0.58",
 ]
 
 [project.optional-dependencies]
-voice = ["sherpa-onnx>=2.0.4,<3", "num2words>=0.5.14", "httpx"]
+voice = ["sherpa-onnx>=2.0.4,<3", "num2words>=0.5.14"]
 
 [project.scripts]
 gridduet = "gridduet.cli:main"
