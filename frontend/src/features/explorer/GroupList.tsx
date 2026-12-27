@@ -8,7 +8,9 @@ import { act, chooseListed, select, useStore } from "../../core/store";
 import { TypeDot } from "../../ui/TypeDot";
 import { AddButton } from "./AddButton";
 import { Fold } from "./Fold";
-import { BUILT_IN, edit, useInside, usePicked } from "../../core/groups";
+import { editInTable } from "../../core/edit";
+import { openMenu } from "../../core/menu";
+import { BUILT_IN, edit, selectGroup, useInside, usePicked } from "../../core/groups";
 import { useOnly, usePage, useReveal } from "./lists";
 
 /** Shorter lists of groups start open. */
@@ -105,11 +107,14 @@ export function GroupList(props: {
         >
           {group.type === "Carrier" && carriers.has(label.name) && (
             <button
-              data-agent="select"
+              data-agent="show_table"
               className="quiet icon"
-              title={`Properties of ${label.name}`}
-              aria-label={`Properties of ${label.name}`}
-              onClick={() => select([{ type: "Carrier", name: label.name }])}
+              title={`Edit ${label.name} in the table`}
+              aria-label={`Edit ${label.name}`}
+              onClick={() => {
+                select([{ type: "Carrier", name: label.name }]);
+                editInTable("Carrier", label.name);
+              }}
             >
               <Pencil />
             </button>
@@ -289,6 +294,7 @@ function Leaf({ item: { type, name }, depth, selected }: LeafProps & { item: Ref
       title={`${type} ${name}`}
       aria-pressed={selected.has(refKey({ type, name }))}
       onClick={(e) => chooseListed({ components: [{ type, name }] }, e)}
+      onContextMenu={(e) => openMenu(e, [{ type, name }], () => select([{ type, name }]))}
     >
       <TypeDot type={type} />
       <span className="name">{name}</span>
@@ -321,6 +327,7 @@ function Composite({ parts, path, depth, selected }: LeafProps & { parts: Item[]
           aria-label={name}
           aria-pressed={parts.every((part) => selected.has(refKey(part)))}
           onClick={(e) => chooseListed({ groups: [{ group: "composite", label: name }] }, e, parts)}
+          onContextMenu={(e) => openMenu(e, parts, () => selectGroup("composite", name))}
         >
           <TypeDot type="Composite" />
           <span className="name">{name}</span>

@@ -82,6 +82,21 @@ def listed(page: Page, type_: str, name: str) -> Any:
     return fold.get_by_role("button", name=name, exact=True)
 
 
+def title(page: Page) -> Any:
+    """What the overview of the inputs or of the results is about."""
+    return page.locator(".scope strong")
+
+
+def menu_of(page: Page) -> Any:
+    """Open the menu of what is selected."""
+    page.get_by_role("button", name="More for the selection").click()
+    return page.get_by_role("dialog", name="Selection", exact=True)
+
+
+def new(page: Page, type_: str) -> Any:
+    return page.get_by_role("form", name=f"New {type_}", exact=True)
+
+
 def add(page: Page, type_: str) -> None:
     is_group = type_ in {"Carrier", "GlobalConstraint"}
     menu = f"Add to the {'groups' if is_group else 'components'}"
@@ -132,7 +147,7 @@ def test_agent_and_human_share_the_selection(server: Any, page: Page) -> None:
         "data-selected", "true"
     )
     schematic(page).get_by_role("button", name="Berlin lignite").click()
-    expect(page.get_by_role("heading", name="Generator Berlin lignite")).to_be_visible()
+    expect(title(page)).to_have_text("Berlin lignite")
     assert server.session.selection == [{"type": "Generator", "name": "Berlin lignite"}]
 
 
@@ -154,23 +169,28 @@ def test_agent_deletion_waits_for_the_human(server: Any, page: Page) -> None:
 
 def test_human_creates_edits_undoes_and_saves(server: Any, page: Page) -> None:
     add(page, "Load")
-    form = page.get_by_role("complementary", name="Inspector")
+    form = new(page, "Load")
     form.get_by_label("name").fill("Station")
     form.get_by_label("bus", exact=True).select_option("Berlin")
     form.get_by_label("p_set MW").fill("12.5")
     form.get_by_role("button", name="Create").click()
-    expect(page.get_by_role("heading", name="Load Station")).to_be_visible()
+    expect(form).to_have_count(0)
+    expect(title(page)).to_have_text("Station")
     assert server.session.network.loads.at["Station", "p_set"] == 12.5
 
-    form.get_by_label("p_set MW").fill("many")
-    form.get_by_role("button", name="Apply").click()
+    # From the overview to its first number in the table.
+    page.get_by_role("button", name="Edit the selection").click()
+    cell = page.get_by_label("p_set of Station", exact=True)
+    expect(cell).to_be_focused()
+    cell.fill("many")
+    cell.press("Enter")
     expect(page.get_by_role("alert")).to_contain_text("needs a number")
-    form.get_by_label("p_set MW").fill("20")
-    form.get_by_role("button", name="Apply").click()
+    cell.fill("20")
+    cell.press("Enter")
     page.get_by_role("tab", name="Log", exact=True).click()
     expect(page.get_by_role("row", name="Edit Load 'Station'")).to_have_count(2)
     page.get_by_role("button", name="Undo").click()
-    expect(form.get_by_label("p_set MW")).to_have_value("12.5")
+    expect(cell).to_have_value("12.5")
 
     page.get_by_role("button", name="Save", exact=True).click()
     page.get_by_label("File name").fill("mine")
@@ -305,11 +325,16 @@ def test_everything_at_a_bus_on_the_map_is_easy_to_click(
 
     # A new line needs the bus itself.
     add(page, "Line")
+    # The form takes some room, and the bus stays in the middle of the map.
+    page.wait_for_timeout(500)
+    box = map_view(page).bounding_box()
+    assert box
+    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
     page.mouse.move(x, y)
     page.wait_for_timeout(600)
     expect(card).to_have_count(0)
     page.mouse.click(x, y)
-    form = page.get_by_role("complementary", name="Inspector")
+    form = new(page, "Line")
     expect(form.get_by_label("bus0")).to_have_value("Bremen")
 
 
@@ -345,8 +370,11 @@ def test_clicks_between_close_buses_on_the_map(server: Any, page: Page) -> None:
 
     # A new bus goes where the click is, also on another one.
     add(page, "Bus")
-    page.mouse.click(x - 14.5, y)
-    form = page.get_by_role("complementary", name="Inspector")
+    page.wait_for_timeout(500)
+    box = map_view(page).bounding_box()
+    assert box
+    page.mouse.click(box["x"] + box["width"] / 2 - 14.5, y)
+    form = new(page, "Bus")
     expect(form.get_by_label("x", exact=True)).to_have_value(re.compile("^9.99|^10.0"))
 
 
@@ -416,7 +444,7 @@ def test_a_large_network_fits_into_the_views(server: Any, page: Page) -> None:
     expect(components.get_by_role("button", name="bus 0", exact=True)).to_be_hidden()
     components.get_by_role("searchbox").fill("bus 39")
     components.get_by_role("button", name="bus 399", exact=True).click()
-    expect(page.get_by_role("heading", name="Bus bus 399")).to_be_visible()
+    expect(title(page)).to_have_text("bus 399")
     expect(schematic(page).locator('.bus-card[data-selected="true"]')).to_have_text(
         "bus 399"
     )
@@ -430,10 +458,10 @@ def test_a_crowded_bus_groups_its_components(server: Any, page: Page) -> None:
     n.export_to_netcdf(server.session.workspace / "small.nc")
     in_thread(use_tool, server, "load_network", path="small.nc")
     schematic(page).get_by_role("button", name="10 generators").click()
-    form = page.get_by_role("complementary", name="Inspector")
-    expect(form.get_by_role("heading", name="10 selected")).to_be_visible()
-    form.get_by_title("Generator: select only wind 3").click()
-    expect(form.get_by_role("heading", name="Generator wind 3")).to_be_visible()
+    expect(title(page)).to_contain_text("8 more")
+    menu_of(page).get_by_title("Generator: select only wind 3").click()
+    expect(title(page)).to_have_text("wind 3")
+    page.keyboard.press("Escape")
 
     # Both links can be reached, although they connect the same buses.
     for name in ["up", "down"]:
@@ -441,7 +469,7 @@ def test_a_crowded_bus_groups_its_components(server: Any, page: Page) -> None:
         box = branch.locator(".react-flow__edge-path").bounding_box()
         middle = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
         page.mouse.click(*middle)
-        expect(form.get_by_role("heading", name=f"Link {name}")).to_be_visible()
+        expect(title(page)).to_have_text(name)
 
 
 def test_buses_in_metres_do_not_break_the_map(server: Any, page: Page) -> None:
@@ -455,7 +483,7 @@ def test_buses_in_metres_do_not_break_the_map(server: Any, page: Page) -> None:
     area = page.get_by_role("region", name="Map").first
     expect(area).to_contain_text("no coordinates in degrees")
     listed(page, "Bus", "Far").click()
-    expect(page.get_by_role("heading", name="Bus Far")).to_be_visible()
+    expect(title(page)).to_have_text("Far")
     expect(area.locator("canvas").first).to_be_visible()
 
 
@@ -468,14 +496,17 @@ def test_optimize_and_explain_the_results(server: Any, page: Page) -> None:
     expect(page.get_by_text("Total cost")).to_be_visible()
     page.get_by_role("button", name="By technology").click()
     page.get_by_role("row", name="gas Generator").get_by_role("button").click()
-    expect(page.get_by_role("heading", name="2 selected")).to_be_visible()
+    expect(title(page)).to_have_text("Frankfurt gas and Munich gas")
 
     # The numbers of one component, and beside them its values over time.
     page.get_by_role("button", name="Show the whole network").click()
     page.get_by_role("button", name="By component").click()
     page.get_by_role("row", name="Munich battery").get_by_role("button").click()
-    page.get_by_role("tab", name="Results").click()
+    explain = page.get_by_role("button", name="Explain", exact=True)
+    explain.click()
     expect(page.get_by_role("img", name="Stored energy")).to_be_visible()
+    explain.click()
+    expect(page.get_by_role("img", name="Stored energy")).to_have_count(0)
 
     page.get_by_role("button", name="Over time", exact=True).click()
     chart = page.get_by_role("img", name="Supply and demand")
@@ -519,7 +550,11 @@ def test_the_overview_follows_the_selection(server: Any, page: Page) -> None:
     # The agent hears what the chart shows.
     panel.get_by_role("button", name="Over time").click()
     page.wait_for_timeout(500)
-    assert server.session.view["overview"] == {"view": "time", "span": "All"}
+    assert server.session.view["overview"] == {
+        "view": "time",
+        "span": "All",
+        "explained": False,
+    }
 
     # The results know what was at a bus when they were found.
     listed(page, "Bus", "Munich").click()
@@ -552,8 +587,7 @@ def test_the_inputs_have_statistics_without_a_run(server: Any, page: Page) -> No
 
     # A click on a bar selects what is behind it, and the chart follows each edit.
     bars.get_by_role("button", name="lignite").locator(".bars-name").click()
-    form = page.get_by_role("complementary", name="Inspector")
-    expect(form.get_by_role("heading", name="2 selected")).to_be_visible()
+    eventually(page, lambda: len(server.session.selection), 2)
     wind = {"type": "Generator", "name": "Hamburg wind", "values": {"p_nom": 9000}}
     show("update_components", components=[wind])
     expect(bars.get_by_role("button", name="wind")).to_contain_text("9")
@@ -872,12 +906,13 @@ def test_inputs_and_results_are_apart(server: Any, page: Page) -> None:
 
     # An edit makes the results outdated, which is said once.
     schematic(page).get_by_role("button", name="Berlin lignite").click()
-    page.locator("#field-p_nom").fill("2000")
-    page.get_by_role("button", name="Apply", exact=True).click()
+    page.get_by_role("button", name="Edit the selection").click()
+    page.get_by_label("p_nom of Berlin lignite", exact=True).fill("2000")
+    page.keyboard.press("Enter")
     expect(results).to_contain_text("outdated")
 
     # Each group remembers its view, and both draw the network in the same way.
-    page.get_by_role("tab", name="Input").click()
+    page.get_by_role("tab", name="Overview").click()
     expect(schematic(page)).to_be_visible()
     page.get_by_role("tab", name="Components").click()
     results.click()
@@ -986,8 +1021,8 @@ def test_views_remember_what_the_user_did(server: Any, page: Page) -> None:
     bus = {"type": "Bus", "name": "Kiel"}
     in_thread(use_tool, server, "create_components", components=[bus])
     in_thread(use_tool, server, "select", components=[bus])
-    in_thread(use_tool, server, "open_panel", panel="explain")
-    expect(page.get_by_text("Kiel is not part of these results")).to_be_visible()
+    in_thread(use_tool, server, "show_overview", explained=True)
+    expect(page.get_by_text("Kiel is not part of these results").first).to_be_visible()
     expect(page.get_by_role("alert")).to_have_count(0)
 
     # Another network has no new results.
@@ -1001,7 +1036,7 @@ def test_views_remember_what_the_user_did(server: Any, page: Page) -> None:
 
 
 def test_the_map_stays_where_the_user_left_it(server: Any, page: Page) -> None:
-    form = page.get_by_role("complementary", name="Inspector")
+    form = new(page, "Bus")
     draw_as(page, "Map")
     area = page.get_by_role("region", name="Map").first
     page.wait_for_timeout(1000)
@@ -1215,7 +1250,7 @@ def test_explain_what_drives_a_result(server: Any, page: Page) -> None:
     page.get_by_role("button", name="Explain", exact=True).click()
     panel = page.locator(".explain")
     expect(panel).to_contain_text("06-01 00:00")
-    expect(panel.get_by_role("heading", name="Whole network")).to_be_visible()
+    expect(panel).to_contain_text("What drives the results")
 
     # It follows what the user selects and the time.
     in_thread(use_tool, server, "select", components=[MUNICH])
@@ -1231,7 +1266,7 @@ def test_explain_what_drives_a_result(server: Any, page: Page) -> None:
     row.get_by_role("button", name="Berlin lignite").click()
     lignite = {"type": "Generator", "name": "Berlin lignite"}
     eventually(page, lambda: server.session.selection, [lignite])
-    expect(panel.get_by_role("heading", name="Berlin lignite")).to_be_visible()
+    expect(panel).to_contain_text("What drives Berlin lignite")
     panel.get_by_role("button", name="Back", exact=True).click()
     eventually(page, lambda: server.session.selection, [MUNICH])
 
@@ -1243,71 +1278,184 @@ def test_explain_what_drives_a_result(server: Any, page: Page) -> None:
     expect(chat.get_by_text(question).first).to_be_visible()
     expect(panel).to_contain_text("Price in Munich")
 
+    # The agent opens and folds it, and knows if it is there.
+    told = lambda: server.session.view["overview"]["explained"]  # noqa: E731
+    in_thread(use_tool, server, "show_overview", explained=False)
+    expect(panel).to_have_count(0)
+    eventually(page, told, False)
+    in_thread(use_tool, server, "show_overview", explained=True, snapshot=16)
+    expect(panel).to_contain_text("Price in Munich")
+    eventually(page, told, True)
 
-def test_the_pane_of_the_selection_leaves_the_agent_visible(
-    server: Any, page: Page
-) -> None:
-    message = page.get_by_label("Message to the agent")
-    pane = page.get_by_role("region", name="Selection", exact=True)
-    expect(pane).to_contain_text("Select a component")
-    # Without a selection, it leaves its room to the agent until it is enlarged.
-    low = pane.evaluate("e => e.getBoundingClientRect().height")
-    pane.get_by_role("button", name="More room for the selection").click()
-    assert pane.evaluate("e => e.getBoundingClientRect().height") > 2 * low
-    pane.get_by_role("button", name="Less room for the selection").click()
-    listed(page, "Generator", "Berlin lignite").click()
-    power = pane.get_by_label("p_nom MW", exact=True)
-    power.fill("2600")
-    expect(message).to_be_visible()
 
-    # What is typed stays while the results are shown and while the pane is folded.
-    height = partial(pane.evaluate, "e => e.getBoundingClientRect().height")
-    pane.get_by_role("tab", name="Results").click()
-    expect(pane).to_contain_text("Optimize the network first")
-    pane.get_by_role("tab", name="Properties").click()
-    expect(power).to_have_value("2600")
-    normal = height()
-    pane.get_by_role("button", name="More room for the selection").click()
-    expect(pane).to_have_attribute("data-size", "tall")
-    assert height() > normal
-    expect(message).to_be_in_viewport()
-    pane.get_by_role("button", name="Fold the selection").click()
-    expect(power).to_be_hidden()
+def test_the_menu_of_a_component(server: Any, page: Page) -> None:
+    chosen = lambda: sorted(ref["name"] for ref in server.session.selection)  # noqa: E731
+    menu = page.get_by_role("dialog", name="Selection", exact=True)
+    lignite = schematic(page).get_by_role("button", name="Cologne lignite")
 
-    # It stays folded for another selection, and opens for a new component.
-    listed(page, "Generator", "Munich gas").click()
-    expect(pane.get_by_role("tab", selected=True)).to_have_count(0)
-    add(page, "Generator")
-    expect(pane.get_by_role("heading", name="New Generator")).to_be_visible()
+    # A right-click selects it first. Escape closes the menu before it clears.
+    lignite.click(button="right")
+    expect(menu.get_by_role("heading").first).to_have_text("Generator Cologne lignite")
+    expect(menu.get_by_role("button", name="Explain")).to_have_count(0)
+    page.keyboard.press("Escape")
+    expect(menu).to_have_count(0)
+    assert chosen() == ["Cologne lignite"]
+
+    # To its row in the table, also if a filter hides that.
+    page.get_by_role("tab", name="Components").click()
+    page.get_by_label("Filter").fill("wind")
+    page.get_by_role("tab", name="Overview").click()
+    lignite.click(button="right")
+    menu.get_by_role("button", name="Edit in the table").click()
+    cell = page.get_by_label("p_nom of Cologne lignite", exact=True)
+    expect(cell).to_be_focused()
+    expect(menu).to_have_count(0)
+    # A value for each time can start from any cell.
+    marginal = page.get_by_label("marginal_cost of Cologne lignite", exact=True)
+    marginal.hover()
+    page.get_by_role("button", name="Cologne lignite: marginal_cost over time").click()
+    dialog = page.get_by_role("dialog", name="Time series")
+    expect(dialog).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(dialog).to_have_count(0)
+    page.get_by_label("Add a column").select_option("*")
+    expect(page.get_by_role("columnheader", name="ramp_limit_up")).to_have_count(1)
+
+    # The list on the left, a branch, and several at once.
+    item = listed(page, "Generator", "Munich gas")
+    item.click(button="right")
+    menu.get_by_role("button", name="Same carrier 2").click()
+    eventually(page, chosen, ["Frankfurt gas", "Munich gas"])
+    item.click(button="right")
+    expect(menu.get_by_role("list", name="Selected items")).to_contain_text(
+        "Munich gas"
+    )
+    assert chosen() == ["Frankfurt gas", "Munich gas"]
+    menu.get_by_role("button", name="Delete").click()
+    page.get_by_role("dialog", name="Confirmation").get_by_role(
+        "button", name="Confirm"
+    ).click()
+    expect(item).to_have_count(0)
+    page.get_by_role("tab", name="Overview").click()
+    line = schematic(page).get_by_role("group", name="Line Berlin-Munich")
+    box = line.locator(".react-flow__edge-path").bounding_box()
+    assert box
+    middle = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    page.mouse.click(*middle, button="right")
+    expect(menu.get_by_role("heading").first).to_have_text("Line Berlin-Munich")
     page.keyboard.press("Escape")
 
-    # The agent can do the same, and knows what is open.
-    told = lambda: server.session.view.get("beside")  # noqa: E731
-    in_thread(use_tool, server, "open_panel", panel="inspector", size="folded")
-    expect(pane.get_by_role("tab", selected=True)).to_have_count(0)
-    eventually(page, told, {"panel": "inspector", "size": "folded"})
-    in_thread(use_tool, server, "open_panel", panel="inspector", size="tall")
-    expect(pane).to_have_attribute("data-size", "tall")
-    in_thread(use_tool, server, "open_panel", panel="agent")
-    expect(pane).to_have_attribute("data-size", "normal")
+    # The map has the same.
+    draw_as(page, "Map")
+    page.wait_for_timeout(1000)
+    in_thread(use_tool, server, "look_at", components=[MUNICH])
+    page.wait_for_timeout(500)
+    area = map_view(page).bounding_box()
+    assert area
+    page.mouse.click(
+        area["x"] + area["width"] / 2, area["y"] + area["height"] / 2, button="right"
+    )
+    expect(menu.get_by_role("heading").first).to_have_text("Bus Munich")
 
-    # The agent is on top, and its field stays where it is for another selection.
-    listed(page, "Generator", "Cologne lignite").click()
-    expect(
-        pane.get_by_role("heading", name="Generator Cologne lignite")
-    ).to_be_visible()
+
+def test_edit_finds_a_row_far_down(server: Any, page: Page) -> None:
+    large_network().export_to_netcdf(server.session.workspace / "large.nc")
+    in_thread(use_tool, server, "load_network", path="large.nc")
+    expect(page.get_by_role("banner")).to_contain_text("Grid of 400")
+    page.get_by_role("tab", name="Components").click()
+    page.get_by_label("Component type").select_option("Bus")
+    # The filter finds some rows, but not that one.
+    page.get_by_label("Filter").fill("bus 1")
+    for name in ("bus 250", "bus 399"):
+        in_thread(
+            use_tool, server, "select", components=[{"type": "Bus", "name": name}]
+        )
+        page.keyboard.press("Control+1")
+        expect(title(page)).to_have_text(name)
+        page.keyboard.press("Control+e")
+        cell = page.locator(".grid-box input:focus")
+        expect(cell).to_have_attribute("aria-label", re.compile(f"of {name}$"))
+        expect(cell).to_be_in_viewport()
+    # The button deletes only what the filter shows.
+    delete = page.get_by_role("button", name="Delete the selected 1")
+    expect(delete).to_be_visible()
+    page.get_by_label("Filter").fill("bus 1")
+    expect(delete).to_have_count(0)
+
+
+def test_the_menu_opens_only_at_once(server: Any, page: Page) -> None:
+    menu = page.get_by_role("dialog", name="Selection", exact=True)
+    selected = partial(in_thread, use_tool, server, "select")
+    lignite = listed(page, "Generator", "Berlin lignite")
+    lignite.click(button="right")
+    expect(menu).to_be_visible()
+    # Something else is selected, and later the first one again.
+    selected(components=[MUNICH])
+    expect(menu).to_have_count(0)
+    selected(components=[{"type": "Generator", "name": "Berlin lignite"}])
+    expect(lignite).to_have_attribute("aria-pressed", "true")
+    page.wait_for_timeout(300)
+    expect(menu).to_have_count(0)
+
+    # What is only proposed has no menu, also not once it is real.
+    server.session.preview = True
+    values = {"bus": "Berlin"}
+    gas = {"type": "Generator", "name": "Berlin gas", "values": values}
+    in_thread(use_tool, server, "create_components", components=[gas])
+    asset = schematic(page).get_by_role("button", name="Berlin gas")
+    asset.click(button="right")
+    bar = page.get_by_role("region", name="Proposed changes")
+    bar.get_by_role("button", name="Apply").click()
+    expect(listed(page, "Generator", "Berlin gas")).to_be_visible()
+    asset.click()
+    expect(title(page)).to_have_text("Berlin gas")
+    page.wait_for_timeout(300)
+    expect(menu).to_have_count(0)
+
+    # With keys, it opens at its button, and Escape returns there.
+    more = page.get_by_role("button", name="More for the selection")
+    more.focus()
+    page.keyboard.press("Enter")
+    expect(menu).to_be_visible()
+    button, box = more.bounding_box(), menu.bounding_box()
+    assert button and box and abs(box["x"] - button["x"]) < 2
+    page.keyboard.press("Escape")
+    expect(menu).to_have_count(0)
+    expect(more).to_be_focused()
+
+
+def test_the_agent_has_the_right_side(server: Any, page: Page) -> None:
+    side = page.get_by_role("region", name="Agent", exact=True)
+    message = side.get_by_label("Message to the agent")
     place = message.bounding_box()
-    listed(page, "Load", "Berlin load").click()
-    expect(pane.get_by_role("heading", name="Load Berlin load")).to_be_visible()
+    listed(page, "Generator", "Cologne lignite").click()
+    expect(title(page)).to_have_text("Cologne lignite")
     assert place and place == message.bounding_box()
-    box = pane.bounding_box()
-    assert box and place["y"] < box["y"]
-    pane.get_by_role("tab", name="Results").click()
-    assert place == message.bounding_box()
+    expect(side.get_by_role("tab")).to_have_count(0)
 
-    # In a low window, the pane gives way and not the chat.
+    # A form for something new is beside the network, and does not cover it.
+    munich = schematic(page).get_by_text("Munich", exact=True)
+    add(page, "Generator")
+    form = new(page, "Generator")
+    munich.click()
+    expect(form.get_by_label("bus", exact=True)).to_have_value("Munich")
+    left, area = form.bounding_box(), schematic(page).bounding_box()
+    assert left and area and area["x"] + area["width"] <= left["x"] + 1
+    page.keyboard.press("Escape")
+    expect(form).to_have_count(0)
+
+    # In the smallest window of the desktop app, the form is below the network.
+    page.set_viewport_size({"width": 900, "height": 600})
+    add(page, "Line")
+    form = new(page, "Line")
+    below, area = form.bounding_box(), schematic(page).bounding_box()
+    assert below and area
+    assert area["width"] > 300 and below["y"] - area["y"] > 120
+    expect(form.get_by_role("button", name="Create")).to_be_in_viewport()
+    page.keyboard.press("Escape")
+
+    # In a low window, nothing overlaps.
     page.set_viewport_size({"width": 1300, "height": 700})
-    pane.get_by_role("button", name="More room for the selection").click()
     settings = page.get_by_role("button", name="Voice settings")
     settings.click()
     preview = page.get_by_label("Preview changes first").bounding_box()
@@ -1357,9 +1505,10 @@ def test_a_report_by_hand_and_by_the_agent(
     chart = block(name="Supply and demand over time").get_by_role("img")
     chart.click(position={"x": 52, "y": 60})
     expect(page.locator(".explain").last).to_contain_text("06-01 00:00")
-    expect(page.get_by_role("tab", name="Results")).to_have_attribute(
+    expect(page.get_by_role("tab", name="Overview")).to_have_attribute(
         "aria-selected", "true"
     )
+    in_thread(use_tool, server, "open_panel", panel="report")
 
     # The file stands alone.
     with page.expect_download() as download:
@@ -1540,8 +1689,7 @@ def test_the_statistics_answer_with_charts(server: Any, page: Page) -> None:
 
     # A click on a bar selects what is behind it, and the chart can stay with that.
     bars.get_by_role("button", name="lignite").locator(".bars-name").click()
-    form = page.get_by_role("complementary", name="Inspector")
-    expect(form.get_by_role("heading", name="2 selected")).to_be_visible()
+    eventually(page, lambda: len(server.session.selection), 2)
     area.get_by_role("button", name="Only the selection").click()
     expect(bars.get_by_role("button")).to_have_count(1)
     area.get_by_role("button", name="Show the whole network").click()
@@ -1588,10 +1736,10 @@ def test_the_statistics_answer_with_charts(server: Any, page: Page) -> None:
 
 
 def test_groups_are_selected_together(server: Any, page: Page) -> None:
-    form = page.get_by_role("complementary", name="Inspector")
     listed(page, "Generator", "Cologne lignite").click()
-    form.get_by_role("button", name="Same carrier 2").click()
-    expect(form.get_by_role("heading", name="2 selected")).to_be_visible()
+    expect(title(page)).to_have_text("Cologne lignite")
+    menu_of(page).get_by_role("button", name="Same carrier 2").click()
+    expect(title(page)).to_have_text("Berlin lignite and Cologne lignite")
 
     for view in ["Schematic", "Map"]:
         draw_as(page, view)
@@ -1607,13 +1755,13 @@ def test_groups_are_selected_together(server: Any, page: Page) -> None:
         page.mouse.move(right - 5, bottom - 5, steps=2)
         page.mouse.up()
         page.keyboard.up("Shift")
-        expect(form.get_by_role("heading", name="6 selected")).to_be_visible()
+        eventually(page, lambda: len(server.session.selection), 6)
         listed(page, "Bus", "Berlin").click()
-        expect(form.get_by_role("heading", name="Bus Berlin")).to_be_visible()
+        expect(title(page)).to_have_text("Berlin")
 
 
 def test_a_line_is_drawn_between_two_buses(server: Any, page: Page) -> None:
-    form = page.get_by_role("complementary", name="Inspector")
+    form = new(page, "Line")
     lines = server.session.network.lines
 
     # One click on each bus.
@@ -1623,7 +1771,7 @@ def test_a_line_is_drawn_between_two_buses(server: Any, page: Page) -> None:
     expect(form.get_by_label("name", exact=True)).to_have_value("Hamburg-Munich")
     form.get_by_label("x Ohm").fill("80")
     form.get_by_role("button", name="Create").click()
-    expect(form.get_by_role("heading", name="Line Hamburg-Munich")).to_be_visible()
+    expect(title(page)).to_have_text("Hamburg-Munich")
 
     # Or by dragging from one to the other. The view settles before that.
     page.wait_for_timeout(1000)
@@ -1641,12 +1789,12 @@ def test_a_line_is_drawn_between_two_buses(server: Any, page: Page) -> None:
     expect(form.get_by_label("bus0")).to_have_value("Cologne")
     expect(form.get_by_label("bus1")).to_have_value("Munich")
     page.keyboard.press("Escape")
-    expect(form.get_by_role("heading", name="New Line")).to_have_count(0)
+    expect(form).to_have_count(0)
     assert len(server.session.network.lines) == len(lines) + 1
 
 
 def test_a_new_bus_is_placed_on_the_map(page: Page) -> None:
-    form = page.get_by_role("complementary", name="Inspector")
+    form = new(page, "Bus")
     draw_as(page, "Map")
     add(page, "Bus")
     canvas = page.get_by_role("region", name="Map").locator("canvas").first
@@ -1655,7 +1803,7 @@ def test_a_new_bus_is_placed_on_the_map(page: Page) -> None:
         re.compile(r"^-?\d+\.\d{4}$")
     )
     form.get_by_role("button", name="Create").click()
-    expect(form.get_by_role("heading", name="Bus New bus")).to_be_visible()
+    expect(title(page)).to_have_text("New bus")
 
 
 def test_the_table_edits_like_a_spreadsheet(server: Any, page: Page) -> None:
@@ -1737,7 +1885,9 @@ def test_the_table_protects_what_is_there(server: Any, page: Page) -> None:
     in_thread(use_tool, server, "update_components", components=[change])
     load = {"type": "Load", "name": "Berlin load"}
     in_thread(use_tool, server, "select", components=[load])
-    expect(page.get_by_role("heading", name="Load Berlin load")).to_be_visible()
+    expect(listed(page, "Load", "Berlin load")).to_have_attribute(
+        "aria-pressed", "true"
+    )
     cell.press_sequentially("3")
     expect(cell).to_have_value("123")
     cell.press("Enter")
@@ -1767,7 +1917,10 @@ def test_time_series_from_a_dialog_and_from_csv(
     server: Any, page: Page, tmp_path: Any
 ) -> None:
     listed(page, "Generator", "Munich gas").click()
-    page.get_by_role("button", name="Edit p_max_pu over time").click()
+    expect(title(page)).to_have_text("Munich gas")
+    page.keyboard.press("Control+e")
+    page.get_by_label("p_max_pu of Munich gas", exact=True).focus()
+    page.get_by_role("button", name="Munich gas: p_max_pu over time").click()
     dialog = page.get_by_role("dialog", name="Time series")
     expect(dialog.get_by_role("status")).to_contain_text("same value")
     dialog.get_by_label("Values").fill("1 0.5")
@@ -1776,12 +1929,8 @@ def test_time_series_from_a_dialog_and_from_csv(
     dialog.get_by_role("button", name="Multiply").click()
     expect(dialog.get_by_role("status")).to_contain_text("24 of 24")
     dialog.get_by_role("button", name="Save").click()
-    expect(page.get_by_role("button", name="p_max_pu over time")).to_have_text(
-        re.compile("^∿ Over time")
-    )
-    expect(
-        page.get_by_role("button", name="Edit p_max_pu over time")
-    ).not_to_be_visible()
+    cell = page.get_by_role("button", name="p_max_pu of Munich gas")
+    expect(cell).to_have_text("∿ over time")
     series = server.session.network.generators_t.p_max_pu["Munich gas"]
     assert series.tolist() == [0.5, 0.25] * 12
 
@@ -1900,7 +2049,7 @@ def test_changes_and_deletions_are_marked(server: Any, page: Page) -> None:
     expect(asset).to_have_attribute("data-proposed", "removed")
     # A change of the human goes on below the proposal.
     add(page, "Bus")
-    form = page.get_by_role("complementary", name="Inspector")
+    form = new(page, "Bus")
     form.get_by_label("name", exact=True).fill("Kiel")
     form.get_by_role("button", name="Create").click()
     expect(listed(page, "Bus", "Kiel")).to_be_visible()
@@ -1921,8 +2070,8 @@ def test_the_agent_opens_panels(server: Any, page: Page) -> None:
     in_thread(use_tool, server, "optimize")
     in_thread(use_tool, server, "get_state", wait=50)
     in_thread(use_tool, server, "select", components=[MUNICH])
-    titles = {name: name.capitalize() for name in PANELS} | {"inspector": "Properties"}
-    titles |= {"input_statistics": "Statistics", "explain": "Results"}
+    titles = {name: name.capitalize() for name in PANELS}
+    titles["input_statistics"] = "Statistics"
     del titles["agent"]  # It is always visible.
     del titles["proposal"]  # It has no tab, and there is none now.
     # Not the schematic first, because it is open already.
@@ -1932,12 +2081,6 @@ def test_the_agent_opens_panels(server: Any, page: Page) -> None:
     shown = {"view": "components", "type": "Generator", "components": []}
     in_thread(use_tool, server, "show_overview", **shown)
     expect(page.get_by_role("row", name="Munich solar")).to_be_visible()
-
-
-def test_the_agent_shows_the_properties(server: Any, page: Page) -> None:
-    in_thread(use_tool, server, "select", components=[MUNICH])
-    in_thread(use_tool, server, "open_panel", panel="inspector")
-    expect(page.get_by_role("heading", name="Bus Munich")).to_be_visible()
 
 
 def test_the_agent_shows_the_table(server: Any, page: Page) -> None:
@@ -2144,9 +2287,9 @@ def test_a_composite_is_one_element(server: Any, page: Page) -> None:
     expect(frame).to_have_count(1)
     expect(bars).to_have_count(7)
     told(["Hamburg storage"])
-    page.get_by_role("button", name="Show as one element").click()
+    menu_of(page).get_by_role("button", name="Show as one element").click()
     expect(row).to_have_count(1)
-    page.get_by_role("button", name="Show the parts").click()
+    menu_of(page).get_by_role("button", name="Show its 4 parts").click()
     frame.get_by_role("button", name="Fold Hamburg storage").click()
     expect(row).to_have_count(1)
     switch.click()
@@ -2617,12 +2760,17 @@ def test_typed_values_stay_in_their_scenario(server: Any, page: Page) -> None:
     call("set_scenarios", {"weights": {"calm": 0.5, "windy": 0.5}})
     page.get_by_role("button", name="only calm").click()
     listed(page, "Generator", "Hamburg wind").click()
-    field = page.locator("#field-p_nom")
+    expect(title(page)).to_have_text("Hamburg wind")
+    page.keyboard.press("Control+e")
+    field = page.get_by_label("p_nom of Hamburg wind", exact=True)
     before = field.input_value()
     field.fill("123")
     scenario = page.get_by_role("group", name="Scenario")
     scenario.get_by_role("button", name="windy").click()
     expect(field).to_have_value(before)
+    power = lambda: server.session.network.generators.p_nom["calm", "Hamburg wind"]  # noqa: E731
+    eventually(page, power, 123)
+    assert server.session.network.generators.p_nom["windy", "Hamburg wind"] == 6000
 
     # Another network starts with edits in all scenarios.
     expect(page.get_by_role("button", name="only windy")).to_have_attribute(
@@ -2649,15 +2797,15 @@ def test_apply_scenarios_of_the_agent(server: Any, page: Page) -> None:
 
 
 def test_groups_are_made_and_selected(server: Any, page: Page) -> None:
-    form = page.get_by_role("complementary", name="Inspector")
     listed(page, "Technology", "lignite").click()
-    expect(form.get_by_role("heading", name="2 selected")).to_be_visible()
+    eventually(page, lambda: len(server.session.selection), 2)
     expect(listed(page, "Technology", "lignite")).to_have_attribute(
         "aria-pressed", "true"
     )
     listed(page, "Technology", "lignite").hover()
-    page.get_by_role("button", name="Properties of lignite").click()
-    expect(form.get_by_role("heading", name="Carrier lignite")).to_be_visible()
+    page.get_by_role("button", name="Edit lignite", exact=True).click()
+    expect(page.get_by_label("co2_emissions of lignite")).to_be_focused()
+    assert server.session.selection == [{"type": "Carrier", "name": "lignite"}]
 
     explorer(page).get_by_role("button", name="Add to the groups").click()
     page.get_by_role("button", name="New group").click()
@@ -2677,7 +2825,7 @@ def test_groups_are_made_and_selected(server: Any, page: Page) -> None:
     page.get_by_role("button", name="Put the selection into north").click()
     expect(north).to_contain_text("3")
     north.click()
-    expect(form.get_by_role("heading", name="3 selected")).to_be_visible()
+    eventually(page, lambda: len(server.session.selection), 3)
 
     region = explorer(page).get_by_role("region", name="region")
     region.locator(".toggle").hover()
@@ -2690,26 +2838,26 @@ def test_groups_are_made_and_selected(server: Any, page: Page) -> None:
 
 
 def test_energy_carriers_open_to_buses_and_components(server: Any, page: Page) -> None:
-    form = page.get_by_role("complementary", name="Inspector")
+    count_of = lambda: len(server.session.selection)  # noqa: E731
     # Among the components, a bus is only itself.
     listed(page, "Bus", "Hamburg").click()
-    expect(form.get_by_role("heading", name="Bus Hamburg")).to_be_visible()
+    eventually(page, count_of, 1)
 
     tree = explorer(page).get_by_role("region", name="Energy carrier")
     tree.get_by_role("button", name="What is in AC").click()
     tree.get_by_role("button", name="What is in Hamburg").click()
     # In the groups, it stands for all that is attached to it.
     tree.get_by_role("button", name="Hamburg", exact=True).click()
-    expect(form.get_by_role("heading", name="7 selected")).to_be_visible()
+    eventually(page, count_of, 7)
     leaf = tree.get_by_role("button", name="Hamburg wind", exact=True)
     expect(leaf).to_have_attribute("aria-pressed", "true")
     leaf.click()
-    expect(form.get_by_role("heading", name="Generator Hamburg wind")).to_be_visible()
+    expect(title(page)).to_have_text("Hamburg wind")
     tree.get_by_role("button", name="AC", exact=True).click()
     types = (*ATTACHED, "links")
     # All but the bus and the tank of the hydrogen storage. Its links are in both.
     count = sum(server.session.network.c[t].static.shape[0] for t in types) - 2
-    expect(form.get_by_role("heading", name=f"{count} selected")).to_be_visible()
+    eventually(page, count_of, count)
     berlin = tree.get_by_role("button", name="Berlin", exact=True)
     expect(berlin).to_have_attribute("aria-pressed", "true")
 
@@ -2740,8 +2888,8 @@ def test_a_composite_from_the_example(server: Any, page: Page) -> None:
     dialog.get_by_label("name", exact=True).fill("big")
     dialog.get_by_label("bus", exact=True).select_option("Berlin")
     dialog.get_by_role("button", name="Create").click()
-    form = page.get_by_role("complementary", name="Inspector")
-    expect(form.get_by_text("4 parts")).to_be_visible()
+    expect(title(page)).to_have_text("big")
+    eventually(page, lambda: len(server.session.selection), 4)
     listed(page, "battery", "big").hover()
     page.get_by_role("button", name="Edit big").click()
     dialog = page.get_by_role("dialog", name="big")
@@ -2769,21 +2917,25 @@ def test_the_composites_are_compared(server: Any, page: Page) -> None:
     row = storage.get_by_role("row", name="Munich storage")
     expect(row).to_have_attribute("aria-selected", "true")
 
-    # The parameters are above the properties.
-    chosen = page.get_by_role("region", name="Composite", exact=True)
-    expect(chosen.get_by_role("heading", name="Munich storage")).to_be_visible()
-    chosen.get_by_label("min_hours").fill("30")
-    chosen.get_by_role("button", name="Apply").click()
+    # Its menu leads to the parameters and to its parts.
+    page.keyboard.press("Control+1")
+    menu_of(page).get_by_role("button", name="Edit its parameters").click()
+    dialog = page.get_by_role("dialog", name="Munich storage")
+    dialog.get_by_label("min_hours").fill("30")
+    dialog.get_by_role("button", name="Apply").click()
+    expect(dialog).to_have_count(0)
+    menu_of(page).get_by_role("button", name="Show its 4 parts").click()
+    frame = schematic(page).locator(".composite-frame", has_text="Munich storage")
+    expect(frame).to_be_visible()
+    page.keyboard.press("Control+3")
     expect(row.get_by_role("cell", name="30", exact=True)).to_be_visible()
-    expect(chosen.get_by_role("button", name="Apply")).to_be_disabled()
 
-    # A part says what it belongs to.
-    form = page.get_by_role("complementary", name="Inspector")
-    form.get_by_text("4 parts").click()
-    form.get_by_role("button", name="Munich storage tank").click()
-    expect(page.get_by_text("The tank of")).to_be_visible()
-    page.locator(".part-of").get_by_role("button", name="Munich storage").click()
-    expect(form.get_by_text("4 parts")).to_be_visible()
+    # A part leads back to the whole.
+    page.keyboard.press("Control+1")
+    listed(page, "Store", "Munich storage tank").click()
+    expect(title(page)).to_have_text("Munich storage tank")
+    menu_of(page).get_by_role("button", name="All of Munich storage").click()
+    expect(title(page)).to_have_text("Munich storage")
 
 
 def test_a_composite_is_edited_in_one_scenario(server: Any, page: Page) -> None:
@@ -2793,10 +2945,12 @@ def test_a_composite_is_edited_in_one_scenario(server: Any, page: Page) -> None:
     scenario.get_by_role("button", name="windy", exact=True).click()
     page.get_by_role("button", name="only windy").click()
     listed(page, "hydrogen_storage", "Hamburg storage").click()
-    chosen = page.get_by_role("region", name="Composite", exact=True)
-    chosen.get_by_label("cost_electrolyser").fill("55")
-    chosen.get_by_role("button", name="Apply").click()
-    expect(chosen.get_by_role("button", name="Apply")).to_be_disabled()
+    expect(title(page)).to_have_text("Hamburg storage")
+    page.keyboard.press("Control+e")
+    dialog = page.get_by_role("dialog", name="Hamburg storage")
+    dialog.get_by_label("cost_electrolyser").fill("55")
+    dialog.get_by_role("button", name="Apply").click()
+    expect(dialog).to_have_count(0)
     cost = server.session.network.links.capital_cost
     assert cost["windy", "Hamburg storage electrolyser"] == 55
     assert cost["calm", "Hamburg storage electrolyser"] == 20
@@ -2823,8 +2977,8 @@ def test_the_agent_selects_a_group(server: Any, page: Page) -> None:
     )
     south = listed(page, "region", "south")
     expect(south).to_have_attribute("aria-pressed", "true")
-    heading = page.get_by_role("heading", name="5 selected")
-    expect(heading).to_be_visible()
+    expect(title(page)).to_have_text("south")
+    eventually(page, lambda: len(server.session.selection), 5)
 
 
 def test_find_opens_the_lists(page: Page) -> None:
@@ -3015,19 +3169,19 @@ def test_keys_go_to_the_panels(server: Any, page: Page) -> None:
     keys.press("Control+1")
     expect(schematic(page)).to_be_visible()
 
-    # Without a selection, the properties have no field.
+    # To the values of the selection, or of the first component of a type.
+    in_thread(use_tool, server, "select", components=[MUNICH])
+    expect(title(page)).to_have_text("Munich")
     keys.press("Control+e")
-    expect(page.get_by_role("tab", name="Properties")).to_be_focused()
-    # That is done, so the cursor does not move once there is a field.
+    focused = page.locator(".grid-box :focus")
+    expect(focused).to_have_attribute("aria-label", re.compile("of Munich$"))
+    # That is done, so the cursor does not move with the next selection.
     message.click()
-    in_thread(use_tool, server, "select", components=[MUNICH])
-    expect(page.get_by_role("heading", name="Bus Munich")).to_be_visible()
+    wind = {"type": "Generator", "name": "Hamburg wind"}
+    in_thread(use_tool, server, "select", components=[wind])
+    expect(page.get_by_label("Component type")).to_have_value("Generator")
     page.wait_for_timeout(300)
-    expect(page.locator("aside :focus")).to_have_count(0)
-    in_thread(use_tool, server, "select", components=[MUNICH])
-    expect(page.get_by_role("heading", name="Bus Munich")).to_be_visible()
-    keys.press("Control+e")
-    expect(page.locator("aside :focus")).to_have_count(1)
+    expect(message).to_be_focused()
 
     keys.press("Control+j")
     log = page.get_by_role("tab", name="Log", exact=True)
@@ -3215,7 +3369,7 @@ def test_a_command_to_add_goes_to_the_form(page: Page) -> None:
     page.keyboard.press("Control+k")
     page.keyboard.type("add bus")
     page.keyboard.press("Enter")
-    expect(page.locator("aside :focus")).to_have_count(1)
+    expect(new(page, "Bus").locator(":focus")).to_have_count(1)
     expect(cell).to_have_value(value)
 
 

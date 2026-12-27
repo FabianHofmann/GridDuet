@@ -5,6 +5,9 @@
 .overview > * { flex: none; margin-top: 0; margin-bottom: 0; }
 .totals { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 36px; }
 .scope { display: flex; flex-direction: column; min-width: 160px; max-width: 260px; }
+.scope > div { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.scope .icon { flex: none; padding: 3px; color: var(--accent-hover); }
+.scope .icon svg { width: 14px; height: 14px; }
 .scope strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; }
 .scope .link { align-self: flex-start; color: var(--accent-hover); font-size: 12px; }
 .overview dl { display: flex; flex-wrap: wrap; gap: 4px 32px; margin: 0; }
@@ -15,7 +18,7 @@
 .of-inputs .totals dl { flex: 1; min-width: 300px; }
 .type-counts { display: flex; flex-wrap: wrap; gap: 4px 18px; }
 .type-counts .link { gap: 6px; }
-.overview > .segments { align-self: flex-start; margin-left: -10px; }
+.overview-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; margin-left: -10px; }
 .components { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 24px 40px; }
 .selected-results figure { width: auto; margin: 10px 0 0; }
 .selected-results dl { margin: 8px 0; }

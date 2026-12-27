@@ -1,4 +1,6 @@
 import { useMemo, useState } from "react";
+import { ChevronDown, Lightbulb } from "lucide-react";
+import { setExplained, useExplained } from "../../core/explained";
 import type { ComponentType, Ref, ShowOverviewArgs, Statistics } from "../../core/generated";
 import { useKept } from "../../core/kept";
 import { refKey } from "../../core/preview";
@@ -10,6 +12,7 @@ import { format, formatShort, readable } from "../../ui/scale";
 import { nameOf } from "./chosen";
 import { ComponentTables } from "./ComponentTables";
 import { DispatchChart } from "./DispatchChart";
+import { Explain } from "./explain/Explain";
 import { Figures } from "./Figures";
 import { Scope } from "./Scope";
 import type { Span } from "./spans";
@@ -54,10 +57,12 @@ function Overview() {
     return (ref: Ref) => keys.has(refKey(ref));
   }, [chosen.refs, behind]);
 
+  const isExplained = useExplained((s) => s.isOpen);
   const take = (request: ShowOverviewArgs) => {
     setView(request.view ?? "time");
     setWanted(request.type ? { type: request.type } : null);
     setSpan(request.span ?? "All");
+    if (request.explained != null) setExplained(request.explained);
     setPlaying(false);
     void showMoment(request.snapshot ?? null);
   };
@@ -65,6 +70,7 @@ function Overview() {
   useTold("overview", {
     view,
     span: view === "time" ? span : "All",
+    explained: isExplained,
   });
 
   if (!data) return null;
@@ -79,6 +85,7 @@ function Overview() {
           {nameOf(data.missing)} {data.missing.length === 1 ? "is" : "are"} not part of these results.
         </p>
       )}
+      <div className="overview-tools">
       <span className="segments" role="group" aria-label="Show results">
         {(Object.keys(VIEWS) as View[]).map((key) => (
           <button
@@ -94,6 +101,17 @@ function Overview() {
           </button>
         ))}
       </span>
+      <button
+        data-agent="show_overview.explained explain_result"
+        className="explain-button"
+        aria-expanded={isExplained}
+        title="What drives these results"
+        onClick={() => setExplained(!isExplained)}
+      >
+        <Lightbulb /> Explain <ChevronDown className="chevron" />
+      </button>
+      </div>
+      {isExplained && <Explain />}
       {view === "time" ? (
         <DispatchChart
           chosen={chosen}

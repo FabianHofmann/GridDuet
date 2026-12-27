@@ -27,14 +27,3 @@
 .composites td:last-child { width: 1px; padding-right: 4px; }
 .composites td[data-usual="true"] { color: var(--muted); }
 .composites tr[aria-selected="true"] td { background: var(--accent-soft); }
-
-.selected-composite { margin: 0; padding: 4px 14px 12px; border-bottom: 1px solid var(--line); }
-.selected-composite h2 { margin-bottom: 4px; }
-.selected-composite .fold { float: right; margin: -30px 0 0; padding: 2px 9px; font-size: 12px; }
-.selected-composite p { margin: 0 0 10px; }
-.selected-composite form { display: grid; gap: 6px; }
-.selected-composite label { display: grid; grid-template-columns: minmax(0, 1fr) 132px; gap: 10px; align-items: center; }
-.beside .selected-composite .actions { position: static; margin: 6px 0 0; padding: 0; }
-.selected-composite .link svg, .part-of svg { width: 13px; height: 13px; color: var(--accent); }
-.selected-composite .link, .part-of .link { display: inline-flex; gap: 4px; font-weight: 600; color: var(--ink); vertical-align: bottom; }
-.part-of { margin: 0; padding: 4px 14px 6px; color: var(--muted); }

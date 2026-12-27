@@ -21,7 +21,7 @@ class ComponentInfo:
     """Related types share a colour, because few colours are easy to tell apart. The
     symbol tells them apart."""
     main_attributes: tuple[str, ...]
-    """Shown first in the inspector, in this order."""
+    """Shown first in the table and for a new component, in this order."""
     result_series: tuple[str, ...]
     """Outputs that the results show over time."""
     capacity: str | None = None

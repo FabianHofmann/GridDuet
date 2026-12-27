@@ -5,7 +5,6 @@ import { useResultSnapshots } from "../../core/parts";
 import { useRequest } from "../../core/opened";
 import { useResultsReady, useStore } from "../../core/store";
 import { useTold } from "../../core/view";
-import { ExplainButton } from "./explain/ExplainButton";
 import { shortTime } from "../../ui/scale";
 import "./results.css";
 
@@ -90,7 +89,6 @@ export function TimeBar() {
           Show whole period
         </button>
       )}
-      <ExplainButton />
     </div>
   );
 }

@@ -2,7 +2,6 @@ import { ArrowLeft, MessageCircleQuestion } from "lucide-react";
 import { askAgent } from "../../../core/ask";
 import type { Explanation, Finding, PriceDrivers, Ref, SelectArgs } from "../../../core/generated";
 import { choose, select, useStore } from "../../../core/store";
-import { useTold } from "../../../core/view";
 import { format, shortTime } from "../../../ui/scale";
 import type { Chosen } from "../chosen";
 import { useChosen } from "../useChosen";
@@ -15,49 +14,44 @@ import "./explain.css";
 const number = (value: unknown) => (typeof value === "number" ? value : 0);
 const TOPICS = { price: "Price", operation: "Why it runs like this", capacity: "Why this capacity" };
 
-/** The results of the selection and what drives them, now or in the whole period. */
-export function ExplainPanel({ visible }: { visible: boolean }) {
-  const results = useStore((s) => s.results);
-  if (!visible) return null;
-  if (!results)
-    return <p className="explain muted">Optimize the network first. Then this has the results of the selection, and says what drives them.</p>;
-  return <Explain />;
-}
-
-function Explain() {
+/** What drives the results of the selection, now or in the whole period, and its own numbers. */
+export function Explain() {
   const chosen = useChosen();
   const moment = useStore((s) => s.moment);
   const snapshot = moment?.index ?? null;
   const { data, isCurrent } = useResult("explain_result", { components: chosen.refs, snapshot });
-  useTold("explain", { snapshot });
   const only = useOnly();
   const period = useStore((s) => s.session!.results?.period ?? null);
   const whole = period === null ? "Whole period" : `All of ${period}`;
   if (!data) return null;
   return (
-    <div className="explain" data-waiting={!isCurrent}>
-      <header>
-        <Back />
-        <h2>{chosen.name}</h2>
-        <span className="muted">{data.snapshot ? shortTime(data.snapshot) : whole}</span>
-        {data.outdated && <span className="warning">outdated</span>}
-      </header>
-      {(!chosen.refs || !moment) && (
-        <p className="muted">
-          {moment ? "Select something" : chosen.refs ? "Click a time in a chart" : "Click a time in a chart, or select something,"} to see what
-          drives it.
-        </p>
+    <section className="explain explanation" aria-label="Explanation" data-waiting={!isCurrent}>
+      <div>
+        <header>
+          <Back />
+          <h2>What drives {chosen.refs ? chosen.name : "the results"}</h2>
+          <span className="muted">{data.snapshot ? shortTime(data.snapshot) : whole}</span>
+          {data.outdated && <span className="warning">outdated</span>}
+        </header>
+        {(!chosen.refs || !moment) && (
+          <p className="muted">
+            {moment ? "Select something" : chosen.refs ? "Click a time in a chart" : "Click a time in a chart, or select something,"} to see what
+            drives it.
+          </p>
+        )}
+        <Answer data={data} />
+      </div>
+      {only && (
+        <div>
+          <SelectedNumbers item={only} title={whole} />
+          <SelectedSeries item={only} />
+        </div>
       )}
-      {/* At a moment, what explains it comes before the numbers of the whole period. */}
-      {only && !moment && <SelectedNumbers item={only} />}
-      <Answer data={data} />
-      {only && moment && <SelectedNumbers item={only} title={whole} />}
-      {only && <SelectedSeries item={only} />}
       <div className="actions">
         <AskWhy chosen={chosen} data={data} isCurrent={isCurrent} />
         <AddToReport block={{ kind: "explanation", components: chosen.refs, snapshot }} />
       </div>
-    </div>
+    </section>
   );
 }
 

@@ -12,7 +12,9 @@ import {
 import { flushSync } from "react-dom";
 import { CATALOGUE, COMPONENT_TYPES, GROUP_TYPES, isBusAttribute, TYPES } from "../../core/catalogue";
 import type { Attribute, ComponentType, Item, ShowTableArgs } from "../../core/generated";
+import { useEdited } from "../../core/edit";
 import { selectGroup } from "../../core/groups";
+import { openMenu } from "../../core/menu";
 import { leaveField, useRequest } from "../../core/opened";
 import { act, choose, inputsVersion, loadSchema, select, useStore } from "../../core/store";
 import { editedScenario } from "../../core/parts";
@@ -22,6 +24,8 @@ import { compare, COMPOSITE, parseBlock, toValue, valueOf } from "./cells";
 import { openSeries } from "./series";
 import "./table.css";
 
+/** No attribute has this name. */
+const ALL = "*";
 const ROW = 32;
 /** The width of the column that selects rows. */
 const PICK = 28;
@@ -33,6 +37,13 @@ interface Sorting {
   down: boolean;
 }
 
+/** If the filter finds an item by its name, composite, carrier or bus. */
+function matches({ name, composite, values }: Item, query: string) {
+  if (!query) return true;
+  const buses = Object.entries(values).flatMap(([key, value]) => (isBusAttribute(key) ? value : []));
+  return [name, composite, values.carrier, ...buses].some((text) => String(text ?? "").toLowerCase().includes(query));
+}
+
 /** All components of one type, to edit like a spreadsheet. */
 export default function TableView() {
   const counts = useStore((s) => s.session!.network.counts);
@@ -40,7 +51,8 @@ export default function TableView() {
   const [type, setType] = useState<ComponentType>(
     () => selection[0]?.type ?? TYPES.find((t) => counts[t] > 0 && t !== "Bus") ?? "Bus",
   );
-  const [query, setQuery] = useState("");
+  const [typed, setQuery] = useState("");
+  const query = typed.trim().toLowerCase();
   // Follow a selection from another view.
   const chosenType = new Set(selection.map((ref) => ref.type)).size === 1 && selection[0]!.type;
   useEffect(() => {
@@ -55,6 +67,21 @@ export default function TableView() {
     setQuery(request.filter ?? "");
     setWanted({ count: (wanted?.count ?? 0) + 1, request });
   });
+
+  const items = useStore((s) => s.items);
+  /** The selected rows. Those that the filter hides stay as they are. */
+  const chosen = useMemo(() => {
+    const names = new Set(selection.filter((ref) => ref.type === type).map(({ name }) => name));
+    if (names.size === 0) return [];
+    const found = items.filter((item) => item.type === type && names.has(item.name) && matches(item, query));
+    return found.map(({ name }) => ({ type, name }));
+  }, [selection, items, type, query]);
+  const edited = useEdited((s) => s.row);
+  useEffect(() => {
+    if (!edited) return;
+    setType(edited.type);
+    setQuery("");
+  }, [edited]);
 
   return (
     <section className="view table-view" aria-label="Table of components">
@@ -85,14 +112,20 @@ export default function TableView() {
           type="search"
           placeholder="Filter by name, bus, carrier …"
           aria-label="Filter"
-          value={query}
+          value={typed}
           onChange={(e) => setQuery(e.target.value)}
         />
+        <span className="spacer" />
+        {chosen.length > 0 && (
+          <button data-agent="delete_components" onClick={() => act("delete_components", { components: chosen })}>
+            Delete the selected {chosen.length.toLocaleString()} …
+          </button>
+        )}
       </div>
       <Table
         key={`${type} ${wanted?.count}`}
         type={type}
-        query={query.trim().toLowerCase()}
+        query={query}
         wanted={wanted?.request.type === type ? wanted.request : null}
       />
     </section>
@@ -140,12 +173,7 @@ function Table(props: { type: ComponentType; query: string; wanted: ShowTableArg
   const byName = useMemo(() => new Map(own.map((item) => [item.name, item])), [own]);
   const rows = useMemo(() => {
     const found = order.flatMap((name) => byName.get(name) ?? []);
-    if (!query) return found;
-    const texts = ({ name, composite, values }: Item) =>
-      [name, composite, values.carrier, ...Object.entries(values).flatMap(([k, v]) => (isBusAttribute(k) ? v : []))];
-    return found.filter((item) =>
-      texts(item).some((text) => String(text ?? "").toLowerCase().includes(query)),
-    );
+    return found.filter((item) => matches(item, query));
   }, [order, byName, query]);
   const chosen = useMemo(
     () => new Set(selection.filter((ref) => ref.type === type).map((ref) => ref.name)),
@@ -170,9 +198,12 @@ function Table(props: { type: ComponentType; query: string; wanted: ShowTableArg
           data-agent="show_table.columns"
           aria-label="Add a column"
           value=""
-          onChange={(e) => setAdded([...added, e.target.value])}
+          onChange={(e) =>
+            setAdded([...added, ...(e.target.value === ALL ? others.map(({ name }) => name) : [e.target.value])])
+          }
         >
           <option value="">Add a column …</option>
+          {others.length > 1 && <option value={ALL}>All {others.length} others</option>}
           {others.map((a) => (
             <option key={a.name}>{a.name}</option>
           ))}
@@ -183,6 +214,7 @@ function Table(props: { type: ComponentType; query: string; wanted: ShowTableArg
         columns={columns}
         rows={rows}
         chosen={chosen}
+        isFiltered={query !== ""}
         sorting={sorting}
         onNote={setNote}
         onSort={(by) =>
@@ -198,12 +230,13 @@ interface GridProps {
   columns: Attribute[];
   rows: Item[];
   chosen: Set<string>;
+  isFiltered: boolean;
   sorting: Sorting | null;
   onSort: (by: string) => void;
   onNote: (note: string) => void;
 }
 
-function Grid({ type, columns, rows, chosen, sorting, onSort, onNote }: GridProps) {
+function Grid({ type, columns, rows, chosen, isFiltered, sorting, onSort, onNote }: GridProps) {
   const scenario = useStore((s) => s.session!.parts.scenario);
   const box = useRef<HTMLDivElement>(null);
   const [view, setView] = useState({ top: 0, height: 600 });
@@ -275,11 +308,33 @@ function Grid({ type, columns, rows, chosen, sorting, onSort, onNote }: GridProp
     const index = Math.min(rows.length - 1, Math.max(0, row));
     // Draw the row now if it is out of sight. The next key may follow at once.
     flushSync(() => setActive(index));
+    focusCell(index, column);
+  };
+  const focusCell = (index: number, column: number) => {
     const cell = box.current?.querySelector<HTMLInputElement>(`[data-cell="${index}/${column}"]`);
     cell?.focus();
     cell?.scrollIntoView({ block: "nearest", inline: "nearest" });
     if (cell?.type === "text") cell.select();
   };
+
+  // Someone wants to edit this component, so go to its first number. A bus is easier to mistype.
+  const edited = useEdited((s) => s.row);
+  const [aim, setAim] = useState<{ index: number; column: number } | null>(null);
+  useEffect(() => {
+    // The filter goes away first, because it may hide the row.
+    if (edited?.type !== type || isFiltered) return;
+    const index = rows.findIndex(({ name }) => name === edited.name);
+    // It may be new, and the page has not loaded it yet.
+    if (edited.name !== null && index < 0) return;
+    useEdited.setState({ row: null });
+    if (rows.length === 0) return;
+    setActive(Math.max(0, index));
+    setAim({ index: Math.max(0, index), column: Math.max(1, columns.findIndex(({ kind }) => kind === "number")) });
+  }, [edited, rows, isFiltered]);
+  // By now, the row is in the page, also if it is out of sight.
+  useEffect(() => {
+    if (aim) focusCell(aim.index, aim.column);
+  }, [aim]);
 
   const width = PICK + 200 + (columns.length - 1) * 128;
   return (
@@ -341,6 +396,11 @@ function Grid({ type, columns, rows, chosen, sorting, onSort, onNote }: GridProp
                 e.stopPropagation();
                 pickRow(index, e);
               }}
+              onContextMenu={(e) => {
+                // The values keep the menu of the browser, to copy and paste.
+                if (!(e.target as Element).closest(".pick, [data-attribute=name]")) return;
+                openMenu(e, [item], () => select([item]));
+              }}
             >
               <span role="cell" className="pick">
               <button
@@ -387,13 +447,18 @@ function Cell(props: {
   const value = valueOf(item, attribute);
   const text = value === null ? "" : String(value);
   const shown = useRef(text);
+  /** What is on its way, as the cell can be left again before the answer comes. */
+  const saving = useRef<string | null>(null);
+  // Here it is, or something else has replaced it.
+  useEffect(() => void (saving.current = null), [item]);
   useEffect(() => {
     const field = input.current;
     // A change by the agent does not replace what the user is typing.
     const isTyping = field === document.activeElement && field?.value !== shown.current;
     if (field && !isTyping) field.value = text;
     shown.current = text;
-  }, [text]);
+    // Also for the same text: an undo may come before the page has seen the change.
+  }, [text, item]);
 
   const onKeyDown = (event: KeyboardEvent) => {
     const field = input.current;
@@ -406,6 +471,8 @@ function Cell(props: {
     const down = { Enter: event.shiftKey ? -1 : 1, ArrowDown: 1, ArrowUp: -1 }[event.key];
     if (down === undefined) return;
     event.preventDefault();
+    if (event.key === "Enter" && event.altKey && attribute.time_series)
+      return openSeries({ type: item.type, name: item.name, attribute: attribute.name });
     // Leaving the cell saves it.
     field?.blur();
     onMove(down, 0);
@@ -473,9 +540,13 @@ function Cell(props: {
       field.value = text;
       return;
     }
+    if (next === saving.current) return;
+    saving.current = next;
     const isDone =
       attribute.name === "name" ? await rename(item, next) : await onWrite([[next]]);
-    if (!isDone && input.current) input.current.value = shown.current;
+    if (isDone) return;
+    saving.current = null;
+    if (input.current) input.current.value = shown.current;
   };
   const onPaste = (event: ClipboardEvent) => {
     const block = parseBlock(event.clipboardData.getData("text"));
@@ -485,7 +556,7 @@ function Cell(props: {
   };
   const isNumber = attribute.kind === "number" || attribute.kind === "integer";
   return (
-    <span role="cell">
+    <span role="cell" data-attribute={attribute.name}>
       <input
         data-agent="update_components"
         ref={input}
@@ -507,6 +578,19 @@ function Cell(props: {
         onKeyDown={onKeyDown}
         onPaste={onPaste}
       />
+      {attribute.time_series && (
+        <button
+          data-agent="show_time_series"
+          className="link series start"
+          // Not on the way from cell to cell. The keys below open it from the cell.
+          tabIndex={-1}
+          aria-label={`${item.name}: ${attribute.name} over time`}
+          title="Edit over time (Alt+Enter)"
+          onClick={() => openSeries({ type: item.type, name: item.name, attribute: attribute.name })}
+        >
+          ∿
+        </button>
+      )}
     </span>
   );
 }

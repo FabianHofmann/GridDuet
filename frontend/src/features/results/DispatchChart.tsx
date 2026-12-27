@@ -41,7 +41,7 @@ export function DispatchChart({ chosen, span, onSpan }: Props) {
     return data.missing.length === chosen.refs?.length ? null : (
       <p className="muted">
         Nothing here has a supply or demand of its own. Lines and transformers only pass energy on.
-        Properties shows the flow of a single one.
+        Explain shows the flow of a single one.
       </p>
     );
 

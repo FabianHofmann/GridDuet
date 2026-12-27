@@ -10,6 +10,7 @@ import type { Exchange, Item } from "../../core/generated";
 import { busesOf, covers } from "../../core/look";
 import { useRequest } from "../../core/opened";
 import { keep, recall } from "../../core/kept";
+import { openMenu } from "../../core/menu";
 import { useFlows, type Flow } from "../../core/moment";
 import type { PanelProps } from "../../core/panels";
 import { draftBuses, editDraft, pickDrawn } from "../../core/draft";
@@ -205,6 +206,14 @@ export default function MapView({ withResults = false }: PanelProps) {
       // Instead of zooming in.
       event.preventDefault();
       openComposite(only.name, true);
+    });
+    // data-agent: select step
+    view.on("contextmenu", ({ point, originalEvent }) => {
+      const { object } = layers.pickObject({ ...point, radius: TOLERANCE }) ?? {};
+      const elements = (object as Bus | Badge | Branch | undefined)?.elements ?? [];
+      openMenu(originalEvent, elements.flatMap(({ items }) => items), () => pickDrawn(elements, false));
+      setHovered(null);
+      card.close();
     });
     // Round down, so that everything fits until the next step.
     view.on("zoom", () => setZoom(Math.floor(view.getZoom() / ZOOM_STEP) * ZOOM_STEP));

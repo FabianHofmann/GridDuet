@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { chooseDrawing, setUsualDrawing, useArea } from "../core/area";
 import { useCommands, type Command } from "../core/commands";
-import { INSPECTOR } from "../core/draft";
+import { NEW_COMPONENT } from "../core/draft";
 import { withKeys } from "../core/keys";
 import { goTo, leaveField, lookAt, openPanel, useOpened, useOpenRequest } from "../core/opened";
 import type { Group, Panel } from "../core/panels";
@@ -95,7 +95,7 @@ export function MainArea() {
   );
   // New components are drawn in the network, so go there when one is started.
   useOpenRequest(
-    (id) => id === INSPECTOR && group === "output" && useStore.getState().draft !== null,
+    (id) => id === NEW_COMPONENT && group === "output",
     () => drawing && show(drawing),
   );
 
@@ -171,6 +171,7 @@ export function MainArea() {
         </div>
       </div>
       <Slot name="main-header" />
+      <div className="split">
       {isMissing ? (
         <div className="views">
           <Slot name="no-results" />
@@ -215,6 +216,8 @@ export function MainArea() {
           )}
         </div>
       )}
+      <Slot name="beside-views" />
+      </div>
     </main>
   );
 }

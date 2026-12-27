@@ -14,8 +14,10 @@ from test_gui import (
     explorer,
     in_thread,
     listed,
+    menu_of,
     page,
     schematic,
+    title,
     use_tool,
 )
 
@@ -49,7 +51,7 @@ def test_groups_and_components_are_picked_together(server: Any, page: Page) -> N
     wind.click()
     solar.click(modifiers=CTRL)
     gas.click(modifiers=CTRL)
-    expect(items(page)).to_contain_text(["wind", "solar", "G Munich gas"])
+    expect(title(page)).to_have_text("wind, solar and Munich gas")
     for one in (wind, solar, gas):
         expect(one).to_have_attribute("aria-pressed", "true")
     assert session.chosen["selected_groups"] == [WIND, SOLAR]
@@ -57,14 +59,19 @@ def test_groups_and_components_are_picked_together(server: Any, page: Page) -> N
 
     solar.click(modifiers=CTRL)
     expect(solar).to_have_attribute("aria-pressed", "false")
-    expect(items(page)).to_have_count(2)
-    page.get_by_role("button", name="Take wind out").click()
-    expect(page.get_by_role("heading", name="Generator Munich gas")).to_be_visible()
+    expect(title(page)).to_have_text("wind and Munich gas")
+    menu = menu_of(page)
+    expect(items(page)).to_contain_text(["wind", "G Munich gas"])
+    menu.get_by_role("button", name="Take wind out").click()
+    expect(title(page)).to_have_text("Munich gas")
+    expect(menu).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(menu).to_have_count(0)
 
     # A composite is one item, and the whole of it goes away again.
     storage = listed(page, "hydrogen_storage", "Hamburg storage")
     storage.click(modifiers=CTRL)
-    expect(items(page)).to_contain_text(["▣ Hamburg storage", "G Munich gas"])
+    expect(title(page)).to_have_text("Hamburg storage and Munich gas")
     storage.click(modifiers=CTRL)
     eventually(page, lambda: len(session.selection), 1)
 
@@ -72,7 +79,7 @@ def test_groups_and_components_are_picked_together(server: Any, page: Page) -> N
 def test_one_component_leaves_a_group(server: Any, page: Page) -> None:
     label(page, "Technology", "gas").click()
     listed(page, "Generator", "Munich gas").click(modifiers=CTRL)
-    expect(page.get_by_role("heading", name="Generator Frankfurt gas")).to_be_visible()
+    expect(title(page)).to_have_text("Frankfurt gas")
     expect(label(page, "Technology", "gas")).to_have_attribute("aria-pressed", "false")
 
 
@@ -88,11 +95,11 @@ def test_clearing(server: Any, page: Page) -> None:
     pane.click(position=corner)
     eventually(page, lambda: session.selection, [])
     label(page, "Technology", "gas").click()
-    expect(items(page)).to_have_count(1)
+    expect(title(page)).to_have_text("gas")
     page.keyboard.press("Escape")
     eventually(page, lambda: session.selection, [])
     label(page, "Technology", "gas").click()
-    page.get_by_role("button", name="Clear", exact=True).click()
+    page.get_by_role("button", name="Show the whole network").click()
     eventually(page, lambda: session.selection, [])
 
 
@@ -103,8 +110,7 @@ def test_rows_of_the_table_are_selected(server: Any, page: Page) -> None:
         return sorted(ref["name"] for ref in session.selection)
 
     label(page, "Technology", "gas").click()
-    group = page.get_by_role("group", name="Edit in the table")
-    group.get_by_role("button", name="2 generators").click()
+    menu_of(page).get_by_role("button", name="Edit in the table").click()
     table = page.get_by_role("table", name="generators")
     rows = table.locator('.grid-row[data-selected="true"]')
     expect(rows).to_have_count(2)
@@ -129,6 +135,11 @@ def test_rows_of_the_table_are_selected(server: Any, page: Page) -> None:
     expect(cell).to_be_focused()
     page.keyboard.press("Escape")
     assert chosen() == sorted(order[:3])
+    # All selected rows are deleted together, after a question.
+    page.get_by_role("button", name="Delete the selected 3").click()
+    dialog = page.get_by_role("dialog", name="Confirmation")
+    dialog.get_by_role("button", name="Confirm").click()
+    expect(names).to_have_count(3)
 
 
 def test_results_name_the_items_and_the_agent_does_the_same(
@@ -141,7 +152,7 @@ def test_results_name_the_items_and_the_agent_does_the_same(
     lignite = {"group": "carrier", "label": "lignite"}
     in_thread(use_tool, server, "select", groups=[WIND, SOLAR])
     in_thread(use_tool, server, "select", groups=[lignite], mode="add")
-    expect(items(page)).to_contain_text(["wind", "solar", "lignite"])
+    expect(title(page)).to_have_text("wind, solar and lignite")
     page.get_by_role("tab", name="Output").click()
     page.get_by_role("tab", name="Statistics").click()
     note = page.get_by_role("note", name="Selection")
@@ -155,7 +166,7 @@ def test_results_name_the_items_and_the_agent_does_the_same(
     snap(page, "4-overview")
     draw_as(page, "Map")
     in_thread(use_tool, server, "select")
-    expect(items(page)).to_have_count(0)
+    expect(title(page)).to_have_text("Whole network")
 
 
 def test_a_click_on_an_outdated_chart_keeps_the_selection(
@@ -206,7 +217,7 @@ def test_a_second_click_on_the_left_selects_nothing(server: Any, page: Page) -> 
 
     # With more than that selected, the click selects only this.
     electricity.click(modifiers=CTRL)
-    expect(items(page)).to_have_count(2)
+    expect(title(page)).to_have_text("AC and Munich gas")
     gas.click()
     expect(electricity).to_have_attribute("aria-pressed", "false")
     assert [ref["name"] for ref in session.selection] == ["Munich gas"]

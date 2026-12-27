@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { refKey, type Element } from "../../core/catalogue";
 import { pickDrawn } from "../../core/draft";
+import { openMenu } from "../../core/menu";
 import { SIGNS, type Kinds } from "../../core/preview";
 import { kindOf } from "../../core/sketch";
 import { useStore } from "../../core/store";
@@ -168,6 +169,7 @@ export function SiteCard({ x, y, elements, sites, kinds, factsOf, onEnter, onLea
             aria-pressed={items.length > 0 && items.every((item) => selected.has(refKey(item)))}
             title={`${kind ?? type} ${name}`}
             onClick={(event) => pickDrawn([element], event.ctrlKey || event.metaKey)}
+            onContextMenu={(event) => openMenu(event, items, () => pickDrawn([element], false))}
           >
             <TypeDot type={type} symbol />
             <span className="name">{proposed && `${SIGNS[proposed]} `}{name}</span>

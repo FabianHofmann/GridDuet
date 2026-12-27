@@ -1,12 +1,11 @@
 import type { ComponentType as ReactComponent } from "react";
 
 /**
- * Where the shell shows a panel. Panels in `main`, `bottom` and `right` get a tab each.
- * Those in `right` are about the selection, and `conversation` is above them: the chat with
- * the agent, always visible. The others are visible, side by side: `main-status` where the
- * network is drawn with its results, `below-inputs` under the drawing in *Input*,
- * `no-results` instead of the results while there are none, `above-selected` above the
- * properties, and the rest always.
+ * Where the shell shows a panel. Panels in `main` and `bottom` get a tab each. The others are
+ * visible, side by side: `main-status` where the network is drawn with its results,
+ * `below-inputs` under the drawing in *Input*, `no-results` instead of the results while there
+ * are none, and the rest always. `right` is the agent, and `beside-views` takes room from the
+ * main area when it shows something.
  */
 export type Slot =
   | "toolbar"
@@ -17,8 +16,7 @@ export type Slot =
   | "below-inputs"
   | "no-results"
   | "right"
-  | "above-selected"
-  | "conversation"
+  | "beside-views"
   | "bottom"
   | "bottom-status"
   | "overlay";
