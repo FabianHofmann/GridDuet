@@ -277,6 +277,62 @@ def test_a_proposal_of_shapes_keeps_the_results(call: Any, session: Any) -> None
     assert session.results_outdated
 
 
+def test_undo_in_a_proposal_keeps_the_results(call: Any, session: Any) -> None:
+    call("optimize")
+    call.wait_for_run()
+    session.preview = True
+    call("import_shapes", actor="agent", layer="half", geojson=HALVES)
+    call("change_many", actor="agent", **DOUBLE)
+    # The human changes something meanwhile, so the steps are repeated.
+    call("import_shapes", layer="more", geojson=HALVES)
+    call("undo", actor="agent")
+    call("apply_proposal", version=call("get_proposal")["version"])
+    assert not session.results_outdated and len(session.solved.shapes) == 10
+
+
+@pytest.mark.parametrize("is_group", [False, True])
+def test_results_with_scenarios_get_the_labels(
+    call: Any, countries: Any, session: Any, is_group: bool
+) -> None:
+    if is_group:
+        call("edit_group", name="country")
+    call("set_scenarios", weights={"windy": 0.5, "calm": 0.5})
+    call("optimize")
+    call.wait_for_run()
+    arguments = {"layer": "half", "geojson": HALVES, "place_buses": True}
+    call("import_shapes", **arguments, refers_to="country")
+    assert not session.results_outdated
+    call("save_network", path="solved.nc")
+    call("load_network", path="solved.nc")
+    assert session.solved is not None
+    for n in (session.network, session.solved):
+        labels = n.c.buses.static.country.xs("Munich", level="name")
+        assert labels.tolist() == ["South", "South"]
+    assert layer(call, "half")[1]["North"]["count"] == 4
+
+
+def test_shadow_prices_of_custom_constraints_stay(
+    call: Any, countries: Any, session: Any
+) -> None:
+    call("edit_group", name="country")
+    call("optimize")
+    call.wait_for_run()
+    n, solved = session.network, session.solved
+    solved.groups["country"].static["mu_limit"] = [1.0, 2.0]
+    solved.c.generators.static["mu_budget"] = 3.0
+    # A file that was opened again can have those of an older run.
+    n.c.generators.static["mu_budget"] = 9.0
+    n.groups["country"].static["mu_limit"] = 9.0
+    arguments = {"layer": "half", "geojson": HALVES, "place_buses": True}
+    call("import_shapes", **arguments, refers_to="country")
+    call("undo")
+    call("redo")
+    assert not session.results_outdated and session.solved is not solved
+    assert set(session.solved.c.generators.static.mu_budget) == {3.0}
+    limits = session.solved.groups["country"].static.mu_limit
+    assert limits[["N", "S"]].tolist() == [1.0, 2.0] and "South" in limits
+
+
 def test_a_proposal_says_that_labels_change(
     call: Any, countries: Any, session: Any
 ) -> None:

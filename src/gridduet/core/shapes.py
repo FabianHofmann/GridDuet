@@ -152,28 +152,39 @@ def changes(old: pypsa.Network, new: pypsa.Network) -> list[str]:
 
 
 def carry(source: pypsa.Network, target: pypsa.Network) -> bool:
-    """Copy the shapes, and the labels of the components, to a network with the same
-    components. Returns whether a label has changed."""
+    """Copy the shapes, and what the components are labelled with, to the results of a
+    network. Returns whether a label has changed.
+
+    Nothing else is touched, because the results have columns of their own, such as the
+    shadow prices of custom constraints.
+    """
     target.c.shapes.static = source.c.shapes.static.copy()
     is_changed = False
     for group in groups.custom(source):
-        labels = source.groups[group].static
-        is_there = group in groups.custom(target)
-        if is_there and not labels.equals(target.groups[group].static):
-            target.groups[group].static = labels.copy()
+        if group not in groups.custom(target):
+            continue
+        old, new = target.groups[group].static, source.groups[group].static
+        labels = new.drop(columns=duals(new))
+        if not labels.equals(old.drop(columns=duals(old))):
+            target.groups[group].static = labels.join(old[duals(old)])
             is_changed = True
     for type_ in CATALOGUE:
         c, other = grid.components(source, type_), grid.components(target, type_)
-        if not c.static.index.equals(other.static.index):
-            continue
-        own = c.static.columns.difference(c.defaults.index, sort=False)
-        gone = other.static.columns.difference(c.defaults.index).difference(own)
-        if len(gone):
+        own = groups.text_columns(source, type_)
+        gone = [x for x in groups.text_columns(target, type_) if x not in own]
+        if gone:
             other.static = other.static.drop(columns=gone)
             is_changed = True
         for column in own:
-            values = c.static[column]
-            if column not in other.static or not values.equals(other.static[column]):
+            # A run with scenarios returns the components in another order.
+            values = c.static[column].reindex(other.static.index).fillna("")
+            is_there = column in other.static
+            if not is_there or not values.equals(other.static[column].fillna("")):
                 other.static[column] = values
                 is_changed = True
     return is_changed
+
+
+def duals(table: pd.DataFrame) -> list[str]:
+    """The columns in which PyPSA writes shadow prices."""
+    return [column for column in table.columns if str(column).startswith("mu_")]

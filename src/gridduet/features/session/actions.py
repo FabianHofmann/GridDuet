@@ -148,7 +148,7 @@ def undo_proposed(s: Session) -> Json:
         return {"undone": step.summary}
     with s.on_draft(draft):
         s.network = step.before
-        s.mark_changed()
+        s.mark_changed(step.same_as)
     draft.follow(s.network)
     return {"undone": step.summary}
 

@@ -294,7 +294,7 @@ def propose(session: Session, act: Action, kwargs: Json) -> Any:
     kept = session.before_renames()
     try:
         with session.on_draft(proposal):
-            before = copy_network(session.network)
+            before, state_before = copy_network(session.network), session.state_id
             same_as = state_kept(session, act, kwargs)
             result, summary = attempt(session, act, kwargs, before)
             session.mark_changed(same_as)
@@ -305,7 +305,14 @@ def propose(session: Session, act: Action, kwargs: Json) -> Any:
     finally:
         session.go_back(kept)
     proposal.steps.append(
-        ProposedStep(act.name, kwargs, summary, before, renames=session.renames)
+        ProposedStep(
+            act.name,
+            kwargs,
+            summary,
+            before,
+            renames=session.renames,
+            same_as=state_before,
+        )
     )
     proposal.follow(session.network)
     session.forget_apply()
@@ -331,7 +338,7 @@ def follow_network(session: Session) -> None:
     with session.on_draft(new):
         for step in old.steps:
             before = copy_network(session.network)
-            problem, summary = None, step.summary
+            problem, summary, same_before = None, step.summary, same_as
             session.renames = []
             act = ACTIONS[step.action]
             try:
@@ -352,6 +359,7 @@ def follow_network(session: Session) -> None:
                     problem=problem,
                     summary=summary,
                     renames=session.renames,
+                    same_as=same_before,
                 )
             )
         session.mark_changed(same_as)

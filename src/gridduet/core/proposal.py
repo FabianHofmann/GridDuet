@@ -67,6 +67,8 @@ class ProposedStep:
     """Why it does not fit the network of the human now."""
     renames: list[Rename] = field(default_factory=list)
     """What it gives another name."""
+    same_as: int | None = None
+    """A state with the same results as the draft has before it, if there is one."""
 
 
 @dataclass
