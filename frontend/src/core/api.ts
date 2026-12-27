@@ -1,4 +1,5 @@
-import type { Actions } from "./generated";
+import { READ_ONLY, type Actions } from "./generated";
+import { inOrder } from "./order";
 
 const STORAGE_KEY = "gridduet-token";
 
@@ -37,11 +38,31 @@ export type Arguments<N extends ActionName> = object extends Actions[N]["argumen
   ? [args?: Actions[N]["arguments"]]
   : [args: Actions[N]["arguments"]];
 
-export const callAction = <N extends ActionName>(name: N, ...[args]: Arguments<N>) =>
+/**
+ * The server answers requests at the same time, so a click could overtake what was typed just
+ * before, which would then change the network that the click has shown. So whatever changes
+ * something waits for what was sent before it. Reading does not wait.
+ */
+const change = inOrder();
+
+const send = <N extends ActionName>(name: N, args?: Actions[N]["arguments"]) =>
   post<Actions[N]["result"]>(`/api/actions/${name}`, args ?? {});
 
+export const callAction = <N extends ActionName>(name: N, ...[args]: Arguments<N>) =>
+  READ_ONLY.has(name) ? send(name, args) : change(() => send(name, args));
+
+/**
+ * Like `callAction`, for arguments that have to be found first. It keeps its place among the
+ * changes meanwhile. `find` may only read, or it would wait for itself. With null, nothing is sent.
+ */
+export const callWith = <N extends ActionName>(name: N, find: () => Promise<Actions[N]["arguments"] | null>) =>
+  change(async () => {
+    const args = await find();
+    return args === null ? null : send(name, args);
+  });
+
 export const decide = (id: string, approve: boolean) =>
-  post<unknown>(`/api/confirmations/${id}`, { approve });
+  change(() => post<unknown>(`/api/confirmations/${id}`, { approve }));
 
 export const openSocket = (path: string) =>
   new WebSocket(`ws://${location.host}${path}`, ["gridduet", token]);
