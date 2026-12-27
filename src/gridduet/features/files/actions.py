@@ -114,7 +114,10 @@ def open_preset(s: Session, preset: PresetId) -> Download:
 
 
 def name_discard(s: Session, preset: str) -> str:
-    what = "Cancel" if preset in s.downloads else "Delete"
+    known = s.downloads.get(preset)
+    what = "Delete"
+    if known is not None:
+        what = "Forget" if known["status"] == "failed" else "Cancel"
     return f"{what} the download of '{require_preset(preset).name}'"
 
 
@@ -122,6 +125,7 @@ def name_discard(s: Session, preset: str) -> str:
 def discard_download(s: Session, preset: PresetId) -> list[PresetInfo]:
     """Cancel the download of a preset, or free the space that it needs on the disk.
 
+    After a failure, the first call only forgets that, and another one deletes the file.
     A network that was opened from it stays open.
     """
     discard(s, require_preset(preset))

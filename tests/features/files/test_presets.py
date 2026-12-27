@@ -1,9 +1,11 @@
 import io
 import time
+import weakref
 import zipfile
 from dataclasses import replace
 from typing import Any
 
+import httpx
 import pypsa
 import pytest
 from preset_site import Site
@@ -173,16 +175,49 @@ def test_say_what_failed(
     with monkeypatch.context() as patch:
         patch.setattr(downloads.parts, "load", lambda _: 1 / 0)
         assert "division" in problem()
-    assert file_of(preset()).is_file()
-
     call("discard_download", preset="scigrid_de")
     assert call("get_state")["downloads"] == {}
+    assert file_of(preset()).is_file()
+    call("discard_download", preset="scigrid_de")
+    assert not file_of(preset()).exists()
     site.server.shutdown()
     site.server.server_close()
     monkeypatch.setattr(downloads, "TRIES", 1)
     assert "cannot be downloaded" in problem()
     with pytest.raises(ActionError, match="no preset 'x'"):
         call("open_preset", preset="x")
+
+
+def test_an_error_while_reading_keeps_nothing_open(
+    site: Site, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Closing the file later, without the lock, could crash another thread."""
+
+    class File:
+        pass
+
+    files: list[Any] = []
+
+    def fail(_: Any) -> None:
+        file = File()
+        files.append(weakref.ref(file))
+        raise MemoryError
+
+    monkeypatch.setattr(downloads.parts, "load", fail)
+    with pytest.raises(ActionError, match="MemoryError") as caught:
+        downloads.load(preset())
+    assert caught.value.__context__ is None
+    assert files[0]() is None
+
+
+@pytest.mark.parametrize(
+    ("asked", "seconds"), [("7", 7), ("900", 60), ("", 0), ("Mon, 1 Jan", 0)]
+)
+def test_wait_as_long_as_a_busy_server_asks(asked: str, seconds: int) -> None:
+    request = httpx.Request("GET", "https://example.org")
+    response = httpx.Response(429, headers={"Retry-After": asked}, request=request)
+    error = httpx.HTTPStatusError("", request=request, response=response)
+    assert downloads.asked_to_wait(error) == seconds
 
 
 def test_presets_are_complete() -> None:

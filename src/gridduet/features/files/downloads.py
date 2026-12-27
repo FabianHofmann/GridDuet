@@ -11,6 +11,7 @@ from http import HTTPStatus
 from pathlib import Path
 
 import httpx
+import pypsa
 
 from gridduet.core import parts
 from gridduet.core.grid import ActionError
@@ -57,8 +58,12 @@ def start(s: Session, preset: Preset) -> Download:
 
 def discard(s: Session, preset: Preset) -> None:
     """Stop the download, or delete what it has brought. Needs the lock."""
-    if preset.id in s.downloads:
+    known = s.downloads.get(preset.id)
+    if known is not None:
         forget(s, preset)
+        if known["status"] == "failed":
+            # The file may be good, and too large only for the memory that was free.
+            return
     file_of(preset).unlink(missing_ok=True)
 
 
@@ -72,7 +77,12 @@ def work_on(s: Session) -> tuple[object, ...]:
     """Changes when someone goes on working on the shown network."""
     document = s.document
     proposal, run = document.proposal, document.run
-    return document.id, document.version, proposal and proposal.id, run and run.id
+    return (
+        document.id,
+        document.version,
+        proposal and proposal.id,
+        run and (run.id, run.status),
+    )
 
 
 def follow(
@@ -112,8 +122,7 @@ def follow(
         tell(change)
 
     def add() -> None:
-        # With the lock, because netCDF crashes if two threads use it at once.
-        network = parts.load(file_of(preset))
+        network = load(preset)
         place_buses(network)
         network.name = preset.name
         # Someone who has gone on working shall not find another network in its place.
@@ -139,6 +148,16 @@ def follow(
         fail(f"It cannot be downloaded: {str(error) or type(error).__name__}")
     except Exception as error:
         fail(str(error) or type(error).__name__)
+
+
+def load(preset: Preset) -> pypsa.Network:
+    """Needs the lock, because netCDF crashes if two threads use it at once."""
+    try:
+        return parts.load(file_of(preset))
+    except Exception as error:
+        problem = str(error) or type(error).__name__
+    # The first error would keep the file open until the lock is free again.
+    raise ActionError(problem)
 
 
 def fetch(preset: Preset, stop: threading.Event) -> Iterator[int]:
@@ -215,5 +234,13 @@ def receive(preset: Preset, stop: threading.Event) -> Iterator[bytes]:
                 if status != HTTPStatus.TOO_MANY_REQUESTS and status < 500:
                     raise
             failed += 1
-            if failed == TRIES or stop.wait(failed):
+            if failed == TRIES or stop.wait(max(failed, asked_to_wait(error))):
                 raise
+
+
+def asked_to_wait(error: httpx.HTTPError) -> int:
+    """The seconds that a busy server asks for, up to a minute."""
+    if not isinstance(error, httpx.HTTPStatusError):
+        return 0
+    seconds = error.response.headers.get("Retry-After", "")
+    return min(60, int(seconds)) if seconds.isdecimal() else 0
