@@ -1,11 +1,12 @@
-import { grouped, isBusAttribute, markOf, parallel, type Connection, type Element, type Group } from "../../core/catalogue";
+import { isBusAttribute, parallel, type Connection, type Element, type Group } from "../../core/catalogue";
 import type { Item } from "../../core/generated";
 import { coordinatesOf, isLocated, locate, type Point } from "../../core/places";
 import { compositeId, type Sketch } from "../../core/sketch";
 import { project, usualDistance, type Place } from "./declutter";
 import { connect, routeOf, wayOf, type Routes } from "./routes";
+import { byTechnology } from "./technology";
 
-const MOST_BADGES = 4;
+const MOST_BADGES = 5;
 const MOST_RINGS = 3;
 
 /**
@@ -50,9 +51,9 @@ export interface Drawn {
   unplaced: number;
 }
 
-const badgeText = ({ type, elements }: Group) =>
-  elements.length > 1 ? `${markOf(type).symbol} ${elements.length}` : markOf(type).symbol;
-export const badgeWidth = (text: string) => 14 + text.length * 8;
+/** How many there are, or nothing for a single one. */
+const badgeText = ({ elements }: Group) => (elements.length > 1 ? `${elements.length}` : "");
+export const badgeWidth = (text: string) => (text ? 24 + Math.max(2, text.length) * 8 : 24) + 3;
 
 const pointOf = (bus: Item) => (isLocated(bus) ? coordinatesOf(bus) : undefined);
 
@@ -128,7 +129,7 @@ export function arrange(drawing: Sketch, routes: Routes = new Map()): Drawn {
 
   const badges: Badge[] = [];
   for (const [bus, attached] of atBus)
-    for (const group of grouped([...attached], MOST_BADGES)) {
+    for (const group of byTechnology([...attached], MOST_BADGES)) {
       const text = badgeText(group);
       badges.push({ ...group, bus, text, shift: bus.badgesWidth });
       bus.badgesWidth += badgeWidth(text);

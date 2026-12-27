@@ -18,6 +18,7 @@ export interface Visible {
 }
 
 const LINE_HEIGHT = 20;
+const BADGE_HEIGHT = 26;
 const CELL = 64;
 
 type Box = [left: number, top: number, right: number, bottom: number];
@@ -83,14 +84,16 @@ export function outline(radius: number, rank: number, isSelected: boolean, insid
 }
 
 /** Where labels can go, relative to the bus: above, or else below. */
-const labelOffsets = (radius: number, rank: number) => {
-  const distance = radius + 12 + rank * LINE_HEIGHT;
+const labelOffsets = (radius: number, rank: number, badgesWidth: number) => {
+  // Clear of the badges, which are higher than a small bus.
+  const least = badgesWidth > 0 ? (BADGE_HEIGHT + LINE_HEIGHT) / 2 - 1 : 0;
+  const distance = Math.max(radius + 12, least) + rank * (badgesWidth > 0 ? BADGE_HEIGHT : LINE_HEIGHT);
   return [-distance, distance];
 };
 /** Where the badges start. */
 export const badgeOffset = (radius: number, rank: number): [number, number] => [
   radius + 5,
-  rank * LINE_HEIGHT,
+  rank * BADGE_HEIGHT,
 ];
 
 /**
@@ -136,7 +139,7 @@ export function declutter(places: Place[], zoom: number, radius: number): Visibl
   };
   for (const { name, x, y, rank, labelWidth, badgesWidth } of places) {
     const [left, top] = [x * scale, y * scale];
-    const offset = labelOffsets(radius, rank).find((below) =>
+    const offset = labelOffsets(radius, rank, badgesWidth).find((below) =>
       isPlaced([
         left - labelWidth / 2,
         top + below - half,
@@ -148,9 +151,9 @@ export function declutter(places: Place[], zoom: number, radius: number): Visibl
     const [right, down] = badgeOffset(radius, rank);
     const badges: Box = [
       left + right,
-      top + down - half,
+      top + down - BADGE_HEIGHT / 2,
       left + right + badgesWidth,
-      top + down + half,
+      top + down + BADGE_HEIGHT / 2,
     ];
     if (badgesWidth > 0 && isPlaced(badges)) visible.badges.add(name);
   }

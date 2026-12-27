@@ -1,10 +1,11 @@
 import type { PickingInfo } from "@deck.gl/core";
-import { GeoJsonLayer, LineLayer, PathLayer, ScatterplotLayer, TextLayer } from "@deck.gl/layers";
+import { GeoJsonLayer, IconLayer, LineLayer, PathLayer, ScatterplotLayer, TextLayer } from "@deck.gl/layers";
 import { MapboxOverlay } from "@deck.gl/mapbox";
 import type { Map as MapLibre } from "maplibre-gl";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useDrawnChanges } from "../../core/changes";
-import { ACCENT, AREA_GRADIENT, BALANCE_GRADIENT, KIND_COLORS, TYPE_COLORS, UNCOMPARED, branchColor, faded, type Rgb } from "../../core/colors";
+import { ACCENT, AREA_GRADIENT, BALANCE_GRADIENT, KIND_COLORS, TYPE_COLORS, UNCOMPARED, branchColor, faded, isLight, shade, type Rgb } from "../../core/colors";
+import { carrierOf, countCarriers } from "../../core/carriers";
 import { CATALOGUE, isBranch, type Element } from "../../core/catalogue";
 import type { Exchange, Item } from "../../core/generated";
 import { busesOf, covers } from "../../core/look";
@@ -15,6 +16,8 @@ import { useFlows, type Flow } from "../../core/moment";
 import type { PanelProps } from "../../core/panels";
 import { draftBuses, editDraft, pickDrawn } from "../../core/draft";
 import { openComposite, useDrawn } from "../../core/drawn";
+import { useCarrierColors, useFocus, useFocusedNetwork } from "../../core/focus";
+import { FEW } from "../../core/standout";
 import { SIGNS, refKey as key } from "../../core/preview";
 import { kindOf as sharedKind } from "../../core/sketch";
 import type { Point } from "../../core/places";
@@ -35,9 +38,12 @@ import {
   worldSize,
 } from "./declutter";
 import { areaAt, paint, priceOf, type Area } from "./areas";
-import { arrange, badgeWidth, type Badge, type Branch, type Bus, type Drawn } from "./arrange";
+import { arrange, badgeWidth, type Badge, type Bus, type Drawn } from "./arrange";
 import { amountOf, rateOf } from "../../core/units";
 import { fading, layered } from "./fading";
+import { beside, bundle, flowWidth, loadsOf, measure, type Lane } from "./lanes";
+import { HEIGHT, PLATES, useAtlas, type Plate } from "./pictures";
+import { pictureOf, technologyOf } from "./technology";
 import { middleOf, routesOf } from "./routes";
 import { SiteCard, useSiteCard } from "./SiteCard";
 import "./map.css";
@@ -105,25 +111,25 @@ function hasMore({ sites }: Drawn, place: string) {
   return others.length > 0 || (first?.attached.length ?? 0) > 0;
 }
 
-/** What flows through a branch. A composite can have the name of one, but is none. */
-const flowOf = ({ type, name }: Element, flows: Map<string, Flow>) =>
-  type === "Composite" ? undefined : flows.get(name);
-
 interface Arrow {
-  element: Element;
+  lane: Lane;
   position: Point;
   angle: number;
 }
 
-/** One arrow in the middle of each branch that is long enough, in the direction of flow. */
-function arrows({ branches }: Drawn, flows: Map<string, Flow>, zoom: number): Arrow[] {
-  return branches.flatMap(({ element, path }) => {
-    const power = flowOf(element, flows)?.power;
-    const middle = power ? middleOf(path, SHORTEST_ARROW / worldSize(zoom)) : null;
+/** One arrow in the middle of each lane that is long enough, in the direction of flow. */
+const arrows = (
+  lanes: Lane[],
+  powerOf: (lane: Lane) => number | null,
+  pathOf: (lane: Lane) => Point[],
+  zoom: number,
+): Arrow[] =>
+  lanes.flatMap((lane) => {
+    const power = powerOf(lane);
+    const middle = power ? middleOf(pathOf(lane), SHORTEST_ARROW / worldSize(zoom)) : null;
     if (!power || !middle) return [];
-    return [{ element, position: middle.position, angle: middle.angle + (power > 0 ? 0 : 180) }];
+    return [{ lane, position: middle.position, angle: middle.angle + (power > 0 ? 0 : 180) }];
   });
-}
 
 export default function MapView({ withResults = false }: PanelProps) {
   const container = useRef<HTMLDivElement>(null);
@@ -155,8 +161,41 @@ export default function MapView({ withResults = false }: PanelProps) {
   const shownLayers = shapes?.layers.map(({ name }) => name).join("\n");
   const routes = useMemo(() => routesOf(shapes?.layers ?? []), [shapes?.found, shownLayers]);
   const drawn = useMemo(() => arrange(drawing, routes), [drawing, routes]);
-  const drawnNow = useRef(drawn);
-  drawnNow.current = drawn;
+  const focus = useFocus(!withResults);
+  const network = useFocusedNetwork(focus, !withResults) ?? drawing;
+  const colorOf = useCarrierColors();
+  const atlas = useAtlas();
+  /** What stands out. Without a focus on some energy carriers, that is everything. */
+  const front = useMemo(() => (network === drawing ? drawn : arrange(network, routes)), [network, drawing, drawn, routes]);
+  const drawnNow = useRef(front);
+  drawnNow.current = front;
+  const results = useStore((s) => (withResults ? s.results : null));
+  const capacities = useMemo(
+    () =>
+      new Map(
+        (results?.tables ?? []).flatMap(({ rows }) =>
+          rows.flatMap(({ name, capacity }): [string, number][] =>
+            typeof capacity === "number" ? [[String(name), capacity]] : [],
+          ),
+        ),
+      ),
+    [results],
+  );
+  const lanes = useMemo(
+    () => bundle(front, network, (items) => sharedKind(items, kinds) ?? ""),
+    [front, network, kinds],
+  );
+  const loads = useMemo(() => loadsOf(lanes, flows, capacities), [lanes, flows, capacities]);
+  /** What lies behind, only to see where it is. */
+  const behind = useMemo(
+    () => (front === drawn ? [] : layered(bundle(drawn, drawing), () => true, ({ way }) => way)),
+    [front, drawn, drawing],
+  );
+  /** What is marked. The energy carriers that are selected stand out as a whole, without marks. */
+  const marked = useMemo(
+    () => (focus.carriers && pickedGroups.every(({ group }) => group === "bus_carrier") ? picked : selection),
+    [focus, picked, pickedGroups, selection],
+  );
   const isPriceNow = moment !== null && shapes?.colors === "price";
   /** Without those that count something else, such as tonnes, as in the mean of the period. */
   const priceUnit = shapes?.found.unit;
@@ -192,7 +231,7 @@ export default function MapView({ withResults = false }: PanelProps) {
     const layers = new MapboxOverlay({
       layers: [],
       pickingRadius: TOLERANCE,
-      onClick: (info: PickingInfo<Bus | Badge | Branch>, event) => {
+      onClick: (info: PickingInfo<Bus | Badge | Lane>, event) => {
         const { ctrlKey, metaKey } = mouseOf(event);
         const { object, coordinate } = info;
         // Also on top of something else, because buses can be close together or share a place.
@@ -206,7 +245,7 @@ export default function MapView({ withResults = false }: PanelProps) {
         const bus = host?.type === "Bus" ? host.items[0] : undefined;
         pickDrawn(object?.elements ?? [], ctrlKey || metaKey, bus);
       },
-      onHover: ({ object, x, y, coordinate }: PickingInfo<Bus | Badge | Branch>, event) => {
+      onHover: ({ object, x, y, coordinate }: PickingInfo<Bus | Badge | Lane>, event) => {
         const { left, top } = container.current!.getBoundingClientRect();
         // While something new is drawn, a click on an area does nothing.
         const area = object || !coordinate || useStore.getState().draft ? undefined : areaAt(areasNow.current, coordinate as Point);
@@ -230,7 +269,7 @@ export default function MapView({ withResults = false }: PanelProps) {
     // data-agent: look_at.open_composites
     view.on("dblclick", (event) => {
       const { object } = layers.pickObject({ ...event.point, radius: TOLERANCE }) ?? {};
-      const [only, ...others] = (object as Bus | Badge | Branch | undefined)?.elements ?? [];
+      const [only, ...others] = (object as Bus | Badge | Lane | undefined)?.elements ?? [];
       if (only?.type !== "Composite" || others.length > 0) return;
       // Instead of zooming in.
       event.preventDefault();
@@ -239,7 +278,7 @@ export default function MapView({ withResults = false }: PanelProps) {
     // data-agent: select step
     view.on("contextmenu", ({ point, originalEvent }) => {
       const { object } = layers.pickObject({ ...point, radius: TOLERANCE }) ?? {};
-      const elements = (object as Bus | Badge | Branch | undefined)?.elements ?? [];
+      const elements = (object as Bus | Badge | Lane | undefined)?.elements ?? [];
       openMenu(originalEvent, elements.flatMap(({ items }) => items), () => pickDrawn(elements, false));
       setHovered(null);
       card.close();
@@ -282,43 +321,64 @@ export default function MapView({ withResults = false }: PanelProps) {
 
   const radius = dotRadius(drawn.distance, zoom);
   const visible = useMemo(() => {
-    const chosen = new Set(selection.map(key));
+    const chosen = new Set(marked.map(key));
     const anyChosen = (items: Item[]) =>
       items.some((item) => chosen.has(key(item)) || kinds.has(key(item)));
-    const withAsset = new Set(drawn.badges.filter((b) => anyChosen(b.items)).map((b) => b.bus));
+    const withAsset = new Set(front.badges.filter((b) => anyChosen(b.items)).map((b) => b.bus));
     const isChosen = (bus: Bus) => anyChosen(bus.items) || withAsset.has(bus);
-    const first = drawn.buses.filter(isChosen);
+    const first = front.buses.filter(isChosen);
     const order = first.length
-      ? [...first, ...drawn.buses.filter((bus) => !isChosen(bus))]
-      : drawn.buses;
+      ? [...first, ...front.buses.filter((bus) => !isChosen(bus))]
+      : front.buses;
     return declutter(order, zoom, radius);
-  }, [drawn, zoom, radius, selection, kinds]);
+  }, [front, zoom, radius, marked, kinds]);
 
-  /** What fades, and the lines in the order to draw. Not again for each zoom or moment, because the
+  const lineWidth = Math.max(1.25, radius / 2);
+  // Many energy carriers side by side need thinner lines.
+  const isDense = focus.isColored && (focus.carriers?.length ?? FEW) >= FEW;
+  const widest = isDense ? lineWidth * 2 : Math.max(7, lineWidth * 2.25);
+  const sizes = useMemo(() => measure(lanes, capacities, lineWidth, widest), [lanes, capacities, lineWidth, widest]);
+  const paths = useMemo(
+    () => new Map(lanes.map((lane) => [lane, beside(lane.path, sizes.get(lane)!.shift / worldSize(zoom))])),
+    [lanes, sizes, zoom],
+  );
+
+  /** What fades, and the lines in the order to draw. Not again for each moment, because the
       routes of thousands of lines take a while. */
-  const { isFading, isFaded, isNameFaded, isDotFaded: isUnderBadge, lines } = useMemo(() => {
-    const chosen = new Set(selection.map(key));
+  const { isFaded, isNameFaded, isDotFaded: isUnderBadge, isAside, lines } = useMemo(() => {
+    const chosen = new Set(marked.map(key));
     /** With results, a bus stands for everything at it, as in the numbers below. */
-    const stays = withResults ? covers(items, selection) : (item: Item) => chosen.has(key(item));
+    const stays = withResults ? covers(items, marked) : (item: Item) => chosen.has(key(item));
     const found = fading(
-      drawn,
+      { buses: front.buses, badges: front.badges, branches: lanes },
       // While something new is drawn, all buses can be clicked.
       (item) => !draft && stays(item),
       (item) => kinds.has(key(item)),
     );
-    const { branches } = drawn;
-    const lines = found.isFading
-      ? layered(branches, (b) => found.isFaded(b.element.items), (b) => b.way)
-      : branches;
-    return { ...found, lines };
-  }, [drawn, items, withResults, selection, kinds, draft === null]);
+    const { isFading, isFaded } = found;
+    /** What leads from one energy carrier to another says little in a network of many. */
+    const aside = new Set(
+      focus.isColored
+        ? lanes.filter(({ carrier, items }) => carrier === null && !(isFading && !isFaded(items)) && !sharedKind(items, kinds))
+        : [],
+    );
+    // The widest first, so that it covers nothing.
+    const sorted = lanes.toSorted(
+      (a, b) => Number(aside.has(b)) - Number(aside.has(a)) || sizes.get(b)!.width - sizes.get(a)!.width,
+    );
+    const lines = isFading
+      ? layered(sorted, ({ items }) => isFaded(items), ({ way, carrier }) => `${way} ${carrier}`)
+      : sorted;
+    return { ...found, isAside: (lane: Lane) => aside.has(lane), lines };
+  }, [front, lanes, sizes, items, withResults, marked, kinds, focus, draft === null]);
 
   useEffect(() => {
-    const { buses, byName, badges, branches } = drawn;
+    const { buses, badges } = front;
+    const { byName } = drawn;
     const drafted = draftBuses(draft);
     // While something new is drawn, only its own buses stand out.
     const chosen = new Set(
-      drafted.length ? drafted.map((name) => `Bus/${name}`) : selection.map(key),
+      drafted.length ? drafted.map((name) => `Bus/${name}`) : marked.map(key),
     );
     const selected = (item: Item) => chosen.has(key(item));
     const anySelected = ({ items }: { items: Item[] }) => items.some(selected);
@@ -326,16 +386,28 @@ export default function MapView({ withResults = false }: PanelProps) {
     const kindOf = (items: Item[]) => sharedKind(items, kinds);
     const isDotFaded = (bus: Bus) => isUnderBadge(bus, visible.badges.has(bus.name));
     /** What the colours depend on. */
-    const stands = [selection, draft, kinds, drawn, visible];
-    const allArrows = moment && !changed ? arrows(drawn, flows, zoom) : [];
-    const flowArrows = isFading
-      ? layered(
-          allArrows,
-          (a) => isFaded(a.element.items),
-          (a) => a.position.join(),
-        )
-      : allArrows;
-    const lineWidth = Math.max(1.25, radius / 2);
+    const stands = [marked, draft, kinds, front, visible, focus, colorOf];
+    const sizeOf = (lane: Lane) => sizes.get(lane)!;
+    const loadOf = (lane: Lane) => loads.get(lane)!;
+    const along = {
+      widthUnits: "pixels" as const,
+      jointRounded: true,
+      getPath: (lane: Lane) => paths.get(lane)!,
+    };
+    /** A simple network can be seen well in the background, too. */
+    const isMany = countCarriers(items).size > FEW;
+    const own = ({ carrier }: Lane) => (focus.isColored && carrier !== null ? colorOf(carrier) : null);
+    const colorOfLane = (lane: Lane): Rgb => {
+      const [first] = lane.elements as [Element];
+      if (changed) return changed(first)?.color ?? UNCOMPARED;
+      const color = own(lane);
+      const { loading } = loadOf(lane);
+      if (color) return loading === null ? color : shade(color, loading);
+      return branchColor(first.type, loading);
+    };
+    const isFlow = moment !== null && !changed;
+    const flowArrows = isFlow ? arrows(lines.filter((lane) => !isAside(lane)), (lane) => loadOf(lane).power, along.getPath, zoom) : [];
+    const markedLanes = draft ? [] : lines.filter(({ items }) => items.some(selected));
     /** A new branch fills its buses instead. */
     const isMarked = (bus: Bus) => !draft && anySelected(bus);
     const markedAt = new Map<string, number[]>();
@@ -343,16 +415,14 @@ export default function MapView({ withResults = false }: PanelProps) {
       const place = bus.position.join();
       markedAt.set(place, [...(markedAt.get(place) ?? []), bus.rank]);
     }
+    /** Several buses at one place have the usual colour, as they can carry different things. */
+    const colorOfBus = ({ type, elements: [first, ...others] }: Bus) =>
+      (focus.carriers && first?.type === "Bus" && !others.length && colorOf(carrierOf(first.items[0]!))) ||
+      TYPE_COLORS[type];
     const outlineOf = (bus: Bus) => {
       const inside = markedAt.get(bus.position.join())?.filter((rank) => rank < bus.rank).length;
       return outline(radius, bus.rank, isMarked(bus), inside ?? 0);
     };
-    const along = {
-      widthUnits: "pixels" as const,
-      jointRounded: true,
-      getPath: (b: Branch) => b.path,
-    };
-
     const [from, to] = drafted.map((name) => byName.get(name)?.position);
     const end = to ?? pointer;
     const newLine = draft && isBranch(draft.type) && from && end ? [{ from, to: end }] : [];
@@ -363,6 +433,73 @@ export default function MapView({ withResults = false }: PanelProps) {
     const isPicked = ({ shape: { label, group, components } }: Area) =>
       pickedGroups.some((one) => one.group === group && one.label === label) ||
       (components.length > 0 && components.every((ref) => singles.has(key(ref))));
+
+    const colorOfBadge = ({ type, elements }: Badge): Rgb => {
+      const technology = type === "Load" ? null : technologyOf(elements);
+      return (technology && colorOf(technology)) || TYPE_COLORS[type];
+    };
+    const inkOf = (badge: Badge) => (isLight(colorOfBadge(badge)) ? INK : WHITE);
+    /** Pictures of what is at the buses. */
+    const badgeLayers = () => {
+      const { image, cells } = atlas!;
+      const shown = badges.filter((b) => visible.badges.has(b.bus.name));
+      const plateOf = ({ text }: Badge): Plate => (!text ? "round" : text.length > 2 ? "longer" : "long");
+      const offset = (badge: Badge, beside = 0): [number, number] => {
+        const [right, down] = badgeOffset(radius, badge.bus.rank);
+        return [right + badge.shift + badgeWidth(badge.text) / 2 + beside, down];
+      };
+      const images = {
+        data: shown,
+        iconAtlas: image as never,
+        iconMapping: cells,
+        sizeUnits: "pixels" as const,
+        getPosition: (b: Badge) => b.bus.position,
+      };
+      const triggers = { getColor: stands, getPixelOffset: radius };
+      /** A plate behind the picture: larger ones are its outline. */
+      const plate = (id: string, data: Badge[], size: number, colorOf: (b: Badge) => Rgb) =>
+        new IconLayer<Badge>({
+          ...images,
+          id,
+          data,
+          pickable: size === HEIGHT,
+          getIcon: plateOf,
+          getSize: size,
+          getPixelOffset: (b) => offset(b),
+          getColor: (b) => faded(colorOf(b), isFaded(b.items)),
+          updateTriggers: triggers,
+        });
+      const isOutlined = ({ items }: Badge) => kindOf(items) !== undefined || (!draft && items.some(selected));
+      return [
+        plate("asset-marks", shown.filter(isOutlined), HEIGHT + 8, ({ items }) => {
+          const kind = kindOf(items);
+          return kind ? KIND_COLORS[kind] : ACCENT;
+        }),
+        plate("asset-edges", shown, HEIGHT + 3, () => WHITE),
+        plate("assets", shown, HEIGHT, colorOfBadge),
+        new IconLayer<Badge>({
+          ...images,
+          id: "asset-pictures",
+          getIcon: pictureOf,
+          getSize: 16,
+          getPixelOffset: (b) => offset(b, b.text ? HEIGHT / 2 - PLATES[plateOf(b)] / 2 + 1 : 0),
+          getColor: (b) => faded(inkOf(b), isFaded(b.items)),
+          updateTriggers: triggers,
+        }),
+        new TextLayer<Badge>({
+          id: "asset-counts",
+          data: shown.filter(({ text }) => text),
+          getPosition: (b) => b.bus.position,
+          getPixelOffset: (b) => offset(b, HEIGHT / 2 - 3),
+          getText: (b) => b.text,
+          getSize: 13,
+          getColor: (b) => faded(inkOf(b), isFaded(b.items)),
+          fontFamily: FONT,
+          fontWeight: 700,
+          updateTriggers: triggers,
+        }),
+      ];
+    };
 
     overlay.current?.setProps({
       layers: [
@@ -388,6 +525,22 @@ export default function MapView({ withResults = false }: PanelProps) {
           getLineWidth: (area) => (isPicked(area as unknown as Area) ? 2.5 : 1),
           updateTriggers: { getLineColor: [picked, pickedGroups], getLineWidth: [picked, pickedGroups] },
         }),
+        new PathLayer<Lane>({
+          id: "behind-lines",
+          data: behind,
+          widthUnits: "pixels",
+          getPath: ({ path }) => path,
+          getColor: ({ carrier }) => [...INK, isMany ? (carrier === null ? 10 : 34) : 80],
+          getWidth: isMany ? 1 : 2,
+        }),
+        new ScatterplotLayer<Bus>({
+          id: "behind-buses",
+          data: front === drawn ? [] : drawn.buses.filter(({ rank }) => rank === 0),
+          radiusUnits: "pixels",
+          getPosition: (b) => b.position,
+          getRadius: isMany ? 2 : radius / 2,
+          getFillColor: [...INK, isMany ? 60 : 90],
+        }),
         // Below all else, so that it hides nothing. A proposal has its own halo.
         new ScatterplotLayer<Bus>({
           id: "selected-buses",
@@ -396,15 +549,15 @@ export default function MapView({ withResults = false }: PanelProps) {
           getPosition: (b) => b.position,
           getRadius: (b) => outlineOf(b).halo,
           getFillColor: [...ACCENT, 70],
-          updateTriggers: { getRadius: [selection, radius] },
+          updateTriggers: { getRadius: [marked, radius] },
         }),
-        new PathLayer<Branch>({
+        new PathLayer<Lane>({
           id: "proposed-lines",
-          data: branches.filter((b) => kindOf(b.element.items)),
+          data: lanes.filter((b) => kindOf(b.items)),
           ...along,
-          getColor: (b) => [...KIND_COLORS[kindOf(b.element.items)!], 110],
-          getWidth: lineWidth * 2 + 8,
-          updateTriggers: { getColor: [kinds] },
+          getColor: (b) => [...KIND_COLORS[kindOf(b.items)!], 110],
+          getWidth: (b) => sizeOf(b).width + 12,
+          updateTriggers: { getColor: [kinds], getWidth: [sizes], getPath: [paths] },
         }),
         new ScatterplotLayer<Bus>({
           id: "proposed-buses",
@@ -413,7 +566,7 @@ export default function MapView({ withResults = false }: PanelProps) {
           getPosition: (b) => b.position,
           getRadius: (b) => outlineOf(b).radius + 6,
           getFillColor: (b) => [...KIND_COLORS[kindOf(b.items)!], 130],
-          updateTriggers: { getFillColor: [kinds], getRadius: [selection, draft, radius] },
+          updateTriggers: { getFillColor: [kinds], getRadius: [marked, draft, radius] },
         }),
         // Not visible. Makes small dots easier to click, below all that can be seen, such as a
         // short line.
@@ -426,21 +579,41 @@ export default function MapView({ withResults = false }: PanelProps) {
           getRadius: clickRadius(radius, drawn.distance, zoom),
           getFillColor: [0, 0, 0, 0],
         }),
-        new PathLayer<Branch>({
-          id: "lines",
-          data: lines,
-          pickable: true,
-          ...along,
-          getColor: (b) =>
-            faded(
-              changed
-                ? (changed(b.element)?.color ?? UNCOMPARED)
-                : branchColor(b.element.type, flowOf(b.element, flows)?.loading),
-              isFaded(b.element.items),
-            ),
-          getWidth: (b) => lineWidth * (anySelected(b.element) ? 1.75 : 1),
-          // In a list, because deck.gl sees no difference between two maps.
-          updateTriggers: { getColor: [flows, changed, ...stands], getWidth: [selection, draft, lineWidth] },
+        // A selected branch has an outline, as a selected bus does.
+        ...(["outline", "gap"] as const).map(
+          (part) =>
+            new PathLayer<Lane>({
+              id: `selected-${part}`,
+              data: markedLanes,
+              ...along,
+              getColor: part === "outline" ? ACCENT : WHITE,
+              getWidth: (lane) => sizeOf(lane).width + (part === "outline" ? 8 : 3),
+              updateTriggers: { getWidth: [sizes], getPath: [paths] },
+            }),
+        ),
+        // How wide a branch is says its capacity. At a moment, the part that is in use is filled.
+        ...(["capacity", "flow"] as const).map((part) => {
+          const isTrack = part === "capacity" && isFlow;
+          return new PathLayer<Lane>({
+            id: part === "capacity" ? "lines" : "flow-lines",
+            data: part === "capacity" ? lines : isFlow ? lines.filter((lane) => loadOf(lane).power !== 0) : [],
+            pickable: true,
+            ...along,
+            getColor: (lane) => {
+              if (isAside(lane)) return [...INK, part === "flow" ? 0 : 16];
+              const { isEmpty } = sizeOf(lane);
+              const color = isTrack && loadOf(lane).power !== null ? shade(own(lane) ?? TYPE_COLORS.Line, 0) : colorOfLane(lane);
+              return faded(color, isFaded(lane.items), isEmpty ? 90 : 255);
+            },
+            getWidth: (lane) => {
+              const { width } = sizeOf(lane);
+              const { power } = loadOf(lane);
+              if (isAside(lane)) return 1;
+              return part === "flow" && power !== null ? flowWidth(sizeOf(lane), power) : width;
+            },
+            // In a list, because deck.gl sees no difference between two maps.
+            updateTriggers: { getColor: [loads, changed, ...stands], getWidth: [loads, sizes, ...stands], getPath: [paths] },
+          });
         }),
         new LineLayer<{ from: Point; to: Point }>({
           id: "new-line",
@@ -469,9 +642,9 @@ export default function MapView({ withResults = false }: PanelProps) {
           getPosition: (a) => a.position,
           getAngle: (a) => a.angle,
           getText: () => ">",
-          getSize: 13 + lineWidth * 2,
-          getColor: (a) => faded(INK, isFaded(a.element.items)),
-          updateTriggers: { getColor: stands },
+          getSize: (a) => 12 + sizeOf(a.lane).width * 1.5,
+          getColor: (a) => faded(INK, isFaded(a.lane.items)),
+          updateTriggers: { getColor: stands, getSize: [sizes] },
           fontFamily: FONT,
           fontWeight: 900,
         }),
@@ -491,7 +664,7 @@ export default function MapView({ withResults = false }: PanelProps) {
                 ? ACCENT
                 : changed
                   ? (changed({ type: b.type, name: b.name })?.color ?? UNCOMPARED)
-                  : TYPE_COLORS[b.type],
+                  : colorOfBus(b),
               isDotFaded(b),
             ),
           // A composite has the accent colour already.
@@ -501,8 +674,8 @@ export default function MapView({ withResults = false }: PanelProps) {
           updateTriggers: {
             getFillColor: [changed, ...stands],
             getLineColor: stands,
-            getRadius: [selection, draft, radius],
-            getLineWidth: [selection, draft, radius],
+            getRadius: [marked, draft, radius],
+            getLineWidth: [marked, draft, radius],
           },
         }),
         new TextLayer<Bus>({
@@ -528,40 +701,10 @@ export default function MapView({ withResults = false }: PanelProps) {
             getBackgroundColor: stands,
           },
         }),
-        new TextLayer<Badge>({
-          id: "assets",
-          data: badges.filter((b) => visible.badges.has(b.bus.name)),
-          pickable: true,
-          getPosition: (b) => b.bus.position,
-          getPixelOffset: (b) => {
-            const [right, down] = badgeOffset(radius, b.bus.rank);
-            return [right + b.shift + badgeWidth(b.text) / 2, down];
-          },
-          getText: (b) => b.text,
-          getSize: 12,
-          getColor: (b) => faded(WHITE, isFaded(b.items)),
-          characterSet: "auto",
-          fontFamily: FONT,
-          fontWeight: 700,
-          background: true,
-          backgroundPadding: [5, 2],
-          getBackgroundColor: (b) => faded(TYPE_COLORS[b.type], isFaded(b.items)),
-          getBorderColor: (b) => {
-            const kind = kindOf(b.items);
-            return faded(kind ? KIND_COLORS[kind] : WHITE, isFaded(b.items));
-          },
-          getBorderWidth: (b) => (kindOf(b.items) ? 3 : 1),
-          updateTriggers: {
-            getColor: stands,
-            getBackgroundColor: stands,
-            getBorderColor: stands,
-            getBorderWidth: [kinds],
-            getPixelOffset: radius,
-          },
-        }),
+        ...(atlas ? badgeLayers() : []),
       ],
     });
-  }, [drawn, lines, isFaded, kinds, flows, changed, moment, selection, visible, radius, zoom, draft, pointer, areas, picked, pickedGroups]);
+  }, [drawn, front, lines, isFaded, sizes, loads, paths, behind, focus, colorOf, atlas, items, kinds, changed, moment, marked, visible, radius, zoom, draft, pointer, areas, picked, pickedGroups]);
 
   useEffect(() => {
     const points = drawn.buses.map((bus) => bus.position);
