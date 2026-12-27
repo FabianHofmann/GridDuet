@@ -1,0 +1,107 @@
+"""The parts and groups of a chart: which are shown, their labels and colours."""
+
+from collections.abc import Sequence
+from typing import TypedDict
+
+import pandas as pd
+import pypsa
+
+from gridduet.core.catalogue import CATALOGUE
+from gridduet.core.parts import Dimension
+from gridduet.features.results import carriers
+from gridduet.features.results.cases import Comparison
+from gridduet.features.results.facts import Rows
+from gridduet.features.results.metrics import Side
+
+MOST_PARTS = 8
+"""More colours than this are hard to tell apart, so the smallest are summed up."""
+REST = "\0other"
+"""The key of what is summed up."""
+NEGLIGIBLE = 1e-6
+"""Smaller shares of the largest value come from the tolerance of the solver."""
+ACCENT = "#c2491d"
+PLAIN = {"Demand": "#7d7168", "Line": "#d8cbbb", "Transformer": "#c7b8a5"}
+"""Colours for what has no carrier of its own, apart from the grey of the rest."""
+
+
+class GroupKey(TypedDict):
+    key: str
+    label: str
+    color: str
+
+
+class Part(GroupKey):
+    side: Side | None
+    """Of an energy balance: whether it is supplied or withdrawn, which is negative.
+    The same part can follow for the other side."""
+
+
+class Painter:
+    """Labels and colours of the groups of one kind."""
+
+    def __init__(
+        self, networks: Sequence[Rows], colors: pypsa.Network, key: str
+    ) -> None:
+        self.networks, self.colors, self.key = networks, colors, key
+
+    def owner(self, carrier: str, first: Sequence[pypsa.Network] = ()) -> pypsa.Network:
+        """The first network that has the carrier."""
+        ns = [*first, *(known.n for known in self.networks)]
+        return next((n for n in ns if carrier in n.carriers.index), ns[0])
+
+    def __call__(self, names: list[str]) -> list[GroupKey]:
+        return [
+            {"key": name, "label": self.label(name), "color": color}
+            for name, color in zip(names, self.paint(names), strict=True)
+        ]
+
+    def label(self, name: str) -> str:
+        if name == REST:
+            return "Other"
+        if self.key in {"carrier", "bus_carrier"}:
+            return carriers.label(self.owner(name), "", name) or "No carrier"
+        return name or "None"
+
+    def paint(self, names: list[str]) -> list[str]:
+        if self.key in {"carrier", "bus_carrier"}:
+            found = [
+                PLAIN.get(name) or carriers.color(self.owner(name, [self.colors]), name)
+                for name in names
+            ]
+        elif self.key == "type":
+            found = [
+                CATALOGUE[name].color if name in CATALOGUE else carriers.OTHER
+                for name in names
+            ]
+        else:
+            # The same group keeps its colour with another filter, if colours suffice.
+            everything = sorted(
+                {
+                    str(name)
+                    for known in self.networks
+                    for name in known.rows[self.key].dropna().unique()
+                }
+            )
+            palette = carriers.PALETTE
+            order = everything if len(everything) <= len(palette) else names
+            place = {name: i for i, name in enumerate(order)}
+            found = [palette[place.get(name, 0) % len(palette)] for name in names]
+        return [
+            carriers.OTHER if name == REST else color
+            for name, color in zip(names, found, strict=True)
+        ]
+
+
+def keep_largest(sizes: pd.Series, most: int) -> dict[str, str]:
+    """Names in the order of their size. The smallest ones become the rest."""
+    order = [str(name) for name in sizes.sort_values(ascending=False).index]
+    if len(order) <= most:
+        return {name: name for name in order}
+    return {name: name if i < most - 1 else REST for i, name in enumerate(order)}
+
+
+def paint_case(compared: Comparison, dimension: Dimension, index: int) -> GroupKey:
+    """A network, a scenario or a period as a group of a chart."""
+    key = compared.cases[index].of(dimension)
+    color = compared.paint(dimension, key)
+    return {"key": key, "label": compared.title(dimension, key), "color": color}

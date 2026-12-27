@@ -18,16 +18,8 @@ from gridduet.core.refs import GroupRef, Shown, label
 from gridduet.core.registry import action
 from gridduet.core.selection import Selected, Selection
 from gridduet.core.session import Session, ViewRequest, require_cases
-from gridduet.features.results import analysis, statistics
-from gridduet.features.results.analysis import (
-    METRICS,
-    Analysis,
-    AnalysisChoices,
-    AnalysisOverTime,
-    DayPattern,
-    Metric,
-    Source,
-)
+from gridduet.features.results import analysis, choices, metrics, over_time, statistics
+from gridduet.features.results.analysis import Analysis
 from gridduet.features.results.cases import (
     Compared,
     Comparison,
@@ -35,9 +27,12 @@ from gridduet.features.results.cases import (
     compare,
     members_of,
 )
+from gridduet.features.results.choices import AnalysisChoices
 from gridduet.features.results.explain.explain import Explained, explain
 from gridduet.features.results.facts import Rows, covered, facts
 from gridduet.features.results.inputs import input_facts
+from gridduet.features.results.metrics import METRICS, Metric, Source
+from gridduet.features.results.over_time import AnalysisOverTime, DayPattern
 from gridduet.features.results.statistics import Dispatch, SnapshotState, Statistics
 from gridduet.features.results.summary import InputSummary, summary
 from gridduet.features.results.tables import (
@@ -423,7 +418,7 @@ def get_analysis_choices(
     """List what get_analysis can show: metrics, groupings and values to filter by."""
     found, _ = compared(s, source, step)
     known = found.each_network
-    return analysis.choices(known, s.inputs, source, dimensions(s, source, step))
+    return choices.choices(known, s.inputs, source, dimensions(s, source, step))
 
 
 @action()
@@ -508,7 +503,7 @@ def get_analysis_over_time(
     rows, head = compared(
         s, METRICS[metric].source, step, cases, in_groups, by=[split_by]
     )
-    found = analysis.over_time(
+    found = over_time.over_time(
         rows,
         s.inputs,
         metric,
@@ -547,7 +542,7 @@ def get_day_pattern(
     """
     source = METRICS[metric].source
     rows, head = compared(s, source, step, cases, in_groups, single=cases is None)
-    found = analysis.day_pattern(
+    found = over_time.day_pattern(
         rows,
         s.inputs,
         metric,
@@ -749,12 +744,12 @@ def check_chart(
     single = chart in {"map", "days"}
     by = [group_by] if group_by else []
     rows, _ = compared(s, info.source, None, cases, by=by, single=single)
-    group, split_by = analysis.usual_groups(
+    group, split_by = choices.usual_groups(
         metric,
         chart,
         group_by,
         split_by,
-        analysis.compares_composites(rows.each_network, metric, shown),
+        choices.compares_composites(rows.each_network, metric, shown),
     )
     is_over_time = chart in {"time", "duration", "days"}
     if is_over_time and info.over_time is None:
@@ -772,13 +767,13 @@ def check_chart(
             raise ActionError("For inputs, `snapshot` needs a `span`.")
         if chart == "duration" and span == "All":
             raise ActionError("With duration, `snapshot` needs a `span`.")
-    if split_by is not None and not analysis.is_sum(info):
+    if split_by is not None and not metrics.is_sum(info):
         raise ActionError(f"'{metric}' is no sum, so it cannot be split.")
     if group in {"network", "scenario", "period"} and chart in {"map", "days"}:
         raise ActionError(f"The chart '{chart}' shows one case.")
     if split_by == group:
         raise ActionError("`split_by` must differ from `group_by`.")
-    groupings = analysis.choices(
+    groupings = choices.choices(
         rows.each_network, s.inputs, info.source, dimensions(s, info.source, None)
     )["groupings"]
     if chart == "map" and group not in {g["key"] for g in groupings if g["is_place"]}:
@@ -795,9 +790,11 @@ def check_chart(
     chosen = [ref for ref in shown if ref.type != "GlobalConstraint"] or None
     analysis.analyze(rows, s.inputs, metric, group, split_by, where, chosen, 1)
     if chart in {"time", "duration"}:
-        analysis.over_time(rows, s.inputs, metric, group, where, chosen, 0, 1, 1, False)
+        over_time.over_time(
+            rows, s.inputs, metric, group, where, chosen, 0, 1, 1, False
+        )
     if chart == "days":
-        pattern = analysis.day_pattern(
+        pattern = over_time.day_pattern(
             rows, s.inputs, metric, group, part, where, chosen, 2
         )
         if len(pattern["days"]) < 2:

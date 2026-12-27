@@ -8,7 +8,7 @@ from gridduet.core import groups
 from gridduet.core.refs import Shown
 from gridduet.core.session import Session
 from gridduet.features.results.actions import as_shown
-from gridduet.features.results.analysis import compares_composites
+from gridduet.features.results.choices import compares_composites
 from gridduet.features.results.facts import facts
 
 HEAT_PLANT = """

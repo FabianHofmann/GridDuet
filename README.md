@@ -419,11 +419,11 @@ The schematic can have thousands of cards and branches, so it has to skip what h
 
 Snapshots can stand for more hours than one. As in PyPSA, energy and power count with `snapshot_weightings.generators`, and prices and money with `snapshot_weightings.objective`, see `hours_of`.
 
-To add a statistic, add a property to `Facts` and an entry to `METRICS` in `features/results/analysis.py`. It then appears in *Statistics*, and the agent can ask for it. A statistic of the inputs belongs to `InputFacts` in `features/results/inputs.py` instead, and its entry has `source="inputs"`.
+To add a statistic, add a property to `Facts` and an entry to `METRICS` in `features/results/metrics.py`. It then appears in *Statistics*, and the agent can ask for it. A statistic of the inputs belongs to `InputFacts` in `features/results/inputs.py` instead, and its entry has `source="inputs"`.
 
 ### Explanations
 
-An explanation is calculated, not written by a model, so the user and the agent get the same one, with `explain_result`. `features/results/explain/marginal.py` solves a small linear problem around the solution at one moment: what would serve one more MWh at a bus? It takes its costs from the prices of the run, so that the parts always add up to the price. `explain.py` puts that into sentences, each with the components it names.
+An explanation is calculated, not written by a model, so the user and the agent get the same one, with `explain_result`. `features/results/explain/marginal.py` solves a small linear problem around the solution at one moment: what would serve one more MWh at a bus? It takes its costs from the prices of the run, so that the parts always add up to the price. `price.py`, `operation.py` and `capacity.py` put that into sentences, each with the components it names, and `explain.py` puts them together.
 
 ### Changes
 
