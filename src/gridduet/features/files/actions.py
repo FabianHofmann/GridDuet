@@ -1,7 +1,7 @@
 """Create, open and save networks."""
 
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated, Literal, TypedDict
 
 import pandas as pd
 import pypsa
@@ -12,7 +12,9 @@ from gridduet.core.document import Document
 from gridduet.core.example import build_example
 from gridduet.core.grid import ActionError, Json
 from gridduet.core.registry import action
-from gridduet.core.session import NetworkInfo, OpenNetwork, Session
+from gridduet.core.session import Download, NetworkInfo, OpenNetwork, Session
+from gridduet.features.files.downloads import discard, file_of, start
+from gridduet.features.files.presets import PRESETS, Kind, Preset
 
 
 @action()
@@ -36,6 +38,8 @@ def new_network(
 ) -> NetworkInfo:
     """Make a new network: empty with hourly snapshots, or the example.
 
+    list_presets has published ones, such as those of PyPSA-Eur.
+
     It is shown from then on, and the others stay open. show_cases goes back to them.
     """
     if template == "example":
@@ -45,6 +49,87 @@ def new_network(
         network = pypsa.Network(name="New network", snapshots=snapshots)
     s.add_network(network, None)
     return s.summary(0)["network"]
+
+
+class PresetInfo(TypedDict):
+    id: str
+    name: str
+    kind: Kind
+    description: str
+    megabytes: float
+    """To download."""
+    source: str
+    has_results: bool
+    """Whether it comes with the results of an optimization."""
+    is_downloaded: bool
+
+
+PresetId = Annotated[str, Field(description="From list_presets")]
+
+
+def require_preset(preset: str) -> Preset:
+    if preset not in PRESETS:
+        known = ", ".join(PRESETS)
+        raise ActionError(f"There is no preset '{preset}'. Choose from {known}.")
+    return PRESETS[preset]
+
+
+@action()
+def list_presets(s: Session) -> list[PresetInfo]:
+    """List published networks to start with, for example from PyPSA-Eur or PyPSA-DE.
+
+    Those of several hundred MB cover a full year with all sectors. They need about
+    2.5 GB of memory each, and are too large to optimize on most computers.
+    """
+    return [
+        {
+            "id": each.id,
+            "name": each.name,
+            "kind": each.kind,
+            "description": each.description,
+            "megabytes": round(each.size / 1e6, 1),
+            "source": each.source,
+            "has_results": each.has_results,
+            "is_downloaded": file_of(each).is_file(),
+        }
+        for each in PRESETS.values()
+    ]
+
+
+def name_open(s: Session, preset: str) -> str:
+    found = require_preset(preset)
+    return f"{'Open' if file_of(found).is_file() else 'Download'} '{found.name}'"
+
+
+@action(summary=name_open, any_network=True, uses_web=True)
+def open_preset(s: Session, preset: PresetId) -> Download:
+    """Open a published network. The first time, this downloads it.
+
+    It returns at once. Call get_state with `wait` until `downloads` there does not have
+    the preset any more, or says that it failed. A large one takes minutes. It is then
+    shown, or only one of `networks` if the shown one was changed meanwhile. If it is in
+    neither, the human has cancelled it. save_network needs a file name for it.
+    """
+    return start(s, require_preset(preset))
+
+
+def name_discard(s: Session, preset: str) -> str:
+    known = s.downloads.get(preset)
+    what = "Delete"
+    if known is not None:
+        what = "Forget" if known["status"] == "failed" else "Cancel"
+    return f"{what} the download of '{require_preset(preset).name}'"
+
+
+@action(summary=name_discard, any_network=True)
+def discard_download(s: Session, preset: PresetId) -> list[PresetInfo]:
+    """Cancel the download of a preset, or free the space that it needs on the disk.
+
+    After a failure, the first call only forgets that, and another one deletes the file.
+    A network that was opened from it stays open.
+    """
+    discard(s, require_preset(preset))
+    return list_presets(s)
 
 
 def opened(s: Session, path: str) -> Document | None:

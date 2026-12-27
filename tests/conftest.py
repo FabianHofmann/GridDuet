@@ -12,6 +12,7 @@ import pytest
 import uvicorn
 from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
+from preset_site import cache, site  # noqa: F401
 from websockets.sync.client import connect
 
 from gridduet.cli import mcp_config

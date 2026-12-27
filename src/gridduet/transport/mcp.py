@@ -46,7 +46,7 @@ class ActionTool(Tool):
             annotations=ToolAnnotations(
                 read_only_hint=action.read_only,
                 destructive_hint=action.confirm is not None,
-                open_world_hint=False,
+                open_world_hint=action.uses_web,
             ),
         )
         tool._session = session
