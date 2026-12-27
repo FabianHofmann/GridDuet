@@ -890,6 +890,35 @@ def test_a_network_without_coordinates_starts_with_the_schematic(
     expect(schematic(page)).to_be_visible()
 
 
+def test_an_edit_of_a_copy_does_not_change_the_drawing(server: Any, page: Page) -> None:
+    session = server.session
+    do = partial(registry.call, session, actor="human")
+    n = pypsa.Network(name="Nowhere")
+    n.add("Bus", ["a", "b"])
+    n.add("Line", "a-b", bus0="a", bus1="b", x=1)
+    with session.lock:
+        session.add_network(n, None)
+    session.publish()
+    # A page that has just been opened has no choice of a drawing yet.
+    page.reload()
+    drawn = lambda name: expect(switch(page, name)).to_have_attribute(  # noqa: E731
+        "aria-pressed", "true"
+    )
+    drawn("Schematic")
+    places = [
+        {"type": "Bus", "name": "a", "values": {"x": 10, "y": 50}},
+        {"type": "Bus", "name": "b", "values": {"x": 11, "y": 51}},
+    ]
+    do("update_components", {"components": places})
+    drawn("Schematic")
+    do("duplicate_network", {"name": "Copy"})
+    drawn("Map")
+    edit = {"type": "Line", "name": "a-b", "values": {"s_nom": 5}}
+    do("update_components", {"components": [edit]})
+    page.wait_for_timeout(500)
+    drawn("Map")
+
+
 def test_a_proposal_without_coordinates_is_seen(server: Any, page: Page) -> None:
     show = partial(in_thread, use_tool, server)
     page.reload()

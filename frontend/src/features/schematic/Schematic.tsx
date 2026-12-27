@@ -91,7 +91,7 @@ const Changed = createContext<ReturnType<typeof useDrawnChanges>>(null);
 const Exchanges = createContext<Map<string, Exchange[]>>(new Map());
 
 /** Values for the style sheet. */
-const asStyle = (values: Record<`--${string}`, string | number>) => values as CSSProperties;
+const asStyle = (values: CSSProperties & Record<`--${string}`, string | number>): CSSProperties => values;
 
 /** What is selected, to look it up. All cards ask for it with each change. */
 let lookup: { selection: Ref[]; keys: Set<string> } = { selection: [], keys: new Set() };
@@ -133,7 +133,7 @@ function BusCard({ data: { spot, assets, kinds } }: NodeProps<BusNode>) {
     isFading &&
     !selected(isTogether ? [...own, ...items] : items) &&
     !items.some((item) => kinds.has(refKey(item)));
-  const size = { width: WIDTH, height: height(assets) };
+  const size = asStyle({ width: WIDTH, height: height(assets), "--height": `${height(assets)}px` });
 
   return (
     <div

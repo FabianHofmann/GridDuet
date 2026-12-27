@@ -253,7 +253,8 @@ async function receive(session: SessionState) {
       });
       if (isCurrent())
         set((s) => ({
-          items: reuse(s.items, items, refKey),
+          // Another network is always new, also a copy with the same components.
+          items: s.itemsOf === session.network.id ? reuse(s.items, items, refKey) : items,
           itemsOf: session.network.id,
           itemsVersion: inputs,
           itemsRead: s.itemsRead + 1,
