@@ -1,4 +1,4 @@
-"""The components that a statistic counts, after the filters."""
+"""What a statistic counts: which components, cases and sides, after the filters."""
 
 from collections.abc import Sequence
 from dataclasses import dataclass, replace

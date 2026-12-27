@@ -25,7 +25,7 @@ class Solution:
         self.energy_hours = hours_of(n).to_numpy(float)
         self.has_prices = self.facts.has_prices
         self.amounts = units.of_buses(n, n.buses.index.to_series())
-        self.limits = self.global_limits()
+        self.limits = self._global_limits()
 
     def blocked(self, full: list[tuple[str, str]]) -> str:
         """That lines and links are full, or not there at all."""
@@ -46,8 +46,11 @@ class Solution:
             components(self.n, ref[0]).static.at[ref[1], self.size_attribute(ref)]
         )
 
-    def global_limits(self) -> list[tuple[str, set[str]]]:
-        """The binding ones, and the carriers that they are about."""
+    def _global_limits(self) -> list[tuple[str, set[str]]]:
+        """The binding limits on emissions or on the energy of a carrier.
+
+        Each with the carriers that it is about.
+        """
         n, found = self.n, []
         for name, row in components(n, "GlobalConstraint").static.iterrows():
             if not row.get("mu") or pd.isna(row.mu):
