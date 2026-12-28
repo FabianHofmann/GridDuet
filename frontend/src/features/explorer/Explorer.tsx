@@ -83,11 +83,13 @@ export function Explorer() {
     switches.current?.querySelector<HTMLElement>("[aria-pressed=true]")?.focus();
     return true;
   });
+  const { selected_groups: pickedGroups, selected_components: picked } = useStore((s) => s.session!);
+  // Carriers are listed among the groups, and limits in *Optimization*.
   const marks: Record<List, boolean> = {
-    groups: useStore((s) => s.session!.selected_groups.some(({ group }) => group !== "composite")),
-    component_lists: useStore(
-      (s) => s.session!.selected_components.length > 0 || s.session!.selected_groups.some(({ group }) => group === "composite"),
-    ),
+    groups: pickedGroups.some(({ group }) => group !== "composite") || picked.some(({ type }) => type === "Carrier"),
+    component_lists:
+      pickedGroups.some(({ group }) => group === "composite") ||
+      picked.some(({ type }) => type !== "Carrier" && type !== "GlobalConstraint"),
   };
   /** What is searched for can be in both. */
   const isShown = (list: List) => isSearching || list === chosenList;

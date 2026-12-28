@@ -32,6 +32,14 @@ def test_the_panel_on_the_left_folds(server: Any, page: Page) -> None:
     page.get_by_role("button", name="Fold the panel on the left").click()
     expect(explorer(page)).to_be_hidden()
     expect(strip).to_be_visible()
+    # The cursor moves to the button that undoes it.
+    opens = strip.get_by_role("button", name="Open")
+    expect(opens).to_be_focused()
+    page.keyboard.press("Enter")
+    folds = page.get_by_role("button", name="Fold the panel on the left")
+    expect(folds).to_be_focused()
+    page.keyboard.press("Control+b")
+    expect(opens).to_be_focused()
     # It stays like that in this browser.
     page.reload()
     expect(strip).to_be_visible()
@@ -90,6 +98,23 @@ def test_one_list_at_a_time_but_find_looks_in_both(page: Page) -> None:
     expect(mark).to_be_visible()
     show_list(page, "Components")
     expect(mark).to_have_count(0)
+    # A list that the user closes stays closed.
+    toggle = fold_of(page, "Generator").locator(".toggle")
+    expect(toggle).to_have_attribute("aria-expanded", "true")
+    toggle.click()
+    show_list(page, "Groups")
+    show_list(page, "Components")
+    expect(toggle).to_have_attribute("aria-expanded", "false")
+
+
+def test_the_mark_leads_to_the_list_with_the_selection(server: Any, page: Page) -> None:
+    mark = explorer(page).get_by_role("img", name="has the selection")
+    show_list(page, "Components")
+    carrier = {"type": "Carrier", "name": "lignite"}
+    in_thread(use_tool, server, "select", components=[carrier])
+    expect(mark).to_be_visible()
+    show_list(page, "Groups")
+    expect(mark).to_have_count(0)
 
 
 def test_each_view_says_what_it_shows(server: Any, page: Page) -> None:
@@ -108,7 +133,8 @@ def test_each_view_says_what_it_shows(server: Any, page: Page) -> None:
     expect(line).to_contain_text("always about the whole network")
     assert server.session.selection == [MUNICH]
     page.get_by_role("tab", name="Overview").click()
-    everything.click()
+    everything.press("Enter")
+    expect(line.get_by_role("button", name="Six German cities")).to_be_focused()
     expect(line).to_contain_text("Whole network")
     eventually(page, lambda: server.session.selection, [])
 
@@ -120,6 +146,14 @@ def test_each_view_says_what_it_shows(server: Any, page: Page) -> None:
     tab = page.get_by_role("tab", name="Statistics")
     expect(tab).to_have_attribute("aria-selected", "true")
     expect(line).to_contain_text("Six German cities, Copy")
+    # What it says about a view matters more than the comparison.
+    page.get_by_role("tab", name="Optimization").click()
+    expect(line).to_contain_text("always about the whole network")
+    in_thread(use_tool, server, "open_panel", panel="changes")
+    expect(line).to_contain_text("Six German cities → Copy")
+    expect(line.get_by_role("button", name="Compare the cases")).to_have_count(0)
+    page.get_by_role("button", name="Swap").click()
+    expect(line).to_contain_text("Copy → Six German cities")
 
 
 def test_the_table_follows_the_lists(page: Page) -> None:
@@ -129,6 +163,11 @@ def test_the_table_follows_the_lists(page: Page) -> None:
     fold_of(page, "Generator").locator(".toggle").click()
     expect(kind).to_have_value("Generator")
     listed(page, "Load", "Munich load").click()
+    expect(kind).to_have_value("Load")
+    # Another one of the type that was selected last counts, too.
+    fold_of(page, "Generator").locator(".toggle").click()
+    expect(kind).to_have_value("Generator")
+    listed(page, "Load", "Berlin load").click()
     expect(kind).to_have_value("Load")
 
 
@@ -166,4 +205,24 @@ def test_the_menu_to_add_fits_into_a_low_window(page: Page) -> None:
     last.scroll_into_view_if_needed()
     expect(last).to_be_in_viewport(ratio=1)
     last.click()
+    expect(page.get_by_role("dialog")).to_be_visible()
+
+
+def test_the_menu_to_add_stays_usable_with_many_cases(server: Any, page: Page) -> None:
+    page.set_viewport_size({"width": 1280, "height": 720})
+    weights = {f"scenario {i}": 0.1 for i in range(10)}
+    in_thread(use_tool, server, "set_scenarios", weights=weights)
+    in_thread(use_tool, server, "duplicate_network", name="Copy")
+    show_list(page, "Components")
+    button = explorer(page).get_by_role("button", name="Add to the components")
+    button.scroll_into_view_if_needed()
+    button.click()
+    entries = page.locator(".menu-list button")
+    for entry in (entries.first, entries.last):
+        entry.scroll_into_view_if_needed()
+        expect(entry).to_be_in_viewport(ratio=1)
+    # Something else that scrolls, such as an answer of the agent, does not close it.
+    page.evaluate("document.querySelector('footer').dispatchEvent(new Event('scroll'))")
+    expect(entries.first).to_be_visible()
+    entries.last.click()
     expect(page.get_by_role("dialog")).to_be_visible()

@@ -55,8 +55,9 @@ export interface Panel {
   /**
    * What a `main` panel shows of the selection. By default it follows it. The charts keep what
    * they show when one selects in them. With a text, it does not follow, and the text says so.
+   * If it `isOfChanges`, it shows the two cases that are compared.
    */
-  scope?: "charts" | { whole: string };
+  scope?: "charts" | { whole: string; isOfChanges?: boolean };
   /** An `output` panel that also shows something before the first run. */
   worksWithoutResults?: boolean;
 }

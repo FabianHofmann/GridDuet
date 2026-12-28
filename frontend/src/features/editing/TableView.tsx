@@ -55,10 +55,12 @@ export default function TableView() {
   const query = typed.trim().toLowerCase();
   // Follow a selection from another view.
   const chosenType = new Set(selection.map((ref) => ref.type)).size === 1 && selection[0]!.type;
+  // Another one of the same type counts, too, because the table can show a different type by now.
+  const chosenNames = JSON.stringify(selection.map((ref) => ref.name));
   useEffect(() => {
     // But not while the user types in a cell.
     if (chosenType && !document.activeElement?.closest(".grid-box")) setType(chosenType);
-  }, [chosenType]);
+  }, [chosenType, chosenNames]);
   // Follow the lists on the left, but not what was used there before the table opened.
   const listed = useListedType();
   const followed = useRef(listed.count);

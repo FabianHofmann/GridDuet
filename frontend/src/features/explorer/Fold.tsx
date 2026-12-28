@@ -24,8 +24,12 @@ interface Props {
 export function Fold({ id, title, count, chosen = 0, startsOpen, forced, reveal, onToggle, actions, children }: Props) {
   const [kept, setOpen] = useKept<boolean | null>(`explorer ${id}`, null);
   const isOpen = forced ?? kept ?? startsOpen ?? false;
+  // Kept, too, so that a list that the user has closed stays closed when it is shown again.
+  const [revealed, setRevealed] = useKept<string | null>(`explorer ${id} revealed`, null);
   useEffect(() => {
-    if (reveal != null) setOpen(true);
+    if (reveal === undefined || reveal === revealed) return;
+    setRevealed(reveal);
+    if (reveal !== null) setOpen(true);
   }, [reveal]);
   return (
     <section className="fold" aria-label={id}>

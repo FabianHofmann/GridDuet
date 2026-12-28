@@ -22,13 +22,16 @@ export function Menu({ label, children }: { label: string; children: ReactNode }
     document.addEventListener("pointerdown", leave);
     // data-agent: step
     document.addEventListener("focusin", leave);
-    // The button would move away from it.
+    // The button would move away from it, unless something else scrolls.
+    const scroll = (event: Event) => {
+      if ((event.target as Node).contains(button.current)) setOpen(false);
+    };
     // data-agent: step
-    document.addEventListener("scroll", leave, true);
+    document.addEventListener("scroll", scroll, true);
     return () => {
       document.removeEventListener("pointerdown", leave);
       document.removeEventListener("focusin", leave);
-      document.removeEventListener("scroll", leave, true);
+      document.removeEventListener("scroll", scroll, true);
     };
   }, [isOpen]);
   return (

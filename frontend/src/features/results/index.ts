@@ -40,7 +40,7 @@ export default defineFeature({
       slot: "main",
       group: "output",
       order: 35,
-      scope: { whole: "Compares two cases as a whole" },
+      scope: { whole: "Compares two cases as a whole", isOfChanges: true },
       hasDrawing: true,
       // Without results, it compares the inputs.
       worksWithoutResults: true,

@@ -1,7 +1,9 @@
 import { ChevronRight, GitCompareArrows, X } from "lucide-react";
+import { useRef } from "react";
 import { useArea } from "../core/area";
 import { caseChoices } from "../core/cases";
-import type { SessionState } from "../core/generated";
+import { nameOf, useChanges } from "../core/changes";
+import type { OneCase, SessionState } from "../core/generated";
 import { goTo, openPanel } from "../core/opened";
 import type { Panel } from "../core/panels";
 import { showSelection, useScope } from "../core/scope";
@@ -25,6 +27,13 @@ function casesOf(session: SessionState, isOutput: boolean) {
   };
 }
 
+/** The two cases that *Changes* compares, or null until it knows them. */
+function useChanged(): string | null {
+  const { before, after, data } = useChanges();
+  const two: (OneCase | undefined | null)[] = before && after ? [before, after] : [data?.before, data?.after];
+  return two.every((one) => one != null) ? two.map(nameOf).join(" → ") : null;
+}
+
 /** Says for every view which case and which part of the network it shows, at the same place. */
 export function ScopeLine({ panel }: { panel: Panel | undefined }) {
   const session = useStore((s) => s.session!);
@@ -32,13 +41,22 @@ export function ScopeLine({ panel }: { panel: Panel | undefined }) {
   const { shown, picked } = useScope();
   const { one, compared, isComparing } = casesOf(session, isOutput);
   const isOfCharts = panel?.scope === "charts";
-  const whole = typeof panel?.scope === "object" ? panel.scope.whole : null;
+  const fixed = typeof panel?.scope === "object" ? panel.scope : null;
+  const whole = fixed?.whole ?? null;
+  const changed = useChanged();
+  const caseButton = useRef<HTMLButtonElement>(null);
   // Only the charts stay as they are when one selects in them.
   const { refs, name } = isOfCharts ? shown : (picked ?? shown);
-  const cases = isOfCharts ? compared : one;
+  const cases = isOfCharts ? compared : ((fixed?.isOfChanges && changed) || one);
   return (
     <div className="scope-line" role="group" aria-label="What this shows">
-      <button data-agent="open_panel.panel" className="case" title={`${cases}\nChoose what to show under Cases`} onClick={() => goTo("cases")}>
+      <button
+        ref={caseButton}
+        data-agent="open_panel.panel"
+        className="case"
+        title={`${cases}\nChoose what to show under Cases`}
+        onClick={() => goTo("cases")}
+      >
         {cases}
       </button>
       <ChevronRight />
@@ -52,7 +70,11 @@ export function ScopeLine({ panel }: { panel: Panel | undefined }) {
             className="quiet icon"
             aria-label="Show the whole network"
             title="Show the whole network"
-            onClick={() => select([])}
+            onClick={() => {
+              // This button goes away, and the cursor stays in the line.
+              caseButton.current?.focus();
+              select([]);
+            }}
           >
             <X />
           </button>
@@ -68,7 +90,7 @@ export function ScopeLine({ panel }: { panel: Panel | undefined }) {
         >
           Only the selection
         </button>
-      ) : isComparing && !isOfCharts ? (
+      ) : isComparing && !isOfCharts && whole === null ? (
         <button
           data-agent="open_panel.panel"
           className="link"
