@@ -154,6 +154,11 @@ def test_each_view_says_what_it_shows(server: Any, page: Page) -> None:
     expect(line.get_by_role("button", name="Compare the cases")).to_have_count(0)
     page.get_by_role("button", name="Swap").click()
     expect(line).to_contain_text("Copy → Six German cities")
+    # With nothing left to compare, it names the case that is shown.
+    in_thread(use_tool, server, "close_network", network=ids[1])
+    page.get_by_role("button", name="Confirm").click()
+    expect(line).not_to_contain_text("→")
+    expect(line).to_contain_text("Six German cities")
 
 
 def test_the_table_follows_the_lists(page: Page) -> None:

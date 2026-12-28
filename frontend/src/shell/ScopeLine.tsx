@@ -2,7 +2,7 @@ import { ChevronRight, GitCompareArrows, X } from "lucide-react";
 import { useRef } from "react";
 import { useArea } from "../core/area";
 import { caseChoices } from "../core/cases";
-import { nameOf, useChanges } from "../core/changes";
+import { hasCases, nameOf, useChanges } from "../core/changes";
 import type { OneCase, SessionState } from "../core/generated";
 import { goTo, openPanel } from "../core/opened";
 import type { Panel } from "../core/panels";
@@ -27,11 +27,14 @@ function casesOf(session: SessionState, isOutput: boolean) {
   };
 }
 
-/** The two cases that *Changes* compares, or null until it knows them. */
-function useChanged(): string | null {
+/** The two cases that *Changes* compares, or null if it does not know them or there are none. */
+function useChanged(session: SessionState): string | null {
   const { before, after, data } = useChanges();
   const two: (OneCase | undefined | null)[] = before && after ? [before, after] : [data?.before, data?.after];
-  return two.every((one) => one != null) ? two.map(nameOf).join(" → ") : null;
+  // The last answer stays when nothing is left to compare.
+  if (!hasCases(session)) return null;
+  const names = two.map((one) => (one ? nameOf(one) : ""));
+  return names.every(Boolean) ? names.join(" → ") : null;
 }
 
 /** Says for every view which case and which part of the network it shows, at the same place. */
@@ -43,7 +46,7 @@ export function ScopeLine({ panel }: { panel: Panel | undefined }) {
   const isOfCharts = panel?.scope === "charts";
   const fixed = typeof panel?.scope === "object" ? panel.scope : null;
   const whole = fixed?.whole ?? null;
-  const changed = useChanged();
+  const changed = useChanged(session);
   const caseButton = useRef<HTMLButtonElement>(null);
   // Only the charts stay as they are when one selects in them.
   const { refs, name } = isOfCharts ? shown : (picked ?? shown);
