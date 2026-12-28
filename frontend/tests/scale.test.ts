@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { amountOf, rateOf } from "../src/core/units.ts";
-import { readable, shortTime, ticks } from "../src/ui/scale.ts";
+import { readable, shortEnds, shortTime, ticks } from "../src/ui/scale.ts";
 
 test("ticks are round and enclose the range", () => {
   assert.deepEqual(ticks(-480, 9270), [-5000, 0, 5000, 10000]);
@@ -29,4 +29,11 @@ test("a bus says what it counts", () => {
   assert.deepEqual(["", "MWh_LHV", "MW", "t_co2", "t/h"].map(amountOf), ["MWh", "MWh", "MWh", "t", "t"]);
   assert.deepEqual(["MWhel", "mwh", "GWth", "MWh/a", "-", "t/a", "kg"].map(amountOf), ["MWh", "MWh", "GWh", "MWh", "MWh", "t", "kg"]);
   assert.deepEqual(["MWh", "t"].map(rateOf), ["MW", "t/h"]);
+});
+
+test("the ends of an axis do not overlap", () => {
+  assert.deepEqual(shortEnds("06-01 00:00", "06-01 23:00", 600), ["06-01 00:00", "06-01 23:00"]);
+  assert.deepEqual(shortEnds("06-01 00:00", "06-01 23:00", 125), ["06-01 00:00", "23:00"]);
+  assert.deepEqual(shortEnds("06-01 00:00", "06-01 23:00", 80), ["00:00", "23:00"]);
+  assert.deepEqual(shortEnds("01-01 00:00", "12-31 23:00", 125), ["01-01", "12-31"]);
 });

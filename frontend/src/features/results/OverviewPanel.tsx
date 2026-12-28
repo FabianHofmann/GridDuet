@@ -9,7 +9,7 @@ import { setPlaying, showMoment } from "../../core/moment";
 import { select, useResultsReady, useStore } from "../../core/store";
 import { useTold } from "../../core/view";
 import { format, formatShort, readable } from "../../ui/scale";
-import { nameOf } from "./chosen";
+import { nameOf } from "../../core/chosen";
 import { ComponentTables } from "./ComponentTables";
 import { DispatchChart } from "./DispatchChart";
 import { Explain } from "./explain/Explain";
@@ -17,7 +17,7 @@ import { Figures } from "./Figures";
 import { Scope } from "./Scope";
 import type { Span } from "./spans";
 import { TimeBar } from "./TimeBar";
-import { useChosen } from "./useChosen";
+import { useChosen } from "../../core/useChosen";
 import { useResult } from "./useResult";
 import "./results.css";
 

@@ -7,7 +7,7 @@ import { format, formatShort, readable } from "../../ui/scale";
 import { Fact } from "./Figures";
 import { Scope } from "./Scope";
 import { SourceContext } from "./source";
-import { useChosen } from "./useChosen";
+import { useChosen } from "../../core/useChosen";
 import { useResult } from "./useResult";
 import "./results.css";
 

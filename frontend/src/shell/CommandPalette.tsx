@@ -255,6 +255,6 @@ function Palette({ id }: { id: number }) {
 /** For those who do not know the keys. */
 export const PaletteButton = () => (
   <button data-agent="step" className="quiet palette-button" title="Find a command or a component" onClick={openPalette}>
-    <Search /> <span>Find</span> <kbd>{keyLabel(KEYS[0]!)}</kbd>
+    <Search /> <span>Search</span> <kbd>{keyLabel(KEYS[0]!)}</kbd>
   </button>
 );

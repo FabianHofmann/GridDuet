@@ -12,10 +12,7 @@
 .analysis-filters label { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); white-space: nowrap; }
 .analysis-filters select { width: auto; max-width: 170px; color: var(--ink); }
 .analysis-filters button.active { background: var(--accent-soft); border-color: #f3cdb9; color: var(--accent-hover); font-weight: 600; }
-.selection-note { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: 26px; margin: 0; color: var(--muted); font-size: 13px; }
-.selection-note button { padding: 1px 9px; color: var(--ink); }
-.scope-chip { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 3px 4px 3px 11px; border-radius: var(--radius-small); background: var(--accent-soft); color: var(--ink); }
-.scope-chip.warning { color: var(--accent-hover); }
+.empty-note { margin: 0; font-size: 13px; }
 
 .filter { position: fixed; inset: auto; margin: 0; max-width: 540px; padding: 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: inherit; box-shadow: 0 12px 40px #3a240f2e; }
 .filter-columns { display: flex; gap: 24px; max-height: 50vh; overflow: auto; margin-bottom: 12px; }
@@ -58,11 +55,13 @@
 [data-dimmed="true"] { opacity: 0.22; }
 
 /* Each row is a grid of its own, so the cases have a fixed width. */
-.bars[data-comparing="true"] :is(.bars-axis, .bars-row) { grid-template-columns: minmax(70px, 130px) 104px minmax(0, 1fr) 62px; }
+.bars[data-comparing="true"] :is(.bars-axis, .bars-row) { grid-template-columns: minmax(70px, 130px) clamp(64px, var(--case), 30%) minmax(0, 1fr) 62px; }
 .bars[data-comparing="true"] .bars-track { height: 22px; }
 .bars[data-comparing="true"] .bars-track .piece { border-width: 3px 1px 3px 0; }
 .bars[data-comparing="true"] .bars-row[data-first="true"]:not(:nth-child(2)) { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
-.bars-case { align-self: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; }
+.bars-case { display: flex; align-self: center; overflow: hidden; white-space: pre; color: var(--muted); font-size: 12px; }
+.bars-case > :first-child { overflow: hidden; text-overflow: ellipsis; }
+.bars-case > :last-child:not(:first-child) { flex: none; }
 .relative { color: var(--accent-hover); font-weight: 600; }
 .panes { display: grid; grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); gap: 4px 14px; height: 100%; overflow: auto; }
 .panes h3 { margin: 0; height: 20px; font-size: 12px; font-weight: 600; }
@@ -95,7 +94,7 @@
 
 /* Supply and withdrawal need two numbers. */
 .bars[data-sided="true"] :is(.bars-axis, .bars-row) { grid-template-columns: minmax(80px, 150px) minmax(0, 1fr) 104px; }
-.bars[data-sided="true"][data-comparing="true"] :is(.bars-axis, .bars-row) { grid-template-columns: minmax(70px, 130px) 104px minmax(0, 1fr) 104px; }
+.bars[data-sided="true"][data-comparing="true"] :is(.bars-axis, .bars-row) { grid-template-columns: minmax(70px, 130px) clamp(64px, var(--case), 30%) minmax(0, 1fr) 104px; }
 .bars[data-sided="true"][data-few="true"]:not([data-comparing="true"]) .bars-track { height: 48px; }
 .analysis-key[data-sided="true"] { width: 236px; }
 .analysis-key[data-sided="true"] .number { padding-left: 8px; }

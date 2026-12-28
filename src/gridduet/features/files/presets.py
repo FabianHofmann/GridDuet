@@ -135,17 +135,6 @@ PRESETS = {
             start=7033989,
         ),
         Preset(
-            "scigrid_de",
-            "SciGRID, German grid",
-            "Germany",
-            "The high-voltage grid of Germany with 585 buses, on one day of 2011, "
-            "hourly.",
-            f"{PYPSA}/v1.4.0/scigrid_de.nc",
-            1527668,
-            "284850c8e922414f9da69ffda0623431148e0c28a3380ba370e4135ac5236500",
-            "https://docs.pypsa.org/latest/api/other/api-examples/",
-        ),
-        Preset(
             "pypsa_de_2030",
             "PyPSA-DE, 2030",
             "Germany",

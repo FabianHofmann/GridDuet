@@ -1,11 +1,11 @@
 import { useArea } from "../../core/area";
 import { caseChoices, countOf, pickCase } from "../../core/cases";
-import { hasCases } from "../../core/changes";
+import { askAgent } from "../../core/ask";
+import { comparable } from "../../core/changes";
 import { setOnlyShown, useOnlyShown } from "../../core/parts";
 import { act, useStore } from "../../core/store";
 import { NetworkList, NetworkMenu } from "./NetworkList";
 import { PartsDialog } from "./PartsDialog";
-import { openPanel } from "../../core/opened";
 import { GitCompareArrows } from "lucide-react";
 import "./parts.css";
 
@@ -25,6 +25,8 @@ export function CasesBlock() {
   const shown = [session.networks.length > 1 ? name : null, scenario, period].filter((one) => one !== null).join(", ");
   // What all views show has to be one of them, so the sums alone say what it is, too.
   const isApart = isComparing || (cases.expected && count.scenario === 1) || (cases.total && count.period === 1);
+
+  const different = comparable(session);
 
   const chooseScenarios = (scenarios: string[], expected: boolean) =>
     act("show_cases", {
@@ -72,12 +74,12 @@ export function CasesBlock() {
           {isComparing ? "Compared in Statistics" : "Only in Statistics"}. Other views show {shown}.
         </p>
       )}
-      {hasCases(session) && (
+      {different.length > 1 && (
         <button
-          data-agent="open_panel.panel explain_changes"
+          data-agent="conversation"
           className="link what-changes"
-          title="See what differs between two cases, and why"
-          onClick={() => openPanel("changes")}
+          title="Ask the agent what differs between them, and why"
+          onClick={() => askAgent(`What changes between ${different.slice(0, -1).join(", ")} and ${different.at(-1)}, and why?`)}
         >
           <GitCompareArrows /> What changes?
         </button>

@@ -12,7 +12,7 @@ import {
 import { flushSync } from "react-dom";
 import { CATALOGUE, COMPONENT_TYPES, GROUP_TYPES, isBusAttribute, TYPES } from "../../core/catalogue";
 import type { Attribute, ComponentType, Item, ShowTableArgs } from "../../core/generated";
-import { useEdited } from "../../core/edit";
+import { useEdited, useListedType } from "../../core/edit";
 import { selectGroup } from "../../core/groups";
 import { openMenu } from "../../core/menu";
 import { leaveField, useRequest } from "../../core/opened";
@@ -55,10 +55,20 @@ export default function TableView() {
   const query = typed.trim().toLowerCase();
   // Follow a selection from another view.
   const chosenType = new Set(selection.map((ref) => ref.type)).size === 1 && selection[0]!.type;
+  // Another one of the same type counts, too, because the table can show a different type by now.
+  const chosenNames = JSON.stringify(selection.map((ref) => ref.name));
   useEffect(() => {
     // But not while the user types in a cell.
     if (chosenType && !document.activeElement?.closest(".grid-box")) setType(chosenType);
-  }, [chosenType]);
+  }, [chosenType, chosenNames]);
+  // Follow the lists on the left, but not what was used there before the table opened.
+  const listed = useListedType();
+  const followed = useRef(listed.count);
+  useEffect(() => {
+    if (followed.current === listed.count) return;
+    followed.current = listed.count;
+    if (listed.type) setType(listed.type);
+  }, [listed]);
   /** How the agent wants to see one type. */
   const [wanted, setWanted] = useState<{ count: number; request: ShowTableArgs } | null>(null);
   useRequest("show_table", (request) => {

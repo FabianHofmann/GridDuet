@@ -14,6 +14,7 @@ from gui_parts import (
     listed,
     new,
     schematic,
+    show_list,
     title,
     use_tool,
 )
@@ -157,6 +158,7 @@ def test_views_remember_what_the_user_did(server: Any, page: Page) -> None:
     registry.call(server.session, "new_network", {}, "human")
     for pending in list(server.session.pending):
         registry.resolve(server.session, pending, True)
+    show_list(page, "Components")
     expect(explorer(page).get_by_role("region", name="Bus")).to_have_count(0)
     expect(results.get_by_role("img", name="new")).to_have_count(0)
 

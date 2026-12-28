@@ -8,6 +8,7 @@ import { inputsVersion, showError, useStore } from "../../core/store";
 import { useTold } from "../../core/view";
 import { Editor } from "./Editor";
 import { Formulation } from "./Formulation";
+import { Limits } from "./Limits";
 import { SettingsPage } from "./SettingsPage";
 import { useNetworkSettings } from "./network";
 import { enter, show, startNew, useConstraints } from "./drafts";
@@ -68,6 +69,7 @@ export default function OptimizationPanel() {
           </span>
           <small>{changed > 0 ? `${changed} changed` : "arguments and solver"}</small>
         </button>
+        <Limits />
         <h3>
           Custom constraints
           <button

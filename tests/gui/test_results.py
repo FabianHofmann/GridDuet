@@ -11,7 +11,7 @@ from gui_parts import (
     add,
     draw_as,
     eventually,
-    explorer,
+    fold_of,
     in_thread,
     listed,
     map_view,
@@ -112,7 +112,7 @@ def test_the_overview_follows_the_selection(server: Any, page: Page) -> None:
     listed(page, "Bus", "Bremen").click()
     expect(panel.get_by_text("Bremen is not part of these results")).to_be_visible()
 
-    panel.get_by_role("button", name="Show the whole network").click()
+    page.get_by_role("button", name="Show the whole network").click()
     expect(key.get_by_role("cell", name="lignite")).to_be_visible()
 
 
@@ -181,7 +181,7 @@ def test_the_overview_of_the_inputs(server: Any, page: Page) -> None:
     # Only what is in the selection.
     row.get_by_role("button").click()
     eventually(page, lambda: server.session.selection, [gas])
-    overview.get_by_role("button", name="Show the whole network").click()
+    page.get_by_role("button", name="Show the whole network").click()
     eventually(page, lambda: server.session.selection, [])
 
     # A carrier stands for all that has it.
@@ -194,7 +194,7 @@ def test_the_overview_of_the_inputs(server: Any, page: Page) -> None:
         for city in ("Berlin", "Cologne")
     ]
     eventually(page, lambda: server.session.selection, plants)
-    overview.get_by_role("button", name="Show the whole network").click()
+    page.get_by_role("button", name="Show the whole network").click()
     eventually(page, lambda: server.session.selection, [])
 
     overview.get_by_role("button", name="8 lines", exact=True).click()
@@ -378,7 +378,7 @@ def test_another_network_shows_its_own_results(server: Any, page: Page) -> None:
     only = overview.get_by_text("Shows only AC. To see heat, select it")
     expect(only).to_be_visible()
     expect(overview.get_by_role("cell", name="boiler")).to_have_count(0)
-    tree = explorer(page).get_by_role("region", name="Energy carrier")
+    tree = fold_of(page, "Energy carrier")
     tree.get_by_role("button", name="heat", exact=True).click()
     expect(overview.get_by_role("cell", name="boiler")).to_be_visible()
     expect(only).to_have_count(0)
