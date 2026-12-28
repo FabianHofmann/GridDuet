@@ -21,7 +21,8 @@ export default defineFeature({
       title: "Statistics",
       slot: "main",
       group: "input",
-      order: 60,
+      order: 20,
+      scope: "charts",
       component: lazy(() => import("./analysis/InputAnalysisPanel")),
     },
     {
@@ -30,6 +31,7 @@ export default defineFeature({
       slot: "main",
       group: "output",
       order: 30,
+      scope: "charts",
       component: lazy(() => import("./analysis/AnalysisPanel")),
     },
     {
@@ -38,6 +40,7 @@ export default defineFeature({
       slot: "main",
       group: "output",
       order: 35,
+      scope: { whole: "Compares two cases as a whole" },
       hasDrawing: true,
       // Without results, it compares the inputs.
       worksWithoutResults: true,
@@ -49,6 +52,7 @@ export default defineFeature({
       slot: "main",
       group: "output",
       order: 40,
+      scope: { whole: "Each part of the report has its own selection" },
       worksWithoutResults: true,
       component: lazy(() => import("./report/ReportPanel")),
     },

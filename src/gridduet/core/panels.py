@@ -23,6 +23,12 @@ PANELS: dict[str, str] = {
     "inputs to their effects, below the network in the colours of the change. See "
     "explain_changes, show_changes",
     "report": "the report about the network and its results. See get_report",
+    "cases": "the panel on the left with the open networks, scenarios and periods. "
+    "They are always at its top. See show_cases",
+    "groups": "the same panel, with the energy carriers, technologies and other groups "
+    "below the cases. See get_groups, select",
+    "component_lists": "the same panel, with the components by type and the composites "
+    "below the cases. For their values, see components",
     "agent": "the chat with you, which is always visible",
     "log": "what the human and the agent did",
     "solver": "log of the solver",
@@ -33,6 +39,8 @@ PANELS: dict[str, str] = {
 RESULTS = {"overview", "statistics"}
 #: Panels at the bottom.
 BOTTOM = {"log", "solver", "terminal"}
+#: What the panel on the left shows.
+LEFT = {"cases", "groups", "component_lists"}
 
 Drawing = Literal["map", "schematic"]
 

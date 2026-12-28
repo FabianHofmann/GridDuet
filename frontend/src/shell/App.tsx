@@ -6,6 +6,7 @@ import { CommandPalette } from "./CommandPalette";
 import { useKeys } from "./useKeys";
 import { BottomPanel } from "./BottomPanel";
 import { RightArea } from "./RightArea";
+import { LeftPanel } from "./LeftPanel";
 import { MainArea } from "./MainArea";
 import { Slot } from "./Slot";
 import { TopBar } from "./TopBar";
@@ -42,9 +43,7 @@ export function App() {
           <button data-agent="page" onClick={() => useStore.setState({ error: null })}>Close</button>
         </div>
       )}
-      <div className="left">
-        <Slot name="left" />
-      </div>
+      <LeftPanel />
       <MainArea />
       <RightArea />
       <BottomPanel />

@@ -6,8 +6,8 @@ import { shortTime } from "../../../ui/scale";
 import { comparesComposites, groupingsOf, VIEWS, type Metric } from "../analysis/state";
 import { usualGroups } from "../analysis/usual";
 import { isCompared, namesOf, ofOneNetwork } from "../analysis/compared";
-import { nameOf } from "../chosen";
-import { useChosen } from "../useChosen";
+import { nameOf } from "../../../core/chosen";
+import { useChosen } from "../../../core/useChosen";
 import { useResult } from "../useResult";
 import { isOfInputs, usualTitle, type Content } from "./content";
 

@@ -13,13 +13,15 @@ interface Props {
   forced?: boolean | undefined;
   /** Opens it each time this changes to something else than null. */
   reveal?: string | null;
+  /** What a click on the line does, too. */
+  onToggle?: () => void;
   /** Buttons at the end of the row. */
   actions?: ReactNode;
   children: ReactNode;
 }
 
 /** One line for a list, which opens below it. It remembers if it was open. */
-export function Fold({ id, title, count, chosen = 0, startsOpen, forced, reveal, actions, children }: Props) {
+export function Fold({ id, title, count, chosen = 0, startsOpen, forced, reveal, onToggle, actions, children }: Props) {
   const [kept, setOpen] = useKept<boolean | null>(`explorer ${id}`, null);
   const isOpen = forced ?? kept ?? startsOpen ?? false;
   useEffect(() => {
@@ -29,10 +31,13 @@ export function Fold({ id, title, count, chosen = 0, startsOpen, forced, reveal,
     <section className="fold" aria-label={id}>
       <div className="row">
         <button
-          data-agent="page"
+          data-agent="page show_table.type"
           className="toggle"
           aria-expanded={isOpen}
-          onClick={() => forced === undefined && setOpen(!isOpen)}
+          onClick={() => {
+            if (forced === undefined) setOpen(!isOpen);
+            onToggle?.();
+          }}
         >
           <ChevronRight className="chevron" />
           {title}

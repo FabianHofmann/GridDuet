@@ -12,7 +12,7 @@ import {
 import { flushSync } from "react-dom";
 import { CATALOGUE, COMPONENT_TYPES, GROUP_TYPES, isBusAttribute, TYPES } from "../../core/catalogue";
 import type { Attribute, ComponentType, Item, ShowTableArgs } from "../../core/generated";
-import { useEdited } from "../../core/edit";
+import { useEdited, useListedType } from "../../core/edit";
 import { selectGroup } from "../../core/groups";
 import { openMenu } from "../../core/menu";
 import { leaveField, useRequest } from "../../core/opened";
@@ -59,6 +59,14 @@ export default function TableView() {
     // But not while the user types in a cell.
     if (chosenType && !document.activeElement?.closest(".grid-box")) setType(chosenType);
   }, [chosenType]);
+  // Follow the lists on the left, but not what was used there before the table opened.
+  const listed = useListedType();
+  const followed = useRef(listed.count);
+  useEffect(() => {
+    if (followed.current === listed.count) return;
+    followed.current = listed.count;
+    if (listed.type) setType(listed.type);
+  }, [listed]);
   /** How the agent wants to see one type. */
   const [wanted, setWanted] = useState<{ count: number; request: ShowTableArgs } | null>(null);
   useRequest("show_table", (request) => {

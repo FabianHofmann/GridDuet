@@ -9,7 +9,7 @@ import type { Block, NewBlock, Report } from "../../../core/generated";
 import { useRequest } from "../../../core/opened";
 import { act, showError, useResultsReady, useStore } from "../../../core/store";
 import { useTold } from "../../../core/view";
-import { useChosen } from "../useChosen";
+import { useChosen } from "../../../core/useChosen";
 import { loading } from "../useResult";
 import { BlockForm } from "./BlockForm";
 import { isOfInputs, Prose, Shows, usualTitle, type Content } from "./content";

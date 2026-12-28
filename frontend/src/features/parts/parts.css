@@ -1,4 +1,6 @@
-.cases > header .tools { display: flex; }
+.cases { flex: none; }
+/* Beside them is the button that folds the panel. */
+.cases > header .tools { display: flex; margin-right: 24px; }
 .networks { margin: 0; padding: 0 2px 4px; list-style: none; max-height: 190px; overflow: auto; scrollbar-width: thin; }
 .networks li { display: flex; align-items: center; border-radius: 7px; }
 .networks li:hover { background: var(--soft); }

@@ -8,6 +8,10 @@ import { useStore } from "./store";
 /** The row that the table puts the cursor into, once it is open. */
 export const useEdited = create<{ row: { type: ComponentType; name: string | null } | null }>(() => ({ row: null }));
 
+/** The type whose list was used last, which the table follows if it is open. */
+export const useListedType = create<{ type: ComponentType | null; count: number }>(() => ({ type: null, count: 0 }));
+export const showType = (type: ComponentType) => useListedType.setState(({ count }) => ({ type, count: count + 1 }));
+
 /** Go to the table of a type, to a component there or else to the first one that is selected. */
 export function editInTable(type: ComponentType, name?: string) {
   const { selection } = useStore.getState().session!;

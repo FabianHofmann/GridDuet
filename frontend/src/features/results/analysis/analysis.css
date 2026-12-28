@@ -12,10 +12,7 @@
 .analysis-filters label { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); white-space: nowrap; }
 .analysis-filters select { width: auto; max-width: 170px; color: var(--ink); }
 .analysis-filters button.active { background: var(--accent-soft); border-color: #f3cdb9; color: var(--accent-hover); font-weight: 600; }
-.selection-note { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: 26px; margin: 0; color: var(--muted); font-size: 13px; }
-.selection-note button { padding: 1px 9px; color: var(--ink); }
-.scope-chip { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 3px 4px 3px 11px; border-radius: var(--radius-small); background: var(--accent-soft); color: var(--ink); }
-.scope-chip.warning { color: var(--accent-hover); }
+.empty-note { margin: 0; font-size: 13px; }
 
 .filter { position: fixed; inset: auto; margin: 0; max-width: 540px; padding: 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: inherit; box-shadow: 0 12px 40px #3a240f2e; }
 .filter-columns { display: flex; gap: 24px; max-height: 50vh; overflow: auto; margin-bottom: 12px; }

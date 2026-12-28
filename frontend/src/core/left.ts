@@ -1,0 +1,24 @@
+import { flushSync } from "react-dom";
+import { create } from "zustand";
+
+/** The lists of the panel on the left, which share one place below the cases. */
+export const LISTS = { groups: "Groups", component_lists: "Components" } as const;
+export type List = keyof typeof LISTS;
+
+const KEY = "gridduet left";
+
+/** How the panel on the left looks. Whether it is folded stays in this browser. */
+export const useLeft = create<{ isFolded: boolean; list: List }>(() => ({
+  isFolded: localStorage.getItem(KEY) === "folded",
+  list: "groups",
+}));
+
+export function foldLeft(isFolded: boolean) {
+  localStorage.setItem(KEY, isFolded ? "folded" : "open");
+  useLeft.setState({ isFolded });
+}
+
+export const showList = (list: List) => useLeft.setState({ list });
+
+/** Open the panel at once, so that something in it can take the cursor. */
+export const openLeft = () => flushSync(() => foldLeft(false));

@@ -5,7 +5,7 @@ import { useResultSnapshots } from "../../core/parts";
 import { useStore } from "../../core/store";
 import { formatShort, readable, shortTime } from "../../ui/scale";
 import { TimeChart } from "../../ui/TimeChart";
-import type { Chosen } from "./chosen";
+import type { Chosen } from "../../core/chosen";
 import { spans, type Span } from "./spans";
 import { useResult } from "./useResult";
 import "./results.css";

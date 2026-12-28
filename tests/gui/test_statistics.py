@@ -5,7 +5,15 @@ from functools import partial
 from typing import Any
 
 import pytest
-from gui_parts import MUNICH, eventually, explorer, in_thread, listed, use_tool
+from gui_parts import (
+    MUNICH,
+    eventually,
+    fold_of,
+    in_thread,
+    listed,
+    scope,
+    use_tool,
+)
 from playwright.sync_api import Page, expect
 
 pytestmark = pytest.mark.e2e
@@ -51,7 +59,7 @@ def test_the_inputs_have_statistics_without_a_run(server: Any, page: Page) -> No
     assert view["panel"] == "input_statistics"
     # Both follow the same selection.
     listed(page, "Bus", "Munich").click()
-    expect(area.get_by_role("note")).to_contain_text("Only Munich")
+    expect(scope(page)).to_contain_text("Munich")
     assert view["statistics"]["metric"] == "marginal_cost"
     page.get_by_role("tab", name="Output").click()
     expect(results.get_by_role("heading", name="Supply")).to_be_visible()
@@ -105,26 +113,26 @@ def test_the_statistics_follow_the_selection(server: Any, page: Page) -> None:
     show("get_state", wait=50)
     show("show_statistics", metric="net_balance")
     area = page.get_by_role("region", name="Statistics")
-    note = area.get_by_role("note", name="Selection")
+    line, note = scope(page), area.get_by_role("note", name="Selection")
     bars = area.get_by_role("figure").get_by_role("button")
-    everything = note.get_by_role("button", name="Show the whole network")
-    only = note.get_by_role("button", name="Only the selection")
-    expect(note).to_contain_text("Shows the whole network")
+    everything = line.get_by_role("button", name="Show the whole network")
+    only = line.get_by_role("button", name="Only the selection")
+    expect(line).to_contain_text("Whole network")
     expect(everything).to_have_count(0)
     expect(bars.filter(has_text="lignite")).to_have_count(1)
 
     # A click on the left is enough, also for a group.
     listed(page, "Bus", "Munich").click()
-    expect(note).to_contain_text("Only Munich")
+    expect(line).to_contain_text("Munich")
     expect(bars.filter(has_text="solar")).to_have_count(1)
     expect(bars.filter(has_text="lignite")).to_have_count(0)
     show("select", groups=[{"group": "carrier", "label": "lignite"}])
-    expect(note).to_contain_text("Only lignite")
+    expect(line).to_contain_text("lignite")
     expect(bars).to_have_count(1)
 
     # One click resets it, together with the selection.
     everything.click()
-    expect(note).to_contain_text("Shows the whole network")
+    expect(line).to_contain_text("Whole network")
     expect(bars.filter(has_text="solar")).to_have_count(1)
     assert server.session.selection == []
 
@@ -137,14 +145,14 @@ def test_the_statistics_follow_the_selection(server: Any, page: Page) -> None:
     assert len(server.session.selection) == 2
     assert server.session.view["statistics"]["components"] is None
     only.click()
-    expect(note).to_contain_text("Only Berlin lignite and Cologne lignite")
+    expect(line).to_contain_text("Berlin lignite and Cologne lignite")
     expect(bars).to_have_count(1)
     # The same selection counts if it is made on the left.
     everything.click()
     bars.filter(has_text="lignite").locator(".bars-name").click()
     expect(only).to_be_visible()
     show("select", groups=[{"group": "carrier", "label": "lignite"}])
-    expect(note).to_contain_text("Only lignite")
+    expect(line).to_contain_text("lignite")
     expect(bars).to_have_count(1)
     listed(page, "Bus", "Munich").click()
     expect(bars.filter(has_text="solar")).to_have_count(1)
@@ -154,15 +162,15 @@ def test_the_statistics_follow_the_selection(server: Any, page: Page) -> None:
     expect(only).to_have_attribute("title", re.compile("Munich solar"))
     solar.click(modifiers=["ControlOrMeta"])
     expect(only).to_have_count(0)
-    expect(note).to_contain_text("Only Munich")
+    expect(line).to_contain_text("Munich")
     solar.click()
-    expect(note).to_contain_text("Only Munich")
+    expect(line).to_contain_text("Munich")
     expect(only).to_have_attribute("title", re.compile("Munich solar"))
     # Selected again on the left, after something else, it counts.
     listed(page, "Bus", "Hamburg").click()
-    expect(note).to_contain_text("Only Hamburg")
+    expect(line).to_contain_text("Hamburg")
     listed(page, "Generator", "Munich solar").click()
-    expect(note).to_contain_text("Only Munich solar")
+    expect(line).to_contain_text("Munich solar")
     expect(only).to_have_count(0)
 
     # What has nothing in the chart says so beside the way back.
@@ -175,18 +183,18 @@ def test_the_statistics_follow_the_selection(server: Any, page: Page) -> None:
     expect(note).to_contain_text("No curtailment for Berlin-Munich")
     expect(area.get_by_text("no coordinates")).to_have_count(0)
     show("show_statistics", metric="energy_balance", chart="map")
-    expect(note).to_contain_text("Only Berlin-Munich")
+    expect(line).to_contain_text("Berlin-Munich")
 
     # The agent can do the same.
     show("show_statistics", metric="supply", components=[MUNICH])
-    expect(note).to_contain_text("Only Munich")
+    expect(line).to_contain_text("Munich")
     assert server.session.selection == [MUNICH]
     show("show_statistics", metric="supply", chart="time")
-    expect(note).to_contain_text("Only Munich")
+    expect(line).to_contain_text("Munich")
     page.wait_for_timeout(500)
     assert server.session.view["statistics"]["components"] == [MUNICH]
     show("show_statistics", metric="supply", components=[])
-    expect(note).to_contain_text("Shows the whole network")
+    expect(line).to_contain_text("Whole network")
 
 
 def test_an_energy_carrier_is_selected_on_the_left(server: Any, page: Page) -> None:
@@ -195,15 +203,15 @@ def test_an_energy_carrier_is_selected_on_the_left(server: Any, page: Page) -> N
     show("get_state", wait=50)
     show("show_statistics", metric="supply")
     area = page.get_by_role("region", name="Statistics")
-    note = area.get_by_role("note", name="Selection")
+    line, note = scope(page), area.get_by_role("note", name="Selection")
     expect(area.get_by_label("Energy carrier")).to_have_count(0)
     mixed = area.get_by_text("Adds up AC and hydrogen")
     expect(mixed).to_be_visible()
     bars = area.get_by_role("figure").get_by_role("button")
     expect(bars.filter(has_text="wind")).to_have_count(1)
-    tree = explorer(page).get_by_role("region", name="Energy carrier")
+    tree = fold_of(page, "Energy carrier")
     tree.get_by_role("button", name="hydrogen", exact=True).click()
-    expect(note).to_contain_text("Only hydrogen")
+    expect(line).to_contain_text("hydrogen")
     expect(bars).to_have_count(1)
     expect(mixed).to_have_count(0)
     # What is stored and used again cancels out, unless each component is apart.
@@ -213,7 +221,7 @@ def test_an_energy_carrier_is_selected_on_the_left(server: Any, page: Page) -> N
     expect(bars).to_have_count(2)
     show("show_statistics", metric="supply")
     # Side by side, they are not added up.
-    note.get_by_role("button", name="Show the whole network").click()
+    line.get_by_role("button", name="Show the whole network").click()
     area.get_by_label("Group by").select_option("bus_carrier")
     expect(bars).to_have_count(2)
     expect(mixed).to_have_count(0)
@@ -266,9 +274,9 @@ def test_the_statistics_answer_with_charts(server: Any, page: Page) -> None:
     # A click on a bar selects what is behind it, and the chart can stay with that.
     bars.get_by_role("button", name="lignite").locator(".bars-name").click()
     eventually(page, lambda: len(server.session.selection), 2)
-    area.get_by_role("button", name="Only the selection").click()
+    page.get_by_role("button", name="Only the selection").click()
     expect(bars.get_by_role("button")).to_have_count(1)
-    area.get_by_role("button", name="Show the whole network").click()
+    page.get_by_role("button", name="Show the whole network").click()
     expect(bars.get_by_role("button")).to_have_count(6)
 
     area.get_by_role("button", name="Energy balance").click()

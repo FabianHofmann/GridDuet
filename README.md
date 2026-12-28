@@ -75,7 +75,7 @@ To sign the macOS app, add these secrets to the repository: `APPLE_CERTIFICATE` 
 
 ## Edit a network
 
-- **Draw a line**: press **+** beside *Components* in the panel on the left, choose *Line* and click two buses, on the map or in the schematic. Or drag from the dot below a bus to another bus. Links and other branches work the same way. A new bus goes where you click on the map.
+- **Draw a line**: choose *Components* in the panel on the left, press **+** beside it, choose *Line* and click two buses, on the map or in the schematic. Or drag from the dot below a bus to another bus. Links and other branches work the same way. A new bus goes where you click on the map.
 - **Click what is at a bus on the map**: rest the pointer on the bus or on the symbols beside it. A list opens with all buses at this place and everything attached to them. Click a line to select it, or hold Ctrl or ⌘ to select several.
 - **Edit a component**: right-click it, on the map, in the schematic or in the panel on the left, and choose **Edit**. That opens its row in the table. The menu also explains its results, selects what is like it and deletes it. For what is selected already, the pencil and **…** beside its name below the drawing do the same.
 - The tab **Components** in *Input* edits all components of a type in a table, like a spreadsheet. You can paste a block of cells. The bar above it changes many components at once, for example to multiply all loads by 1.1: those you have selected, or else all that the filter shows.
@@ -94,11 +94,12 @@ Press **Ctrl+K** for the command palette, a small window that finds all commands
 | Keys | |
 | --- | --- |
 | Ctrl+K, Ctrl+P or Ctrl+Shift+P | Command palette |
-| Ctrl+1 to Ctrl+5 | *Input*: Overview, Components, Composites, Optimization, Statistics |
+| Ctrl+1 to Ctrl+5 | *Input*: Overview, Statistics, Components, Composites, Optimization |
 | Ctrl+6 to Ctrl+9 | *Output*: Overview, Statistics, Changes, Report |
 | Ctrl+F | Groups and components. The arrows move in the lists, → opens a line and ← folds it. Enter selects, and Ctrl+Enter adds to the selection |
 | Ctrl+E | Edit the selection in the table |
 | Ctrl+I | Agent |
+| Ctrl+B | Open or fold the panel on the left |
 | Ctrl+J | Open or fold the panel at the bottom |
 | F | Zoom to the selection, or to the whole network |
 | Ctrl+Shift+Enter | Optimize |
@@ -109,7 +110,7 @@ The terminal keeps its own keys. On Linux, leave it with Ctrl+Shift+P. In the br
 
 ## Groups and composites
 
-The panel on the left has two blocks. A line opens to show what is in it, and **+** adds something.
+The panel on the left has the cases at the top, and below them either the **Groups** or the **Components**. A line opens to show what is in it, and **+** adds something. The field above the lists looks in both. A dot at the other list says that something in it is selected. **«** folds the panel to a narrow strip, for more room. Or ask the agent: *Fold the panel on the left*.
 
 **Groups** divide the network. Click a label to select all that belongs to it, or hold Ctrl or ⌘ to add it to the selection or take it out. The arrow beside it opens the next level, and the pencil edits it.
 
@@ -149,6 +150,7 @@ Or ask the agent: *Optimize only the first week, with losses in the lines*.
 
 Below the settings, the tab adds constraints to the optimization, and changes what PyPSA optimizes by itself.
 
+- **Limits** has the limits that PyPSA knows by itself (`GlobalConstraint`). Its **+** starts one for CO2, and so does *Add CO2 limit* in the command palette. It counts the `co2_emissions` of the carriers.
 - **Start with an example**, such as a limit for the energy of a carrier or a minimum share, and change its names and numbers. Or ask the agent: *Lignite may produce at most 20 GWh*.
 - PyPSA checks the names and dimensions when you save. If something is misspelled, it says what you may have meant.
 - **A number for each component**: a constraint can read its own parameter, such as an energy budget. A list below the definition then has a field for each component. With `missing: absent`, the constraint leaves out those without a value.
@@ -269,8 +271,9 @@ Networks are compared by name:
 The main area has two groups. **Input** is what goes into the optimization: an overview with the network as a map or a schematic (the schematic comes first if no bus has coordinates in degrees), the components in a table, the composites, the setup of the optimization and statistics of the inputs. **Output** is what comes out. A dot appears there when a run is done, and it says *outdated* once you change the network.
 
 - **Overview** draws the network with its flows, as a map or a schematic, above the numbers. Colours show the loading, arrows the direction of flow. On the map, the width of a line is its capacity, compared with the largest one of its energy carrier. At a moment, the part in use is filled. Several branches of an energy carrier between the same two places are one line, with their net flow. With many energy carriers, the mean prices are those where most money changes hands, and **Show more** lists the others. *Over time* has supply, demand and price of the main energy carrier. To see another one, select it in the panel on the left. Move the slider or click the chart to go to a moment. *By technology* and *By component* have energy, capacities, costs and what was earned.
+- **The line below the tabs** says what each view shows: the case, and what is selected of it. Its × goes back to the whole network. *Components*, *Composites*, *Optimization*, *Changes* and *Report* do not follow the selection, and the line says so.
 - **The overview follows the selection.** Select a bus, a group or any components, on the left or in the drawing, and all of its numbers are those of the selection. A bus stands for everything at it. With nothing selected, it shows the whole network.
-- **Statistics** answers most other questions with a chart. It follows the selection, too, in *Input* and *Output*. A line above the chart says what it shows, or that the selection has nothing in it, and **Show the whole network** resets it:
+- **Statistics** answers most other questions with a chart. It follows the selection, too, in *Input* and *Output*. If the selection has nothing in the chart, a line above it says so:
 
 ![The statistics](docs/statistics.png)
 
@@ -279,7 +282,7 @@ The main area has two groups. **Input** is what goes into the optimization: an o
 - **Pick a chart** from the list: bars, values over time, a duration curve, a pattern by day and hour, a map with a pie for each place, or a table that you can save as CSV.
 - **Group and split** by technology, component type, energy carrier, bus or component. If your buses have a column such as `country`, you can group by it too.
 - **Filter** by any of these groups. To see one energy carrier, select it in the panel on the left. A chart that adds up several of them says so. Group or split by energy carrier to tell them apart.
-- **Click a bar, a pie or an entry of the legend** to select the components behind it. The chart stays as it is, so that you can still compare. Press **Only the selection** to see just these.
+- **Click a bar, a pie or an entry of the legend** to select the components behind it. The chart stays as it is, so that you can still compare. Press **Only the selection**, below the tabs, to see just these.
 
 **Explain**, below the drawing in *Overview*, opens a section with what drives the results. For a selected component, it also has its numbers and its values over time.
 

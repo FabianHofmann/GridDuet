@@ -8,6 +8,8 @@ from typing import Any
 import pypsa
 from playwright.sync_api import Page, expect
 
+from gridduet.core.catalogue import CATALOGUE
+
 expect.set_options(timeout=20_000)
 
 MUNICH = {"type": "Bus", "name": "Munich"}
@@ -38,9 +40,33 @@ def explorer(page: Page) -> Any:
     return page.get_by_role("navigation", name="Groups and components")
 
 
+def show_list(page: Page, name: str) -> None:
+    """Show the groups or the components in the panel on the left."""
+    lists = explorer(page).get_by_role("group", name="Lists")
+    button = lists.get_by_role("button", name=name)
+    if button.get_attribute("aria-pressed") != "true":
+        button.click()
+
+
+def fold_of(page: Page, type_: str) -> Any:
+    """The list of a component type, a composite type or a group on the left."""
+    fold = explorer(page).get_by_role("region", name=type_, exact=True)
+    if type_ in CATALOGUE:
+        show_list(page, "Components")
+    elif type_ in {"Energy carrier", "Technology", "Composite type"}:
+        show_list(page, "Groups")
+    # A group of the user, or a composite type.
+    for name in ["Groups", "Components"] * 5:
+        if fold.count() > 0:
+            break
+        show_list(page, name)
+        page.wait_for_timeout(200)
+    return fold
+
+
 def listed(page: Page, type_: str, name: str) -> Any:
     """A component in the panel on the left. This opens the list of its type."""
-    fold = explorer(page).get_by_role("region", name=type_, exact=True)
+    fold = fold_of(page, type_)
     toggle = fold.locator(".toggle")
     # A list can open by itself at the same time, and the click then closes it again.
     for _ in range(3):
@@ -56,6 +82,11 @@ def title(page: Page) -> Any:
     return page.locator(".scope strong")
 
 
+def scope(page: Page) -> Any:
+    """The line below the tabs, which says what each view shows."""
+    return page.get_by_role("group", name="What this shows")
+
+
 def menu_of(page: Page) -> Any:
     """Open the menu of what is selected."""
     page.get_by_role("button", name="More for the selection").click()
@@ -67,7 +98,8 @@ def new(page: Page, type_: str) -> Any:
 
 
 def add(page: Page, type_: str) -> None:
-    is_group = type_ in {"Carrier", "GlobalConstraint"}
+    is_group = type_ == "Carrier"
+    show_list(page, "Groups" if is_group else "Components")
     menu = f"Add to the {'groups' if is_group else 'components'}"
     explorer(page).get_by_role("button", name=menu).click()
     explorer(page).locator(".menu-list").get_by_role(

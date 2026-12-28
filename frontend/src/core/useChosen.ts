@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { useStore } from "../../core/store";
+import { useStore } from "./store";
 import { chosenOf, type Chosen } from "./chosen";
 
 /** The selection, which the overview follows. */

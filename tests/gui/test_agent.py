@@ -25,7 +25,7 @@ from gui_parts import (
 from playwright.sync_api import Page, expect, sync_playwright
 
 from gridduet.core import registry
-from gridduet.core.panels import PANELS
+from gridduet.core.panels import LEFT, PANELS
 
 pytestmark = pytest.mark.e2e
 
@@ -175,6 +175,8 @@ def test_the_agent_opens_panels(server: Any, page: Page) -> None:
     titles["input_statistics"] = "Statistics"
     del titles["agent"]  # It is always visible.
     del titles["proposal"]  # It has no tab, and there is none now.
+    for name in LEFT:  # Tested below.
+        del titles[name]
     # Not the schematic first, because it is open already.
     for name in sorted(titles, key=lambda name: name != "components"):
         in_thread(use_tool, server, "open_panel", panel=name)
@@ -244,7 +246,8 @@ def test_the_agent_shows_the_results(server: Any, page: Page) -> None:
     expect(panel.get_by_role("button", name="Filter (1)")).to_be_visible()
     show("show_statistics", metric="price", chart="time", components=[MUNICH])
     expect(panel.get_by_label("Chart", exact=True)).to_have_value("time")
-    expect(panel.get_by_text("Only Munich")).to_be_visible()
+    line = page.get_by_role("group", name="What this shows")
+    expect(line).to_contain_text("Munich")
     show("show_statistics", metric="total_cost", chart="map", components=[])
     expect(panel.get_by_label("Group by")).to_have_value("bus")
     expect(panel.get_by_role("button", name="Munich")).to_be_visible()

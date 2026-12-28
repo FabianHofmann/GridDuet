@@ -7,9 +7,11 @@ from gui_parts import (
     draw_as,
     eventually,
     explorer,
+    fold_of,
     in_thread,
     listed,
     menu_of,
+    show_list,
     title,
     use_tool,
 )
@@ -59,6 +61,7 @@ def test_groups_are_made_and_selected(server: Any, page: Page) -> None:
     expect(page.get_by_label("co2_emissions of lignite")).to_be_focused()
     assert server.session.selection == [{"type": "Carrier", "name": "lignite"}]
 
+    show_list(page, "Groups")
     explorer(page).get_by_role("button", name="Add to the groups").click()
     page.get_by_role("button", name="New group").click()
     dialog = page.get_by_role("dialog", name="New group")
@@ -79,7 +82,7 @@ def test_groups_are_made_and_selected(server: Any, page: Page) -> None:
     north.click()
     eventually(page, lambda: len(server.session.selection), 3)
 
-    region = explorer(page).get_by_role("region", name="region")
+    region = fold_of(page, "region")
     region.locator(".toggle").hover()
     page.get_by_role("button", name="Edit the group region").click()
     dialog = page.get_by_role("dialog", name="Group region")
@@ -95,7 +98,7 @@ def test_energy_carriers_open_to_buses_and_components(server: Any, page: Page) -
     listed(page, "Bus", "Hamburg").click()
     eventually(page, count_of, 1)
 
-    tree = explorer(page).get_by_role("region", name="Energy carrier")
+    tree = fold_of(page, "Energy carrier")
     tree.get_by_role("button", name="What is in AC").click()
     tree.get_by_role("button", name="What is in Hamburg").click()
     # In the groups, it stands for all that is attached to it.
@@ -145,7 +148,7 @@ def test_find_opens_the_lists(page: Page) -> None:
 
 def test_a_group_dialog_notices_the_agent(server: Any, page: Page) -> None:
     in_thread(use_tool, server, "edit_group", name="region", labels={"north": {}})
-    region = explorer(page).get_by_role("region", name="region")
+    region = fold_of(page, "region")
     region.locator(".toggle").hover()
     page.get_by_role("button", name="Edit the group region").click()
     dialog = page.get_by_role("dialog", name="Group region")

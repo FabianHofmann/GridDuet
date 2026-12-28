@@ -10,6 +10,7 @@ export default defineFeature({
       slot: "main",
       group: "input",
       order: 40,
+      scope: { whole: "Lists all composites" },
       component: lazy(() => import("./CompositesView")),
     },
     { id: "composite-dialogs", title: "Composites", slot: "overlay", order: 10, component: CompositeDialogs },

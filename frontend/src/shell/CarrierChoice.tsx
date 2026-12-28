@@ -5,7 +5,7 @@ import { drawCarriers, reveal, useDrawnCarriers } from "../core/drawn";
 import { refKey, useShown } from "../core/preview";
 import { useStore } from "../core/store";
 import { useTold } from "../core/view";
-import { placeBelow } from "./popover";
+import { placeBelow } from "../ui/popover";
 
 /** Chooses the energy carriers that the map and the schematic draw. */
 export function CarrierChoice({ withResults = false }: { withResults?: boolean }) {
