@@ -1,6 +1,6 @@
-import { refKey } from "../../core/catalogue";
-import { partsByComposite } from "../../core/composites";
-import type { Item, SelectedGroup, Shown } from "../../core/generated";
+import { refKey } from "./catalogue";
+import { partsByComposite } from "./composites";
+import type { Item, SelectedGroup, Shown } from "./generated";
 
 export interface Chosen {
   /** What is selected and has results, or null for the whole network. */

@@ -12,6 +12,7 @@ from gui_parts import (
     listed,
     menu_of,
     schematic,
+    show_list,
     title,
     use_tool,
 )
@@ -136,6 +137,7 @@ def test_composites_in_the_other_views(server: Any, page: Page) -> None:
 
 
 def test_a_composite_from_the_example(server: Any, page: Page) -> None:
+    show_list(page, "Components")
     explorer(page).get_by_role("button", name="Add to the components").click()
     page.get_by_role("button", name="New composite type").click()
     page.get_by_role("dialog").get_by_role("button", name="Define").click()
@@ -184,7 +186,7 @@ def test_the_composites_are_compared(server: Any, page: Page) -> None:
     menu_of(page).get_by_role("button", name="Show its 4 parts").click()
     frame = schematic(page).locator(".composite-frame", has_text="Munich storage")
     expect(frame).to_be_visible()
-    page.keyboard.press("Control+3")
+    page.keyboard.press("Control+4")
     expect(row.get_by_role("cell", name="30", exact=True)).to_be_visible()
 
     # A part leads back to the whole.

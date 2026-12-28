@@ -10,11 +10,13 @@ import pytest
 from gui_parts import (
     draw_as,
     eventually,
-    explorer,
+    fold_of,
     in_thread,
     listed,
     menu_of,
     schematic,
+    scope,
+    show_list,
     title,
     use_tool,
 )
@@ -27,7 +29,7 @@ SOLAR = {"group": "carrier", "label": "solar"}
 
 
 def label(page: Page, group: str, name: str) -> Any:
-    fold = explorer(page).get_by_role("region", name=group, exact=True)
+    fold = fold_of(page, group)
     return fold.get_by_role("button", name=name, exact=True)
 
 
@@ -44,13 +46,15 @@ def snap(page: Page, name: str) -> None:
 def test_groups_and_components_are_picked_together(server: Any, page: Page) -> None:
     session = server.session
     wind, solar = (label(page, "Technology", name) for name in ("wind", "solar"))
-    gas = listed(page, "Generator", "Munich gas")
     # Fast clicks, without waiting for an answer.
     wind.click()
     solar.click(modifiers=CTRL)
+    gas = listed(page, "Generator", "Munich gas")
     gas.click(modifiers=CTRL)
     expect(title(page)).to_have_text("wind, solar and Munich gas")
-    for one in (wind, solar, gas):
+    expect(gas).to_have_attribute("aria-pressed", "true")
+    show_list(page, "Groups")
+    for one in (wind, solar):
         expect(one).to_have_attribute("aria-pressed", "true")
     assert session.chosen["selected_groups"] == [WIND, SOLAR]
     snap(page, "1-mix")
@@ -153,7 +157,7 @@ def test_results_name_the_items_and_the_agent_does_the_same(
     expect(title(page)).to_have_text("wind, solar and lignite")
     page.get_by_role("tab", name="Output").click()
     page.get_by_role("tab", name="Statistics").click()
-    note = page.get_by_role("note", name="Selection")
+    note = scope(page)
     expect(note).to_contain_text("wind, solar and lignite")
     snap(page, "3-statistics")
     in_thread(use_tool, server, "select", groups=[SOLAR], mode="remove")
@@ -177,14 +181,14 @@ def test_a_click_on_an_outdated_chart_keeps_the_selection(
     area = page.get_by_role("region", name="Statistics")
     solar = area.get_by_role("figure").get_by_role("button").filter(has_text="solar")
     listed(page, "Generator", "Munich solar").click()
-    expect(area.get_by_role("note")).to_contain_text("Only Munich solar")
+    expect(scope(page)).to_contain_text("Munich solar")
     expect(solar).to_be_visible()
 
     # The chart still shows solar when something else is selected.
     held: list[Any] = []
     page.route("**/get_analysis", held.append)
     listed(page, "Generator", "Munich gas").click()
-    expect(area.get_by_role("note")).to_contain_text("Munich gas")
+    expect(scope(page)).to_contain_text("Munich gas")
     with page.expect_response("**/find_result_components") as found:
         solar.locator(".bars-name").click()
     assert found.value.json() == []
@@ -198,9 +202,10 @@ def test_a_click_on_an_outdated_chart_keeps_the_selection(
 
 def test_a_second_click_on_the_left_selects_nothing(server: Any, page: Page) -> None:
     session = server.session
-    gas = listed(page, "Generator", "Munich gas")
-    electricity = label(page, "Energy carrier", "AC")
-    for one in (electricity, label(page, "Technology", "wind"), gas):
+    gas = ("Generator", "Munich gas")
+    electricity = ("Energy carrier", "AC")
+    for group, name in (electricity, ("Technology", "wind"), gas):
+        one = label(page, group, name) if group != "Generator" else listed(page, *gas)
         one.click()
         expect(one).to_have_attribute("aria-pressed", "true")
         one.click()
@@ -214,10 +219,10 @@ def test_a_second_click_on_the_left_selects_nothing(server: Any, page: Page) -> 
         assert session.selection
 
     # With more than that selected, the click selects only this.
-    electricity.click(modifiers=CTRL)
+    label(page, *electricity).click(modifiers=CTRL)
     expect(title(page)).to_have_text("AC and Munich gas")
-    gas.click()
-    expect(electricity).to_have_attribute("aria-pressed", "false")
+    listed(page, *gas).click()
+    expect(label(page, *electricity)).to_have_attribute("aria-pressed", "false")
     assert [ref["name"] for ref in session.selection] == ["Munich gas"]
 
 
@@ -261,6 +266,7 @@ def test_fast_clicks_do_not_unselect(server: Any, page: Page, late: str) -> None
     gas.click()
     expect(gas).to_have_attribute("aria-pressed", "true")
     label(page, "Technology", "wind").click()
+    show_list(page, "Components")
     gas.click()
     page.wait_for_timeout(1500)
     assert [ref["name"] for ref in server.session.selection] == ["Munich gas"]
@@ -272,12 +278,12 @@ def test_a_second_click_shows_the_whole_network_again(server: Any, page: Page) -
     show("optimize")
     show("get_state", wait=50)
     show("show_statistics", metric="supply")
-    note = page.get_by_role("region", name="Statistics").get_by_role("note")
+    note = scope(page)
     hydrogen = label(page, "Energy carrier", "hydrogen")
     hydrogen.click()
-    expect(note).to_contain_text("Only hydrogen")
+    expect(note).to_contain_text("hydrogen")
     hydrogen.click()
-    expect(note).to_contain_text("Shows the whole network.")
+    expect(note).to_contain_text("Whole network")
 
 
 def test_statistics_follow_a_composite_type(server: Any, page: Page) -> None:
@@ -291,8 +297,8 @@ def test_statistics_follow_a_composite_type(server: Any, page: Page) -> None:
     kind = label(page, "Composite type", "hydrogen_storage")
     kind.click()
     expect(kind).to_have_attribute("aria-pressed", "true")
-    note = area.get_by_role("note", name="Selection")
-    expect(note).to_contain_text("Only hydrogen_storage")
+    note = scope(page)
+    expect(note).to_contain_text("hydrogen_storage")
     # Several composites are compared with each other.
     by = area.get_by_label("Group by")
     expect(by).to_have_value("composite")
@@ -303,7 +309,7 @@ def test_statistics_follow_a_composite_type(server: Any, page: Page) -> None:
     south = label(page, "Composite type", "South storage")
     expect(south).to_have_attribute("aria-pressed", "true")
     south.click(modifiers=CTRL)
-    expect(note).to_contain_text("Only Hamburg storage")
+    expect(note).to_contain_text("Hamburg storage")
     expect(by).to_have_value("carrier")
     chosen = [{"group": "composite", "label": "Hamburg storage"}]
     eventually(page, lambda: server.session.chosen["selected_groups"], chosen)

@@ -11,6 +11,7 @@ import { useResultsReady, useStore } from "../core/store";
 import { useTold } from "../core/view";
 import { CarrierChoice } from "./CarrierChoice";
 import { CompositeChoice } from "./CompositeChoice";
+import { ScopeLine } from "./ScopeLine";
 import { ShapeChoice } from "./ShapeChoice";
 import { panelsIn } from "./features";
 import { Show, Slot, useTabFocus } from "./Slot";
@@ -178,6 +179,7 @@ export function MainArea() {
           ))}
         </div>
       </div>
+      <ScopeLine panel={open} />
       <Slot name="main-header" />
       <div className="split">
       {isMissing ? (
