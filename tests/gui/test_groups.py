@@ -162,3 +162,23 @@ def test_a_group_dialog_notices_the_agent(server: Any, page: Page) -> None:
     page.get_by_role("button", name="Edit the group region").click()
     in_thread(use_tool, server, "remove_group", name="region")
     expect(page.get_by_role("dialog")).to_have_count(0)
+
+
+def test_energy_carriers_are_combined(server: Any, page: Page) -> None:
+    in_thread(use_tool, server, "edit_group", name="sector", labels={"power": {}})
+    tree = explorer(page).get_by_role("region", name="Energy carrier")
+    tree.get_by_role("button", name="AC", exact=True).click()
+    power = listed(page, "sector", "power")
+    power.hover()
+    page.get_by_role("button", name="Put the selection into power").click()
+    n = server.session.network
+    eventually(page, lambda: "sector" in n.buses, True)
+    assert set(n.buses.sector[n.buses.carrier == "AC"]) == {"power"}
+    # The electrolyser follows its buses, and only one of them is in the label.
+    assert "sector" not in n.links
+    page.get_by_role("button", name="Take the selection out").click()
+    eventually(page, lambda: set(server.session.network.buses.sector), {""})
+    # The agent does the same with one call.
+    carriers = {"power": ["AC"]}
+    in_thread(use_tool, server, "edit_group", name="sector", energy_carriers=carriers)
+    eventually(page, lambda: "power" in set(server.session.network.buses.sector), True)

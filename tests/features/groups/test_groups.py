@@ -355,3 +355,152 @@ def test_a_composite_type_opens_to_its_composites(call: Any) -> None:
     assert (found["group"], found["name"]) == ("composite", "Hamburg storage")
     inside = call("get_groups", group="composite", label="Hamburg storage")["inside"]
     assert (inside["total_components"], inside["labels"]) == (4, [])
+
+
+HEAT = {"heat": ["rural heat", "urban heat"], "power": ["AC"]}
+
+
+@pytest.fixture
+def heating(session: Session) -> None:
+    n = session.network
+    for carrier in ("rural heat", "urban heat"):
+        n.add("Carrier", [carrier, f"{carrier} pump"])
+        n.add("Bus", carrier, carrier=carrier)
+        n.add("Load", carrier, bus=carrier, carrier=carrier, p_set=10)
+        n.add(
+            "Link",
+            f"{carrier} pump",
+            bus0="Hamburg",
+            bus1=carrier,
+            carrier=f"{carrier} pump",
+            efficiency=3,
+            p_nom=20,
+        )
+
+
+def by_sector(call: Any, metric: str = "withdrawal") -> dict[str, float]:
+    found = call("get_analysis", metric=metric, group_by="sector")
+    return {each["key"]: each["total"] for each in found["groups"]}
+
+
+@pytest.mark.usefixtures("heating")
+def test_one_call_combines_energy_carriers(call: Any, session: Session) -> None:
+    call("optimize")
+    call.wait_for_run()
+    solved = session.solved
+    found = call("edit_group", name="sector", energy_carriers=HEAT)
+    assert found["labels"] == ["heat", "power"]
+    assert found["without_label"] == ["hydrogen"]
+    assert group(call, "sector")["heat"]["members"] == 4
+
+    # The results have it without another run. A heat pump takes no heat.
+    assert not session.results_outdated and session.solved is not solved
+    hours = session.network.snapshot_weightings.generators.sum()
+    assert by_sector(call)["heat"] == pytest.approx(20 * hours)
+    # Nothing of it is left after undo, and redo brings it back.
+    call("undo")
+    assert "sector" not in session.solved.groups
+    with pytest.raises(ActionError, match="when it is applied"):
+        by_sector(call)
+    call("redo")
+    assert "heat" in by_sector(call)
+
+    call("edit_group", name="sector", energy_carriers={"": ["urban heat"]})
+    assert group(call, "sector")["heat"]["members"] == 2
+    assert by_sector(call)["heat"] == pytest.approx(10 * hours)
+    call("edit_group", name="sector", rename={"heat": "warm"})
+    assert "warm" in by_sector(call)
+    call("assign_group", group="sector", label="power", components=[NORTH[0]])
+    call("remove_group", name="sector")
+    assert not session.results_outdated
+    assert "sector" not in session.solved.groups
+
+
+@pytest.mark.usefixtures("heating")
+def test_a_proposed_group_reaches_the_results(call: Any, session: Session) -> None:
+    call("optimize")
+    call.wait_for_run()
+    session.preview = True
+    call("edit_group", actor="agent", name="sector", energy_carriers=HEAT)
+    assert "sector" not in session.solved.groups
+    call("apply_proposal", version=call("get_proposal")["version"])
+    assert not session.results_outdated
+    assert {"heat", "power"} <= by_sector(call).keys()
+
+
+@pytest.mark.usefixtures("heating")
+def test_energy_carriers_need_clear_labels(call: Any, session: Session) -> None:
+    for wrong, message in (
+        ({"heat": ["steam"]}, "no label 'steam'"),
+        ({"a": ["AC"], "b": ["AC"]}, "only be in one label"),
+        ({" ": ["AC"]}, "needs a name"),
+    ):
+        with pytest.raises(ActionError, match=message):
+            call("edit_group", name="sector", energy_carriers=wrong)
+    assert "sector" not in session.network.groups
+    call("edit_group", name="sector", energy_carriers=HEAT)
+    carrier = [{"type": "Carrier", "name": "AC"}]
+    with pytest.raises(ActionError, match="energy_carriers"):
+        call("assign_group", group="sector", label="heat", components=carrier)
+    with pytest.raises(ActionError, match="is a group"):
+        call("change_many", type="Bus", attribute="sector", change="set", value="heat")
+    call("assign_group", group="carrier", label="AC", components=NORTH)
+
+
+def test_results_follow_groups_with_keys(call: Any, session: Session) -> None:
+    call("optimize")
+    call.wait_for_run()
+    call("edit_group", name="region", labels={"north": {}})
+    rows = {"0": {"region": "north", "carrier": "wind"}}
+    call("edit_group", name="target", keys=["region", "carrier"], labels=rows)
+    assert not session.results_outdated
+    assert session.solved.groups["target"].keys == ("region", "carrier")
+    call("undo")
+    call("undo")
+    assert not list(session.solved.groups._user_names)
+
+
+def test_a_group_in_a_constraint_makes_results_outdated(
+    call: Any, session: Session
+) -> None:
+    call("edit_group", name="region", labels={"north": {"goal": 1e9}})
+    call("assign_group", group="region", label="north", components=NORTH)
+    definition = """
+constraints:
+  region_goal:
+    description: most power
+    dims: [scenario, region, snapshot]
+    expression: sum(generators_p, over=generator, by=generator[region]) <= region_goal
+"""
+    call("set_override", name="goal", definition=definition)
+    call("optimize")
+    call.wait_for_run()
+    munich = [{"type": "Bus", "name": "Munich"}]
+    call("assign_group", group="region", label="north", components=munich)
+    assert session.results_outdated
+
+
+def test_technologies_are_inputs(call: Any, session: Session) -> None:
+    call("optimize")
+    call.wait_for_run()
+    wind = [{"type": "Generator", "name": "Hamburg wind"}]
+    call("assign_group", group="carrier", label="solar", components=wind)
+    assert session.results_outdated
+
+
+@pytest.mark.usefixtures("heating")
+def test_charts_use_the_table_of_a_group(call: Any, session: Session) -> None:
+    call("optimize")
+    call.wait_for_run()
+    # One label is enough. The zones get their buses through the sectors.
+    heat = {"heat": {"color": "#aa0011", "nice_name": "All heat"}}
+    chosen = {"heat": HEAT["heat"]}
+    call("edit_group", name="sector", labels=heat, energy_carriers=chosen)
+    call("edit_group", name="domain", labels={"demand side": {}})
+    call("edit_group", name="sector", labels={"heat": {"domain": "demand side"}})
+    for source in ("withdrawal", "demand"):
+        found = call("get_analysis", metric=source, group_by="sector")
+        entry = {each["key"]: each for each in found["groups"]}["heat"]
+        assert entry["label"] == "All heat" and entry["color"] == "#aa0011"
+        found = call("get_analysis", metric=source, group_by="domain")
+        assert "demand side" in {each["key"] for each in found["groups"]}

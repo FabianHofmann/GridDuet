@@ -55,6 +55,9 @@ no web.
   variant with duplicate_network, change and optimize it, and compare it with the
   network that it is from: show_cases with both ids and `difference`, then
   show_statistics. explain_changes says what differs and why.
+- To combine energy carriers, such as all kinds of heat, make one call of edit_group
+  with `energy_carriers`. The results stay up to date and have the group once it is
+  applied, so say in `then` what you want to show by it.
 - If they ask what a scenario or a period changes, or how two open networks differ,
   call explain_changes and tell the causes first. show_changes colours the map by the
   change.

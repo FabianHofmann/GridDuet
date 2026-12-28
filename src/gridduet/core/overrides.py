@@ -41,6 +41,17 @@ def patches(n: pypsa.Network) -> dict[str, Json]:
     return dict(n.optimize.overrides)
 
 
+def read_groups(n: pypsa.Network, *names: str) -> bool:
+    """Whether the optimization may read an added group, or one of these new ones.
+
+    Nothing in PyPSA does by itself. A custom constraint or the math of a composite has
+    to name the group, which can depend on the others: zones on their countries.
+    """
+    texts = [to_yaml(patch) for patch in patches(n).values()]
+    texts += [to_yaml(n.composites[name].definition) for name in n.composites]
+    return any(name in text for name in {*groups.custom(n), *names} for text in texts)
+
+
 class Dumper(yaml.SafeDumper):
     """Writes a list such as the dimensions in one line, as people do."""
 

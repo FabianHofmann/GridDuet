@@ -33,6 +33,15 @@ def require_scenario(s: Session, scenario: str | None) -> None:
         raise ActionError(f"There is no scenario '{scenario}'.")
 
 
+def refuse_groups(s: Session, attributes: set[str]) -> None:
+    for name in groups.custom(s.network):
+        if name in attributes:
+            raise ActionError(
+                f"'{name}' is a group and no attribute. Use assign_group, or "
+                "`energy_carriers` of edit_group for all buses of an energy carrier."
+            )
+
+
 class Component(Ref):
     values: Annotated[
         dict[str, Any],
@@ -146,6 +155,7 @@ def update_components(
         grid.require(s.network, c.type, c.name)
         # A component can be listed twice. Its last value counts.
         changes.setdefault(c.type, {}).setdefault(c.name, {}).update(c.values)
+    refuse_groups(s, {attribute for c in components for attribute in c.values})
     with groups.following_buses(s.network):
         for type_, values in changes.items():
             grid.set_values(s.network, type_, values, scenario)
@@ -180,6 +190,7 @@ def change_many(
     `multiply` and `add` also change each value of a time series. `set` replaces it.
     """
     require_scenario(s, scenario)
+    refuse_groups(s, {attribute})
     chosen = list(grid.names(s.network, type)) if names is None else names
     for name in chosen:
         grid.require(s.network, type, name)

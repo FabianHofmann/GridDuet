@@ -9,7 +9,7 @@ from pydantic import Field
 from pypsa.components.groups import _check_name
 from pypsa.components.types import component_types_df
 
-from gridduet.core import grid, groups, shapes
+from gridduet.core import grid, groups, overrides, shapes
 from gridduet.core.catalogue import CATALOGUE, ComponentType
 from gridduet.core.grid import ActionError, Json, Value
 from gridduet.core.refs import Ref
@@ -298,11 +298,17 @@ def possible(n: Any) -> list[Column]:
 Rows = dict[str, dict[str, Any]]
 
 
+def changes_no_input(s: Session, name: str, **_: Any) -> bool:
+    """Only custom constraints and the math of composites can read a group."""
+    return not overrides.read_groups(s.network, name)
+
+
 @action(
     summary=lambda s, name, **_: (
         f"{'Edit' if name in groups.custom(s.network) else 'Add'} the group '{name}'"
     ),
     edits_network=True,
+    keeps_results=changes_no_input,
 )
 def edit_group(
     s: Session,
@@ -332,11 +338,27 @@ def edit_group(
             "values"
         ),
     ] = None,
+    energy_carriers: Annotated[
+        dict[str, list[str]] | None,
+        Field(
+            description="Put all buses of these energy carriers into a label, for "
+            'example {"heat": ["rural heat", "urban central heat"], "gas": ["gas"]}. '
+            "New labels are added. An empty text as the label takes them out"
+        ),
+    ] = None,
 ) -> Json:
     """Add a group, such as countries or operators, or change its labels.
 
-    Put components into it with assign_group. What is at a bus belongs to the same
-    label as the bus, so it is mostly enough to assign the buses. Statistics can use it.
+    To combine energy carriers, such as all kinds of heat, one call with
+    `energy_carriers` is enough, however many buses they have. `without_label` then
+    lists the energy carriers of which some buses are in no label.
+
+    Put other components into it with assign_group. What is at a bus belongs to the same
+    label as the bus, so it is mostly enough to assign the buses.
+
+    Statistics can group by it. Results stay up to date and get the group at once, or
+    when a proposal is applied, without a new optimization. Only if a custom constraint
+    or a composite type uses groups, they become outdated.
     """
     n = s.network
     if name in groups.BUILT_IN:
@@ -375,7 +397,36 @@ def edit_group(
         s.follow_renames([(name, old, new) for old, new in rename.items()])
     with groups.following_buses(n):
         write(n, name, labels or {})
-    return {"group": name, "labels": [str(x) for x in groups.table(n, name).index]}
+    result: Json = {"group": name}
+    if energy_carriers is not None:
+        place_carriers(n, name, energy_carriers)
+        placed = groups.belongs(n, "Bus", name).index
+        energy = groups.energy_carriers(n)
+        result["without_label"] = list(energy[~energy.index.isin(placed)].unique())
+    return result | {"labels": [str(x) for x in groups.table(n, name).index]}
+
+
+def place_carriers(n: Any, group: str, chosen: dict[str, list[str]]) -> None:
+    """Put the buses of energy carriers into labels, or in none with an empty text."""
+    require_no_keys(n, group)
+    label_by_carrier: dict[str, str] = {}
+    for label, carriers in chosen.items():
+        if label and not label.strip():
+            raise ActionError("A label needs a name.")
+        groups.require_label(n, "bus_carrier", *carriers)
+        for carrier in carriers:
+            if label_by_carrier.setdefault(carrier, label) != label:
+                raise ActionError(f"'{carrier}' can only be in one label.")
+    write(n, group, {label: {} for label in chosen if label})
+    labels = groups.energy_carriers(n).map(label_by_carrier).dropna()
+    groups.place_buses(n, group, {str(bus): label for bus, label in labels.items()})
+
+
+def require_no_keys(n: Any, group: str) -> None:
+    if keys := groups.keys(n, group):
+        raise ActionError(
+            f"Components find their row of '{group}' by {' and '.join(keys)}."
+        )
 
 
 def used_labels(n: Any, column: str) -> list[str]:
@@ -472,7 +523,13 @@ def as_column(values: pd.Series) -> pd.Series:
     return values.map(str).astype(str)
 
 
-@action(summary=lambda s, name: f"Remove '{name}'", edits_network=True)
+@action(
+    summary=lambda s, name: f"Remove '{name}'",
+    edits_network=True,
+    keeps_results=lambda s, name: (
+        name not in s.network.composites and changes_no_input(s, name)
+    ),
+)
 def remove_group(s: Session, name: str) -> Json:
     """Remove an added group, or a composite type that has no composites.
 
@@ -497,6 +554,9 @@ def remove_group(s: Session, name: str) -> Json:
         else f"Take {label_of(components)} out of the group '{group}'"
     ),
     edits_network=True,
+    keeps_results=lambda s, group, **_: (
+        group in groups.custom(s.network) and changes_no_input(s, group)
+    ),
 )
 def assign_group(
     s: Session,
@@ -511,7 +571,8 @@ def assign_group(
 ) -> Json:
     """Put components into a group, such as buses into a country.
 
-    What is at a bus follows the bus, unless it has a label of its own.
+    What is at a bus follows the bus, unless it has a label of its own. For all buses of
+    an energy carrier, use `energy_carriers` of edit_group instead.
     """
     n = s.network
     if group in {"bus", "bus_carrier"}:
@@ -524,13 +585,16 @@ def assign_group(
         groups.require_label(n, group, label)
     else:
         groups.require(n, group)
-    if group != "carrier" and (keys := groups.keys(n, group)):
-        raise ActionError(
-            f"Components find their row of '{group}' by {' and '.join(keys)}."
-        )
+    if group != "carrier":
+        require_no_keys(n, group)
     by_type: dict[str, list[str]] = {}
     for c in components:
         grid.require(n, c.type, c.name)
+        if c.type == "Carrier":
+            raise ActionError(
+                "A Carrier cannot be in a group, but its buses can. Use "
+                "`energy_carriers` of edit_group."
+            )
         if c.type in groups.NO_MEMBERS:
             raise ActionError(f"A {c.type} cannot be in a group.")
         by_type.setdefault(c.type, []).append(c.name)

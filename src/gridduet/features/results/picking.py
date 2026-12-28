@@ -61,7 +61,11 @@ def check(networks: Sequence[Rows], *keys: str | None) -> None:
     names = groupings(networks)
     for key in keys:
         if key is not None and key not in names:
-            raise ActionError(f"Cannot group by '{key}'. Choose from {list(names)}.")
+            raise ActionError(
+                f"Cannot group by '{key}'. Choose from {list(names)}. Results get a "
+                "new group when it is applied, or with the next optimization if they "
+                "are outdated."
+            )
 
 
 def by_composite(metric: str, rows: pd.DataFrame, *keys: str | None) -> pd.DataFrame:
