@@ -315,7 +315,8 @@ def test_the_agent_looks_at_buses(server: Any, page: Page) -> None:
     page.wait_for_timeout(700)
     box = map_view(page).bounding_box()
     page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
-    expect(page.get_by_role("tooltip")).to_have_text(re.compile("^Bus Munich"))
+    # The tooltip is there for a moment only, until this list opens.
+    expect(page.get_by_role("group", name="At Munich")).to_be_visible()
 
 
 def test_the_agent_leaves_what_is_typed(server: Any, page: Page) -> None:
