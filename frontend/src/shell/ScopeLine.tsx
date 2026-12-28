@@ -2,8 +2,7 @@ import { ChevronRight, GitCompareArrows, X } from "lucide-react";
 import { useRef } from "react";
 import { useArea } from "../core/area";
 import { caseChoices } from "../core/cases";
-import { hasCases, nameOf, useChanges } from "../core/changes";
-import type { OneCase, SessionState } from "../core/generated";
+import type { SessionState } from "../core/generated";
 import { goTo, openPanel } from "../core/opened";
 import type { Panel } from "../core/panels";
 import { showSelection, useScope } from "../core/scope";
@@ -27,16 +26,6 @@ function casesOf(session: SessionState, isOutput: boolean) {
   };
 }
 
-/** The two cases that *Changes* compares, or null if it does not know them or there are none. */
-function useChanged(session: SessionState): string | null {
-  const { before, after, data } = useChanges();
-  const two: (OneCase | undefined | null)[] = before && after ? [before, after] : [data?.before, data?.after];
-  // The last answer stays when nothing is left to compare.
-  if (!hasCases(session)) return null;
-  const names = two.map((one) => (one ? nameOf(one) : ""));
-  return names.every(Boolean) ? names.join(" → ") : null;
-}
-
 /** Says for every view which case and which part of the network it shows, at the same place. */
 export function ScopeLine({ panel }: { panel: Panel | undefined }) {
   const session = useStore((s) => s.session!);
@@ -44,13 +33,11 @@ export function ScopeLine({ panel }: { panel: Panel | undefined }) {
   const { shown, picked } = useScope();
   const { one, compared, isComparing } = casesOf(session, isOutput);
   const isOfCharts = panel?.scope === "charts";
-  const fixed = typeof panel?.scope === "object" ? panel.scope : null;
-  const whole = fixed?.whole ?? null;
-  const changed = useChanged(session);
+  const whole = typeof panel?.scope === "object" ? panel.scope.whole : null;
   const caseButton = useRef<HTMLButtonElement>(null);
   // Only the charts stay as they are when one selects in them.
   const { refs, name } = isOfCharts ? shown : (picked ?? shown);
-  const cases = isOfCharts ? compared : ((fixed?.isOfChanges && changed) || one);
+  const cases = isOfCharts ? compared : one;
   return (
     <div className="scope-line" role="group" aria-label="What this shows">
       <button

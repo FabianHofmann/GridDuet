@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { caseChoices, pickCase } from "../src/core/cases";
+import { between, caseChoices, pickCase } from "../src/core/cases";
 import type { AnalysisChoices, OpenNetwork, SessionState, ShownCases } from "../src/core/generated";
 import { byCase, casesOf, isSame, ofOneNetwork, references } from "../src/features/results/analysis/compared";
 
@@ -72,4 +72,12 @@ test("a network without results stays chosen", () => {
   assert.deepEqual(found.cases, cases);
   // Its scenarios have no results to show.
   assert.deepEqual(found.scenarios, []);
+});
+
+test("a comparison is called by what differs", () => {
+  const at = (scenario: string | null, period: number | null, network: number | null = null) => ({ network, scenario, period });
+  assert.equal(between(at("calm", 2030), at("windy", 2030), null), "from calm to windy (2030)");
+  assert.equal(between(at(null, 2030), at(null, 2050), null), "from 2030 to 2050");
+  assert.equal(between(at("calm", null), at("calm", null), ["Base", "Exit"]), "from Base to Exit (calm)");
+  assert.equal(between(at(null, null), at("calm", null), ["Base", "Exit"]), "from Base to Exit, calm");
 });

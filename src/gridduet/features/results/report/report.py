@@ -1,7 +1,8 @@
 """A report about the network: blocks of text, numbers, charts and explanations.
 
 Blocks keep what to show and not the numbers, so that they always have those of the last
-run. Only what is written as text can be left behind, and says so.
+run. Only what is written as text can be left behind, and says so. So does a comparison
+with another network, which is not in the file: it keeps what it said when it was made.
 """
 
 import re
@@ -12,25 +13,34 @@ import numpy as np
 import pypsa
 from pydantic import BaseModel, ConfigDict, Field
 
+from gridduet.core.document import Document
 from gridduet.core.grid import ActionError
 from gridduet.core.parts import Cases, ShownCases
 from gridduet.core.refs import Shown
 from gridduet.core.session import Session
+from gridduet.features.results.changes.actions import OneCase
+from gridduet.features.results.changes.changes import Changes, TopicChanges
 from gridduet.features.results.metrics import Metric
 from gridduet.features.results.statistics import main_kind
 
 NAME = "report"
 """Of the notes that hold the report."""
+BESIDE = {"id", "run", "kept"}
+"""What a block has besides its content."""
+PROCESS = uuid4().hex
 MOST_BLOCKS = 200
 MOST_TEXT = 50_000
 
-Kind = Literal["text", "setup", "numbers", "chart", "explanation"]
+Kind = Literal["text", "setup", "numbers", "chart", "explanation", "comparison"]
 KINDS = {
     "text": "Markdown in `text`",
     "setup": "the inputs: time, demand, technologies and limits",
     "numbers": "costs, prices and demand of the results",
     "chart": "a chart of a statistic, with the arguments of show_statistics",
     "explanation": "what drives a result, as explain_result says it",
+    "comparison": "what differs between two scenarios, periods or open networks, and "
+    "why, as explain_changes says it. With another network it stays as it is now, "
+    "because the file has only one",
 }
 ReportChart = Literal["bars", "time", "duration", "days", "table"]
 
@@ -78,6 +88,11 @@ class BlockContent(BaseModel):
     part: Annotated[
         str | None, Field(description="Only for days, as in show_statistics")
     ] = None
+    before: Annotated[
+        OneCase | None,
+        Field(description="For comparison. The defaults are those of explain_changes"),
+    ] = None
+    after: OneCase | None = None
 
 
 class NewBlock(BlockContent):
@@ -90,6 +105,35 @@ class BlockChange(BlockContent):
     """What is not given stays."""
 
     id: str
+
+
+class Kept(BaseModel):
+    """What a comparison with another network said when it was made."""
+
+    networks: tuple[str, str]
+    """The names of both, before and after."""
+    own: Literal[0, 1]
+    """Which of them has the report."""
+    runs: tuple[str | None, str | None]
+    process: str
+    """The two below hold only as long as this process."""
+    ids: tuple[int, int]
+    states: tuple[int, int]
+    """Of the inputs, for a comparison before the first run."""
+    topics: list[TopicChanges]
+    note: str
+
+
+class KeptChanges(TypedDict):
+    networks: tuple[str, str]
+    own: Literal[0, 1]
+    topics: list[TopicChanges]
+    note: str
+    other: int | None
+    """The id of the other network, if it is open."""
+    is_outdated: bool
+    """One of both has other results since. To renew it, change the block with `before`
+    and `after`, each with the id of its `network`."""
 
 
 class Block(TypedDict):
@@ -108,6 +152,10 @@ class Block(TypedDict):
     where: dict[str, list[str]] | None
     cases: ShownCases | None
     part: str | None
+    before: OneCase | None
+    after: OneCase | None
+    kept: KeptChanges | None
+    """Of a comparison with another network. `before` and `after` do not name it."""
     is_stale: bool
     """The text has numbers and was written for an earlier run. Check it."""
 
@@ -130,9 +178,12 @@ def stored(s: Session) -> dict[str, Any] | None:
     for i, block in enumerate(found["blocks"]):
         if not isinstance(block, dict):
             continue
-        content = {k: v for k, v in block.items() if k not in {"id", "run"}}
+        content = {k: v for k, v in block.items() if k not in BESIDE}
+        kept = block.get("kept")
         try:
             known = NewBlock.model_validate(content).model_dump()
+            has_kept = kept is not None and known["kind"] == "comparison"
+            known["kept"] = Kept.model_validate(kept).model_dump() if has_kept else None
         except ValueError:
             # For example of a later version. The others are still worth something.
             continue
@@ -150,8 +201,67 @@ def new_id() -> str:
     return uuid4().hex[:6]
 
 
+def run_of(document: Document) -> str | None:
+    return None if document.solved is None else document.run_key
+
+
 def current_run(s: Session) -> str | None:
-    return None if s.solved is None else s.run_key
+    return run_of(s.document)
+
+
+def state_of(document: Document) -> int:
+    """Changes with the inputs, and undo brings the last one back."""
+    return document.same_inputs.get(document.state_id, document.state_id)
+
+
+def keep(s: Session, own: Literal[0, 1], ids: tuple[int, int], said: Changes) -> Kept:
+    """What two networks differ in now."""
+    (a, b), names = [s.require_network(id_) for id_ in ids], s.names()
+    return Kept(
+        networks=(names[a.id], names[b.id]),
+        own=own,
+        runs=(run_of(a), run_of(b)),
+        process=PROCESS,
+        ids=ids,
+        states=(state_of(a), state_of(b)),
+        topics=said["topics"],
+        note=said["note"],
+    )
+
+
+def find_other(s: Session, kept: Kept) -> Document | None:
+    """The other network of a comparison, if it is open: by its id, or else its name."""
+    others = {d.id: d for d in s.documents if d is not s.document}
+    known = others.get(kept.ids[1 - kept.own])
+    if known is not None and kept.process == PROCESS:
+        return known
+    name = kept.networks[1 - kept.own]
+    return next((d for id_, d in others.items() if s.names()[id_] == name), None)
+
+
+def read_kept(s: Session, block: dict[str, Any]) -> KeptChanges | None:
+    if block["kept"] is None:
+        return None
+    kept = Kept.model_validate(block["kept"])
+    other = find_other(s, kept)
+
+    def has_changed(document: Document, side: int) -> bool:
+        run = run_of(document)
+        if run is None and kept.runs[side] is None:
+            # Another process, or another copy of the network, has other states.
+            is_known = kept.process == PROCESS and kept.ids[side] == document.id
+            return is_known and kept.states[side] != state_of(document)
+        return run != kept.runs[side]
+
+    return {
+        "networks": kept.networks,
+        "own": kept.own,
+        "topics": kept.topics,
+        "note": kept.note,
+        "other": None if other is None else other.id,
+        "is_outdated": has_changed(s.document, kept.own)
+        or (other is not None and has_changed(other, 1 - kept.own)),
+    }
 
 
 def is_stale(block: dict[str, Any], run: str | None) -> bool:
@@ -184,7 +294,11 @@ def read(s: Session) -> Report | None:
         cast(
             Block,
             {k: v for k, v in block.items() if k != "run"}
-            | {"at": moment(s, block), "is_stale": is_stale(block, run)},
+            | {
+                "at": moment(s, block),
+                "is_stale": is_stale(block, run),
+                "kept": read_kept(s, block),
+            },
         )
         for block in found["blocks"]
     ]

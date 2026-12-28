@@ -18,7 +18,7 @@ from gridduet.features.files.presets import PRESETS, Preset, place_buses
 
 
 def preset() -> Preset:
-    return actions.PRESETS["scigrid_de"]
+    return actions.PRESETS["model_energy"]
 
 
 def wait_until(is_so: Any) -> None:
@@ -29,7 +29,7 @@ def wait_until(is_so: Any) -> None:
 
 
 def listed(call: Any) -> Any:
-    return next(p for p in call("list_presets") if p["id"] == "scigrid_de")
+    return next(p for p in call("list_presets") if p["id"] == "model_energy")
 
 
 def ready(call: Any) -> Any:
@@ -39,22 +39,22 @@ def ready(call: Any) -> Any:
 
 def test_open_a_preset(call: Any, session: Session, site: Site) -> None:
     assert not listed(call)["is_downloaded"]
-    assert call("open_preset", preset="scigrid_de", actor="agent")["problem"] is None
+    assert call("open_preset", preset="model_energy", actor="agent")["problem"] is None
     state = ready(call)
     assert state["downloads"] == {}
     network = state["network"]
-    assert network["name"] == "SciGRID, German grid"
+    assert network["name"] == "Constant power from wind and sun"
     # Nothing would be lost, so closing it asks for nothing.
     assert not network["unsaved_changes"]
     assert network["path"] is None
     assert session.network.buses.at["Nowhere H2", "y"] == 51.0
     assert listed(call)["is_downloaded"]
     assert [(e["summary"], e["actor"]) for e in state["log"]] == [
-        ("Download 'SciGRID, German grid'", "agent"),
-        ("Opened 'SciGRID, German grid'", "agent"),
+        ("Download 'Constant power from wind and sun'", "agent"),
+        ("Opened 'Constant power from wind and sun'", "agent"),
     ]
 
-    call("open_preset", preset="scigrid_de")
+    call("open_preset", preset="model_energy")
     ready(call)
     assert len(site.requests) == 1
     assert len(session.documents) == 2
@@ -85,7 +85,7 @@ def test_go_on_after_a_broken_connection(
     first = in_archive(site, monkeypatch) if is_packed else 0
     last = first + preset().size - 1 if is_packed else ""
     site.breaks = site.refusals = 1
-    call("open_preset", preset="scigrid_de")
+    call("open_preset", preset="model_energy")
     assert ready(call)["downloads"] == {}
     assert "Nowhere" in session.network.buses.index
     assert site.requests[0] == (f"bytes={first}-{last}" if is_packed else None)
@@ -99,9 +99,9 @@ def test_nobody_loses_the_place(
     call: Any, session: Session, site: Site, is_edit: bool
 ) -> None:
     site.go_on.clear()
-    call("open_preset", preset="scigrid_de")
+    call("open_preset", preset="model_energy")
     # Two that wait for the same get one network.
-    call("open_preset", preset="scigrid_de", actor="agent")
+    call("open_preset", preset="model_energy", actor="agent")
     edit = {"type": "Bus", "name": "Munich", "values": {"x": 1.0}}
     if is_edit:
         call("update_components", components=[edit])
@@ -112,7 +112,9 @@ def test_nobody_loses_the_place(
     site.go_on.set()
     state = ready(call)
     assert state["network"]["name"] == "Six German cities"
-    assert [n["name"] for n in state["networks"]][1:] == ["SciGRID, German grid"]
+    assert [n["name"] for n in state["networks"]][1:] == [
+        "Constant power from wind and sun"
+    ]
     assert len(site.requests) == 1
     assert "in Cases" in state["log"][-1]["summary"]
 
@@ -137,19 +139,19 @@ def test_open_several_at_once(
 
 def test_cancel_and_delete_a_download(call: Any, session: Session, site: Site) -> None:
     site.go_on.clear()
-    call("open_preset", preset="scigrid_de")
+    call("open_preset", preset="model_energy")
     wait_until(lambda: site.requests)
-    call("discard_download", preset="scigrid_de")
+    call("discard_download", preset="model_energy")
     # It is gone at once, also if the server says nothing.
     assert ready(call)["downloads"] == {}
     site.go_on.set()
     wait_until(lambda: list(folder().iterdir()) == [])
     assert ready(call)["network"]["name"] == "Six German cities"
 
-    call("open_preset", preset="scigrid_de")
+    call("open_preset", preset="model_energy")
     ready(call)
     assert file_of(preset()).is_file()
-    call("discard_download", preset="scigrid_de")
+    call("discard_download", preset="model_energy")
     assert not file_of(preset()).exists()
     assert "Nowhere" in session.network.buses.index
 
@@ -158,11 +160,11 @@ def test_say_what_failed(
     call: Any, session: Session, site: Site, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def problem() -> str:
-        call("open_preset", preset="scigrid_de")
+        call("open_preset", preset="model_energy")
         state = ready(call)
         assert state["log"][-1]["outcome"] == "failed"
         assert state["network"]["name"] == "Six German cities"
-        failed = state["downloads"]["scigrid_de"]
+        failed = state["downloads"]["model_energy"]
         assert failed["status"] == "failed"
         return str(failed["problem"])
 
@@ -175,10 +177,10 @@ def test_say_what_failed(
     with monkeypatch.context() as patch:
         patch.setattr(downloads.parts, "load", lambda _: 1 / 0)
         assert "division" in problem()
-    call("discard_download", preset="scigrid_de")
+    call("discard_download", preset="model_energy")
     assert call("get_state")["downloads"] == {}
     assert file_of(preset()).is_file()
-    call("discard_download", preset="scigrid_de")
+    call("discard_download", preset="model_energy")
     assert not file_of(preset()).exists()
     site.server.shutdown()
     site.server.server_close()

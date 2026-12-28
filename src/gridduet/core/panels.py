@@ -16,12 +16,10 @@ PANELS: dict[str, str] = {
     "as the human left them. See show_statistics",
     "overview": "the Overview of Output: the network with its flows and prices, above "
     "totals, supply and demand over time and tables of what is selected, as the human "
-    "left it. It can also explain them. See show_overview",
+    "left it. It can also explain them, and show what changes between two cases. See "
+    "show_overview, show_changes",
     "statistics": "charts and maps of the results, as the human left them. See "
     "show_statistics",
-    "changes": "what differs between two networks, scenarios or periods, from the "
-    "inputs to their effects, below the network in the colours of the change. See "
-    "explain_changes, show_changes",
     "report": "the report about the network and its results. See get_report",
     "cases": "the panel on the left with the open networks, scenarios and periods. "
     "They are always at its top. See show_cases",

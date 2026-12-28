@@ -1,11 +1,12 @@
 import {
-  ArrowDown, ArrowUp, ChartColumn, FileDown, Lightbulb, MessageCircleQuestion, Pencil, Printer, Sigma, SlidersHorizontal, Trash2, Type, Undo2,
+  ArrowDown, ArrowUp, ChartColumn, FileDown, GitCompareArrows, Lightbulb, MessageCircleQuestion, Pencil, Printer, Sigma, SlidersHorizontal, Trash2, Type, Undo2,
 } from "lucide-react";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { callAction } from "../../../core/api";
 import { askAgent } from "../../../core/ask";
 import { caseChoices } from "../../../core/cases";
-import type { Block, NewBlock, Report } from "../../../core/generated";
+import { comparable, networksOf } from "../../../core/changes";
+import type { Block, KeptChanges, NewBlock, Report } from "../../../core/generated";
 import { useRequest } from "../../../core/opened";
 import { act, showError, useResultsReady, useStore } from "../../../core/store";
 import { useTold } from "../../../core/view";
@@ -30,6 +31,8 @@ const EMPTY: Omit<Content, "kind"> = {
   where: null,
   cases: null,
   part: null,
+  before: null,
+  after: null,
 };
 const USUAL = "Write a report about this network: the setup, what the results say, and what drives them.";
 
@@ -42,6 +45,8 @@ export default function ReportPanel() {
 function useReport() {
   const version = useStore((s) => s.session!.notes_id);
   const results = useStore((s) => s.resultsId);
+  // A comparison with another network says whether that has changed since.
+  const networks = useStore((s) => JSON.stringify(s.session!.networks.map(({ id, name, state_id, results_id }) => [id, name, state_id, results_id])));
   const [report, setReport] = useState<{ found: Report | null } | null>(null);
   useEffect(() => {
     let isCurrent = true;
@@ -51,7 +56,7 @@ function useReport() {
     return () => {
       isCurrent = false;
     };
-  }, [version, results]);
+  }, [version, results, networks]);
   return report;
 }
 
@@ -144,6 +149,7 @@ function Page({ report }: { report: Report }) {
   const { refs } = useChosen();
   const hasResults = useStore((s) => s.results !== null);
   const moment = useStore((s) => s.moment);
+  const canCompare = useStore((s) => comparable(s.session!).length > 1);
   const end = useRef<HTMLDivElement>(null);
   useTold("report", { title: report.title, blocks: blocks.length });
 
@@ -191,6 +197,7 @@ function Page({ report }: { report: Report }) {
       <BlockForm
         key={`form ${key}`}
         block={form.now}
+        kept={blocks.find(({ id }) => id === form.id)?.kept ?? null}
         onChange={(changes) => changeForm(key, changes)}
         onSave={async () => {
           if (isNew) return add(form.now);
@@ -224,6 +231,14 @@ function Page({ report }: { report: Report }) {
         >
           <Lightbulb /> Explanation
         </button>
+        <button
+          data-agent="edit_report.add"
+          disabled={!canCompare}
+          title={canCompare ? "What differs between two cases, and why" : "Open another network, or add a scenario or an investment period, to compare"}
+          onClick={() => start({ kind: "comparison" })}
+        >
+          <GitCompareArrows /> Comparison
+        </button>
         <button data-agent="edit_report.add" onClick={() => add({ kind: "setup" })}>
           <SlidersHorizontal /> Setup
         </button>
@@ -245,7 +260,7 @@ function Page({ report }: { report: Report }) {
       <div className="report-scroll">
         <article className="report-page" ref={page}>
           <Title title={report.title} />
-          {shown && blocks.some(({ kind }) => kind !== "text") && (
+          {shown && blocks.some(({ kind }) => kind !== "text" && kind !== "comparison") && (
             <p className="muted">Shows {shown}, where nothing else is said.</p>
           )}
           {outdated && blocks.some((block) => !isOfInputs(contentOf(block))) && (
@@ -277,7 +292,7 @@ function Page({ report }: { report: Report }) {
   );
 }
 
-const contentOf = ({ id: _, is_stale: __, at: ___, ...content }: Block): Content => content;
+const contentOf = ({ id: _, is_stale: __, at: ___, kept: ____, ...content }: Block): Content => content;
 
 function Title({ title }: { title: string }) {
   const [text, setText] = useState<string | null>(null);
@@ -312,7 +327,7 @@ function BlockView(props: {
 }) {
   const { block, onEdit, onUp, onDown } = props;
   const { id, kind, title, text } = block;
-  const name = title || usualTitle(block);
+  const name = title || usualTitle(block, block.kept);
   return (
     <section className="report-block" id={`block-${id}`} aria-label={name} data-kind={kind} data-untitled={!title}>
       <div className="block-tools" data-screen role="group" aria-label={`Change ${name}`}>
@@ -334,11 +349,13 @@ function BlockView(props: {
         <div className="report-shows">
           <Shows
             block={contentOf(block)}
+            kept={block.kept}
             at={block.at}
             onPart={(part) => act("edit_report", { change: [{ id, part }] })}
           />
         </div>
       )}
+      {block.kept?.is_outdated && <Renew block={block} kept={block.kept} />}
       {text && <Prose text={text} />}
       {block.is_stale && (
         <p className="warning" role="note" data-screen>
@@ -355,5 +372,26 @@ function BlockView(props: {
         </p>
       )}
     </section>
+  );
+}
+
+/** Another network is not in this file, so what was said about it stays until somebody renews it. */
+function Renew({ block, kept }: { block: Block; kept: KeptChanges }) {
+  const ids = networksOf(kept, useStore((s) => s.session!));
+  const again = () => {
+    const change = { id: block.id, before: { ...block.before, network: ids![0] }, after: { ...block.after, network: ids![1] } };
+    return act("edit_report", { change: [change] });
+  };
+  return (
+    <p className="warning" role="note" data-screen>
+      One of both networks has changed since.{" "}
+      {!ids ? (
+        `Open ${kept.networks[1 - kept.own]} to update it.`
+      ) : (
+        <button data-agent="edit_report.change" onClick={again}>
+          Update it
+        </button>
+      )}
+    </p>
   );
 }

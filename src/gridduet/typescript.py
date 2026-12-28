@@ -44,6 +44,8 @@ def to_type(schema: dict[str, Any]) -> str:
     if "anyOf" in schema:
         return " | ".join(dict.fromkeys(to_type(s) for s in schema["anyOf"]))
     if schema.get("type") == "array":
+        if fixed := schema.get("prefixItems"):
+            return f"[{', '.join(map(to_type, fixed))}]"
         return f"Array<{to_type(schema['items'])}>"
     if schema.get("type") == "object" and "properties" in schema:
         return to_object(schema)

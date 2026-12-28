@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import type { Analysis } from "../../../core/generated";
 import { format, ticks } from "../../../ui/scale";
 import { extent, number, scaleOf, show } from "./numbers";
@@ -17,6 +18,17 @@ interface Props {
   onTip: OnTip;
 }
 
+/** A long name of a network is cut off, but not what follows it: the scenario and the period. */
+function CaseName({ name }: { name: string }) {
+  const [first, ...others] = name.split(", ");
+  return (
+    <span className="bars-case" title={name}>
+      <span>{first}</span>
+      {others.length > 0 && <span>, {others.join(", ")}</span>}
+    </span>
+  );
+}
+
 /** A bar for each group, from zero to both sides, stacked by part. */
 export function BarChart({ data, isSplit, plain, focus, onPick, onTip }: Props) {
   const rows = data.groups.map((group) => {
@@ -34,6 +46,7 @@ export function BarChart({ data, isSplit, plain, focus, onPick, onTip }: Props) 
   const { factor, unit } = scaleOf([low, high], data.unit);
   const span = high - low;
   const isComparing = data.groups.some((group) => group.case !== "");
+  const longest = Math.max(...data.groups.map((group) => group.case.length), 0);
   const isSided = hasSides(data.parts);
   /** The sum of a group, or what it supplies and what it withdraws. */
   const valueOf = ({ total, values }: Analysis["groups"][number]) => {
@@ -48,7 +61,7 @@ export function BarChart({ data, isSplit, plain, focus, onPick, onTip }: Props) 
   const at = (value: number) => ((value - first) / (last - first)) * 100;
 
   return (
-    <div className="bars" data-comparing={isComparing} data-sided={isSided} data-few={isSplit && rows.length <= FEW} role="figure" aria-label={`${data.label} by group`}>
+    <div className="bars" data-comparing={isComparing} data-sided={isSided} data-few={isSplit && rows.length <= FEW} style={{ "--case": `${longest}ch` } as CSSProperties} role="figure" aria-label={`${data.label} by group`}>
       <div className="bars-axis" aria-hidden>
         <span>{unit}</span>
         {isComparing && <span />}
@@ -74,7 +87,7 @@ export function BarChart({ data, isSplit, plain, focus, onPick, onTip }: Props) 
           onClick={(e) => onPick(group.key, null, e.ctrlKey || e.metaKey)}
         >
           <span className="bars-name">{isFirst && group.label}</span>
-          {isComparing && <span className="bars-case">{group.case}</span>}
+          {isComparing && <CaseName name={group.case} />}
           <span className="bars-track">
             {marks.map((mark) => (
               <i

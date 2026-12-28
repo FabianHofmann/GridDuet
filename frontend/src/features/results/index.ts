@@ -1,6 +1,5 @@
 import { lazy } from "react";
 import { defineFeature } from "../../core/panels";
-import { ChangesPanel } from "./changes/ChangesPanel";
 import { CompareCases } from "./changes/CompareCases";
 import { InputOverview } from "./InputOverview";
 import { Legend } from "./Legend";
@@ -35,18 +34,6 @@ export default defineFeature({
       component: lazy(() => import("./analysis/AnalysisPanel")),
     },
     {
-      id: "changes",
-      title: "Changes",
-      slot: "main",
-      group: "output",
-      order: 35,
-      scope: { whole: "Compares two cases as a whole", isOfChanges: true },
-      hasDrawing: true,
-      // Without results, it compares the inputs.
-      worksWithoutResults: true,
-      component: ChangesPanel,
-    },
-    {
       id: "report",
       title: "Report",
       slot: "main",
@@ -56,8 +43,8 @@ export default defineFeature({
       worksWithoutResults: true,
       component: lazy(() => import("./report/ReportPanel")),
     },
-    { id: "compare-cases", title: "Changes", slot: "overlay", order: 20, component: CompareCases },
     { id: "input-summary", title: "Key numbers of the inputs", slot: "below-inputs", order: 10, component: InputOverview },
     { id: "legend", title: "Legend", slot: "main-status", order: 10, component: Legend },
+    { id: "compare-cases", title: "Changes", slot: "main-status", order: 20, component: CompareCases },
   ],
 });
