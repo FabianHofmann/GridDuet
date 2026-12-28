@@ -298,7 +298,7 @@ def locate(known: Rows, key: str, names: list[str]) -> dict[str, list[float]]:
     n = known.n
     if key != "bus" and key not in known.regions:
         return {}
-    by = n.buses.index if key == "bus" else n.buses[key]
+    by = n.buses.index if key == "bus" else known.regions[key]
     places = n.buses[["x", "y"]].groupby(by).mean().dropna()
     return {
         str(name): [float(row.x), float(row.y)]

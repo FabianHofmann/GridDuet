@@ -6,6 +6,7 @@ from typing import TypedDict
 import pandas as pd
 import pypsa
 
+from gridduet.core import groups
 from gridduet.core.catalogue import CATALOGUE
 from gridduet.core.parts import Dimension
 from gridduet.features.results import carriers
@@ -60,7 +61,19 @@ class Painter:
             return "Other"
         if self.key in {"carrier", "bus_carrier"}:
             return carriers.label(self.owner(name), "", name) or "No carrier"
-        return name or "None"
+        return self.given(name, "nice_name") or name or "None"
+
+    def given(self, name: str, column: str) -> str:
+        """What the table of an added group says about a label, or an empty text."""
+        # The shown network first, because the user edits that one.
+        for n in (self.colors, *(known.n for known in self.networks)):
+            if self.key in groups.custom(n):
+                labels = groups.table(n, self.key)
+                if column in labels and name in labels.index:
+                    value = labels.at[name, column]
+                    if isinstance(value, str) and value:
+                        return value
+        return ""
 
     def paint(self, names: list[str]) -> list[str]:
         if self.key in {"carrier", "bus_carrier"}:
@@ -85,7 +98,12 @@ class Painter:
             palette = carriers.PALETTE
             order = everything if len(everything) <= len(palette) else names
             place = {name: i for i, name in enumerate(order)}
-            found = [palette[place.get(name, 0) % len(palette)] for name in names]
+            found = [
+                color
+                if carriers.IS_COLOR.fullmatch(color := self.given(name, "color"))
+                else palette[place.get(name, 0) % len(palette)]
+                for name in names
+            ]
         return [
             carriers.OTHER if name == REST else color
             for name, color in zip(names, found, strict=True)
