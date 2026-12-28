@@ -11,7 +11,7 @@ from gridduet.core import parts
 from gridduet.core.document import Document
 from gridduet.core.example import build_example
 from gridduet.core.grid import ActionError, Json
-from gridduet.core.registry import action
+from gridduet.core.registry import action, later
 from gridduet.core.session import Download, NetworkInfo, OpenNetwork, Session
 from gridduet.features.files.downloads import discard, file_of, start
 from gridduet.features.files.presets import PRESETS, Kind, Preset
@@ -133,14 +133,28 @@ def discard_download(s: Session, preset: PresetId) -> list[PresetInfo]:
 
 
 def opened(s: Session, path: str) -> Document | None:
-    """The open network that has this file."""
+    """The open network that has this file, or can still get it.
+
+    That is one that is being saved there, or gets it back if its new file fails.
+    """
     file = s.file(path)
-    return next((d for d in s.documents if d.path and s.file(d.path) == file), None)
+    saving = s.writing.get(file)
+    return next(
+        (
+            d
+            for d in s.documents
+            if (saving is not None and saving.network == d.id)
+            or any(p and s.file(p) == file for p in (d.path, d.written_path))
+        ),
+        None,
+    )
 
 
 def losses(document: Document) -> str | None:
     """What is gone for good without this network."""
     lost = ["unsaved changes"] if document.dirty else []
+    if document.saving is not None and document.saving.version == document.version:
+        lost = ["what is still being saved, if that fails"]
     if document.solved is not None and document.run_key != document.saved_run:
         lost.append("results that are in no file")
     if document.proposal is not None:
@@ -150,6 +164,15 @@ def losses(document: Document) -> str | None:
     if not lost:
         return None
     return f"This loses {', '.join(lost[:-1]) + ' and ' * (len(lost) > 1) + lost[-1]}."
+
+
+def wait_for_files(s: Session, **_: object) -> None:
+    """Until all files are complete, so that others can use the session meanwhile."""
+    while saving := next(iter(list(s.writing.values())), None):
+        saving.done.wait()
+    # A run writes files, too.
+    with parts.FILES:
+        pass
 
 
 def confirm_load(s: Session, path: str) -> str | None:
@@ -172,6 +195,7 @@ def opened_id(s: Session, path: str) -> int:
     confirm=confirm_load,
     shows_network=True,
     about=opened_id,
+    wait=wait_for_files,
 )
 def load_network(s: Session, path: str) -> NetworkInfo:
     """Open a network file from the workspace folder and show it.
@@ -180,6 +204,8 @@ def load_network(s: Session, path: str) -> NetworkInfo:
     again, and the human may have to confirm that.
     """
     file = s.file(path)
+    if file in s.writing:
+        raise ActionError(f"'{path}' is being saved again. Try it when that is done.")
     if not file.is_file():
         raise ActionError(f"The file '{path}' does not exist.")
     network = parts.load(file)
@@ -300,20 +326,32 @@ def save_path(s: Session, path: str | None) -> str:
     return target
 
 
-def confirm_overwrite(s: Session, path: str | None) -> str | None:
+def confirm_overwrite(s: Session, path: str | None, **_: object) -> str | None:
     target = save_path(s, path)
     is_own = s.path is not None and s.file(target) == s.file(s.path)
     if is_own and s.actor == "human":
         return None
-    return f"Overwrite the file '{target}'." if s.file(target).exists() else None
+    is_there = s.file(target) in s.writing or s.file(target).exists()
+    return f"Overwrite the file '{target}'." if is_there else None
 
 
 @action(
-    summary=lambda s, path: f"Save as '{save_path(s, path)}'",
+    summary=lambda s, path, **_: f"Save as '{save_path(s, path)}'",
     confirm=confirm_overwrite,
     works_on_draft=False,
 )
-def save_network(s: Session, path: str | None = None) -> Json:
+def save_network(
+    s: Session,
+    path: str | None = None,
+    wait: Annotated[
+        bool,
+        Field(
+            description="Until the file is written, which takes up to a minute for a "
+            "large network. Otherwise `network.saving` in get_state says when it is, "
+            "and `save_problem` why it failed"
+        ),
+    ] = True,
+) -> Json:
     """Save the network to a file in the workspace folder, by default to its own.
 
     Results are saved too if they are up to date, and so is the report. The human has to
@@ -321,5 +359,13 @@ def save_network(s: Session, path: str | None = None) -> Json:
     """
     file = s.file(save_path(s, path))
     file.parent.mkdir(parents=True, exist_ok=True)
-    s.save(file)
-    return {"path": s.path}
+    saving = s.save(file)
+    answer: Json = {"path": s.path}
+
+    def written() -> Json:
+        saving.done.wait()
+        if saving.problem is not None:
+            raise ActionError(f"The file was not saved: {saving.problem}")
+        return answer
+
+    return later(written, now=answer, waits=wait)

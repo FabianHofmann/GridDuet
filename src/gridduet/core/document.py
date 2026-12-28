@@ -1,5 +1,6 @@
 """One open network, with all that belongs to it and to no other."""
 
+import threading
 from collections import deque
 from dataclasses import dataclass, field
 from typing import Any, Literal
@@ -30,6 +31,17 @@ class UndoStep:
     """An agent may not repeat it without the human either."""
     renames: list[selecting.Rename] = field(default_factory=list)
     """What gets another name on the way to this network."""
+
+
+@dataclass
+class Saving:
+    """A file that is being written, while others go on using the network."""
+
+    network: int
+    version: tuple[int, int, str]
+    run: str | None
+    done: threading.Event = field(default_factory=threading.Event)
+    problem: str | None = None
 
 
 @dataclass
@@ -74,8 +86,12 @@ class Document:
     """What the file has, see `version`. None if it was never in a file."""
     saved_run: str | None = None
     """The run whose results are in the file, see `run_key`."""
+    saving: Saving | None = None
+    written_path: str | None = None
+    """The last file that was complete. `path` can be one that is still being saved."""
 
     def __post_init__(self) -> None:
+        self.written_path = self.path
         self._members: tuple[pypsa.Network, int, dict[str, groups.Members]] | None = (
             None
         )
@@ -89,7 +105,8 @@ class Document:
 
     @property
     def dirty(self) -> bool:
-        return self.version != self.saved
+        # An undo can lead back to what the file had before the save that still runs.
+        return self.saving is not None or self.version != self.saved
 
     @property
     def results_outdated(self) -> bool:

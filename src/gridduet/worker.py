@@ -28,7 +28,7 @@ def main(folder: Path) -> None:
             except StepFailed as error:
                 return report(Event(i, "failed", str(error)))
             file = f"step-{i}.nc"
-            n.export_to_netcdf(folder / file)
+            parts.save(n, folder / file, compress=False)
             report(Event(i, "solved", message, file))
 
 

@@ -152,6 +152,7 @@ def test_cancel_ends_programs_that_a_solver_started(
     fake.chmod(0o755)
     monkeypatch.setattr(sys, "executable", str(fake))
     process = RunProcess(session.network, [StepPlan("optimize", "Optimization")])
+    process.start()
     deadline = time.monotonic() + 10
     while not (pid.exists() and pid.read_text().strip()):
         assert time.monotonic() < deadline

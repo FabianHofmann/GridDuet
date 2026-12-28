@@ -4,7 +4,9 @@ PyPSA stores scenarios and periods as further levels of its tables. The rest of 
 application does not know them: it reads and changes simple networks.
 """
 
+import gc
 import math
+import threading
 from collections.abc import Callable, Sequence
 from copy import deepcopy
 from pathlib import Path
@@ -280,8 +282,32 @@ def extract(n: pypsa.Network, scenario: str, plurals: set[str]) -> pypsa.Network
     return part
 
 
+FILES = threading.RLock()
+"""NetCDF crashes if two threads use it at once. Who holds this must not wait for the
+lock of the session, because others wait for this one while they hold that."""
+
+
+def save(n: pypsa.Network, file: Path, compress: bool = True) -> None:
+    """Without compression, a file is larger, but written about ten times faster."""
+    with FILES:
+        n.export_to_netcdf(file, compression=None if compress else {"zlib": False})
+
+
 def load(file: Path) -> pypsa.Network:
-    n = pypsa.Network(file)
+    with FILES:
+        try:
+            n = pypsa.Network(file)
+        except Exception as error:
+            problem = str(error) or type(error).__name__
+        else:
+            return complete_all(n)
+        # The first error is gone here, and would keep the file open. A damaged file can
+        # also stay open in a cycle of objects.
+        gc.collect()
+    raise OSError(problem)
+
+
+def complete_all(n: pypsa.Network) -> pypsa.Network:
     if n.has_scenarios:
         for c in n.components:
             complete(n, c)

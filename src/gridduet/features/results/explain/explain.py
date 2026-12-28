@@ -1,5 +1,8 @@
 """Say in words what drives a result, with the components that are behind it."""
 
+import threading
+import weakref
+from collections import OrderedDict
 from collections.abc import Sequence
 from typing import Literal, TypedDict
 
@@ -60,6 +63,39 @@ def explain(
     if index is not None and index >= len(n.snapshots):
         raise ActionError(f"There are only {len(n.snapshots)} snapshots.")
     return Explainer(Solution(n, colors)).explain(chosen, bus_carrier, index)
+
+
+KEPT = 50
+_known: dict[int, OrderedDict[str, Json]] = {}
+_one_at_a_time = threading.Lock()
+
+
+def explain_kept(
+    n: pypsa.Network,
+    colors: pypsa.Network,
+    chosen: Sequence[Shown] | None,
+    bus_carrier: str | None,
+    index: int | None,
+) -> Json:
+    """The same as `explain`, which keeps its answers as long as the network itself.
+
+    Results do not change once they are there. It needs no lock of the session.
+    """
+    refs = [(ref.type, ref.name) for ref in chosen or []]
+    paint = colors.carriers.color.to_dict()
+    key = repr((refs, bus_carrier, index, paint))
+    # Whoever asks for the same meanwhile gets this answer, too.
+    with _one_at_a_time:
+        if id(n) not in _known:
+            _known[id(n)] = OrderedDict()
+            weakref.finalize(n, _known.pop, id(n), None)
+        answers = _known[id(n)]
+        if key not in answers:
+            answers[key] = explain(n, colors, chosen, bus_carrier, index)
+        answers.move_to_end(key)
+        while len(answers) > KEPT:
+            answers.popitem(last=False)
+        return answers[key]
 
 
 class Explainer:

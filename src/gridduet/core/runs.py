@@ -10,6 +10,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 from collections.abc import Callable, Iterator
 from contextlib import suppress
 from dataclasses import dataclass, field
@@ -18,6 +19,8 @@ from typing import Any, Literal
 
 import pypsa
 from pydantic import ConfigDict
+
+from gridduet.core import parts
 
 Actor = Literal["human", "agent"]
 INPUT = "input.nc"
@@ -84,15 +87,36 @@ class Event:
 
 
 class RunProcess:
-    """The process of one run, seen from the application."""
+    """The process of one run, seen from the application.
+
+    It starts with the first event that someone waits for, because a large network takes
+    a while to write. That needs no lock, as it is about a copy.
+    """
 
     def __init__(self, network: pypsa.Network, plan: list[StepPlan]) -> None:
         self._folder = tempfile.TemporaryDirectory(prefix="gridduet-run-")
         self.folder = Path(self._folder.name)
-        network.export_to_netcdf(self.folder / INPUT)
-        steps = [vars(planned) for planned in plan]
+        self._network: pypsa.Network | None = parts.copy_network(network)
+        self._plan = plan
+        self._process: subprocess.Popen[str] | None = None
+        self._is_killed = False
+        self._starting = threading.Lock()
+
+    def start(self) -> None:
+        """Write the input and start, unless it was killed before."""
+        if self._network is None or self._is_killed:
+            return
+        with parts.FILES:
+            # It can have waited for another file, and was cancelled meanwhile.
+            if self._is_killed:
+                return
+            parts.save(self._network, self.folder / INPUT, compress=False)
+        self._network = None
+        steps = [vars(planned) for planned in self._plan]
         (self.folder / PLAN).write_text(json.dumps(steps))
-        with (self.folder / "output.txt").open("w") as output:
+        with self._starting, (self.folder / "output.txt").open("w") as output:
+            if self._is_killed:
+                return
             self._process = subprocess.Popen(
                 [
                     sys.executable,
@@ -112,19 +136,25 @@ class RunProcess:
 
     def events(self) -> Iterator[Event]:
         """Yield what happens until the process ends."""
+        self.start()
+        if self._process is None:
+            return
         assert self._process.stdout is not None
         for line in self._process.stdout:
             yield Event(**json.loads(line))
         self._process.wait()
 
     def output(self) -> str:
-        return (self.folder / "output.txt").read_text(errors="replace")
+        file = self.folder / "output.txt"
+        return file.read_text(errors="replace") if file.exists() else ""
 
     def last_output(self) -> str:
         return (self.output().strip().splitlines() or ["no output"])[-1]
 
     def kill(self) -> None:
-        if self._process.poll() is None:
+        with self._starting:
+            self._is_killed = True
+        if self._process is not None and self._process.poll() is None:
             with suppress(ProcessLookupError):
                 os.killpg(self._process.pid, signal.SIGKILL)
 

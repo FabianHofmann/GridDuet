@@ -8,7 +8,7 @@ import inspect
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, replace
-from typing import Any, Literal, TypedDict, get_type_hints
+from typing import Any, Literal, TypedDict, cast, get_type_hints
 
 from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError, create_model
 
@@ -57,6 +57,37 @@ class Action:
 
 
 ACTIONS: dict[str, Action] = {}
+
+
+@dataclass(frozen=True)
+class Later:
+    """The answer of an action that takes long. `run` finds it without the lock."""
+
+    run: Callable[[], Any]
+    now: Any
+    """What to answer where nobody waits, such as for a confirmation."""
+    waits: bool
+
+
+def later[T](run: Callable[[], T], now: T | None = None, waits: bool = True) -> T:
+    """Return this from an action to do the rest of it while others use the session.
+
+    `run` must not read what they can change, such as the network itself. For the
+    caller, it is as if the action had returned what `run` does, or `now` without
+    `waits`. An action with a summary has to put its end into the log by itself.
+    """
+    return cast(T, Later(run, now, waits))
+
+
+def dump(act: Action, answer: Any) -> Any:
+    return answer if isinstance(answer, Later) else act.result.dump_python(answer)
+
+
+def finish(act: Action, answer: Any) -> Any:
+    """Needs to be without the lock."""
+    if isinstance(answer, Later):
+        return act.result.dump_python(answer.run() if answer.waits else answer.now)
+    return answer
 
 
 def action(
@@ -148,11 +179,11 @@ def call(session: Session, name: str, arguments: Json, actor: Actor) -> Any:
             check_network(session, act, actor)
             if actor == "agent" and session.proposal:
                 with session.on_draft(session.proposal):
-                    result = act.result.dump_python(act.run(session, **kwargs))
+                    result = dump(act, act.run(session, **kwargs))
             else:
-                result = act.result.dump_python(act.run(session, **kwargs))
+                result = dump(act, act.run(session, **kwargs))
             note_network(session, act, actor)
-            return result
+        return finish(act, result)
     try:
         with session.lock:
             session.actor = actor
@@ -179,9 +210,9 @@ def call(session: Session, name: str, arguments: Json, actor: Actor) -> Any:
                 return ask(session, act, arguments, kwargs, reason)
             result = execute(session, act, kwargs)
             note_network(session, act, actor)
-            return result
     finally:
         session.publish()
+    return finish(act, result)
 
 
 def check_network(session: Session, act: Action, actor: Actor) -> None:
@@ -254,7 +285,8 @@ def execute(session: Session, act: Action, kwargs: Json) -> Any:
         session.redo_steps.clear()
         session.mark_changed(same_as)
         session.prune_selection()
-    session.record(act.name, "done", summary)
+    if not isinstance(result, Later):
+        session.record(act.name, "done", summary)
     session.carry_shapes(session.document)
     follow_network(session)
     return result
@@ -276,7 +308,7 @@ def attempt(
     summary = act.name
     try:
         summary = act.summary(session, **kwargs) if act.summary else ""
-        return act.result.dump_python(act.run(session, **kwargs)), summary
+        return dump(act, act.run(session, **kwargs)), summary
     except Exception as error:
         if before is not None:
             session.network = before
@@ -371,6 +403,9 @@ def follow_network(session: Session) -> None:
 
 def resolve(session: Session, confirmation_id: str, approve: bool) -> Any:
     """Grant or deny a confirmation. Only the GUI may call this."""
+    asked = session.pending.get(confirmation_id)
+    if approve and asked is not None and (wait := ACTIONS[asked.action].wait):
+        wait(session, **asked.arguments)
     try:
         with session.lock:
             pending = session.pending.get(confirmation_id)
@@ -404,4 +439,5 @@ def decide(session: Session, pending: Pending, approve: bool) -> Any:
         pending.reason = reason
         raise ActionError("The network changed. Read the request again.")
     del session.pending[pending.id]
-    return execute(session, act, kwargs)
+    result = execute(session, act, kwargs)
+    return result.now if isinstance(result, Later) else result

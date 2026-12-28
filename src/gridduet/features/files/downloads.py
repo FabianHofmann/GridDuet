@@ -1,6 +1,5 @@
 """Download presets once, keep them in a cache and open them."""
 
-import gc
 import hashlib
 import os
 import tempfile
@@ -122,10 +121,7 @@ def follow(
 
         tell(change)
 
-    def add() -> None:
-        network = load(preset)
-        place_buses(network)
-        network.name = preset.name
+    def add(network: pypsa.Network) -> None:
         # Someone who has gone on working shall not find another network in its place.
         is_same = work == work_on(s) and not s.document.is_running
         if is_same:
@@ -144,23 +140,14 @@ def follow(
                     progress = received / preset.size
                     tell(update(progress=min(1.0, progress)))
         if tell(update(status="opening", progress=1.0)):
-            tell(add)
+            network = parts.load(file_of(preset))
+            place_buses(network)
+            network.name = preset.name
+            tell(lambda: add(network))
     except httpx.HTTPError as error:
         fail(f"It cannot be downloaded: {str(error) or type(error).__name__}")
     except Exception as error:
         fail(str(error) or type(error).__name__)
-
-
-def load(preset: Preset) -> pypsa.Network:
-    """Needs the lock, because netCDF crashes if two threads use it at once."""
-    try:
-        return parts.load(file_of(preset))
-    except Exception as error:
-        problem = str(error) or type(error).__name__
-    # The first error is gone here, and would keep the file open until the lock is free.
-    # A damaged file can also stay open in a cycle of objects.
-    gc.collect()
-    raise ActionError(problem)
 
 
 def fetch(preset: Preset, stop: threading.Event) -> Iterator[int]:

@@ -1122,6 +1122,7 @@ export type NetworkInfo = {
   name: string;
   path: string | null;
   unsaved_changes: boolean;
+  saving: boolean;
   counts: Record<ComponentType, number>;
   other_components: Record<string, number>;
   snapshots: Snapshots;
@@ -1407,6 +1408,14 @@ export type Run = {
 
 export type SaveNetworkArgs = {
   path?: string | null;
+  wait?: boolean;
+};
+
+export type SaveProblem = {
+  id: number;
+  network: number;
+  path: string;
+  problem: string;
 };
 
 export type Scenario = {
@@ -1453,6 +1462,7 @@ export type SessionState = {
   networks: Array<OpenNetwork>;
   workspace: string;
   downloads: Record<string, Download>;
+  save_problem: SaveProblem | null;
   parts: Parts;
   selection: Array<Selected>;
   selected_groups: Array<SelectedGroup>;

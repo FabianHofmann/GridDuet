@@ -225,6 +225,8 @@ export default function MapView({ withResults = false }: PanelProps) {
     const { found, layers, colors } = shapes;
     return paint(found.layers, layers, colors, isPriceNow ? (shape) => priceOf(shape, pricesNow) : undefined);
   }, [shapes?.found, shownLayers, isPriceNow && pricesNow]);
+  // Other colours leave the borders as they are. It takes long to divide those into triangles.
+  const borders = useMemo(() => areas, [shapes?.found, shownLayers]);
   const areasNow = useRef(areas);
   areasNow.current = areas;
 
@@ -528,29 +530,37 @@ export default function MapView({ withResults = false }: PanelProps) {
       ];
     };
 
+    const fills = new Map(areas.map(({ shape, fill }) => [shape, fill]));
+    const pickedAreas = borders.filter(isPicked);
     overlay.current?.setProps({
       layers: [
         new GeoJsonLayer({
           id: "areas",
-          data: areas.filter(({ fill }) => fill) as never,
+          data: borders as never,
           stroked: false,
-          getFillColor: (area) => (area as unknown as Area).fill!,
+          getFillColor: (area) => fills.get((area as unknown as Area).shape) ?? [0, 0, 0, 0],
+          updateTriggers: { getFillColor: [areas] },
         }),
         // All of them above the colours, so that a zone does not hide the border of its country.
         new GeoJsonLayer({
           id: "borders",
-          // Those that are selected last, and so on top.
-          data: [...areas.filter((a) => !isPicked(a)), ...areas.filter(isPicked)] as never,
+          data: borders as never,
           filled: false,
           lineWidthUnits: "pixels",
           pointRadiusUnits: "pixels",
           getPointRadius: 4,
-          getLineColor: (area) => {
-            const own = area as unknown as Area;
-            return isPicked(own) ? ACCENT : [...own.border, 200];
-          },
-          getLineWidth: (area) => (isPicked(area as unknown as Area) ? 2.5 : 1),
-          updateTriggers: { getLineColor: [picked, pickedGroups], getLineWidth: [picked, pickedGroups] },
+          getLineColor: (area) => [...(area as unknown as Area).border, 200],
+          getLineWidth: 1,
+        }),
+        new GeoJsonLayer({
+          id: "picked-borders",
+          data: pickedAreas as never,
+          filled: false,
+          lineWidthUnits: "pixels",
+          pointRadiusUnits: "pixels",
+          getPointRadius: 4,
+          getLineColor: ACCENT,
+          getLineWidth: 2.5,
         }),
         new PathLayer<Lane>({
           id: "behind-lines",
@@ -734,7 +744,7 @@ export default function MapView({ withResults = false }: PanelProps) {
         ...(atlas ? badgeLayers() : []),
       ],
     });
-  }, [drawn, front, lines, isFaded, sizes, loads, paths, behind, focus, colorOf, atlas, items, kinds, changed, moment, marked, visible, radius, zoom, draft, pointer, areas, picked, pickedGroups]);
+  }, [drawn, front, lines, isFaded, sizes, loads, paths, behind, focus, colorOf, atlas, items, kinds, changed, moment, marked, visible, radius, zoom, draft, pointer, areas, borders, picked, pickedGroups]);
 
   useEffect(() => {
     const points = drawn.buses.map((bus) => bus.position);

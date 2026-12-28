@@ -450,6 +450,8 @@ The human can show another network while the agent works. Then the next call of 
 
 The schematic can have thousands of cards and branches, so it has to skip what has not changed. After each edit, `core/reuse.ts` keeps the objects of all components that say the same. So an effect that has to run after each load depends on `itemsRead` in the store, and not on an item. What all cards or branches have in common, such as the zoom or whether they fade, is an attribute of the container in `schematic.css`. To see the effect of a change, open *H2 and CO2 networks, three weeks*, and select something in the schematic.
 
+What takes long must not hold the lock of the session, or each click waits for it. So an action can return `later(…)` from `core/registry.py`. It prepares its answer with the lock, and finds the rest without it, from a copy or from results, which do not change. `explain_result` does so. `save_network` writes a copy in a thread, and `optimize` starts its process in one. NetCDF is not safe with threads, so all files go through `load` and `save` in `core/parts.py`. The files of a run are not compressed, because that takes ten times as long.
+
 ### Statistics
 
 `n.statistics` goes through all time series on every call, which takes seconds for a year of a large network. So `features/results/facts.py` calls it once per statistic, for each component and each of its buses, and keeps the result as long as the run. Groups and filters are then sums over a small table. Values over time are products of two matrices, which tests compare with PyPSA.
