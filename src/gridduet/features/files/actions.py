@@ -155,7 +155,10 @@ def losses(document: Document) -> str | None:
 
 
 def wait_for_files(s: Session, **_: object) -> None:
-    """Until no file is written, so that others can use the session meanwhile."""
+    """Until all files are complete, so that others can use the session meanwhile."""
+    while saving := next(iter(list(s.writing.values())), None):
+        saving.done.wait()
+    # A run writes files, too.
     with parts.FILES:
         pass
 
@@ -189,6 +192,8 @@ def load_network(s: Session, path: str) -> NetworkInfo:
     again, and the human may have to confirm that.
     """
     file = s.file(path)
+    if file in s.writing:
+        raise ActionError(f"'{path}' is being saved again. Try it when that is done.")
     if not file.is_file():
         raise ActionError(f"The file '{path}' does not exist.")
     network = parts.load(file)
@@ -314,7 +319,8 @@ def confirm_overwrite(s: Session, path: str | None, **_: object) -> str | None:
     is_own = s.path is not None and s.file(target) == s.file(s.path)
     if is_own and s.actor == "human":
         return None
-    return f"Overwrite the file '{target}'." if s.file(target).exists() else None
+    is_there = s.file(target) in s.writing or s.file(target).exists()
+    return f"Overwrite the file '{target}'." if is_there else None
 
 
 @action(
@@ -330,7 +336,7 @@ def save_network(
         Field(
             description="Until the file is written, which takes up to a minute for a "
             "large network. Otherwise `network.saving` in get_state says when it is, "
-            "and `network.save_problem` why it failed"
+            "and `save_problem` why it failed"
         ),
     ] = True,
 ) -> Json:
@@ -350,4 +356,4 @@ def save_network(
             raise ActionError(f"The file was not saved: {saving.problem}")
         return answer
 
-    return later(written, now=answer) if wait else answer
+    return later(written, now=answer, waits=wait)

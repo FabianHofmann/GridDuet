@@ -106,7 +106,11 @@ class RunProcess:
         """Write the input and start, unless it was killed before."""
         if self._network is None or self._is_killed:
             return
-        parts.save(self._network, self.folder / INPUT, compress=False)
+        with parts.FILES:
+            # It can have waited for another file, and was cancelled meanwhile.
+            if self._is_killed:
+                return
+            parts.save(self._network, self.folder / INPUT, compress=False)
         self._network = None
         steps = [vars(planned) for planned in self._plan]
         (self.folder / PLAN).write_text(json.dumps(steps))

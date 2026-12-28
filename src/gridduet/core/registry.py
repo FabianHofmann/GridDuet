@@ -66,15 +66,17 @@ class Later:
     run: Callable[[], Any]
     now: Any
     """What to answer where nobody waits, such as for a confirmation."""
+    waits: bool
 
 
-def later[T](run: Callable[[], T], now: T | None = None) -> T:
+def later[T](run: Callable[[], T], now: T | None = None, waits: bool = True) -> T:
     """Return this from an action to do the rest of it while others use the session.
 
     `run` must not read what they can change, such as the network itself. For the
-    caller, it is as if the action had returned what `run` does.
+    caller, it is as if the action had returned what `run` does, or `now` without
+    `waits`. An action with a summary has to put its end into the log by itself.
     """
-    return cast(T, Later(run, now))
+    return cast(T, Later(run, now, waits))
 
 
 def dump(act: Action, answer: Any) -> Any:
@@ -84,7 +86,7 @@ def dump(act: Action, answer: Any) -> Any:
 def finish(act: Action, answer: Any) -> Any:
     """Needs to be without the lock."""
     if isinstance(answer, Later):
-        return act.result.dump_python(answer.run())
+        return act.result.dump_python(answer.run() if answer.waits else answer.now)
     return answer
 
 
@@ -283,7 +285,8 @@ def execute(session: Session, act: Action, kwargs: Json) -> Any:
         session.redo_steps.clear()
         session.mark_changed(same_as)
         session.prune_selection()
-    session.record(act.name, "done", summary)
+    if not isinstance(result, Later):
+        session.record(act.name, "done", summary)
     session.carry_shapes(session.document)
     follow_network(session)
     return result
@@ -400,6 +403,9 @@ def follow_network(session: Session) -> None:
 
 def resolve(session: Session, confirmation_id: str, approve: bool) -> Any:
     """Grant or deny a confirmation. Only the GUI may call this."""
+    asked = session.pending.get(confirmation_id)
+    if approve and asked is not None and (wait := ACTIONS[asked.action].wait):
+        wait(session, **asked.arguments)
     try:
         with session.lock:
             pending = session.pending.get(confirmation_id)

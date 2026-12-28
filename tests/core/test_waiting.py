@@ -118,7 +118,8 @@ def test_a_file_that_cannot_be_written(
     call("save_network", path="b.nc", wait=False)
     until_saved(call)
     state = call("get_state")
-    assert state["network"]["save_problem"] == "No space left"
+    assert state["save_problem"]["problem"] == "No space left"
+    assert state["save_problem"]["path"] == "b.nc"
     assert state["network"]["path"] == "a.nc"
     assert state["network"]["unsaved_changes"]
     assert state["log"][-1]["outcome"] == "failed"
@@ -126,7 +127,82 @@ def test_a_file_that_cannot_be_written(
 
     monkeypatch.undo()
     call("save_network", path="b.nc")
-    assert info(call)["save_problem"] is None
+    assert call("get_state")["save_problem"] is None
+
+
+def test_two_saves_that_fail_leave_no_path(
+    call: Any, session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    opened = threading.Event()
+
+    def full(*_: Any, **__: Any) -> None:
+        assert opened.wait(20)
+        raise OSError("No space left")
+
+    monkeypatch.setattr(parts, "save", full)
+    call("save_network", path="a.nc", wait=False)
+    call("save_network", wait=False)
+    # Another network is shown when they fail.
+    call("new_network")
+    opened.set()
+    deadline = time.monotonic() + 20
+    while session.writing:
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
+    state = call("get_state")
+    assert state["networks"][0]["path"] is None
+    assert state["save_problem"]["path"] == "a.nc"
+    assert state["save_problem"]["network"] == state["networks"][0]["id"]
+
+
+def test_a_closed_network_opens_again_with_its_last_save(
+    call: Any, session: Session, writing: Gate
+) -> None:
+    call("save_network", path="a.nc", wait=False)
+    call("create_components", components=[HUB])
+    call("save_network", wait=False)
+    first = session.document.id
+    call("new_network")
+    call.confirm(call("close_network", network=first))
+    thread, _ = in_thread(lambda: call("load_network", path="a.nc"))
+    time.sleep(0.2)
+    call("select", components=[])
+    assert thread.is_alive()
+    writing.opened.set()
+    thread.join(20)
+    assert "Hub" in session.network.buses.index
+    assert not session.dirty
+
+
+def test_a_confirmed_load_waits_without_the_lock(
+    call: Any, session: Session, writing: Gate
+) -> None:
+    call("save_network", path="a.nc", wait=False)
+    call("create_components", components=[HUB])
+    writing.opened.set()
+    until_saved(call)
+    writing.opened.clear()
+    asked = call("load_network", path="a.nc")
+    call("save_network", wait=False)
+    thread, _ = in_thread(lambda: call.confirm(asked))
+    time.sleep(0.2)
+    call("select", components=[MUNICH])
+    assert thread.is_alive()
+    writing.opened.set()
+    thread.join(20)
+    assert "Hub" in session.network.buses.index
+
+
+def test_the_agent_asks_before_it_overwrites_a_file_that_is_being_saved(
+    call: Any, session: Session, writing: Gate
+) -> None:
+    call("save_network", path="a.nc", wait=False)
+    asked = call("save_network", actor="agent", path="a.nc")
+    assert asked["status"] == "waiting_for_confirmation"
+    assert not any(e.outcome == "done" for e in session.log)
+    writing.opened.set()
+    until_saved(call)
+    assert session.log[-1].outcome == "done"
 
 
 def test_a_run_starts_while_others_go_on(

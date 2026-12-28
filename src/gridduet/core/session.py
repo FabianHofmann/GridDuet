@@ -88,8 +88,6 @@ class NetworkInfo(TypedDict):
     unsaved_changes: bool
     saving: bool
     """Its file is being written. Changes since then are not in it."""
-    save_problem: str | None
-    """Why the last file could not be written."""
     counts: dict[ComponentType, int]
     other_components: dict[str, int]
     snapshots: Snapshots
@@ -136,6 +134,14 @@ class Download(TypedDict):
     problem: str | None
 
 
+class SaveProblem(TypedDict):
+    id: int
+    """Tells it from others with the same text."""
+    network: int
+    path: str
+    problem: str
+
+
 class ViewRequest(TypedDict):
     """What the agent wants the views of the human to show."""
 
@@ -156,6 +162,8 @@ class SessionState(TypedDict):
     downloads: dict[str, Download]
     """The presets that are being opened, by their id, and those that failed. One that
     is open is in `networks` instead."""
+    save_problem: SaveProblem | None
+    """The last file that could not be written, until its network is saved."""
     parts: Parts
     selection: list[Selected]
     selected_groups: list[SelectedGroup]
@@ -280,6 +288,9 @@ class Session:
     downloads: dict[str, Download] = field(default_factory=dict)
     download_stops: dict[str, threading.Event] = field(default_factory=dict)
     """Set one to end that download."""
+    writing: dict[Path, Saving] = field(default_factory=dict)
+    """The files that are not complete yet, also those of networks that are closed."""
+    save_problem: SaveProblem | None = None
     lock: threading.RLock = field(default_factory=threading.RLock)
     listeners: list[Callable[[], None]] = field(default_factory=list)
 
@@ -309,6 +320,8 @@ class Session:
         self._network_ids = count(1)
         self._results_ids = count(1)
         self._notes_ids = count(1)
+        self._problem_ids = count(1)
+        self._last_saving: Saving | None = None
         self.document = self._as_document(build_example(), None)
         self.document.is_start = True
         self.documents = [self.document]
@@ -460,15 +473,13 @@ class Session:
             run = {} if current is None else {RUN: self.run_key}
             n.meta = {**n.meta, NOTES: self.notes | run}
         saving = Saving(document.version, None if current is None else self.run_key)
-        before, document.saving, document.save_problem = document.saving, saving, None
-        path_before, document.path = (
-            document.path,
-            str(file.relative_to(self.workspace)),
-        )
+        document.saving = self.writing[file] = saving
+        document.path = str(file.relative_to(self.workspace))
+        # One after the other, so that the last one is what the file has in the end.
+        before, self._last_saving = self._last_saving, saving
         # The interpreter waits for it at its end, so that no file is lost.
         threading.Thread(
-            target=self._write,
-            args=(n, file, document, saving, before, path_before, self.actor),
+            target=self._write, args=(n, file, document, saving, before, self.actor)
         ).start()
         return saving
 
@@ -479,7 +490,6 @@ class Session:
         document: Document,
         saving: Saving,
         before: Saving | None,
-        path_before: str | None,
         actor: Actor,
     ) -> None:
         if before is not None:
@@ -487,40 +497,49 @@ class Session:
         partial = file.with_name(f".{file.stem}.partial.nc")
         try:
             try:
-                with parts.FILES:
-                    parts.save(n, partial)
-                    os.replace(partial, file)
+                parts.save(n, partial)
+                os.replace(partial, file)
             finally:
                 partial.unlink(missing_ok=True)
         except Exception as error:
             saving.problem = str(error) or type(error).__name__
         try:
             with self.lock:
-                self._end_save(file, document, saving, path_before, actor)
+                self._end_save(file, document, saving, actor)
         finally:
             saving.done.set()
         self.publish()
 
     def _end_save(
-        self,
-        file: Path,
-        document: Document,
-        saving: Saving,
-        path_before: str | None,
-        actor: Actor,
+        self, file: Path, document: Document, saving: Saving, actor: Actor
     ) -> None:
         path = str(file.relative_to(self.workspace))
+        if self.writing[file] is saving:
+            del self.writing[file]
         is_last = document.saving is saving
         if is_last:
             document.saving = None
+        problem = self.save_problem
         if saving.problem is None:
             document.saved, document.saved_run = saving.version, saving.run
-            return
-        if is_last:
-            document.path, document.save_problem = path_before, saving.problem
+            document.written_path = path
+            if problem is not None and problem["network"] == document.id:
+                self.save_problem = None
+        else:
+            if is_last:
+                document.path = document.written_path
+            self.save_problem = {
+                "id": next(self._problem_ids),
+                "network": document.id,
+                "path": path,
+                "problem": saving.problem,
+            }
         shown, by = self.document, self.actor
         self.document, self.actor = document, actor
-        self.record("save_network", "failed", f"Save as '{path}': {saving.problem}")
+        why = f": {saving.problem}" if saving.problem else ""
+        self.record(
+            "save_network", "failed" if why else "done", f"Save as '{path}'{why}"
+        )
         self.document, self.actor = shown, by
 
     def mark_changed(self, same_as: int | None = None) -> None:
@@ -935,7 +954,6 @@ class Session:
                 "path": self.path,
                 "unsaved_changes": self.dirty,
                 "saving": self.document.saving is not None,
-                "save_problem": self.document.save_problem,
                 "counts": {t: len(grid.names(n, t)) for t in CATALOGUE},
                 "other_components": others,
                 "snapshots": snapshots(self.network),
@@ -957,6 +975,7 @@ class Session:
             ],
             "workspace": str(self.workspace),
             "downloads": self.downloads,
+            "save_problem": self.save_problem,
             "parts": {
                 "scenarios": parts.scenarios(n),
                 "periods": parts.periods(n),

@@ -86,10 +86,11 @@ class Document:
     saved_run: str | None = None
     """The run whose results are in the file, see `run_key`."""
     saving: Saving | None = None
-    save_problem: str | None = None
-    """Why the last file could not be written."""
+    written_path: str | None = None
+    """The last file that was complete. `path` can be one that is still being saved."""
 
     def __post_init__(self) -> None:
+        self.written_path = self.path
         self._members: tuple[pypsa.Network, int, dict[str, groups.Members]] | None = (
             None
         )

@@ -8,7 +8,7 @@ import { NewNetwork } from "./NewNetwork";
 import "./files.css";
 
 export function FileButtons() {
-  const { network, workspace, downloads } = useStore((s) => s.session)!;
+  const { network, workspace, downloads, save_problem } = useStore((s) => s.session)!;
   const all = Object.values(downloads);
   const incoming = all.find(({ status }) => status !== "failed") ?? all[0];
   const dialog = useRef<HTMLDialogElement>(null);
@@ -17,8 +17,8 @@ export function FileButtons() {
 
   // The file is written while one goes on working, so this comes later than the answer.
   useEffect(() => {
-    if (network.save_problem !== null) showError(`The file was not saved: ${network.save_problem}`);
-  }, [network.id, network.save_problem]);
+    if (save_problem) showError(`'${save_problem.path}' was not saved: ${save_problem.problem}`);
+  }, [save_problem?.id]);
 
   const show = async (next: typeof mode) => {
     try {
