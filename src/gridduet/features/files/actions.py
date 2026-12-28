@@ -133,13 +133,18 @@ def discard_download(s: Session, preset: PresetId) -> list[PresetInfo]:
 
 
 def opened(s: Session, path: str) -> Document | None:
-    """The open network that has this file, or gets it back if its new one fails."""
+    """The open network that has this file, or can still get it.
+
+    That is one that is being saved there, or gets it back if its new file fails.
+    """
     file = s.file(path)
+    saving = s.writing.get(file)
     return next(
         (
             d
             for d in s.documents
-            if any(p and s.file(p) == file for p in (d.path, d.written_path))
+            if (saving is not None and saving.network == d.id)
+            or any(p and s.file(p) == file for p in (d.path, d.written_path))
         ),
         None,
     )

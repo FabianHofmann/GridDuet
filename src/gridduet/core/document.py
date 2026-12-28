@@ -37,6 +37,7 @@ class UndoStep:
 class Saving:
     """A file that is being written, while others go on using the network."""
 
+    network: int
     version: tuple[int, int, str]
     run: str | None
     done: threading.Event = field(default_factory=threading.Event)

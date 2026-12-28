@@ -314,3 +314,30 @@ def test_an_undo_during_a_save_is_an_unsaved_change(
     asked = call("close_network", network=first)
     assert "unsaved changes" in asked["reason"]
     writing.opened.set()
+
+
+def test_a_file_is_taken_while_its_network_moves_on(
+    call: Any, session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write, opened = parts.save, threading.Event()
+
+    def save(n: pypsa.Network, file: Path) -> None:
+        assert opened.wait(20)
+        if file.name == ".c.partial.nc":
+            raise OSError("No space left")
+        write(n, file)
+
+    monkeypatch.setattr(parts, "save", save)
+    call("save_network", path="b.nc", wait=False)
+    call("save_network", path="c.nc", wait=False)
+    first = session.document
+    call("new_network")
+    try:
+        with pytest.raises(ActionError, match="which is open"):
+            call("save_network", path="b.nc")
+    finally:
+        opened.set()
+    while session.writing:
+        time.sleep(0.02)
+    assert first.path == "b.nc"
+    assert len(parts.load(session.workspace / "b.nc").buses) == len(first.network.buses)

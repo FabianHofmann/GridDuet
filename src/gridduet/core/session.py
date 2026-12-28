@@ -473,7 +473,8 @@ class Session:
         if self.notes:
             run = {} if current is None else {RUN: self.run_key}
             n.meta = {**n.meta, NOTES: self.notes | run}
-        saving = Saving(document.version, None if current is None else self.run_key)
+        run_key = None if current is None else self.run_key
+        saving = Saving(document.id, document.version, run_key)
         # One after the other, so that the last one is what the file has in the end. The
         # interpreter waits for it at its end, so that no file is lost.
         threading.Thread(
