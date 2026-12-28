@@ -23,7 +23,7 @@ import { kindOf as sharedKind } from "../../core/sketch";
 import type { Point } from "../../core/places";
 import { useShapes } from "../../core/shapes";
 import { chooseListed, useStore } from "../../core/store";
-import { createMap, lookAt, paddingOf } from "../../ui/basemap";
+import { createMap, lookAt, paddingOf, type Reserved } from "../../ui/basemap";
 import { inWords } from "../../ui/exchange";
 import { Ramp } from "../../ui/Ramp";
 import { useRoom } from "../../ui/room";
@@ -32,6 +32,7 @@ import { Tip } from "../../ui/Tip";
 import {
   badgeOffset,
   clickRadius,
+  covered,
   declutter,
   dotRadius,
   outline,
@@ -135,6 +136,7 @@ export default function MapView({ withResults = false }: PanelProps) {
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<MapLibre>(null);
   const overlay = useRef<MapboxOverlay>(null);
+  const reserve = useRef<(boxes: Reserved[]) => void>(() => {});
   const fitted = useRef<number>(null);
   /** What is under the pointer, and where that is in the window. */
   const [hovered, setHovered] = useState<{ elements: Element[]; area?: Area; x: number; y: number } | null>(null);
@@ -228,7 +230,7 @@ export default function MapView({ withResults = false }: PanelProps) {
 
   useEffect(() => {
     // data-agent: look_at select
-    const { map: view, remove } = createMap(container.current!, (from, to, event) => {
+    const { map: view, remove, reserve: keepClear } = createMap(container.current!, (from, to, event) => {
       // Shift and a box select all buses inside.
       const [a, b] = [view.unproject(from), view.unproject(to)];
       const inside = (value: number, one: number, other: number) =>
@@ -319,6 +321,7 @@ export default function MapView({ withResults = false }: PanelProps) {
     });
     map.current = view;
     overlay.current = layers;
+    reserve.current = keepClear;
     fitted.current = null;
     return remove;
   }, []);
@@ -346,6 +349,13 @@ export default function MapView({ withResults = false }: PanelProps) {
       : front.buses;
     return declutter(order, zoom, radius);
   }, [front, zoom, radius, marked, kinds]);
+  useEffect(() => {
+    reserve.current(
+      front.buses.flatMap((bus) =>
+        covered(bus, visible, radius).map((box) => ({ ...box, position: bus.position })),
+      ),
+    );
+  }, [front, visible, radius]);
 
   const lineWidth = Math.max(1.25, radius / 2);
   // Many energy carriers side by side need thinner lines.

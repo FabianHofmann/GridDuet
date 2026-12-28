@@ -16,6 +16,13 @@
 .site-card .name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .site-card small { flex: 0 1 auto; max-width: 55%; overflow: hidden; color: var(--muted); font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
 .site-card p { margin: 4px 8px; color: var(--muted); font-size: 12px; }
-.area-scale { position: absolute; right: 48px; bottom: 10px; z-index: 5; margin: 0; padding: 4px 10px; border-radius: var(--radius-small); background: var(--surface); box-shadow: var(--shadow); color: var(--muted); font-size: 12px; white-space: nowrap; pointer-events: none; }
+/* Where the credit of the background is, below all that floats there. */
+.drawing:has(.map) > * { --credit: 34px; }
+/* It takes two rows, up to the left edge. */
+@container (max-width: 420px) {
+  .drawing:has(.map) > * { --credit: 54px; }
+  .drawing .maplibregl-ctrl-bottom-left { bottom: 46px; }
+}
+.area-scale { position: absolute; right: 10px; bottom: calc(10px + var(--credit)); z-index: 5; margin: 0; padding: 4px 10px; border-radius: var(--radius-small); background: var(--surface); box-shadow: var(--shadow); color: var(--muted); font-size: 12px; white-space: nowrap; pointer-events: none; }
 /* Above the legend of the results, which is there as well. */
-@container (max-width: 660px) { .area-scale { bottom: 44px; } }
+@container (max-width: 660px) { .area-scale { bottom: calc(44px + var(--credit)); } }

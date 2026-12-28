@@ -96,6 +96,30 @@ export const badgeOffset = (radius: number, rank: number): [number, number] => [
   rank * BADGE_HEIGHT,
 ];
 
+/** What the label and the badges of a bus cover, relative to it: the middle and the size. */
+export interface Covered {
+  offset: [number, number];
+  size: [number, number];
+}
+
+/** Where a name of the background would be hard to read, or say the name of a bus again. */
+export function covered(place: Place, visible: Visible, radius: number): Covered[] {
+  const { name, rank, labelWidth, badgesWidth } = place;
+  const boxes: Covered[] = [];
+  const label = visible.labels.get(name);
+  if (label !== undefined) {
+    // Also above the bus, where the background writes the name of a city.
+    const top = Math.min(label - LINE_HEIGHT / 2, -radius - LINE_HEIGHT);
+    const bottom = Math.max(label + LINE_HEIGHT / 2, radius);
+    boxes.push({ offset: [0, (top + bottom) / 2], size: [labelWidth, bottom - top] });
+  }
+  if (visible.badges.has(name)) {
+    const [right, down] = badgeOffset(radius, rank);
+    boxes.push({ offset: [right + badgesWidth / 2, down], size: [badgesWidth, BADGE_HEIGHT] });
+  }
+  return boxes;
+}
+
 /**
  * Show the label and the badges of a bus only where they cover nothing else.
  * The first places win.

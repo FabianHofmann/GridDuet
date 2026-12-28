@@ -298,6 +298,89 @@ def test_a_new_bus_is_placed_on_the_map(page: Page) -> None:
     expect(title(page)).to_have_text("New bus")
 
 
+def with_background(page: Page, places: dict[str, tuple[float, float]]) -> None:
+    """Open the page with a map that has red names at some places, and a credit."""
+    # The browser has the glyphs of these characters, so the map downloads none.
+    points = [
+        {
+            "type": "Feature",
+            "geometry": {"type": "Point", "coordinates": place},
+            "properties": {"name": name},
+        }
+        for name, place in places.items()
+    ]
+    credit = "OpenFreeMap © OpenMapTiles Data from OpenStreetMap"
+    data = {"type": "FeatureCollection", "features": points}
+    names = {
+        "id": "names",
+        "type": "symbol",
+        "source": "places",
+        "layout": {"text-field": ["get", "name"], "text-anchor": "bottom"},
+        "paint": {
+            "text-color": "#ff0000",
+            "text-halo-color": "#ff0000",
+            "text-halo-width": 2,
+        },
+    }
+    style = {
+        "version": 8,
+        "sources": {"places": {"type": "geojson", "data": data, "attribution": credit}},
+        "layers": [names],
+    }
+    page.route(
+        "https://tiles.openfreemap.org/**", lambda route: route.fulfill(json=style)
+    )
+    page.reload()
+    draw_as(page, "Map")
+    expect(page.locator(".maplibregl-ctrl-attrib")).to_contain_text("OpenStreetMap")
+
+
+def test_the_background_does_not_repeat_the_name_of_a_bus(
+    server: Any, page: Page
+) -> None:
+    berlin = server.session.network.buses.loc["Berlin", ["x", "y"]]
+    far = (float(berlin.x) + 3, float(berlin.y))
+    red = (240, 9, 7)  # The map makes all colours a little warmer.
+    messages: list[str] = []
+    page.on("console", lambda message: messages.append(message.text))
+    with_background(page, {"東西南北": far})
+    page.wait_for_timeout(1500)
+    assert pixels_of(map_view(page), red) > 20
+    with_background(page, {"東西南北": (float(berlin.x), float(berlin.y))})
+    page.wait_for_timeout(1500)
+    assert pixels_of(map_view(page), red) == 0
+    # An image that comes too late keeps nothing clear until the map moves.
+    assert not [text for text in messages if "could not be loaded" in text]
+
+
+@pytest.mark.parametrize("width", [1500, 1100, 900])
+def test_nothing_covers_the_credit_of_the_background(
+    server: Any, page: Page, width: int
+) -> None:
+    page.set_viewport_size({"width": width, "height": 950})
+    with_background(page, {})
+    in_thread(use_tool, server, "optimize")
+    in_thread(use_tool, server, "get_state", wait=50)
+    in_thread(use_tool, server, "show_shapes", layers=["zone"], colors="price")
+    view = page.locator(".drawing")
+    expect(view.locator(".area-scale")).to_be_visible()
+    expect(view.locator(".legend")).to_be_visible()
+
+    def covers(first: str, second: str) -> bool:
+        a, b = (view.locator(name).bounding_box() for name in (first, second))
+        assert a and b
+        return all(
+            a[start] < b[start] + b[size] and b[start] < a[start] + a[size]
+            for start, size in (("x", "width"), ("y", "height"))
+        )
+
+    credit = ".maplibregl-ctrl-attrib"
+    assert not covers(".legend", credit)
+    assert not covers(".area-scale", credit)
+    assert not covers(".maplibregl-ctrl-group", credit)
+    assert not covers(".legend", ".area-scale")
+
+
 @pytest.mark.parametrize("size", [(1500, 950), (1100, 620), (900, 950)])
 def test_no_bus_of_the_map_is_behind_the_buttons(
     server: Any, page: Page, size: tuple[int, int]
