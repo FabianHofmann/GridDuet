@@ -250,7 +250,11 @@ def test_the_views_get_both_cases(solved: Any) -> None:
     asked = solved("show_changes", after=FROM_TO["after"])
     assert asked["arguments"]["before"]["scenario"] == "today"
     assert asked["arguments"]["draw"]
-    assert solved("show_changes", draw=False)["arguments"]["draw"] is False
+    assert solved("show_changes", draw=False)["arguments"] == {
+        "before": None,
+        "after": None,
+        "draw": False,
+    }
 
 
 @pytest.fixture

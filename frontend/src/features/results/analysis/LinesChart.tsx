@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
-import { format, ticks } from "../../../ui/scale";
+import { format, shortEnds, ticks } from "../../../ui/scale";
 import "../../../ui/TimeChart.css";
 
 const LEFT = 50;
@@ -62,6 +62,7 @@ export function LinesChart(props: Props) {
     if (count === 1 && isOpen) steps.push(`H${width - RIGHT}`);
     return steps.join("");
   };
+  const [first, last] = shortEnds(...ends, width - LEFT - RIGHT);
   const indexAt = (event: PointerEvent<SVGSVGElement>) => {
     const left = event.clientX - event.currentTarget.getBoundingClientRect().left;
     const index = Math.round(((left - LEFT) / (width - LEFT - RIGHT)) * (count - 1));
@@ -110,10 +111,10 @@ export function LinesChart(props: Props) {
       {cursor !== null && upright(cursor, "cursor")}
       {hover !== null && upright(hover, "hover")}
       <text x={LEFT} y={height - 5}>
-        {ends[0]}
+        {first}
       </text>
       <text x={width - RIGHT} y={height - 5} textAnchor="end">
-        {ends[1]}
+        {last}
       </text>
     </svg>
   );

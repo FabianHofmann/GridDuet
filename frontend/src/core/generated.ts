@@ -266,7 +266,7 @@ export const CATALOGUE = {
 
 export type ComponentType = keyof typeof CATALOGUE;
 
-export type PanelName = "schematic" | "map" | "components" | "composites" | "optimization" | "input_statistics" | "overview" | "statistics" | "changes" | "report" | "agent" | "log" | "solver" | "terminal" | "proposal";
+export type PanelName = "schematic" | "map" | "components" | "composites" | "optimization" | "input_statistics" | "overview" | "statistics" | "report" | "agent" | "log" | "solver" | "terminal" | "proposal";
 
 export const INPUT_METRICS: readonly string[] = ["demand", "available_energy", "installed_capacity", "installed_storage", "expansion_limit", "availability", "marginal_cost", "investment_cost", "installed_cost"];
 
@@ -391,7 +391,7 @@ export type Attribute = {
 
 export type Block = {
   id: string;
-  kind: "text" | "setup" | "numbers" | "chart" | "explanation";
+  kind: "text" | "setup" | "numbers" | "chart" | "explanation" | "comparison";
   title: string;
   text: string;
   components: Array<Shown> | null;
@@ -404,6 +404,9 @@ export type Block = {
   where: Record<string, Array<string>> | null;
   cases: ShownCases | null;
   part: string | null;
+  before: OneCase | null;
+  after: OneCase | null;
+  kept: KeptChanges | null;
   is_stale: boolean;
 };
 
@@ -419,6 +422,8 @@ export type BlockChange = {
   where?: Record<string, Array<string>> | null;
   cases?: Cases | null;
   part?: string | null;
+  before?: OneCase | null;
+  after?: OneCase | null;
   id: string;
 };
 
@@ -1034,6 +1039,14 @@ export type Items = {
   snapshots?: Array<string>;
 };
 
+export type KeptChanges = {
+  networks: [string, string];
+  own: 0 | 1;
+  topics: Array<TopicChanges>;
+  note: string;
+  is_outdated: boolean;
+};
+
 export type Label = {
   name: string;
   values: Record<string, string | number | boolean | null>;
@@ -1124,7 +1137,9 @@ export type NewBlock = {
   where?: Record<string, Array<string>> | null;
   cases?: Cases | null;
   part?: string | null;
-  kind: "text" | "setup" | "numbers" | "chart" | "explanation";
+  before?: OneCase | null;
+  after?: OneCase | null;
+  kind: "text" | "setup" | "numbers" | "chart" | "explanation" | "comparison";
 };
 
 export type NewNetworkArgs = {

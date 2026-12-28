@@ -2,8 +2,9 @@ import { useEffect, useRef } from "react";
 import { create } from "zustand";
 import { chooseDrawing } from "./area";
 import { partsByComposite } from "./composites";
+import { drawChanges } from "./changes";
 import { drawCarriers, openAround, openComposites, reveal } from "./drawn";
-import { INPUT_METRICS, type Actions, type LookAtArgs, type OpenPanelArgs, type PanelName, type PlaceInSchematicArgs, type Ref, type ShowShapesArgs, type Shown, type ViewRequest } from "./generated";
+import { INPUT_METRICS, type Actions, type LookAtArgs, type OpenPanelArgs, type PanelName, type PlaceInSchematicArgs, type Ref, type ShowChangesArgs, type ShowShapesArgs, type Shown, type ViewRequest } from "./generated";
 import { drawShapes, isOfResults } from "./shapes";
 import { inputsVersion, showError, useStore } from "./store";
 
@@ -20,7 +21,6 @@ const PANEL_OF: Partial<Record<ViewAction, PanelName>> = {
   show_statistics: "statistics",
   show_optimization: "optimization",
   export_report: "report",
-  show_changes: "changes",
 };
 
 /** Each request of these counts. Of the others, only the last one does. */
@@ -148,6 +148,12 @@ function follow({ action, arguments: asked }: Omit<ViewRequest, "id">) {
     const { layers, colors } = given as unknown as ShowShapesArgs;
     drawShapes({ layers, colors });
     if (colors && isOfResults(colors)) openPanel("overview");
+  }
+  if (name === "show_changes") {
+    const { before, after, draw } = given as unknown as ShowChangesArgs;
+    if (!draw || !before || !after) return drawChanges(null);
+    drawChanges({ before, after });
+    return openPanel("overview");
   }
   ask(name, given);
   const isOfInputs = name === "show_statistics" && INPUT_METRICS.includes(String(given.metric));

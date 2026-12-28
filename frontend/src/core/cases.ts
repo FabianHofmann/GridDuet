@@ -1,4 +1,4 @@
-import type { OpenNetwork, SessionState, ShownCases } from "./generated";
+import type { OneCase, OpenNetwork, SessionState, ShownCases } from "./generated";
 
 /** What there is to compare in the chosen networks, and what is chosen of it. */
 export interface CaseChoices {
@@ -56,4 +56,15 @@ export const countOf = ({ networks, scenarios, expected, periods, total }: Shown
 export function pickCase<T>(chosen: T[], name: T, add: boolean): T[] {
   if (!add) return [name];
   return chosen.includes(name) ? chosen.filter((one) => one !== name) : [...chosen, name];
+}
+
+/** From one case to another in words. What both have in common comes last. */
+export function between(before: OneCase, after: OneCase, networks: [string, string] | null) {
+  const pairs = [networks, [before.scenario, after.scenario], [before.period, after.period]].filter(
+    (pair) => pair !== null && pair.some((one) => one != null),
+  ) as [unknown, unknown][];
+  const differing = pairs.filter(([a, b]) => a !== b);
+  const same = pairs.filter(([a, b]) => a === b).map(([a]) => a);
+  const side = (i: 0 | 1) => differing.map((pair) => pair[i]).filter((one) => one != null).join(", ");
+  return `from ${side(0) || "none"} to ${side(1) || "none"}${same.length ? ` (${same.join(", ")})` : ""}`;
 }

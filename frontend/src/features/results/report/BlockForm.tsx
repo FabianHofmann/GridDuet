@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { caseChoices } from "../../../core/cases";
-import type { AnalysisChoices } from "../../../core/generated";
+import { nameOf as nameOfCase, networksOf } from "../../../core/changes";
+import type { AnalysisChoices, Block, OneCase } from "../../../core/generated";
 import { useStore } from "../../../core/store";
 import { shortTime } from "../../../ui/scale";
 import { comparesComposites, groupingsOf, VIEWS, type Metric } from "../analysis/state";
@@ -16,11 +17,13 @@ const CHARTS = ["bars", "time", "duration", "days", "table"] as const;
 /** Change a block, or write a new one. */
 export function BlockForm(props: {
   block: Content;
+  /** What a comparison with another network said, which has the name of that. */
+  kept: Block["kept"];
   onChange: (changes: Partial<Content>) => void;
   onSave: () => Promise<boolean>;
   onClose: () => void;
 }) {
-  const { block, onChange: change, onSave, onClose } = props;
+  const { block, kept, onChange: change, onSave, onClose } = props;
   const [isSaving, setSaving] = useState(false);
   const { kind } = block;
   const isText = kind === "text";
@@ -48,12 +51,13 @@ export function BlockForm(props: {
         <input
           data-agent="step"
           value={block.title}
-          placeholder={isText ? "None" : usualTitle(block)}
+          placeholder={isText ? "None" : usualTitle(block, kept)}
           onChange={(e) => change({ title: e.target.value })}
         />
       </label>
       {kind === "chart" && <ChartFields block={block} change={change} />}
       {kind === "chart" && <Compares block={block} change={change} />}
+      {kind === "comparison" && <Pair block={block} kept={kept} change={change} />}
       {["numbers", "chart", "explanation"].includes(kind) && <Scope block={block} change={change} />}
       <label>
         {isText ? "Text" : "Note below"}
@@ -234,6 +238,55 @@ function Compares({ block, change }: FieldsProps) {
           Only what is shown
         </button>
       )}
+    </div>
+  );
+}
+
+/** The two cases of a comparison. */
+function Pair({ block, kept, change }: FieldsProps & { kept: Block["kept"] }) {
+  const session = useStore((s) => s.session!);
+  const { data } = useResult("explain_changes", { limit: 1 });
+  useEffect(() => {
+    // What it starts with is what it would take anyway, but now it can be seen and changed.
+    if (data && !block.before && !block.after) change({ before: data.before, after: data.after });
+  }, [data]);
+  if (!data) return null;
+  /** The report names no network where it means its own, or one that may not be open. */
+  const full = (one: OneCase | null, i: 0 | 1): OneCase => {
+    const usual = kept ? networksOf(kept, session)[i] : session.network.id;
+    return { ...one, network: one?.network ?? usual };
+  };
+  const chosen = [full(block.before, 0), full(block.after, 1)] as const;
+  const isSame = (a: OneCase, b: OneCase) =>
+    a.network === b.network && (a.scenario ?? null) === (b.scenario ?? null) && (a.period ?? null) === (b.period ?? null);
+  const choose = (i: 0 | 1, next: OneCase) => {
+    // Both, because one of them can be in a network that the report does not name.
+    const [before, after] = i === 0 ? [next, chosen[1]] : [chosen[0], next];
+    change({ before, after });
+  };
+  return (
+    <div className="block-fields">
+      {(["From", "To"] as const).map((label, side) => {
+        const i = side as 0 | 1;
+        const index = data.choices.findIndex((one) => isSame(one, chosen[i]));
+        return (
+          <label key={label}>
+            {label}
+            <select data-agent="step" aria-label={label} value={index} onChange={(e) => choose(i, data.choices[Number(e.target.value)]!)}>
+              {index < 0 && (
+                <option value={-1} disabled>
+                  {kept ? `${kept.networks[i]} (not open)` : "Not there any more"}
+                </option>
+              )}
+              {data.choices.map((one, at) => (
+                <option key={at} value={at} disabled={isSame(one, chosen[1 - i]!)}>
+                  {nameOfCase(one)}
+                </option>
+              ))}
+            </select>
+          </label>
+        );
+      })}
     </div>
   );
 }

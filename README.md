@@ -95,7 +95,7 @@ Press **Ctrl+K** for the command palette, a small window that finds all commands
 | --- | --- |
 | Ctrl+K, Ctrl+P or Ctrl+Shift+P | Command palette |
 | Ctrl+1 to Ctrl+5 | *Input*: Overview, Components, Composites, Optimization, Statistics |
-| Ctrl+6 to Ctrl+9 | *Output*: Overview, Statistics, Changes, Report |
+| Ctrl+6 to Ctrl+8 | *Output*: Overview, Statistics, Report |
 | Ctrl+F | Groups and components. The arrows move in the lists, → opens a line and ← folds it. Enter selects, and Ctrl+Enter adds to the selection |
 | Ctrl+E | Edit the selection in the table |
 | Ctrl+I | Agent |
@@ -132,7 +132,7 @@ Groups and composites are those of PyPSA, [`n.groups`](https://github.com/PyPSA/
 
 The tab **Optimization** in *Input* has all that decides what PyPSA optimizes and how: the settings, your own constraints and the formulation.
 
-**What to optimize** has the arguments of [`n.optimize`](https://github.com/PyPSA/PyPSA/blob/v2/pypsa/optimization/optimize.py). They are saved with the network, undo takes them back, and they count for your runs and for those of the agent. So two open networks can differ in them, and **What changes?** says so.
+**What to optimize** has the arguments of [`n.optimize`](https://github.com/PyPSA/PyPSA/blob/v2/pypsa/optimization/optimize.py). They are saved with the network, undo takes them back, and they count for your runs and for those of the agent. So two open networks can differ in them, and a comparison of both says so.
 
 | | |
 | --- | --- |
@@ -300,15 +300,19 @@ With investment periods, costs are those of one year in the period. PyPSA multip
 
 ### What changes between two cases
 
-Press **What changes?** under *Cases*, or open **Changes** in *Output*, to compare two scenarios, two periods or two open networks. It says what differs in the inputs, custom constraints included, and then what follows from it: the total cost and which technology it comes from, supply, capacities, prices and what sets them, and which lines and links are full more or less often. A name leads to the component. The map or the schematic above it shows where the mean price and the mean use of the branches rise, in red, or fall, in blue. The × in the legend brings back the results, and so does any other view. While one of both has no results, it compares only the inputs. The colours are drawn on the network that is shown, and what the other one does not have is pale.
+Press **What changes?** under *Cases* to ask the agent what differs between the networks, scenarios or periods that you compare, and why. Or ask in your own words. It looks at what differs in the inputs, custom constraints included, and then at what follows from it: the total cost and which technology it comes from, supply, capacities, prices and what sets them, and which lines and links are full more or less often. While one of both has no results, it compares only the inputs.
+
+The agent can also colour the map or the schematic in the *Overview*: where the mean price and the mean use of the branches rise, in red, or fall, in blue. The × in the legend brings back the results. The colours are drawn on the network that is shown, and what the other one does not have is pale.
+
+To keep a comparison, or to read one without the agent, press **Comparison** in the *Report* and choose both cases. That of two scenarios or periods follows each run. That of two networks stays as it was, because the file has only one of them. The report says when one of both has run since, and **Update it** renews it while both are open.
 
 ### Write a report
 
 The tab **Report** in *Output* holds a report about the network. Let the agent write it, start with a summary, or put it together on your own.
 
-- **Add** text, a chart, numbers, an explanation or the setup with the buttons above the page. **Add to report** beside a chart in *Statistics* and in an explanation takes what you see there, also a comparison.
+- **Add** text, a chart, numbers, an explanation, a comparison or the setup with the buttons above the page. **Add to report** beside a chart in *Statistics* and in an explanation takes what you see there, also several scenarios or periods side by side.
 - **Edit** what the pointer is on: change it, move it or remove it. You and the agent work on the same report. What you have typed stays while the agent works on the rest. The report has its own undo.
-- **Charts and numbers follow each run.** Text does not. If its numbers were not written for the last run, the report says so, and the agent can correct them.
+- **Charts and numbers follow each run.** Text does not, and neither does a comparison with another network. If its numbers were not written for the last run, the report says so, and the agent can correct them.
 - **Click a time in a chart** to see what drives that moment.
 - **Save it** as an HTML file that opens in any browser, or as PDF. The report is also part of the network file.
 
@@ -539,7 +543,7 @@ Use the browser for daily work. To check the desktop window without building an 
 - The GUI does not offer new storage units, because PyPSA is going to replace them with stores. Existing ones can be edited.
 - A link or process gets a third bus only through the agent, with `bus2`. After that, the table shows it too.
 - Scenarios and investment periods cannot be added or removed one by one. Only undo takes them all away again.
-- Only *Statistics* and **Changes** compare networks, and only they and the charts of a report compare scenarios and investment periods. All other views show one of each.
+- Only *Statistics*, the agent and a comparison in the *Report* compare networks. Only they and the charts of a report compare scenarios and investment periods. All other views show one of each.
 - One optimization runs at a time, also with several open networks.
 - Custom constraints lose comments in their YAML. Python code for linopy (`extra_functionality`) is not supported.
 - An explanation cannot trace transmission losses. With them, it often finds nothing that sets a price, and says so.

@@ -10,6 +10,11 @@ from gridduet.core.parts import Cases
 from gridduet.core.registry import action
 from gridduet.core.session import Session, ViewRequest
 from gridduet.features.results.actions import check_chart, require_all, require_moment
+from gridduet.features.results.changes.actions import (
+    OneCase,
+    both_cases,
+    explain_changes,
+)
 from gridduet.features.results.report import report as reports
 from gridduet.features.results.report.report import (
     BlockChange,
@@ -49,19 +54,21 @@ def check(s: Session, block: dict[str, Any]) -> None:
     kind = block["kind"]
     if kind == "text":
         require_text(block)
-    if kind in {"text", "setup"} and block["components"]:
+    if kind in {"text", "setup", "comparison"} and block["components"]:
         raise ActionError(f"`components` is not for {kind}.")
     if kind != "chart":
         given = [name for name in ONLY_CHART if block[name] is not None]
         if given:
             raise ActionError(f"`{given[0]}` is only for a chart.")
+    if kind != "comparison" and (block["before"] or block["after"]):
+        raise ActionError("`before` and `after` are only for a comparison.")
     if kind != "explanation" and block["snapshot"] is not None:
         raise ActionError("`snapshot` is only for an explanation.")
     content = NewBlock.model_validate(block)
     if content.group_by == "network" or (content.cases and content.cases.networks):
         # Their ids are gone with the session, and the others are not in this file.
         raise ActionError(
-            "A report belongs to one network. It cannot compare it with others."
+            "A chart of a report shows one network. Add a `comparison` with another."
         )
     shown = content.components
     require_all(s, shown)
@@ -83,10 +90,42 @@ def check(s: Session, block: dict[str, Any]) -> None:
 
 
 def as_block(s: Session, content: NewBlock) -> dict[str, Any]:
-    return content.model_dump() | {
+    block = content.model_dump() | {
         "id": reports.new_id(),
         "run": reports.current_run(s),
+        "kept": None,
     }
+    if content.kind == "comparison":
+        block |= settle(s, content.before, content.after)
+    return block
+
+
+def settle(s: Session, before: OneCase | None, after: OneCase | None) -> dict[str, Any]:
+    """Which cases a comparison has, and what it says if one is in another network."""
+    first, second, _ = both_cases(s, before, after)
+    own = s.document.id
+    if own not in {first.network, second.network}:
+        raise ActionError(
+            "One of both has to be in the network that has this report, "
+            f"'{s.names()[own]}'."
+        )
+    # Ids are gone with the session. The report is always about its own network.
+    found: dict[str, Any] = {
+        "before": first.model_dump() | {"network": None},
+        "after": second.model_dump() | {"network": None},
+        "kept": None,
+    }
+    if first.network != second.network:
+        said = explain_changes(s, first, second, limit=1)
+        documents = [s.require_network(case.network or 0) for case in (first, second)]
+        found["kept"] = reports.Kept(
+            networks=(s.names()[documents[0].id], s.names()[documents[1].id]),
+            own=0 if first.network == own else 1,
+            runs=(reports.run_of(documents[0]), reports.run_of(documents[1])),
+            topics=said["topics"],
+            note=said["note"],
+        ).model_dump()
+    return found
 
 
 def require_report(s: Session) -> dict[str, Any]:
@@ -224,7 +263,11 @@ def edit_report(
         block |= given
         # What it shows may be gone, but its text can still be corrected.
         if not given.keys() <= {"title", "text"}:
-            check(s, {k: v for k, v in block.items() if k not in {"id", "run"}})
+            check(s, {k: v for k, v in block.items() if k not in reports.BESIDE})
+            if block["kind"] == "comparison" and given.keys() & {"before", "after"}:
+                if block["kept"] and not given.keys() >= {"before", "after"}:
+                    raise ActionError("Give both `before` and `after`.")
+                block |= settle(s, item.before or None, item.after or None)
         elif block["kind"] == "text":
             require_text(block)
         if "text" in given:

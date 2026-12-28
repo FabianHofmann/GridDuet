@@ -2,19 +2,22 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { INPUT_METRICS, type Block, type SetupSummary, type Shown, type ShownCases, type Statistics } from "../../../core/generated";
+import { between } from "../../../core/cases";
+import { namesOf } from "../../../core/changes";
 import { explain } from "../../../core/explained";
 import { useStore } from "../../../core/store";
 import { format, formatShort, readable, shortTime } from "../../../ui/scale";
 import { ChartView } from "../analysis/AnalysisPanel";
 import { Tooltip, type OnTip, type ShownTip, type Tip } from "../analysis/parts";
 import { resolve, setupOf, SetupContext, storeOf } from "../analysis/state";
+import { ChangesAnswer } from "../changes/ChangesAnswer";
 import { nameOf } from "../chosen";
 import { Answer } from "../explain/Explain";
 import { Figures } from "../Figures";
 import { ProblemContext, SourceContext } from "../source";
 import { useResult } from "../useResult";
 
-export type Content = Omit<Block, "id" | "is_stale" | "at">;
+export type Content = Omit<Block, "id" | "is_stale" | "at" | "kept">;
 
 export const isOfInputs = ({ kind, metric }: Content) =>
   kind === "text" || kind === "setup" || (kind === "chart" && INPUT_METRICS.includes(metric ?? ""));
@@ -22,7 +25,7 @@ export const isOfInputs = ({ kind, metric }: Content) =>
 const placeOf = (components: Shown[] | null) => (components?.length ? nameOf(components) : "the whole network");
 
 /** What a block is called that has no title of its own. */
-export function usualTitle({ kind, metric, components }: Content): string {
+export function usualTitle({ kind, metric, components, before, after }: Content, kept: Block["kept"] = null): string {
   const place = placeOf(components);
   const statistic = (metric ?? "chart").replaceAll("_", " ");
   return {
@@ -31,6 +34,7 @@ export function usualTitle({ kind, metric, components }: Content): string {
     numbers: `Results of ${place}`,
     chart: `${statistic[0]!.toUpperCase()}${statistic.slice(1)}${components?.length ? ` of ${place}` : ""}`,
     explanation: `What drives ${place}`,
+    comparison: before && after ? `What changes ${between(before, after, kept?.networks ?? namesOf(before, after))}` : "What changes",
   }[kind];
 }
 
@@ -54,7 +58,8 @@ export const Prose = ({ text }: { text: string }) => (
 );
 
 /** What a block shows. The numbers are always those of the last run. */
-export function Shows({ block, at, onPart }: { block: Content; at: number | null; onPart: (part: string) => void }) {
+export function Shows(props: { block: Content; kept: Block["kept"]; at: number | null; onPart: (part: string) => void }) {
+  const { block, kept, at, onPart } = props;
   const hasResults = useStore((s) => s.results !== null);
   const [problem, setProblem] = useState<string | null>(null);
   const known = JSON.stringify(block);
@@ -64,15 +69,18 @@ export function Shows({ block, at, onPart }: { block: Content; at: number | null
     (error: unknown) => setProblem(error instanceof Error ? error.message : String(error)),
     [],
   );
-  if (!hasResults && !isOfInputs(block)) return <p className="muted">Optimize the network to see this.</p>;
+  // Before the first run, a comparison is about the inputs.
+  const isOfAny = isOfInputs(block) || block.kind === "comparison";
+  if (!hasResults && !isOfAny) return <p className="muted">Optimize the network to see this.</p>;
   return (
     <ProblemContext value={onProblem}>
       {problem && <p className="warning">This cannot be shown any more. {problem}</p>}
-      <SourceContext value={isOfInputs(block) ? "inputs" : "results"}>
+      <SourceContext value={isOfInputs(block) || !hasResults ? "inputs" : "results"}>
         {block.kind === "setup" && <SetupTable />}
         {block.kind === "numbers" && <Numbers components={block.components} />}
         {block.kind === "chart" && <Chart key={known} block={block} onPart={onPart} />}
         {block.kind === "explanation" && <Explained components={block.components} snapshot={at} />}
+        {block.kind === "comparison" && (kept ? <ChangesAnswer {...kept} /> : <Compared before={block.before} after={block.after} />)}
       </SourceContext>
     </ProblemContext>
   );
@@ -93,6 +101,12 @@ function Explained({ components, snapshot }: { components: Shown[] | null; snaps
       </div>
     )
   );
+}
+
+/** Two scenarios or periods of this network. What another one said is kept in the report. */
+function Compared({ before, after }: Pick<Content, "before" | "after">) {
+  const { data } = useResult("explain_changes", { before, after, limit: 1 });
+  return data && <ChangesAnswer topics={data.topics} note={data.note} />;
 }
 
 /** Nothing in particular, so the scenario and the period that all views show. */
