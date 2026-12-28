@@ -187,8 +187,8 @@ def carry(source: pypsa.Network, target: pypsa.Network) -> bool:
             is_changed = True
     for type_ in CATALOGUE:
         c, other = grid.components(source, type_), grid.components(target, type_)
-        own = groups.text_columns(source, type_)
-        gone = [x for x in groups.text_columns(target, type_) if x not in own]
+        own = label_columns(source, type_)
+        gone = [x for x in label_columns(target, type_) if x not in own]
         if gone:
             other.static = other.static.drop(columns=gone)
             is_changed = True
@@ -200,6 +200,13 @@ def carry(source: pypsa.Network, target: pypsa.Network) -> bool:
                 other.static[column] = values
                 is_changed = True
     return is_changed
+
+
+def label_columns(n: pypsa.Network, type_: str) -> list[str]:
+    """Also that of a group with the name of an attribute, such as `location`."""
+    static = grid.components(n, type_).static
+    found = [*groups.text_columns(n, type_), *groups.custom(n)]
+    return [name for name in dict.fromkeys(found) if name in static]
 
 
 def carry_groups(source: pypsa.Network, target: pypsa.Network) -> bool:

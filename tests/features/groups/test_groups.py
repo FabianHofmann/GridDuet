@@ -536,3 +536,21 @@ def test_a_group_is_saved_with_the_results(call: Any, session: Session) -> None:
     saved = pypsa.Network(session.workspace / "grouped.nc")
     assert saved.is_solved and saved.buses.sector["rural heat"] == "heat"
     assert list(saved.groups["sector"].static.index) == ["heat", "power"]
+
+
+def test_groups_of_attributes_follow_other_edits(call: Any, session: Session) -> None:
+    call("edit_group", name="location", labels={"north": {}, "south": {}})
+    call("assign_group", group="location", label="north", components=NORTH)
+    call("optimize")
+    call.wait_for_run()
+    # The buses without a location get that of their country.
+    country = {"X": {"location": "south"}}
+    chosen = {"X": ["AC", "hydrogen"]}
+    call("edit_group", name="country", labels=country, energy_carriers=chosen)
+    assert not session.results_outdated
+    labels = session.network.buses.location
+    assert set(labels) == {"north", "south"}
+    assert session.solved.buses.location.to_dict() == labels.to_dict()
+    call("undo")
+    labels = session.network.buses.location
+    assert session.solved.buses.location.to_dict() == labels.to_dict()
