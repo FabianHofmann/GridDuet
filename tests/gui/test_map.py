@@ -335,25 +335,44 @@ def with_background(page: Page, places: dict[str, tuple[float, float]]) -> None:
     expect(page.locator(".maplibregl-ctrl-attrib")).to_contain_text("OpenStreetMap")
 
 
+def overlap(view: Any, first: str, second: str) -> bool:
+    a, b = (view.locator(name).bounding_box() for name in (first, second))
+    assert a and b
+    return all(
+        a[start] < b[start] + b[size] and b[start] < a[start] + a[size]
+        for start, size in (("x", "width"), ("y", "height"))
+    )
+
+
 def test_the_background_does_not_repeat_the_name_of_a_bus(
     server: Any, page: Page
 ) -> None:
     berlin = server.session.network.buses.loc["Berlin", ["x", "y"]]
     far = (float(berlin.x) + 3, float(berlin.y))
     red = (240, 9, 7)  # The map makes all colours a little warmer.
+
+    def hide_zones() -> None:
+        # Their colours would change the one of the names.
+        in_thread(use_tool, server, "show_shapes", layers=[])
+        expect(page.get_by_role("button", name="Shapes on the map")).to_have_text(
+            "No shapes"
+        )
+
     messages: list[str] = []
     page.on("console", lambda message: messages.append(message.text))
     with_background(page, {"東西南北": far})
+    hide_zones()
     page.wait_for_timeout(1500)
     assert pixels_of(map_view(page), red) > 20
     with_background(page, {"東西南北": (float(berlin.x), float(berlin.y))})
+    hide_zones()
     page.wait_for_timeout(1500)
     assert pixels_of(map_view(page), red) == 0
     # An image that comes too late keeps nothing clear until the map moves.
     assert not [text for text in messages if "could not be loaded" in text]
 
 
-@pytest.mark.parametrize("width", [1500, 1100, 900])
+@pytest.mark.parametrize("width", [1500, 1300, 900])
 def test_nothing_covers_the_credit_of_the_background(
     server: Any, page: Page, width: int
 ) -> None:
@@ -366,19 +385,18 @@ def test_nothing_covers_the_credit_of_the_background(
     expect(view.locator(".area-scale")).to_be_visible()
     expect(view.locator(".legend")).to_be_visible()
 
-    def covers(first: str, second: str) -> bool:
-        a, b = (view.locator(name).bounding_box() for name in (first, second))
-        assert a and b
-        return all(
-            a[start] < b[start] + b[size] and b[start] < a[start] + a[size]
-            for start, size in (("x", "width"), ("y", "height"))
-        )
-
     credit = ".maplibregl-ctrl-attrib"
-    assert not covers(".legend", credit)
-    assert not covers(".area-scale", credit)
-    assert not covers(".maplibregl-ctrl-group", credit)
-    assert not covers(".legend", ".area-scale")
+    assert not overlap(view, ".legend", credit)
+    assert not overlap(view, ".area-scale", credit)
+    assert not overlap(view, ".maplibregl-ctrl-group", credit)
+    assert not overlap(view, ".legend", ".area-scale")
+
+    in_thread(use_tool, server, "show_statistics", metric="supply", chart="map")
+    view = page.locator(".pie-map")
+    expect(view.locator(credit)).to_contain_text("OpenStreetMap")
+    expect(view.locator(".map-scale")).to_be_visible()
+    assert not overlap(view, ".map-scale", credit)
+    assert not overlap(view, ".maplibregl-ctrl-group", credit)
 
 
 @pytest.mark.parametrize("size", [(1500, 950), (1100, 620), (900, 950)])

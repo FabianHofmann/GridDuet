@@ -78,7 +78,7 @@
 .heatmap-scale { grid-column: 2; margin: 4px 0 0; color: var(--muted); font-size: 12px; }
 .heatmap-scale i { display: inline-block; width: 140px; height: 8px; margin: 0 4px; border-radius: 4px; }
 
-.pie-map { position: relative; border-radius: var(--radius-small); overflow: hidden; }
+.pie-map { container-type: inline-size; position: relative; border-radius: var(--radius-small); overflow: hidden; }
 .pie-map .map { position: absolute; inset: 0; }
 .pie-map .maplibregl-ctrl-group { border-radius: var(--radius-small); box-shadow: var(--shadow); }
 .pie-map > svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
@@ -88,8 +88,7 @@
 .spot .target { fill: transparent; }
 .spot:hover path, .spot:hover circle:not(.target), .spot:focus-visible path, .spot:focus-visible circle:not(.target) { stroke: var(--ink); }
 .map-scale, .unplaced-note { position: absolute; margin: 0; padding: 6px 12px; border-radius: var(--radius-small); background: var(--surface); box-shadow: var(--shadow); color: var(--muted); }
-/* Above the credit of the background. */
-.map-scale { right: 10px; bottom: 44px; display: flex; align-items: center; gap: 8px; font-size: 12px; pointer-events: none; }
+.map-scale { right: 10px; bottom: calc(10px + var(--credit)); display: flex; align-items: center; gap: 8px; font-size: 12px; pointer-events: none; }
 .map-scale circle { fill: none; stroke: var(--muted); }
 .unplaced-note { left: 12px; top: 12px; }
 

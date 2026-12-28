@@ -7,6 +7,7 @@ import {
   type StyleSpecification,
 } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
+import "./basemap.css";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 
 setWorkerUrl(workerUrl);
@@ -64,6 +65,26 @@ const withReserved = (style: StyleSpecification, boxes: Reserved[]): StyleSpecif
   ],
 });
 
+/** Its distance from the edge. */
+const MARGIN = 10;
+/** The least, for one row, so that nothing moves when the background has loaded. */
+const ROW = 34;
+
+/** The credit wraps in a narrow map. What floats over the map stays above all of its rows. */
+function makeRoom(container: HTMLElement) {
+  const area = container.closest<HTMLElement>(".drawing, .pie-map");
+  const credit = container.querySelector<HTMLElement>(".maplibregl-ctrl-attrib");
+  if (!area || !credit) return () => {};
+  const sizes = new ResizeObserver(() =>
+    area.style.setProperty("--credit", `${Math.max(ROW, credit.offsetHeight + MARGIN)}px`),
+  );
+  sizes.observe(credit);
+  return () => {
+    sizes.disconnect();
+    area.style.removeProperty("--credit");
+  };
+}
+
 type OnBox = (from: Point, to: Point, event: MouseEvent) => void;
 
 /** A map that cannot be turned. Without internet its background stays plain. */
@@ -81,6 +102,7 @@ export function createMap(container: HTMLElement, onBox?: OnBox) {
   map.touchZoomRotate.disableRotation();
   map.keyboard.disableRotation();
   map.addControl(new NavigationControl({ showCompass: false }), "bottom-left");
+  const stopRoom = makeRoom(container);
   let reserved: Reserved[] = [];
   // In time for the first names, unlike the event for a missing image.
   map.setMissingStyleImageResolver((id) => {
@@ -98,6 +120,7 @@ export function createMap(container: HTMLElement, onBox?: OnBox) {
     .catch(() => undefined);
   const remove = () => {
     stop.abort();
+    stopRoom();
     map.remove();
   };
   /** Keep the names of the background away from here. */
