@@ -264,7 +264,7 @@ def test_a_chart_compares_scenarios(call: Any, session: Session) -> None:
 
 @pytest.fixture
 def two(call: Any, session: Session, solved: Any) -> tuple[int, int]:
-    """The example, and a copy of it with more wind, which its results do not have yet."""
+    """The example, and a copy with more wind that its results do not have yet."""
     first = session.document.id
     call("rename_network", network=first, name="Base")
     second = call("duplicate_network", name="More wind")["id"]
