@@ -9,7 +9,6 @@
 .scope .icon { flex: none; padding: 3px; color: var(--accent-hover); }
 .scope .icon svg { width: 14px; height: 14px; }
 .scope strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; }
-.scope .link { align-self: flex-start; color: var(--accent-hover); font-size: 12px; }
 .overview dl { display: flex; flex-wrap: wrap; gap: 4px 32px; margin: 0; }
 .overview dt { color: var(--muted); }
 .overview dd { margin: 0; font-size: 16px; font-weight: 650; line-height: 1.2; font-variant-numeric: tabular-nums; }

@@ -468,7 +468,7 @@ def test_areas_on_the_map(server: Any, page: Page) -> None:
     frankfurt = [{"type": "Bus", "name": "Frankfurt"}]
     eventually(page, lambda: view.selection, frankfurt)
     # Only a page that knows what is selected clears it with the next click.
-    chosen = page.locator('button.item[title="Frankfurt"]')
+    chosen = listed(page, "Bus", "Frankfurt")
     expect(chosen).to_have_attribute("aria-pressed", "true")
     page.wait_for_timeout(500)
     page.mouse.click(*middle)

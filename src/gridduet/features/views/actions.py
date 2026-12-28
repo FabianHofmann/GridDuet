@@ -7,7 +7,7 @@ from pydantic import Field
 from gridduet.core import grid, groups
 from gridduet.core.catalogue import CATALOGUE, ComponentType
 from gridduet.core.grid import ActionError
-from gridduet.core.panels import BOTTOM, PANELS, RESULTS, Drawing, PanelName
+from gridduet.core.panels import BOTTOM, LEFT, PANELS, RESULTS, Drawing, PanelName
 from gridduet.core.refs import Shown, label
 from gridduet.core.registry import action
 from gridduet.core.session import Session, ViewRequest
@@ -21,21 +21,27 @@ def open_panel(
     panel: Annotated[PanelName, Field(description=CHOICES)],
     size: Annotated[
         Literal["folded", "normal", "tall"] | None,
-        Field(description="Only for log, solver and terminal. `folded` hides them"),
+        Field(
+            description="Only for log, solver and terminal, and for the panel on the "
+            "left, which cannot be `tall`. `folded` hides them, and any other request "
+            "opens them. See `left` and `bottom` in the view"
+        ),
     ] = None,
 ) -> ViewRequest:
     """Open a panel in the GUI of the human.
 
-    The views have two groups: Input with its Overview, as a map or a schematic, the
-    components in a table, composites, constraints and statistics of the inputs. Output
-    has the overview, the statistics of the results, what changes between two
-    cases, and the report.
+    The views have two groups: Input with its Overview, as a map or a schematic,
+    statistics of the inputs, the components in a table, composites, and the setup of
+    the optimization with its constraints. Output has the overview, the statistics of
+    the results, what changes between two cases, and the report.
     The human first sees the map, or the schematic if no bus has coordinates in degrees
     at the start.
     To show results on the map, use show_overview. To highlight components, use select.
     """
-    if size is not None and panel not in BOTTOM:
-        raise ActionError(f"`size` is only for {', '.join(sorted(BOTTOM))}.")
+    if size is not None and panel not in BOTTOM | LEFT:
+        raise ActionError(f"`size` is only for {', '.join(sorted(BOTTOM | LEFT))}.")
+    if size == "tall" and panel in LEFT:
+        raise ActionError("The panel on the left cannot be tall.")
     if panel == "proposal" and s.proposal is None:
         raise ActionError("There are no proposed changes.")
     if panel in RESULTS and s.results is None:

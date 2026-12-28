@@ -52,6 +52,11 @@ export interface Panel {
   needsCoordinates?: boolean;
   /** A `main` panel that needs the network above it, drawn with the results. */
   hasDrawing?: boolean;
+  /**
+   * What a `main` panel shows of the selection. By default it follows it. The charts keep what
+   * they show when one selects in them. With a text, it does not follow, and the text says so.
+   */
+  scope?: "charts" | { whole: string };
   /** An `output` panel that also shows something before the first run. */
   worksWithoutResults?: boolean;
 }

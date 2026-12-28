@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { createPortal } from "react-dom";
 import { edit, useEditing } from "../../core/groups";
 import type { Groups } from "../../core/generated";
 import { Dialog } from "../../ui/Dialog";
@@ -16,9 +17,11 @@ export function Dialogs({ groups }: { groups: Groups | null }) {
     if (isGone) edit(null);
   }, [isGone]);
   if (editing?.kind !== "group" || !groups || isGone) return null;
-  return (
+  // The panel around it can be folded.
+  return createPortal(
     <Dialog label={group ? `Group ${group.name}` : "New group"}>
       <GroupForm key={count} group={group} groups={groups} close={() => edit(null)} />
-    </Dialog>
+    </Dialog>,
+    document.body,
   );
 }

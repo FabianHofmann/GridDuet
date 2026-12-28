@@ -1,5 +1,6 @@
 import { Layers, Plus, X } from "lucide-react";
 import { useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type { Parts } from "../../core/generated";
 import { useCommands } from "../../core/commands";
 import { act, useStore } from "../../core/store";
@@ -28,12 +29,16 @@ export function PartsDialog() {
       >
         <Layers />
       </button>
-      <dialog ref={dialog} className="parts-dialog" aria-label="Scenarios and periods">
-        {/* A new key starts with the current values each time. */}
-        <Periods key={`periods ${opened}`} parts={parts} close={() => dialog.current?.close()} />
-        <Scenarios key={`scenarios ${opened}`} parts={parts} close={() => dialog.current?.close()} />
-        <button data-agent="step" onClick={() => dialog.current?.close()}>Close</button>
-      </dialog>
+      {/* The panel around it can be folded. */}
+      {createPortal(
+        <dialog ref={dialog} className="parts-dialog" aria-label="Scenarios and periods">
+          {/* A new key starts with the current values each time. */}
+          <Periods key={`periods ${opened}`} parts={parts} close={() => dialog.current?.close()} />
+          <Scenarios key={`scenarios ${opened}`} parts={parts} close={() => dialog.current?.close()} />
+          <button data-agent="step" onClick={() => dialog.current?.close()}>Close</button>
+        </dialog>,
+        document.body,
+      )}
     </>
   );
 }

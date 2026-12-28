@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Item, SelectedGroup } from "../src/core/generated.ts";
-import { chosenOf } from "../src/features/results/chosen.ts";
+import { chosenOf } from "../src/core/chosen.ts";
 
 const part = (type: string, name: string, composite?: string) =>
   ({ type, name, values: {}, ...(composite ? { composite } : {}) }) as unknown as Item;

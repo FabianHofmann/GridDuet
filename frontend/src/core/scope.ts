@@ -1,7 +1,7 @@
 import { useMemo } from "react";
-import { choose, useStore } from "../../../core/store";
-import { chosenOf, type Chosen } from "../chosen";
-import { useChosen } from "../useChosen";
+import { choose, useStore } from "./store";
+import { chosenOf, type Chosen } from "./chosen";
+import { useChosen } from "./useChosen";
 
 /**
  * What the charts show, and what was selected in them since, if anything. They show only

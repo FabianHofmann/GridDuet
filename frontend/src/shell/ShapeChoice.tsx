@@ -6,7 +6,7 @@ import { TYPE_COLORS, css, layerColor } from "../core/colors";
 import { chooseShapes, createAreas, drawShapes, useShapes, type ShapeColors } from "../core/shapes";
 import { act, useStore } from "../core/store";
 import { useTold } from "../core/view";
-import { placeBelow } from "./popover";
+import { placeBelow } from "../ui/popover";
 
 /** Lines and links follow the shapes that stand for them, in their own colours. */
 const branchOf = ({ refers_to }: ShapeLayer) => {

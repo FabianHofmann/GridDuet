@@ -217,6 +217,7 @@ def test_the_table_edits_like_a_spreadsheet(server: Any, page: Page) -> None:
 
 
 def test_the_table_protects_what_is_there(server: Any, page: Page) -> None:
+    berlin = listed(page, "Load", "Berlin load")
     page.get_by_role("tab", name="Components").click()
     page.get_by_label("Component type").select_option("Generator")
     table = page.get_by_role("table", name="generators")
@@ -239,9 +240,7 @@ def test_the_table_protects_what_is_there(server: Any, page: Page) -> None:
     in_thread(use_tool, server, "update_components", components=[change])
     load = {"type": "Load", "name": "Berlin load"}
     in_thread(use_tool, server, "select", components=[load])
-    expect(listed(page, "Load", "Berlin load")).to_have_attribute(
-        "aria-pressed", "true"
-    )
+    expect(berlin).to_have_attribute("aria-pressed", "true")
     cell.press_sequentially("3")
     expect(cell).to_have_value("123")
     cell.press("Enter")

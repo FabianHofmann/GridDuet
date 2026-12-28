@@ -8,7 +8,7 @@ import pytest
 from gui_parts import (
     MUNICH,
     eventually,
-    explorer,
+    fold_of,
     in_thread,
     listed,
     new,
@@ -31,10 +31,10 @@ def test_keys_go_to_the_panels(server: Any, page: Page) -> None:
 
     # From within a field, to a tab that has the cursor then.
     for key, name in [
-        ("2", "Components"),
-        ("3", "Composites"),
-        ("4", "Optimization"),
-        ("5", "Statistics"),
+        ("2", "Statistics"),
+        ("3", "Components"),
+        ("4", "Composites"),
+        ("5", "Optimization"),
         ("6", "Overview"),
         ("7", "Statistics"),
         ("8", "Report"),
@@ -70,7 +70,7 @@ def test_keys_go_to_the_panels(server: Any, page: Page) -> None:
 
 
 def test_the_agent_opens_a_panel_without_the_cursor(server: Any, page: Page) -> None:
-    page.keyboard.press("Control+2")
+    page.keyboard.press("Control+3")
     page.keyboard.press("Control+i")
     message = page.get_by_label("Message to the agent")
     expect(message).to_be_focused()
@@ -110,7 +110,7 @@ def test_arrows_move_in_the_panel_on_the_left(server: Any, page: Page) -> None:
     keys.press("Delete")
     expect(field).to_have_value("")
     assert server.session.selection == both
-    fold = explorer(page).get_by_role("region", name="Line", exact=True)
+    fold = fold_of(page, "Line")
     toggle = fold.locator(".toggle")
     toggle.focus()
     keys.press("ArrowRight")
@@ -127,11 +127,11 @@ def test_the_palette_runs_commands(server: Any, page: Page) -> None:
         keys.press(f"Control+{key}")
         expect(palette(page)).to_have_count(0)
 
-    page.get_by_role("button", name="Find", exact=False).first.click()
+    page.get_by_role("button", name="Search", exact=False).first.click()
     entries = palette(page).get_by_role("option")
     # There is nothing to undo or to cancel yet.
     expect(entries.filter(has_text="Undo")).to_have_count(0)
-    expect(entries.filter(has_text="Input: Components")).to_contain_text("Ctrl+2")
+    expect(entries.filter(has_text="Input: Components")).to_contain_text("Ctrl+3")
     keys.type("solve")
     expect(entries.first).to_have_text("Solver")
     keys.press("Escape")
@@ -194,7 +194,7 @@ def test_the_palette_finds_components(server: Any, page: Page) -> None:
     eventually(page, lambda: server.session.selection, [MUNICH, load])
 
     # In the table, it selects and stays there.
-    keys.press("Control+2")
+    keys.press("Control+3")
     keys.press("Control+k")
     keys.type("hamburg")
     keys.press("Enter")
@@ -210,7 +210,7 @@ def test_saving_with_keys_takes_what_is_typed(server: Any, page: Page) -> None:
     dialog.get_by_role("button", name="Save").click()
     eventually(page, lambda: server.session.dirty, False)
 
-    page.keyboard.press("Control+2")
+    page.keyboard.press("Control+3")
     page.get_by_label("Component type").select_option("Generator")
     cell = page.get_by_label("p_nom of Berlin lignite")
     cell.fill("12")
@@ -228,7 +228,7 @@ def test_saving_with_keys_takes_what_is_typed(server: Any, page: Page) -> None:
 
 
 def test_keys_save_a_cell_once(server: Any, page: Page) -> None:
-    page.keyboard.press("Control+2")
+    page.keyboard.press("Control+3")
     page.get_by_label("Component type").select_option("Generator")
     page.get_by_label("name of Berlin lignite").fill("Berlin coal")
     page.keyboard.press("Control+k")
@@ -240,7 +240,7 @@ def test_keys_save_a_cell_once(server: Any, page: Page) -> None:
 
 
 def test_a_command_to_add_goes_to_the_form(page: Page) -> None:
-    page.keyboard.press("Control+2")
+    page.keyboard.press("Control+3")
     page.get_by_label("Component type").select_option("Generator")
     cell = page.get_by_label("p_nom of Berlin lignite")
     value = cell.input_value()

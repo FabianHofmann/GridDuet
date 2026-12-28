@@ -42,10 +42,10 @@ const setDraft = (draft: Draft | null) => useStore.setState({ draft });
 export const NEW_COMPONENT = "new-component";
 
 /** Start a new component, at the selected buses if there are any. */
-export function startDraft(type: ComponentType, buses?: string[]) {
+export function startDraft(type: ComponentType, buses?: string[], values: Draft["values"] = {}) {
   const { selection } = useStore.getState().session!;
   const chosen = buses ?? selection.filter((ref) => ref.type === "Bus").map((ref) => ref.name);
-  setDraft(chosen.reduce(withBus, { type, values: {} }));
+  setDraft(chosen.reduce(withBus, { type, values }));
   openPanel(NEW_COMPONENT);
 }
 

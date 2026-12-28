@@ -6,7 +6,7 @@ import { refKey } from "../../../core/catalogue";
 import { setPlaying, showMoment } from "../../../core/moment";
 import { useRequest } from "../../../core/opened";
 import { act, chooseInChart, useResultsReady, useStore } from "../../../core/store";
-import { chosenOf } from "../chosen";
+import { chosenOf } from "../../../core/chosen";
 import { SourceContext, useSource, type Source } from "../source";
 import { spans, type Span } from "../spans";
 import { TimeBar } from "../TimeBar";
@@ -17,8 +17,8 @@ import { DayPatternView, TimeView } from "./TimeViews";
 import { Filter } from "./Filter";
 import { number, scaleOf, show } from "./numbers";
 import { AddedUp, Key, NOTHING, Notes, OtherUnits, RelativeTo, Tooltip, useEmpty, type OnPick, type OnTip, type ShownTip, type Tip } from "./parts";
-import { useScope } from "./scope";
-import { SelectionNote } from "./SelectionNote";
+import { useScope } from "../../../core/scope";
+import { EmptyNote } from "./EmptyNote";
 import { entriesOf, hasSides } from "./sides";
 import { follow, groupingsOf, partOf, questionOf, resolve, restart, useChange, useSetup, VIEWS, type Resolved, type View } from "./state";
 import { useTold } from "../../../core/view";
@@ -139,7 +139,7 @@ function Analysis({ choices, only }: { choices: AnalysisChoices; only: Shown[] |
       <Metrics choices={choices} current={setup.metric.key} />
       <div className="analysis-main">
         <Controls choices={choices} setup={setup} only={only} cases={cases} />
-        {!isUnknown && <SelectionNote setup={setup} isEmpty={isEmpty} />}
+        {!isUnknown && isEmpty && <EmptyNote setup={setup} />}
         {note && !isUnknown && <p className="muted" role="note" aria-label="Cases">{note}.</p>}
         <ChartView
           choices={choices}

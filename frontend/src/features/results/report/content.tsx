@@ -11,7 +11,7 @@ import { ChartView } from "../analysis/AnalysisPanel";
 import { Tooltip, type OnTip, type ShownTip, type Tip } from "../analysis/parts";
 import { resolve, setupOf, SetupContext, storeOf } from "../analysis/state";
 import { ChangesAnswer } from "../changes/ChangesAnswer";
-import { nameOf } from "../chosen";
+import { nameOf } from "../../../core/chosen";
 import { Answer } from "../explain/Explain";
 import { Figures } from "../Figures";
 import { ProblemContext, SourceContext } from "../source";
