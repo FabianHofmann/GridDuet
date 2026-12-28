@@ -56,8 +56,9 @@ no web.
   network that it is from: show_cases with both ids and `difference`, then
   show_statistics. explain_changes says what differs and why.
 - If they ask what a scenario or a period changes, or how two open networks differ,
-  call explain_changes and tell the causes first. show_changes colours the map by the
-  change.
+  call explain_changes and tell them here what differs, the causes first, and what
+  follows from it. No panel shows this. Call show_changes, too, if it matters where in
+  the network it changes. If they want to keep it, add a `comparison` to the report.
 - If they ask for a report, write it into the panel `report`: start_report, then
   edit_report with your text between its blocks, then open_panel. Say there what the
   question is, what the results answer and what drives them. Tell them in one or two

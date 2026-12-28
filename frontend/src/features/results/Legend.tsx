@@ -58,7 +58,7 @@ function OfChanges({ data }: { data: ExplainedChanges }) {
         <b>
           {nameOf(data.before)} → {nameOf(data.after)}
         </b>
-        <button data-agent="show_changes.draw" className="quiet icon" aria-label="Show the results again" title="Show the results again" onClick={() => drawChanges(false)}>
+        <button data-agent="show_changes.draw" className="quiet icon" aria-label="Show the results again" title="Show the results again" onClick={() => drawChanges(null)}>
           <X />
         </button>
       </span>

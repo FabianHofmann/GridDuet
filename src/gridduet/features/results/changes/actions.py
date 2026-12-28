@@ -196,9 +196,11 @@ def explain_changes(
     It goes from the inputs that differ to their effects: total cost and which
     technology it comes from, supply, capacities, prices and what sets them, and lines
     that are full more or less often. `elements` has the mean price of the buses and the
-    mean use of the branches before and after, the largest changes first. The human sees
-    the same in the panel `changes`, and on the map with show_changes. Use this before
-    you say what a scenario does. For the cause of one result, call explain_result.
+    mean use of the branches before and after, the largest changes first. No panel shows
+    this, so tell the human what matters. show_changes shows it on the map, and
+    edit_report adds it to the report, as a block of the kind `comparison`. Use this
+    before you say what a scenario does. For the cause of one result, call
+    explain_result.
     """
     first, second, choices = both_cases(s, before, after)
     documents = [s.require_network(case.network or 0) for case in (first, second)]
@@ -245,26 +247,22 @@ def show_changes(
     before: Before = None,
     after: After = None,
     draw: Annotated[
-        bool,
-        Field(
-            description="Colour the buses by the change of their price, "
-            "and the branches by the change of their use. False brings back the "
-            "colours of the results"
-        ),
+        bool, Field(description="False brings back the colours of the results")
     ] = True,
 ) -> ViewRequest:
-    """Choose which two cases the human compares, and colour the network by the change.
+    """Colour the network by what changes between two cases, while you explain it.
 
-    It opens the panel `changes`, with the map or the schematic above the explanation.
-    All other panels keep the colours of the results.
+    It opens the panel `overview`. The buses have the change of their mean price, and
+    the branches that of their mean use. A legend names both cases, and the human can
+    bring back the results there. Say the causes in the chat, see explain_changes.
     """
-    if not (draw or before or after):
+    if not draw:
         return s.show("show_changes", before=None, after=None, draw=False)
-    if draw and s.solved is None:
+    if s.solved is None:
         raise ActionError("There are no results. Call optimize first.")
     first, second, _ = both_cases(s, before, after)
     documents = [s.require_network(case.network or 0) for case in (first, second)]
-    if draw and (without := unsolved(s, documents)):
+    if without := unsolved(s, documents):
         raise ActionError(f"{without} Optimize first.")
     given = {"before": first.model_dump(), "after": second.model_dump()}
-    return s.show("show_changes", **given, draw=draw)
+    return s.show("show_changes", **given, draw=True)
