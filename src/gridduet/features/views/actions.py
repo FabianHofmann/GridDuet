@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field
 
-from gridduet.core import grid, groups
+from gridduet.core import grid, groups, parts
 from gridduet.core.catalogue import CATALOGUE, ComponentType
 from gridduet.core.grid import ActionError
 from gridduet.core.panels import BOTTOM, PANELS, RESULTS, Drawing, PanelName
@@ -28,8 +28,9 @@ def open_panel(
 
     The views have two groups: Input with its Overview, as a map or a schematic, the
     components in a table, composites, constraints and statistics of the inputs. Output
-    has the overview, the statistics of the results, what changes between two
-    cases, and the report.
+    has the overview, the statistics of the results, a comparison of
+    networks if several are open, the pathway of a network with several investment
+    periods, and the report.
     The human first sees the map, or the schematic if no bus has coordinates in degrees
     at the start.
     To show results on the map, use show_overview. To highlight components, use select.
@@ -40,6 +41,13 @@ def open_panel(
         raise ActionError("There are no proposed changes.")
     if panel in RESULTS and s.results is None:
         raise ActionError("There are no results yet. Call optimize first.")
+    if panel == "compare" and len(s.documents) < 2:
+        raise ActionError("Only one network is open. Open or duplicate one to compare.")
+    if (
+        panel == "pathway"
+        and len(parts.periods(s.network if s.solved is None else s.solved)) < 2
+    ):
+        raise ActionError("The network has only one investment period.")
     return s.show("open_panel", panel=panel, size=size)
 
 

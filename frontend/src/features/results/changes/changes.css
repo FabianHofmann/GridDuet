@@ -1,8 +1,20 @@
 .explain.between-cases { padding: 0 18px 14px; }
 .between-cases > header { position: sticky; top: 0; z-index: 1; align-items: center; gap: 6px 14px; padding: 8px 0; background: var(--surface); }
-.changes-choice { display: grid; grid-template-columns: minmax(0, 170px) auto minmax(0, 170px); align-items: center; gap: 4px; }
+.changes-choice { display: grid; grid-template-columns: minmax(0, 150px) auto minmax(0, 150px); align-items: center; gap: 4px; }
 .changes-draw { display: flex; align-items: center; gap: 6px; }
 .changes-answer { columns: 300px; column-gap: 36px; }
 .changes-answer li { break-inside: avoid; }
 .changes-answer h3 { margin-top: 0; padding-top: 8px; break-after: avoid; }
 .changes-answer section { margin-bottom: 8px; }
+.pathway { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr)); gap: 14px 36px; align-items: start; padding-top: 4px; }
+.pathway-charts { display: grid; gap: 16px; }
+.pathway-answer h2 { margin: 0; font-size: 13px; }
+.pathway-answer section { margin-bottom: 8px; }
+/* The key goes below the bars, in lines, because half of the width is for the words. */
+.pathway-charts .analysis-body { flex-direction: column; gap: 4px; }
+.pathway-charts .bars { flex: none; }
+.pathway-charts .bars :is(.bars-axis, .bars-row) { grid-template-columns: 40px minmax(0, 1fr) 52px; }
+.pathway-charts .analysis-key { width: 100%; }
+.pathway-charts .analysis-key thead { display: none; }
+.pathway-charts .analysis-key tbody { display: flex; flex-wrap: wrap; gap: 0 14px; padding-left: 52px; }
+.pathway-charts .analysis-key :is(td, tr) { border: 0; }

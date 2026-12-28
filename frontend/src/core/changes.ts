@@ -1,44 +1,64 @@
 import { create } from "zustand";
 import { useMemo } from "react";
-import { caseChoices } from "./cases";
 import { scaleChange, type Rgb } from "./colors";
 import type { ElementChange, ExplainedChanges, OneCase, Ref, SessionState } from "./generated";
 import { useStore } from "./store";
 
+/** What the two cases of a view differ in: *Compare* has networks, and *Pathway* periods. */
+export type By = "network" | "period";
+export interface Pair {
+  before: OneCase;
+  after: OneCase;
+}
+
 /** What differs between two cases, for all views that show some of it. */
 export const useChanges = create<{
-  /** What to compare. Null leaves it to the server: what the statistics compare. */
-  before: OneCase | null;
-  after: OneCase | null;
-  /** Whether the view that compares them is open. */
-  isOpen: boolean;
-  /** The drawing above that view has the colours of the change. */
+  /** The view that is open. */
+  by: By | null;
+  /** What each view compares. Null leaves it to the server. */
+  chosen: Record<By, Pair | null>;
+  /** The drawing above the view has the colours of the change. */
   isDrawn: boolean;
-  /** The answer to that, or null while there is none. */
-  data: ExplainedChanges | null;
-  isCurrent: boolean;
-}>(() => ({ before: null, after: null, isOpen: false, isDrawn: true, data: null, isCurrent: false }));
+  /** The last answer for each view, and the question that it answers. */
+  answers: Partial<Record<By, { data: ExplainedChanges; asked: string }>>;
+  /** What the open view asks now. */
+  asked: string;
+}>(() => ({ by: null, chosen: { network: null, period: null }, isDrawn: true, answers: {}, asked: "" }));
+
+/** What the open view shows. */
+export const useOpenChanges = () => useChanges(({ by, answers }) => (by && answers[by]?.data) ?? null);
+
+export const compare = (by: By, pair: Pair | null) =>
+  useChanges.setState(({ chosen }) => ({ chosen: { ...chosen, [by]: pair } }));
 
 /** Whether the drawing shows the change now. Any other view draws the results. */
 export function useIsDrawing() {
   const hasResults = useStore((s) => s.results !== null);
-  return useChanges(({ isOpen, isDrawn, data }) => hasResults && isOpen && isDrawn && Boolean(data?.has_results));
+  const isDrawn = useChanges((s) => s.isDrawn);
+  const data = useOpenChanges();
+  return hasResults && isDrawn && Boolean(data?.has_results);
 }
 
 export const drawChanges = (isDrawn: boolean) => useChanges.setState({ isDrawn });
 
-/** The name of its network counts only if several are open. */
-export function nameOf({ network, scenario, period }: OneCase) {
+/** What to call both cases: by what differs. The rest is the same in both. */
+export function namesOf({ before, after }: Pair) {
   const { networks } = useStore.getState().session!;
-  const name = networks.length > 1 ? networks.find(({ id }) => id === network)?.name : null;
-  return [name, scenario, period].filter((one) => one != null).join(", ");
+  const partsOf = ({ network, scenario, period }: OneCase) => [
+    networks.find(({ id }) => id === network)?.name ?? null,
+    scenario ?? null,
+    period == null ? null : String(period),
+  ];
+  const [one, other] = [partsOf(before), partsOf(after)];
+  const name = (own: (string | null)[]) => own.filter((part, i) => part !== null && one[i] !== other[i]).join(", ");
+  const same = one.filter((part, i) => part !== null && part === other[i] && (i > 0 || networks.length > 1));
+  return { before: name(one), after: name(other), same: same.join(", ") };
 }
 
-/** Whether there are two cases to compare. */
-export function hasCases(session: SessionState) {
-  const { scenarios, periods } = caseChoices(session, session.results !== null);
-  return session.networks.length > 1 || scenarios.length > 1 || periods.length > 1;
-}
+export const hasNetworks = ({ networks }: SessionState) => networks.length > 1;
+export const hasPeriods = (session: SessionState) => periodsOf(session).length > 1;
+/** Those of the shown network, from its results if it has some. */
+export const periodsOf = ({ parts, results }: SessionState) => results?.periods ?? parts.periods.map(({ year }) => year);
 
 /** How a change reads in a tip: `use 20 % → 45 %`. */
 export interface DrawnChange {
@@ -69,7 +89,7 @@ const inWords = (one: ElementChange, value: number) =>
 
 /** What each bus and branch looks like while the drawing shows changes, else null. */
 export function useDrawnChanges(withResults = true): ((ref: Pick<Ref, "name"> & { type: string }) => DrawnChange | null) | null {
-  const data = useChanges((s) => s.data);
+  const data = useOpenChanges();
   const isShown = useIsDrawing();
   return useMemo(() => {
     if (!withResults || !isShown || !data) return null;

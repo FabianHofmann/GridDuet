@@ -281,8 +281,8 @@ def show_shapes(
     A metric of the results opens the overview of Output, because the map of Input
     colours by inputs only. At a chosen moment, the price is the one of that moment. If
     layers stand for different things, such as zones and countries, only the one with
-    the most areas has the colours. While the tab Changes colours the network, a metric
-    does not colour the areas.
+    the most areas has the colours. While the tab Compare or Pathway colours the
+    network, a metric does not colour the areas.
     """
     known = shapes.layers(s.inputs)
     if not known:

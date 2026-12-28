@@ -37,7 +37,7 @@ def test_keys_go_to_the_panels(server: Any, page: Page) -> None:
         ("5", "Statistics"),
         ("6", "Overview"),
         ("7", "Statistics"),
-        ("8", "Changes"),
+        ("8", "Compare"),
         ("9", "Report"),
     ]:
         keys.press(f"Control+{key}")

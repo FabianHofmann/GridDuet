@@ -48,10 +48,10 @@ def test_what_changes_between_two_scenarios(server: Any, page: Page) -> None:
     ).to_be_visible()
     shown = server.session.document.id
     told = {"network": shown, "scenario": "calm", "period": None}
-    eventually(page, lambda: server.session.view.get("changes", {}).get("before"), told)
+    eventually(page, lambda: server.session.view.get("compare", {}).get("before"), told)
     page.get_by_role("tab", name="Overview").click()
     expect(legend).to_contain_text("Highest loading")
-    page.get_by_role("tab", name="Changes").click()
+    page.get_by_role("tab", name="Compare").click()
     expect(legend).to_contain_text("calm → wind", timeout=60_000)
 
     # The agent turns them round, removes the colours and brings them back.
@@ -79,7 +79,7 @@ def test_what_changes_between_two_scenarios(server: Any, page: Page) -> None:
     # A network that is opened meanwhile can be chosen as well.
     page.get_by_role("tab", name="Overview").click()
     in_thread(use_tool, server, "duplicate_network", name="Other")
-    page.get_by_role("tab", name="Changes").click()
+    page.get_by_role("tab", name="Compare").click()
     options = panel.get_by_label("From", exact=True).locator("option")
     expect(options).to_have_count(4, timeout=60_000)
 

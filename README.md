@@ -95,7 +95,7 @@ Press **Ctrl+K** for the command palette, a small window that finds all commands
 | --- | --- |
 | Ctrl+K, Ctrl+P or Ctrl+Shift+P | Command palette |
 | Ctrl+1 to Ctrl+5 | *Input*: Overview, Components, Composites, Optimization, Statistics |
-| Ctrl+6 to Ctrl+9 | *Output*: Overview, Statistics, Changes, Report |
+| Ctrl+6 to Ctrl+9 | *Output*: Overview, Statistics, Compare (with several cases), Report |
 | Ctrl+F | Groups and components. The arrows move in the lists, → opens a line and ← folds it. Enter selects, and Ctrl+Enter adds to the selection |
 | Ctrl+E | Edit the selection in the table |
 | Ctrl+I | Agent |
@@ -300,7 +300,7 @@ With investment periods, costs are those of one year in the period. PyPSA multip
 
 ### What changes between two cases
 
-Press **What changes?** under *Cases*, or open **Changes** in *Output*, to compare two scenarios, two periods or two open networks. It says what differs in the inputs, custom constraints included, and then what follows from it: the total cost and which technology it comes from, supply, capacities, prices and what sets them, and which lines and links are full more or less often. A name leads to the component. The map or the schematic above it shows where the mean price and the mean use of the branches rise, in red, or fall, in blue. The × in the legend brings back the results, and so does any other view. While one of both has no results, it compares only the inputs. The colours are drawn on the network that is shown, and what the other one does not have is pale.
+Press **What changes?** under *Cases*, or open **Compare** in *Output*, to compare two scenarios, two periods or two open networks. The tab is there as soon as there are two. It says what differs in the inputs, custom constraints included, and then what follows from it: the total cost and which technology it comes from, supply, capacities, prices and what sets them, and which lines and links are full more or less often. A name leads to the component. The map or the schematic above it shows where the mean price and the mean use of the branches rise, in red, or fall, in blue. The × in the legend brings back the results, and so does any other view. While one of both has no results, it compares only the inputs. The colours are drawn on the network that is shown, and what the other one does not have is pale.
 
 ### Write a report
 

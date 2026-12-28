@@ -13,6 +13,7 @@ import { Answer } from "../explain/Explain";
 import { Figures } from "../Figures";
 import { ProblemContext, SourceContext } from "../source";
 import { useResult } from "../useResult";
+import "./report.css";
 
 export type Content = Omit<Block, "id" | "is_stale" | "at">;
 
@@ -95,10 +96,24 @@ function Explained({ components, snapshot }: { components: Shown[] | null; snaps
   );
 }
 
+export const EMPTY: Omit<Content, "kind"> = {
+  title: "",
+  text: "",
+  components: null,
+  snapshot: null,
+  metric: null,
+  chart: "bars",
+  group_by: null,
+  split_by: null,
+  where: null,
+  cases: null,
+  part: null,
+};
+
 /** Nothing in particular, so the scenario and the period that all views show. */
 const SHOWN: ShownCases = { networks: [], scenarios: [], expected: false, periods: [], total: false, difference: null };
 
-function Chart({ block, onPart }: { block: Content; onPart: (part: string) => void }) {
+export function Chart({ block, onPart }: { block: Content; onPart?: (part: string) => void }) {
   const { metric, chart, group_by, split_by, where, part } = block;
   const components = block.components?.length ? block.components : null;
   const network = useStore((s) => s.session!.network.id);
@@ -110,7 +125,7 @@ function Chart({ block, onPart }: { block: Content; onPart: (part: string) => vo
   );
   // A click on another part of a day pattern stays in the report.
   useEffect(
-    () => store.subscribe((now, before) => now.part && now.part !== before.part && onPart(now.part.key)),
+    () => store.subscribe((now, before) => now.part && now.part !== before.part && onPart?.(now.part.key)),
     [store],
   );
   const [isEmpty, setEmpty] = useState(false);

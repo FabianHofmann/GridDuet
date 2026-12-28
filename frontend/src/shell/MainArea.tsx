@@ -30,6 +30,15 @@ const keysOf = (panel: Panel) => {
 };
 const titleOf = (panel: Panel) => (panel.isDrawing ? "Overview" : panel.title);
 const find = (id: string | null | undefined) => PANELS.find((panel) => panel.id === id);
+const isUseful = (panel: Panel) => {
+  const { session } = useStore.getState();
+  return !panel.isUseful || (session !== null && panel.isUseful(session));
+};
+/** The open panel of a group, or the first one if it has no tab any more. */
+function openIn(group: Group) {
+  const open = find(useArea.getState().open[group]);
+  return open && isUseful(open) ? open : panelsOf(group)[0];
+}
 
 /**
  * The first drawing is the default, except for a network without coordinates. That is decided
@@ -63,8 +72,8 @@ function show(panel: Panel) {
 
 /** Whether the open view shows the network, so that it can move to something. */
 export function isNetworkDrawn() {
-  const { group, open } = useArea.getState();
-  const chosen = find(open[group]) ?? panelsOf(group)[0];
+  const { group } = useArea.getState();
+  const chosen = openIn(group);
   if (group === "output" && !useStore.getState().results && !chosen?.worksWithoutResults) return false;
   return Boolean(chosen?.isDrawing || chosen?.hasDrawing);
 }
@@ -78,6 +87,7 @@ const tabCommands = (drawing: Panel | undefined): Command[] =>
         section: "Go to",
         words: "open show view tab",
         ...(keys && { keys: [keys] }),
+        isDisabled: !isUseful(panel),
         run: () => goTo((panel.isDrawing && drawing ? drawing : panel).id),
       };
     }),
@@ -88,7 +98,9 @@ export function MainArea() {
   const { group } = area;
   const results = useStore((s) => s.results);
   const drawing = find(area.drawing);
-  const chosen = find(area.open[group]) ?? panelsOf(group)[0];
+  // Again with each session, which decides what is useful.
+  useStore((s) => s.session);
+  const chosen = openIn(group);
   const open = chosen?.isDrawing ? drawing : chosen;
   const isMissing = group === "output" && !results && !open?.worksWithoutResults;
   useOpenRequest(
@@ -163,7 +175,7 @@ export function MainArea() {
           ))}
         </div>
         <div className="group" role="tablist" aria-label={GROUPS[group]}>
-          {tabsOf(group).map((panel) => (
+          {tabsOf(group).filter(isUseful).map((panel) => (
             <button
               data-agent="open_panel.panel"
               key={panel.id}

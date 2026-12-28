@@ -1,6 +1,6 @@
 import { useArea } from "../../core/area";
 import { caseChoices, countOf, pickCase } from "../../core/cases";
-import { hasCases } from "../../core/changes";
+import { hasNetworks, hasPeriods } from "../../core/changes";
 import { setOnlyShown, useOnlyShown } from "../../core/parts";
 import { act, useStore } from "../../core/store";
 import { NetworkList, NetworkMenu } from "./NetworkList";
@@ -72,12 +72,12 @@ export function CasesBlock() {
           {isComparing ? "Compared in Statistics" : "Only in Statistics"}. Other views show {shown}.
         </p>
       )}
-      {hasCases(session) && (
+      {(hasNetworks(session) || hasPeriods(session)) && (
         <button
           data-agent="open_panel.panel explain_changes"
           className="link what-changes"
-          title="See what differs between two cases, and why"
-          onClick={() => openPanel("changes")}
+          title={hasNetworks(session) ? "Opens Compare in Output: what differs between two networks, and why" : "Opens Pathway in Output: what changes from period to period, and why"}
+          onClick={() => openPanel(hasNetworks(session) ? "compare" : "pathway")}
         >
           <GitCompareArrows /> What changes?
         </button>
