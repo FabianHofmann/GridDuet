@@ -178,10 +178,8 @@ def carry(source: pypsa.Network, target: pypsa.Network) -> bool:
     shadow prices of custom constraints.
     """
     target.c.shapes.static = source.c.shapes.static.copy()
-    is_changed = False
+    is_changed = carry_groups(source, target)
     for group in groups.custom(source):
-        if group not in groups.custom(target):
-            continue
         old, new = target.groups[group].static, source.groups[group].static
         labels = new.drop(columns=duals(new))
         if not labels.equals(old.drop(columns=duals(old))):
@@ -189,8 +187,8 @@ def carry(source: pypsa.Network, target: pypsa.Network) -> bool:
             is_changed = True
     for type_ in CATALOGUE:
         c, other = grid.components(source, type_), grid.components(target, type_)
-        own = groups.text_columns(source, type_)
-        gone = [x for x in groups.text_columns(target, type_) if x not in own]
+        own = label_columns(source, type_)
+        gone = [x for x in label_columns(target, type_) if x not in own]
         if gone:
             other.static = other.static.drop(columns=gone)
             is_changed = True
@@ -202,6 +200,39 @@ def carry(source: pypsa.Network, target: pypsa.Network) -> bool:
                 other.static[column] = values
                 is_changed = True
     return is_changed
+
+
+def label_columns(n: pypsa.Network, type_: str) -> list[str]:
+    """Also that of a group with the name of an attribute, such as `location`."""
+    static = grid.components(n, type_).static
+    found = [*groups.text_columns(n, type_), *groups.custom(n)]
+    return [name for name in dict.fromkeys(found) if name in static]
+
+
+def carry_groups(source: pypsa.Network, target: pypsa.Network) -> bool:
+    """Give the results the same added groups, still without their labels.
+
+    Returns whether they had others.
+    """
+
+    def definitions(n: pypsa.Network) -> list[tuple[str, list[str]]]:
+        return [(name, groups.keys(n, name)) for name in groups.custom(n)]
+
+    wanted, known = definitions(source), definitions(target)
+    if wanted == known:
+        return False
+    tables = {name: target.groups[name] for name, _ in known}
+    # A group comes after those that are its keys, and has to go before them.
+    for name, _ in reversed(known):
+        target.groups.remove(name)
+    for name, keys in wanted:
+        group = target.groups.add(name, keys=keys)
+        if name in tables:
+            group.static = tables[name].static
+        origin = tables.get(name, source.groups[name])
+        for attribute, series in origin.dynamic.items():
+            group.dynamic[attribute] = series.copy()
+    return True
 
 
 def duals(table: pd.DataFrame) -> list[str]:

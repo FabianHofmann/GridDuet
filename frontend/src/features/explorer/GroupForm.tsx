@@ -45,7 +45,8 @@ export function GroupForm(props: { group: GroupInfo | undefined; groups: Groups;
       <h2>{group ? `Group ${group.name}` : "New group"}</h2>
       <p className="muted">
         A group divides the components, for example by country or operator. What is at a bus
-        belongs to the label of the bus.
+        belongs to the label of the bus. To combine energy carriers, such as all kinds of heat,
+        add a label for them, select them in the list, and press the folder beside the label.
       </p>
       {!group && (
         <>

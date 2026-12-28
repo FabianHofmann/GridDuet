@@ -12,6 +12,7 @@ import { editInTable } from "../../core/edit";
 import { openMenu } from "../../core/menu";
 import { BUILT_IN, edit, selectGroup, useInside, usePicked } from "../../core/groups";
 import { useOnly, usePage, useReveal } from "./lists";
+import { toAssign } from "./toAssign";
 
 /** Shorter lists of groups start open. */
 const SHORT = 12;
@@ -30,7 +31,8 @@ export function GroupList(props: {
   const builtIn = BUILT_IN[name];
   const isComposites = name === "composite_type";
   const items = useStore((s) => s.items);
-  const selection = useStore((s) => s.session!.selection);
+  const session = useStore((s) => s.session!);
+  const { selection } = session;
   const picked = usePicked(name);
   const only = useOnly();
   const carriers = useMemo(
@@ -50,8 +52,7 @@ export function GroupList(props: {
   const { shown, more } = usePage(found, isActive);
   if (isSearching && found.length === 0) return null;
 
-  // Carriers and constraints do not belong to a group.
-  const movable: Ref[] = selection.filter(({ type }) => type !== "Carrier" && type !== "GlobalConstraint");
+  const movable = toAssign(session);
   const canAssign = !builtIn && movable.length > 0 && group.keys.length === 0;
   const assign = (label: string | null) =>
     void act("assign_group", { group: name, label, components: movable });

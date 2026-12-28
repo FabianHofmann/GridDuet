@@ -8,6 +8,7 @@ buses. What the user asks for is then a sum over a small table.
 import re
 import weakref
 from collections.abc import Sequence
+from contextlib import suppress
 from functools import cached_property
 from typing import Any, Literal, cast
 
@@ -16,6 +17,7 @@ import pandas as pd
 import pypsa
 from pypsa.statistics.expressions import get_operation
 
+from gridduet.core import groups
 from gridduet.core.catalogue import CATALOGUE
 from gridduet.core.grid import components, is_bus
 from gridduet.core.groups import COMPOSITE, KIND, TAGS
@@ -145,20 +147,30 @@ def active(c: Any) -> pd.Index:
     return c.static.index[c.get_active_assets()]
 
 
-def regions(n: pypsa.Network) -> list[str]:
-    """Columns with which the network groups its buses, such as `country`."""
+def regions(n: pypsa.Network) -> dict[str, pd.Series]:
+    """What groups the buses, such as `country`, with the label of each bus.
+
+    That is each added group, and each other column that looks like one.
+    """
     static = n.buses
     defaults = components(n, "Bus").defaults.index
-    found = []
+    found: dict[str, pd.Series] = {}
+    for group in groups.custom(n):
+        # A group can be impossible to resolve, as in a cycle.
+        with suppress(ValueError):
+            if group not in OWN and not groups.keys(n, group):
+                labels = groups.belongs(n, "Bus", group)
+                if len(labels):
+                    found[group] = labels.reindex(static.index).fillna("")
     for column in static.columns:
-        if column in KNOWN_ELSEWHERE | OWN or (
+        if column in KNOWN_ELSEWHERE | OWN | set(groups.custom(n)) or (
             column in defaults and column != "location"
         ):
             continue
         values = static[column]
         is_text = pd.api.types.is_string_dtype(values)
         if is_text and 1 < values[values != ""].nunique() < len(values):
-            found.append(str(column))
+            found[str(column)] = values.fillna("")
     return found
 
 
@@ -227,7 +239,8 @@ class Rows:
         table["unit"] = units.of_buses(n, table.bus)
         table["crosses"] = crosses(table)
         for region in self.regions:
-            table[region] = buses[region].fillna("").to_numpy(object)
+            labels = self.regions[region].reindex(table.bus)
+            table[region] = labels.fillna("").to_numpy(object)
         return table.set_index(KEY, drop=False).rename_axis(["_type", "_name", "_port"])
 
     @cached_property

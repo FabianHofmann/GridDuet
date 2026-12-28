@@ -681,6 +681,7 @@ export type EditGroupArgs = {
   rename?: Record<string, string> | null;
   remove?: Array<string> | null;
   keys?: Array<string> | null;
+  energy_carriers?: Record<string, Array<string>> | null;
 };
 
 export type EditReportArgs = {
