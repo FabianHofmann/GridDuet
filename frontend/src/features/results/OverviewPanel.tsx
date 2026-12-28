@@ -46,6 +46,7 @@ function Overview() {
   const chosen = useChosen();
   const [view, setView] = useKept<View>("overview view", "time");
   const [span, setSpan] = useKept<Span>("overview span", "All");
+  const [hasAllPrices, setAllPrices] = useKept("overview prices", false);
   /** The type of component that the agent talks about. */
   const [wanted, setWanted] = useState<{ type: ComponentType } | null>(null);
   const data = useResult("get_statistics", { components: chosen.refs }).data as Statistics | null;
@@ -63,6 +64,7 @@ function Overview() {
     setWanted(request.type ? { type: request.type } : null);
     setSpan(request.span ?? "All");
     if (request.explained != null) setExplained(request.explained);
+    if (request.all_prices != null) setAllPrices(request.all_prices);
     setPlaying(false);
     void showMoment(request.snapshot ?? null);
   };
@@ -71,6 +73,7 @@ function Overview() {
     view,
     span: view === "time" ? span : "All",
     explained: isExplained,
+    all_prices: hasAllPrices,
   });
 
   if (!data) return null;
@@ -78,7 +81,7 @@ function Overview() {
     <div className="panel overview">
       <div className="totals">
         <Scope chosen={chosen} />
-        <Figures data={data} isWhole={!chosen.refs} />
+        <Figures data={data} isWhole={!chosen.refs} folding={{ isOpen: hasAllPrices, onOpen: setAllPrices }} />
       </div>
       {data.missing.length > 0 && (
         <p className="warning" role="note">

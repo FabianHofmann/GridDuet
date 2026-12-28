@@ -1625,6 +1625,7 @@ export type ShowOverviewArgs = {
   snapshot?: number | null;
   span?: "All" | "Year" | "Month" | "Week" | "Day";
   explained?: boolean | null;
+  all_prices?: boolean | null;
 };
 
 export type ShowShapesArgs = {
