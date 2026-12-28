@@ -1,5 +1,4 @@
 import type { ComponentType as ReactComponent } from "react";
-import type { SessionState } from "./generated";
 
 /**
  * Where the shell shows a panel. Panels in `main` and `bottom` get a tab each. The others are
@@ -55,8 +54,6 @@ export interface Panel {
   hasDrawing?: boolean;
   /** An `output` panel that also shows something before the first run. */
   worksWithoutResults?: boolean;
-  /** A `main` panel has no tab while this is false. */
-  isUseful?: (session: SessionState) => boolean;
 }
 
 /** The default export of `features/<name>/index.ts`. */

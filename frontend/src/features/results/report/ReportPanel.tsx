@@ -12,11 +12,25 @@ import { useTold } from "../../../core/view";
 import { useChosen } from "../useChosen";
 import { loading } from "../useResult";
 import { BlockForm } from "./BlockForm";
-import { EMPTY, isOfInputs, Prose, Shows, usualTitle, type Content } from "./content";
+import { isOfInputs, Prose, Shows, usualTitle, type Content } from "./content";
 import { changeForm, changesOf, closeForm, formKey, openForm, useForms } from "./forms";
 import { print, saveHtml } from "./save";
 import "../results.css";
+import "./report.css";
 
+const EMPTY: Omit<Content, "kind"> = {
+  title: "",
+  text: "",
+  components: null,
+  snapshot: null,
+  metric: null,
+  chart: "bars",
+  group_by: null,
+  split_by: null,
+  where: null,
+  cases: null,
+  part: null,
+};
 const USUAL = "Write a report about this network: the setup, what the results say, and what drives them.";
 
 export default function ReportPanel() {

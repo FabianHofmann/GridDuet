@@ -19,12 +19,8 @@ PANELS: dict[str, str] = {
     "left it. It can also explain them. See show_overview",
     "statistics": "charts and maps of the results, as the human left them. See "
     "show_statistics",
-    "compare": "what differs between two open networks, from the inputs to their "
-    "effects, below the network in the colours of the change. There only with two or "
-    "more networks. See explain_changes, show_changes",
-    "pathway": "how the network develops over its investment periods: capacity, supply "
-    "and costs in each, and what changes from one to another and why, below the "
-    "network in the colours of the change. There only with two or more periods. See "
+    "changes": "what differs between two networks, scenarios or periods, from the "
+    "inputs to their effects, below the network in the colours of the change. See "
     "explain_changes, show_changes",
     "report": "the report about the network and its results. See get_report",
     "agent": "the chat with you, which is always visible",

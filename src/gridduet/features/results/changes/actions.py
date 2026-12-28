@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 from itertools import product
-from typing import Annotated, Literal, cast
+from typing import Annotated, cast
 
 import pypsa
 from pydantic import BaseModel, ConfigDict, Field
@@ -33,14 +33,6 @@ class OneCase(BaseModel):
     ] = None
 
 
-By = Annotated[
-    Literal["network", "period"] | None,
-    Field(
-        description="What differs between both. `network` compares two open networks "
-        "and `period` two investment periods of the shown one, in the scenario that "
-        "the views show. Not needed with `before` and `after`"
-    ),
-]
 Before = Annotated[
     OneCase | None,
     Field(
@@ -57,7 +49,7 @@ class ExplainedChanges(changes.Changes):
     before: OneCase
     after: OneCase
     choices: list[OneCase]
-    """All that can be compared, or with `by` those that differ in that."""
+    """All that can be compared."""
     has_results: bool
     """Without results, only the inputs are compared."""
     outdated: bool
@@ -137,62 +129,6 @@ def differences(one: OneCase, other: OneCase) -> set[str]:
     }
 
 
-def cases_along(s: Session, by: Literal["network", "period"]) -> list[OneCase]:
-    """The open networks, or the periods of the shown one, and else what is shown."""
-    if by == "network":
-        found = [complete(s, OneCase(network=d.id)) for d in s.documents]
-        problem = "Only one network is open. Open or duplicate one to compare."
-    else:
-        shown = complete(s, OneCase())
-        found = [c for c in cases_of(s.document) if c.scenario == shown.scenario]
-        problem = "The network has only one investment period."
-    if len(found) < 2:
-        raise ActionError(problem)
-    return found
-
-
-def pair_along(
-    s: Session,
-    by: Literal["network", "period"],
-    before: OneCase | None,
-    after: OneCase | None,
-) -> tuple[OneCase, OneCase, list[OneCase]]:
-    """Two networks or periods. Without a choice, those that the statistics compare."""
-    choices = cases_along(s, by)
-
-    def beside(one: OneCase, steps: tuple[int, int]) -> OneCase:
-        """What comes next to a case, on the first of both sides that has one."""
-        keys = [getattr(case, by) for case in choices]
-        at = keys.index(getattr(one, by))
-        return next(choices[at + i] for i in steps if 0 <= at + i < len(choices))
-
-    first = complete(s, before) if before else None
-    second = complete(s, after) if after else None
-    if first is None and second is None:
-        chosen = s.compared_in({d.id: source(d) for d in s.documents})
-        keys = chosen.networks if by == "network" else chosen.periods
-        known = {getattr(case, by): case for case in choices}
-        compared = [known[key] for key in keys if key in known]
-        if len(compared) > 1:
-            return compared[0], compared[1], choices
-        # What is shown is compared with what comes before it.
-        shown = complete(s, OneCase())
-        pair = sorted((shown, beside(shown, (-1, 1))), key=choices.index)
-        return pair[0], pair[1], choices
-    if by == "period":
-        for case in (first, second):
-            if case is not None and case.network != s.document.id:
-                raise ActionError(
-                    "`by` period is about the shown network. Show the other one first, "
-                    "with show_cases."
-                )
-    first = first or beside(cast(OneCase, second), (-1, 1))
-    second = second or beside(first, (1, -1))
-    if getattr(first, by) == getattr(second, by):
-        raise ActionError(f"Both cases have the same {by}. Choose two that differ.")
-    return first, second, choices
-
-
 def both_cases(
     s: Session, before: OneCase | None, after: OneCase | None
 ) -> tuple[OneCase, OneCase, list[OneCase]]:
@@ -251,7 +187,6 @@ def explain_changes(
     s: Session,
     before: Before = None,
     after: After = None,
-    by: By = None,
     limit: Annotated[
         int, Field(ge=1, description="So many buses and so many branches at most")
     ] = 20,
@@ -262,14 +197,10 @@ def explain_changes(
     technology it comes from, supply, capacities, prices and what sets them, and lines
     that are full more or less often. `elements` has the mean price of the buses and the
     mean use of the branches before and after, the largest changes first. The human sees
-    the same for two networks in the panel `compare` and for two periods in `pathway`,
-    see show_changes. Two scenarios have no panel, so tell the human yourself what
-    differs. Use this before you say what a scenario does. For the cause of one result,
-    call explain_result.
+    the same in the panel `changes`, and on the map with show_changes. Use this before
+    you say what a scenario does. For the cause of one result, call explain_result.
     """
-    first, second, choices = (
-        pair_along(s, by, before, after) if by else both_cases(s, before, after)
-    )
+    first, second, choices = both_cases(s, before, after)
     documents = [s.require_network(case.network or 0) for case in (first, second)]
     without = unsolved(s, documents)
     found = changes.explain_changes(
@@ -313,7 +244,6 @@ def show_changes(
     s: Session,
     before: Before = None,
     after: After = None,
-    by: By = None,
     draw: Annotated[
         bool,
         Field(
@@ -325,29 +255,16 @@ def show_changes(
 ) -> ViewRequest:
     """Choose which two cases the human compares, and colour the network by the change.
 
-    It opens the panel `compare` for two networks, and `pathway` for two investment
-    periods of the shown one, with the map or the schematic above the explanation. All
-    other panels keep the colours of the results. For scenarios, use show_statistics
-    with `group_by` scenario.
+    It opens the panel `changes`, with the map or the schematic above the explanation.
+    All other panels keep the colours of the results.
     """
-    if not (draw or before or after or by):
-        return s.show("show_changes", before=None, after=None, by=None, draw=False)
+    if not (draw or before or after):
+        return s.show("show_changes", before=None, after=None, draw=False)
     if draw and s.solved is None:
         raise ActionError("There are no results. Call optimize first.")
-    if by is None and before is None and after is None:
-        by = "network" if len(s.documents) > 1 else "period"
-    if by is None:
-        first, second, _ = both_cases(s, before, after)
-        by = "period" if first.network == second.network else "network"
-        if first.network == second.network and first.period == second.period:
-            raise ActionError(
-                "Both cases are scenarios of one network, which have no panel. Compare "
-                "them with show_statistics and `group_by` scenario, or explain_changes."
-            )
-        before, after = first, second
-    first, second, _ = pair_along(s, by, before, after)
+    first, second, _ = both_cases(s, before, after)
     documents = [s.require_network(case.network or 0) for case in (first, second)]
     if draw and (without := unsolved(s, documents)):
         raise ActionError(f"{without} Optimize first.")
     given = {"before": first.model_dump(), "after": second.model_dump()}
-    return s.show("show_changes", **given, by=by, draw=draw)
+    return s.show("show_changes", **given, draw=draw)

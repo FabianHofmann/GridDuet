@@ -1,6 +1,6 @@
 import { X } from "lucide-react";
 import { useArea } from "../../core/area";
-import { drawChanges, useIsDrawing, largest, namesOf, useOpenChanges } from "../../core/changes";
+import { drawChanges, useIsDrawing, largest, nameOf, useChanges } from "../../core/changes";
 import { CHANGE_GRADIENT, css, shadeGradient, type Rgb } from "../../core/colors";
 import { useDrawnCarriers } from "../../core/drawn";
 import { useCarrierColors, useFocus } from "../../core/focus";
@@ -20,7 +20,7 @@ export function Legend() {
   const isMap = useArea((s) => s.drawing === "map");
   const results = useStore((s) => s.results);
   const moment = useStore((s) => s.moment);
-  const data = useOpenChanges();
+  const data = useChanges((s) => s.data);
   const isChange = useIsDrawing();
   const focus = useFocus(false);
   const colorOf = useCarrierColors();
@@ -51,13 +51,12 @@ export function Legend() {
 
 /** What the colours say while the drawing compares two cases. */
 function OfChanges({ data }: { data: ExplainedChanges }) {
-  const names = namesOf(data);
   const ends = [...largest(data.elements)].filter(([, most]) => most > 0);
   return (
     <span className="legend of-changes" data-floats>
       <span>
         <b>
-          {names.before} → {names.after}
+          {nameOf(data.before)} → {nameOf(data.after)}
         </b>
         <button data-agent="show_changes.draw" className="quiet icon" aria-label="Show the results again" title="Show the results again" onClick={() => drawChanges(false)}>
           <X />

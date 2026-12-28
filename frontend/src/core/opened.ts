@@ -20,6 +20,7 @@ const PANEL_OF: Partial<Record<ViewAction, PanelName>> = {
   show_statistics: "statistics",
   show_optimization: "optimization",
   export_report: "report",
+  show_changes: "changes",
 };
 
 /** Each request of these counts. Of the others, only the last one does. */
@@ -150,7 +151,6 @@ function follow({ action, arguments: asked }: Omit<ViewRequest, "id">) {
   }
   ask(name, given);
   const isOfInputs = name === "show_statistics" && INPUT_METRICS.includes(String(given.metric));
-  if (name === "show_changes" && given.by) openPanel(given.by === "network" ? "compare" : "pathway");
   const panel = isOfInputs ? "input_statistics" : PANEL_OF[name];
   if (panel) openPanel(panel);
 }
