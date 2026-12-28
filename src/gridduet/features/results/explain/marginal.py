@@ -444,15 +444,11 @@ class Moment:
     def _moves(self, change: np.ndarray, cost: np.ndarray, least: float) -> list[Move]:
         table = self.units.table
         order = np.argsort(-np.abs(change))
+        order = order[np.abs(change[order]) > least]
+        types, names = table.type.to_numpy()[order], table["name"].to_numpy()[order]
         return [
-            Move(
-                table.type.iloc[i],
-                table["name"].iloc[i],
-                float(change[i]),
-                float(cost[i]),
-            )
-            for i in order
-            if abs(change[i]) > least
+            Move(type_, name, float(change[i]), float(cost[i]))
+            for type_, name, i in zip(types, names, order, strict=True)
         ]
 
     def without_limits(

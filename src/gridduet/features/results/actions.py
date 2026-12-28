@@ -15,7 +15,7 @@ from gridduet.core.grid import ActionError
 from gridduet.core.panels import Drawing
 from gridduet.core.parts import Cases, Dimension
 from gridduet.core.refs import GroupRef, Shown, label
-from gridduet.core.registry import action
+from gridduet.core.registry import action, later
 from gridduet.core.selection import Selected, Selection
 from gridduet.core.session import Session, ViewRequest, require_cases
 from gridduet.features.results import analysis, choices, metrics, over_time, statistics
@@ -28,7 +28,7 @@ from gridduet.features.results.cases import (
     members_of,
 )
 from gridduet.features.results.choices import AnalysisChoices
-from gridduet.features.results.explain.explain import Explained, explain
+from gridduet.features.results.explain.explain import Explained, explain_kept
 from gridduet.features.results.facts import Rows, covered, facts
 from gridduet.features.results.inputs import input_facts
 from gridduet.features.results.metrics import METRICS, Metric, Source
@@ -370,8 +370,17 @@ def explain_result(
     results, head = solved(s, step)
     require_known(s, results, components)
     chosen = [c for c in components or [] if c.type != "GlobalConstraint"] or None
-    found = explain(results, s.inputs, chosen, bus_carrier, snapshot)
-    return cast(Explanation, head | found)
+    # The first call changes the results, which others read.
+    facts(results)
+    # An edit can come meanwhile, so this has a copy of what is needed of the inputs.
+    colors = pypsa.Network()
+    colors.c["carriers"].static = s.inputs.carriers.copy()
+    return later(
+        lambda: cast(
+            Explanation,
+            head | explain_kept(results, colors, chosen, bus_carrier, snapshot),
+        )
+    )
 
 
 Where = Annotated[

@@ -1,5 +1,6 @@
 """One open network, with all that belongs to it and to no other."""
 
+import threading
 from collections import deque
 from dataclasses import dataclass, field
 from typing import Any, Literal
@@ -30,6 +31,16 @@ class UndoStep:
     """An agent may not repeat it without the human either."""
     renames: list[selecting.Rename] = field(default_factory=list)
     """What gets another name on the way to this network."""
+
+
+@dataclass
+class Saving:
+    """A file that is being written, while others go on using the network."""
+
+    version: tuple[int, int, str]
+    run: str | None
+    done: threading.Event = field(default_factory=threading.Event)
+    problem: str | None = None
 
 
 @dataclass
@@ -74,6 +85,9 @@ class Document:
     """What the file has, see `version`. None if it was never in a file."""
     saved_run: str | None = None
     """The run whose results are in the file, see `run_key`."""
+    saving: Saving | None = None
+    save_problem: str | None = None
+    """Why the last file could not be written."""
 
     def __post_init__(self) -> None:
         self._members: tuple[pypsa.Network, int, dict[str, groups.Members]] | None = (

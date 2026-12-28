@@ -1,5 +1,5 @@
 import { FilePlus2, FolderOpen, Save, SaveAll } from "lucide-react";
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { callAction } from "../../core/api";
 import { useCommands } from "../../core/commands";
 import { withKeys } from "../../core/keys";
@@ -14,6 +14,11 @@ export function FileButtons() {
   const dialog = useRef<HTMLDialogElement>(null);
   const [mode, setMode] = useState<"new" | "open" | "save">("open");
   const [files, setFiles] = useState<string[]>([]);
+
+  // The file is written while one goes on working, so this comes later than the answer.
+  useEffect(() => {
+    if (network.save_problem !== null) showError(`The file was not saved: ${network.save_problem}`);
+  }, [network.id, network.save_problem]);
 
   const show = async (next: typeof mode) => {
     try {
@@ -31,13 +36,13 @@ export function FileButtons() {
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const path = String(new FormData(event.currentTarget).get("path"));
-    void run("save_network", { path: path.endsWith(".nc") ? path : `${path}.nc` });
+    void run("save_network", { path: path.endsWith(".nc") ? path : `${path}.nc`, wait: false });
   };
 
   const save = async () => {
     if (!network.path) return show("save");
     // What was typed a moment ago belongs to the file. If it was refused, the user sees why.
-    if (await settled()) await run("save_network");
+    if (await settled()) await run("save_network", { wait: false });
   };
   const saveWithKeys = async () => {
     // Fields take what is typed when the cursor leaves them, as it does for a click on a button.
@@ -82,7 +87,7 @@ export function FileButtons() {
         title={withKeys("Save", "Mod+S")}
         onClick={save}
       >
-        <Save /> Save
+        <Save /> {network.saving ? "Saving …" : "Save"}
       </button>
       <button data-agent="step" className="quiet" title={withKeys("Save as", "Mod+Shift+S")} onClick={() => show("save")}>
         <SaveAll /> Save as

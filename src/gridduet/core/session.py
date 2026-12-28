@@ -19,7 +19,14 @@ import pypsa
 from gridduet.core import grid, groups, parts
 from gridduet.core import selection as selecting
 from gridduet.core.catalogue import CATALOGUE, ComponentType
-from gridduet.core.document import UNDO_STEPS, Document, Shown, Status, UndoStep
+from gridduet.core.document import (
+    UNDO_STEPS,
+    Document,
+    Saving,
+    Shown,
+    Status,
+    UndoStep,
+)
 from gridduet.core.example import build_example
 from gridduet.core.grid import ActionError, Amount, Json
 from gridduet.core.groups import Member
@@ -79,6 +86,10 @@ class NetworkInfo(TypedDict):
     name: str
     path: str | None
     unsaved_changes: bool
+    saving: bool
+    """Its file is being written. Changes since then are not in it."""
+    save_problem: str | None
+    """Why the last file could not be written."""
     counts: dict[ComponentType, int]
     other_components: dict[str, int]
     snapshots: Snapshots
@@ -435,25 +446,82 @@ class Session:
         self.notes = {**self.notes, name: steps.pop()}
         self.notes_id = next(self._notes_ids)
 
-    def save(self, file: Path) -> None:
-        """Write the network with its notes, and its results if they are up to date."""
+    def save(self, file: Path) -> Saving:
+        """Write the network with its notes, and its results if they are up to date.
+
+        A thread writes a copy, so that a large network keeps nobody waiting.
+        """
+        document = self.document
         current = self.solved if not self.results_outdated else None
         n = self.network if current is None else current
-        n.name = self.document.name
+        n = parts.copy_network(n)
+        n.name = document.name
+        if self.notes:
+            run = {} if current is None else {RUN: self.run_key}
+            n.meta = {**n.meta, NOTES: self.notes | run}
+        saving = Saving(document.version, None if current is None else self.run_key)
+        before, document.saving, document.save_problem = document.saving, saving, None
+        path_before, document.path = (
+            document.path,
+            str(file.relative_to(self.workspace)),
+        )
+        # The interpreter waits for it at its end, so that no file is lost.
+        threading.Thread(
+            target=self._write,
+            args=(n, file, document, saving, before, path_before, self.actor),
+        ).start()
+        return saving
+
+    def _write(
+        self,
+        n: pypsa.Network,
+        file: Path,
+        document: Document,
+        saving: Saving,
+        before: Saving | None,
+        path_before: str | None,
+        actor: Actor,
+    ) -> None:
+        if before is not None:
+            before.done.wait()
         partial = file.with_name(f".{file.stem}.partial.nc")
-        meta = n.meta
         try:
-            if self.notes:
-                run = {} if current is None else {RUN: self.run_key}
-                n.meta = {**meta, NOTES: self.notes | run}
-            n.export_to_netcdf(partial)
-            os.replace(partial, file)
+            try:
+                with parts.FILES:
+                    parts.save(n, partial)
+                    os.replace(partial, file)
+            finally:
+                partial.unlink(missing_ok=True)
+        except Exception as error:
+            saving.problem = str(error) or type(error).__name__
+        try:
+            with self.lock:
+                self._end_save(file, document, saving, path_before, actor)
         finally:
-            n.meta = meta
-            partial.unlink(missing_ok=True)
-        self.path = str(file.relative_to(self.workspace))
-        self.document.saved = self.document.version
-        self.document.saved_run = None if current is None else self.run_key
+            saving.done.set()
+        self.publish()
+
+    def _end_save(
+        self,
+        file: Path,
+        document: Document,
+        saving: Saving,
+        path_before: str | None,
+        actor: Actor,
+    ) -> None:
+        path = str(file.relative_to(self.workspace))
+        is_last = document.saving is saving
+        if is_last:
+            document.saving = None
+        if saving.problem is None:
+            document.saved, document.saved_run = saving.version, saving.run
+            return
+        if is_last:
+            document.path, document.save_problem = path_before, saving.problem
+        shown, by = self.document, self.actor
+        self.document, self.actor = document, actor
+        self.record("save_network", "failed", f"Save as '{path}': {saving.problem}")
+        self.document, self.actor = shown, by
 
     def mark_changed(self, same_as: int | None = None) -> None:
         """With `same_as`, the results of that state count for the new one as well."""
@@ -780,10 +848,17 @@ class Session:
         try:
             try:
                 for event in process.events():
+                    result = None
+                    if event.file is not None and is_running():
+                        try:
+                            result = parts.load(process.folder / event.file)
+                        except Exception as error:
+                            why = f"Cannot read the results: {error}"
+                            event = Event(event.step, "failed", why)
                     with self.lock:
                         if not is_running():
                             return
-                        self._apply(event, document, run, process.folder)
+                        self._apply(event, result, document, run)
                     self.publish()
             except Exception as error:
                 process.kill()
@@ -799,15 +874,16 @@ class Session:
         finally:
             process.clean_up()
 
-    def _apply(self, event: Event, document: Document, run: Run, folder: Path) -> None:
+    def _apply(
+        self,
+        event: Event,
+        result: pypsa.Network | None,
+        document: Document,
+        run: Run,
+    ) -> None:
         step = run.steps[event.step]
         step.status, step.message = event.status, event.message
-        if event.file is None:
-            return
-        try:
-            result = parts.load(folder / event.file)
-        except Exception as error:
-            step.status, step.message = "failed", f"Cannot read the results: {error}"
+        if result is None:
             return
         # The same inputs and costs are the same results.
         if document.solved is None or not (
@@ -858,6 +934,8 @@ class Session:
                 "name": self.document.name,
                 "path": self.path,
                 "unsaved_changes": self.dirty,
+                "saving": self.document.saving is not None,
+                "save_problem": self.document.save_problem,
                 "counts": {t: len(grid.names(n, t)) for t in CATALOGUE},
                 "other_components": others,
                 "snapshots": snapshots(self.network),

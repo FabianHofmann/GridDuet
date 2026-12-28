@@ -1,12 +1,24 @@
 """Files, presets and shapes to import."""
 
 import json
+import threading
 from pathlib import Path
 from typing import Any
 
 import pytest
-from gui_parts import draw_as, eventually, in_thread, map_view, palette, use_tool
+from gui_parts import (
+    draw_as,
+    eventually,
+    in_thread,
+    listed,
+    map_view,
+    palette,
+    title,
+    use_tool,
+)
 from playwright.sync_api import Page, expect
+
+from gridduet.core import parts
 
 pytestmark = pytest.mark.e2e
 
@@ -212,3 +224,33 @@ def test_open_a_preset(page: Page, server: Any, site: Any) -> None:
     expect(dialog.get_by_text("downloaded")).to_have_count(0)
     dialog.get_by_role("button", name="Open Six German cities").click()
     expect(page.locator("header > strong")).to_have_text("Six German cities")
+
+
+def test_go_on_working_while_a_file_is_written(
+    server: Any, page: Page, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write, opened = parts.save, threading.Event()
+
+    def slow(*args: Any, **kwargs: Any) -> None:
+        assert opened.wait(60)
+        write(*args, **kwargs)
+
+    monkeypatch.setattr(parts, "save", slow)
+    page.get_by_role("button", name="Save as").click()
+    page.get_by_role("dialog").get_by_label("File name").fill("slow")
+    page.get_by_role("dialog").get_by_role("button", name="Save", exact=True).click()
+    banner = page.get_by_role("banner")
+    expect(banner.get_by_role("button", name="Saving …")).to_be_visible()
+    listed(page, "Bus", "Munich").click()
+    expect(title(page)).to_have_text("Munich")
+    opened.set()
+    expect(banner.get_by_role("button", name="Save", exact=True)).to_be_visible()
+    expect(banner).to_contain_text("slow.nc")
+    expect(banner).not_to_contain_text("unsaved")
+
+    def full(*_: Any, **__: Any) -> None:
+        raise OSError("No space left")
+
+    monkeypatch.setattr(parts, "save", full)
+    page.keyboard.press("Control+s")
+    expect(page.get_by_role("alert")).to_contain_text("No space left")

@@ -10,7 +10,7 @@ export function TopBar() {
       <strong>{network.name || "Unnamed network"}</strong>
       <span className="muted">
         {network.path ?? "no file"}
-        {network.unsaved_changes && " · unsaved changes"}
+        {network.saving ? " · saving …" : network.unsaved_changes && " · unsaved changes"}
       </span>
       <span className="spacer" />
       <PaletteButton />

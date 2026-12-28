@@ -3,6 +3,7 @@ import time
 import weakref
 import zipfile
 from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -10,6 +11,7 @@ import pypsa
 import pytest
 from preset_site import Site
 
+from gridduet.core import parts
 from gridduet.core.grid import ActionError
 from gridduet.core.session import Session
 from gridduet.features.files import actions, downloads
@@ -189,7 +191,7 @@ def test_say_what_failed(
 
 
 def test_an_error_while_reading_keeps_nothing_open(
-    site: Site, monkeypatch: pytest.MonkeyPatch
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """Closing the file later, without the lock, could crash another thread."""
 
@@ -204,9 +206,9 @@ def test_an_error_while_reading_keeps_nothing_open(
         files.append(weakref.ref(file))
         raise MemoryError
 
-    monkeypatch.setattr(downloads.parts, "load", fail)
-    with pytest.raises(ActionError, match="MemoryError") as caught:
-        downloads.load(preset())
+    monkeypatch.setattr(parts.pypsa, "Network", fail)
+    with pytest.raises(OSError, match="MemoryError") as caught:
+        parts.load(tmp_path / "a.nc")
     assert caught.value.__context__ is None
     assert files[0]() is None
 
