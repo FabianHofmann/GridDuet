@@ -282,3 +282,35 @@ def test_answers_do_not_keep_a_network(call: Any, session: Session) -> None:
     call.wait_for_run()
     gc.collect()
     assert key not in explain._known
+
+
+def test_a_file_stays_taken_until_its_network_has_another_one(
+    call: Any, session: Session, writing: Gate
+) -> None:
+    writing.opened.set()
+    call("save_network", path="a.nc")
+    writing.opened.clear()
+    call("save_network", path="b.nc", wait=False)
+    call("new_network")
+    with pytest.raises(ActionError, match="which is open"):
+        call("save_network", path="a.nc")
+    writing.opened.set()
+    while session.writing:
+        time.sleep(0.02)
+    call.confirm(call("save_network", path="a.nc"))
+
+
+def test_an_undo_during_a_save_is_an_unsaved_change(
+    call: Any, session: Session, writing: Gate
+) -> None:
+    writing.opened.set()
+    call("save_network", path="a.nc")
+    writing.opened.clear()
+    call("create_components", components=[HUB])
+    call("save_network", wait=False)
+    call("undo")
+    first = session.document.id
+    call("new_network")
+    asked = call("close_network", network=first)
+    assert "unsaved changes" in asked["reason"]
+    writing.opened.set()

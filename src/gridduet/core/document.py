@@ -104,7 +104,8 @@ class Document:
 
     @property
     def dirty(self) -> bool:
-        return self.version != self.saved
+        # An undo can lead back to what the file had before the save that still runs.
+        return self.saving is not None or self.version != self.saved
 
     @property
     def results_outdated(self) -> bool:

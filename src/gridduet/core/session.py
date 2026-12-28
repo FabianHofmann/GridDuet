@@ -462,7 +462,8 @@ class Session:
     def save(self, file: Path) -> Saving:
         """Write the network with its notes, and its results if they are up to date.
 
-        A thread writes a copy, so that a large network keeps nobody waiting.
+        A thread writes a copy, so that a large network keeps nobody waiting. Needs
+        the lock.
         """
         document = self.document
         current = self.solved if not self.results_outdated else None
@@ -473,14 +474,15 @@ class Session:
             run = {} if current is None else {RUN: self.run_key}
             n.meta = {**n.meta, NOTES: self.notes | run}
         saving = Saving(document.version, None if current is None else self.run_key)
-        document.saving = self.writing[file] = saving
-        document.path = str(file.relative_to(self.workspace))
-        # One after the other, so that the last one is what the file has in the end.
-        before, self._last_saving = self._last_saving, saving
-        # The interpreter waits for it at its end, so that no file is lost.
+        # One after the other, so that the last one is what the file has in the end. The
+        # interpreter waits for it at its end, so that no file is lost.
         threading.Thread(
-            target=self._write, args=(n, file, document, saving, before, self.actor)
+            target=self._write,
+            args=(n, file, document, saving, self._last_saving, self.actor),
         ).start()
+        # It cannot end before this, as that needs the lock.
+        document.saving = self.writing[file] = self._last_saving = saving
+        document.path = str(file.relative_to(self.workspace))
         return saving
 
     def _write(
@@ -523,7 +525,8 @@ class Session:
         if saving.problem is None:
             document.saved, document.saved_run = saving.version, saving.run
             document.written_path = path
-            if problem is not None and problem["network"] == document.id:
+            still_open = {d.id for d in self.documents if d is not document}
+            if problem is not None and problem["network"] not in still_open:
                 self.save_problem = None
         else:
             if is_last:
@@ -768,6 +771,8 @@ class Session:
 
     def _end(self, document: Document) -> None:
         """Leave nothing behind of a network that is closed."""
+        if self.save_problem and self.save_problem["network"] == document.id:
+            self.save_problem = None
         if document.proposal is not None:
             self.decision = Decision(
                 document.proposal.id,

@@ -133,9 +133,16 @@ def discard_download(s: Session, preset: PresetId) -> list[PresetInfo]:
 
 
 def opened(s: Session, path: str) -> Document | None:
-    """The open network that has this file."""
+    """The open network that has this file, or gets it back if its new one fails."""
     file = s.file(path)
-    return next((d for d in s.documents if d.path and s.file(d.path) == file), None)
+    return next(
+        (
+            d
+            for d in s.documents
+            if any(p and s.file(p) == file for p in (d.path, d.written_path))
+        ),
+        None,
+    )
 
 
 def losses(document: Document) -> str | None:
