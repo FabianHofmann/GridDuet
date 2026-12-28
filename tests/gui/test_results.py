@@ -306,12 +306,12 @@ def test_many_prices_are_a_short_list_that_opens(server: Any, page: Page) -> Non
     facts = page.locator(".overview dl")
     others = page.get_by_role("list", name="Other mean prices")
     told = lambda: server.session.view["overview"]["all_prices"]  # noqa: E731
-    main = [f"Mean price, {kind}" for kind in "hgfe"]
+    main = [f"Mean price, {kind}" for kind in "hgfed"]
     expect(facts.get_by_text("Mean price, ")).to_have_text(main)
     expect(others).to_have_count(0)
 
-    facts.get_by_role("button", name="Show 4 more").click()
-    expect(others.locator("li > :first-child")).to_have_text(list("abcd"))
+    facts.get_by_role("button", name="Show 3 more").click()
+    expect(others.locator("li > :first-child")).to_have_text(list("abc"))
     expect(others.get_by_role("listitem").first).to_contain_text("2.00 per MWh")
     eventually(page, told, True)
 
@@ -330,6 +330,20 @@ def test_many_prices_are_a_short_list_that_opens(server: Any, page: Page) -> Non
     # One bus has one price, and nothing to open.
     in_thread(use_tool, server, "select", components=[{"type": "Bus", "name": "a"}])
     expect(facts.get_by_text("Mean price", exact=True)).to_be_visible()
+    expect(facts.get_by_role("button")).to_have_count(0)
+
+    # A run with whole units has no prices, and says so once.
+    n = pypsa.Network(snapshots=["now"])
+    n.add("Bus", kinds, carrier=kinds)
+    n.add("Generator", kinds, suffix=" plant", bus=kinds, p_nom=9, marginal_cost=2)
+    n.generators["committable"] = True
+    n.add("Load", kinds, suffix=" load", bus=kinds, p_set=1)
+    server.session.replace_network(n, None)
+    in_thread(use_tool, server, "get_state")
+    in_thread(use_tool, server, "optimize")
+    in_thread(use_tool, server, "get_state", wait=50)
+    expect(facts.get_by_text("Mean price")).to_have_text(["Mean prices"])
+    expect(facts).to_contain_text("unknown with whole units")
     expect(facts.get_by_role("button")).to_have_count(0)
 
 

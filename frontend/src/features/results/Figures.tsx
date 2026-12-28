@@ -3,7 +3,7 @@ import type { Statistics } from "../../core/generated";
 import { format, formatShort, readable } from "../../ui/scale";
 
 /** So many prices stand among the figures if there are many. The server puts the main ones first. */
-const MAIN_PRICES = 4;
+const MAIN_PRICES = 5;
 
 interface Folding {
   isOpen: boolean;
@@ -33,14 +33,16 @@ export function Figures({ data, isWhole, folding }: { data: Statistics; isWhole:
   const isMore =
     isWhole && Math.abs(cost - (number(objective) ?? 0)) > 1e-3 * Math.abs(cost);
   // A button for a single price would take the place of that price.
-  const isLong = folding !== undefined && prices.length > MAIN_PRICES + 1;
-  const main = isLong ? prices.slice(0, MAIN_PRICES) : prices;
+  const isUnknown = prices.length > 1 && prices.every(({ price }) => price === null);
+  const isLong = folding !== undefined && !isUnknown && prices.length > MAIN_PRICES + 1;
+  const main = isUnknown ? [] : isLong ? prices.slice(0, MAIN_PRICES) : prices;
   const others = prices
     .slice(main.length)
     .sort((a, b) => a.bus_carrier.localeCompare(b.bus_carrier, undefined, { sensitivity: "base" }));
   const figures = (
     <dl>
       <Fact label={`Total cost${isMore ? ", with existing capacity" : ""}`} value={formatShort(cost)} />
+      {isUnknown && <Fact label="Mean prices" {...textOf(prices[0]!)} />}
       {main.map((price) => (
         <Fact
           key={price.bus_carrier}
@@ -79,7 +81,7 @@ export function Figures({ data, isWhole, folding }: { data: Statistics; isWhole:
           const { value, unit } = textOf(price);
           return (
             <li key={price.bus_carrier}>
-              <span title={price.bus_carrier}>{price.bus_carrier}</span>
+              <span>{price.bus_carrier}</span>
               <span>
                 <strong>{value}</strong> <small>{unit}</small>
               </span>

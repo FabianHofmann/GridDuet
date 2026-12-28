@@ -19,7 +19,7 @@
 .more-prices[aria-expanded="true"] .chevron { transform: rotate(180deg); }
 .other-prices { flex: 1 0 100%; columns: 230px; column-gap: 32px; margin: 4px 0; padding: 0; list-style: none; font-size: 13px; }
 .other-prices li { display: flex; justify-content: space-between; gap: 10px; padding: 1px 0; break-inside: avoid; }
-.other-prices li > :first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.other-prices li > :first-child { min-width: 0; overflow-wrap: anywhere; color: var(--muted); }
 .other-prices li > :last-child { flex: none; font-variant-numeric: tabular-nums; }
 /* Beside the name of the selection, also if they need two lines. */
 .of-inputs .totals dl { flex: 1; min-width: 300px; }
