@@ -45,6 +45,8 @@ export default function ReportPanel() {
 function useReport() {
   const version = useStore((s) => s.session!.notes_id);
   const results = useStore((s) => s.resultsId);
+  // A comparison with another network says whether that has changed since.
+  const networks = useStore((s) => JSON.stringify(s.session!.networks.map(({ id, name, state_id, results_id }) => [id, name, state_id, results_id])));
   const [report, setReport] = useState<{ found: Report | null } | null>(null);
   useEffect(() => {
     let isCurrent = true;
@@ -54,7 +56,7 @@ function useReport() {
     return () => {
       isCurrent = false;
     };
-  }, [version, results]);
+  }, [version, results, networks]);
   return report;
 }
 
@@ -375,17 +377,16 @@ function BlockView(props: {
 
 /** Another network is not in this file, so what was said about it stays until somebody renews it. */
 function Renew({ block, kept }: { block: Block; kept: KeptChanges }) {
-  const [before, after] = networksOf(kept, useStore((s) => s.session!));
-  const missing = kept.networks.filter((_, i) => [before, after][i] === undefined);
+  const ids = networksOf(kept, useStore((s) => s.session!));
   const again = () => {
-    const change = { id: block.id, before: { ...block.before, network: before }, after: { ...block.after, network: after } };
+    const change = { id: block.id, before: { ...block.before, network: ids![0] }, after: { ...block.after, network: ids![1] } };
     return act("edit_report", { change: [change] });
   };
   return (
     <p className="warning" role="note" data-screen>
-      One of both networks has run since.{" "}
-      {missing.length > 0 ? (
-        `Open ${missing.join(" and ")} to update it.`
+      One of both networks has changed since.{" "}
+      {!ids ? (
+        `Open ${kept.networks[1 - kept.own]} to update it.`
       ) : (
         <button data-agent="edit_report.change" onClick={again}>
           Update it

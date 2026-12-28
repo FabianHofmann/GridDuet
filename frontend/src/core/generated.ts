@@ -1044,6 +1044,7 @@ export type KeptChanges = {
   own: 0 | 1;
   topics: Array<TopicChanges>;
   note: string;
+  other: number | null;
   is_outdated: boolean;
 };
 

@@ -171,11 +171,11 @@ def test_a_comparison_in_the_report(server: Any, page: Page) -> None:
     show("update_components", components=[{**wind, "values": {"p_nom": 9500}}])
     show("optimize")
     show("get_state", wait=50)
-    expect(block).to_contain_text("One of both networks has run since")
+    expect(block).to_contain_text("One of both networks has changed since")
     expect(block).to_contain_text(said)
     block.get_by_role("button", name="Update it").click()
     expect(block).to_contain_text("from 6,000 to 9,500", timeout=60_000)
-    expect(block).not_to_contain_text("has run since")
+    expect(block).not_to_contain_text("has changed since")
 
     # Without the other network it is still there.
     show("update_components", components=[{**wind, "values": {"p_nom": 9600}}])
@@ -185,6 +185,12 @@ def test_a_comparison_in_the_report(server: Any, page: Page) -> None:
     show("select", components=[wind])
     expect(block).to_contain_text(f"Open {base.name} to update it")
     expect(block).to_contain_text("from 6,000 to 9,500")
+
+    block.hover()
+    block.get_by_role("button", name="Edit").click()
+    expect(report).to_contain_text(f"Open {base.name} to compare it again")
+    expect(report.get_by_label("From", exact=True)).to_have_count(0)
+    report.get_by_role("button", name="Cancel").click()
 
     # That of two scenarios follows each run. The agent adds one, too.
     show("set_scenarios", weights={"calm": 0.5, "windy": 0.5})

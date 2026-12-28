@@ -324,6 +324,10 @@ def test_a_kept_comparison_says_when_it_is_old(
     assert is_outdated()
     with pytest.raises(ActionError, match="Give both"):
         call("edit_report", change=[{"id": id_, "before": before}])
+    # Else it would take the network that is not open for its own.
+    cases = {"before": {"scenario": None}, "after": after}
+    with pytest.raises(ActionError, match="its `network`"):
+        call("edit_report", change=[{"id": id_, **cases}])
     call("edit_report", change=[{"id": id_, "before": before, "after": after}])
     block = call("get_report")["blocks"][-1]
     assert not block["kept"]["is_outdated"]
@@ -337,6 +341,7 @@ def test_a_kept_comparison_says_when_it_is_old(
     call("optimize")
     call.wait_for_run()
     call("show_cases", networks=[second])
+    call("rename_network", network=first, name="Other")
     assert is_outdated()
     call.confirm(call("close_network", network=first))
     assert not is_outdated()
@@ -345,7 +350,8 @@ def test_a_kept_comparison_says_when_it_is_old(
 def test_a_comparison_within_the_network(call: Any, session: Session) -> None:
     with pytest.raises(ActionError, match="only one case"):
         comparison(call)
-    call("set_scenarios", weights={"calm": 0.5, "windy": 0.5})
+    names = ["calm", "windy", "a", "b"]
+    call("set_scenarios", weights=dict.fromkeys(names, 0.25))
     block = comparison(call)
     assert block["kept"] is None
     assert block["before"] == {"network": None, "scenario": "calm", "period": None}
@@ -353,6 +359,11 @@ def test_a_comparison_within_the_network(call: Any, session: Session) -> None:
     change = {"id": block["id"], "before": block["after"], "after": block["before"]}
     block = call("edit_report", change=[change])["blocks"][-1]
     assert block["before"]["scenario"] == "windy"
+    # What is not given stays.
+    change = {"id": block["id"], "after": {"scenario": "a"}}
+    block = call("edit_report", change=[change])["blocks"][-1]
+    names = [block[side]["scenario"] for side in ("before", "after")]
+    assert names == ["windy", "a"]
     with pytest.raises(ActionError, match="no case 'x"):
         comparison(call, before={"scenario": "x"})
     with pytest.raises(ActionError, match="only for a comparison"):
@@ -364,3 +375,29 @@ def test_a_comparison_is_about_its_own_network(call: Any, two: tuple[int, int]) 
     call("new_network")
     with pytest.raises(ActionError, match="One of both"):
         comparison(call, before={"network": first}, after={"network": second})
+
+
+def test_a_comparison_of_inputs_only_gets_old_with_an_edit(call: Any) -> None:
+    first = call("new_network", template="example")["id"]
+    second = call("duplicate_network")["id"]
+    comparison(call, before={"network": first}, after={"network": second})
+    kept = lambda: call("get_report")["blocks"][-1]["kept"]  # noqa: E731
+    assert not kept()["is_outdated"]
+    assert kept()["other"] == first
+    wind = {"type": "Generator", "name": "Hamburg wind", "values": {"p_nom": 100}}
+    call("update_components", components=[wind])
+    assert kept()["is_outdated"]
+    call("undo")
+    assert not kept()["is_outdated"]
+
+
+@pytest.mark.parametrize("kept", [{}, [], "", 0, False, {"own": 5}])
+def test_a_broken_comparison_leaves_the_others(
+    call: Any, session: Session, kept: Any
+) -> None:
+    call("start_report", template="empty")
+    call("edit_report", add=[{"kind": "text", "text": "Fine"}])
+    note = session.notes["report"]
+    broken = {"kind": "comparison", "id": "x", "kept": kept}
+    session.note("report", {**note, "blocks": [broken, *note["blocks"]]})
+    assert kinds(call("get_report")) == ["text"]

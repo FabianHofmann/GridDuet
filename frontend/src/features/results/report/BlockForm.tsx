@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { caseChoices } from "../../../core/cases";
-import { nameOf as nameOfCase, networksOf } from "../../../core/changes";
+import { comparable, nameOf as nameOfCase, networksOf } from "../../../core/changes";
 import type { AnalysisChoices, Block, OneCase } from "../../../core/generated";
 import { useStore } from "../../../core/store";
 import { shortTime } from "../../../ui/scale";
@@ -243,7 +243,16 @@ function Compares({ block, change }: FieldsProps) {
 }
 
 /** The two cases of a comparison. */
-function Pair({ block, kept, change }: FieldsProps & { kept: Block["kept"] }) {
+function Pair(props: FieldsProps & { kept: Block["kept"] }) {
+  const { kept } = props;
+  const canCompare = useStore((s) => comparable(s.session!).length > 1);
+  if (kept && kept.other === null)
+    return <p className="muted">Open {kept.networks[1 - kept.own]} to compare it again, or to choose other cases.</p>;
+  if (!canCompare) return <p className="muted">There is only one case now, so there are no others to choose.</p>;
+  return <PairFields {...props} />;
+}
+
+function PairFields({ block, kept, change }: FieldsProps & { kept: Block["kept"] }) {
   const session = useStore((s) => s.session!);
   const { data } = useResult("explain_changes", { limit: 1 });
   useEffect(() => {
@@ -251,9 +260,9 @@ function Pair({ block, kept, change }: FieldsProps & { kept: Block["kept"] }) {
     if (data && !block.before && !block.after) change({ before: data.before, after: data.after });
   }, [data]);
   if (!data) return null;
-  /** The report names no network where it means its own, or one that may not be open. */
+  /** The report names no network, because its ids last only as long as the app is open. */
   const full = (one: OneCase | null, i: 0 | 1): OneCase => {
-    const usual = kept ? networksOf(kept, session)[i] : session.network.id;
+    const usual = kept ? networksOf(kept, session)?.[i] : session.network.id;
     return { ...one, network: one?.network ?? usual };
   };
   const chosen = [full(block.before, 0), full(block.after, 1)] as const;
@@ -275,7 +284,7 @@ function Pair({ block, kept, change }: FieldsProps & { kept: Block["kept"] }) {
             <select data-agent="step" aria-label={label} value={index} onChange={(e) => choose(i, data.choices[Number(e.target.value)]!)}>
               {index < 0 && (
                 <option value={-1} disabled>
-                  {kept ? `${kept.networks[i]} (not open)` : "Not there any more"}
+                  Not there any more
                 </option>
               )}
               {data.choices.map((one, at) => (

@@ -89,11 +89,28 @@ def test_what_changes_between_two_networks(server: Any, page: Page) -> None:
     expect(page.get_by_role("banner")).to_contain_text(base.name)
     expect(legend).to_contain_text(arrow, timeout=60_000)
 
+    # A third one has buses of the same names, but none of these changes.
+    show("show_cases", networks=[base.id])
+    show("duplicate_network", name="Third")
+    third = server.session.document
+    show("get_state", wait=50)
+    expect(page.get_by_role("banner")).to_contain_text("Third")
+    expect(legend).to_contain_text("Highest loading", timeout=60_000)
+    show("show_cases", networks=[base.id])
+    expect(legend).to_contain_text(arrow, timeout=60_000)
+    in_thread(server.session.close_network, third)
+
+    # Whoever chooses a time wants to see that.
+    show("show_overview", snapshot=3)
+    expect(legend).to_contain_text("Loading at")
+    show("show_changes")
+    expect(legend).to_contain_text("→", timeout=60_000)
+
     # Without the second network there is nothing left to compare.
     other = next(d.id for d in server.session.documents if d is not base)
     in_thread(server.session.close_network, server.session.require_network(other))
     show("select", components=[wind])
-    expect(legend).to_contain_text("Highest loading")
+    expect(legend).to_contain_text("Loading at")
     expect(page.get_by_role("button", name="What changes?")).to_have_count(0)
 
 

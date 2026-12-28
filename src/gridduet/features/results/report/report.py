@@ -19,7 +19,7 @@ from gridduet.core.parts import Cases, ShownCases
 from gridduet.core.refs import Shown
 from gridduet.core.session import Session
 from gridduet.features.results.changes.actions import OneCase
-from gridduet.features.results.changes.changes import TopicChanges
+from gridduet.features.results.changes.changes import Changes, TopicChanges
 from gridduet.features.results.metrics import Metric
 from gridduet.features.results.statistics import main_kind
 
@@ -27,6 +27,7 @@ NAME = "report"
 """Of the notes that hold the report."""
 BESIDE = {"id", "run", "kept"}
 """What a block has besides its content."""
+PROCESS = uuid4().hex
 MOST_BLOCKS = 200
 MOST_TEXT = 50_000
 
@@ -114,6 +115,11 @@ class Kept(BaseModel):
     own: Literal[0, 1]
     """Which of them has the report."""
     runs: tuple[str | None, str | None]
+    process: str
+    """The two below hold only as long as this process."""
+    ids: tuple[int, int]
+    states: tuple[int, int]
+    """Of the inputs, for a comparison before the first run."""
     topics: list[TopicChanges]
     note: str
 
@@ -123,8 +129,11 @@ class KeptChanges(TypedDict):
     own: Literal[0, 1]
     topics: list[TopicChanges]
     note: str
+    other: int | None
+    """The id of the other network, if it is open."""
     is_outdated: bool
-    """One of both has run since. Give `before` and `after` again to renew it."""
+    """One of both has other results since. To renew it, change the block with `before`
+    and `after`, each with the id of its `network`."""
 
 
 class Block(TypedDict):
@@ -173,7 +182,8 @@ def stored(s: Session) -> dict[str, Any] | None:
         kept = block.get("kept")
         try:
             known = NewBlock.model_validate(content).model_dump()
-            known["kept"] = kept and Kept.model_validate(kept).model_dump()
+            has_kept = kept is not None and known["kind"] == "comparison"
+            known["kept"] = Kept.model_validate(kept).model_dump() if has_kept else None
         except ValueError:
             # For example of a later version. The others are still worth something.
             continue
@@ -199,26 +209,58 @@ def current_run(s: Session) -> str | None:
     return run_of(s.document)
 
 
-def read_kept(s: Session, kept: dict[str, Any] | None) -> KeptChanges | None:
-    if kept is None:
-        return None
-    own, runs, networks = kept["own"], kept["runs"], kept["networks"]
-    other = 1 - own
-    # Ids are gone with the session, so the other one counts if it is open by its name.
-    others = [
-        s.require_network(id_)
-        for id_, name in s.names().items()
-        if name == networks[other] and id_ != s.document.id
-    ]
-    is_outdated = runs[own] != current_run(s) or any(
-        run_of(document) != runs[other] for document in others
+def state_of(document: Document) -> int:
+    """Changes with the inputs, and undo brings the last one back."""
+    return document.same_inputs.get(document.state_id, document.state_id)
+
+
+def keep(s: Session, own: Literal[0, 1], ids: tuple[int, int], said: Changes) -> Kept:
+    """What two networks differ in now."""
+    (a, b), names = [s.require_network(id_) for id_ in ids], s.names()
+    return Kept(
+        networks=(names[a.id], names[b.id]),
+        own=own,
+        runs=(run_of(a), run_of(b)),
+        process=PROCESS,
+        ids=ids,
+        states=(state_of(a), state_of(b)),
+        topics=said["topics"],
+        note=said["note"],
     )
+
+
+def find_other(s: Session, kept: Kept) -> Document | None:
+    """The other network of a comparison, if it is open: by its id, or else its name."""
+    others = {d.id: d for d in s.documents if d is not s.document}
+    known = others.get(kept.ids[1 - kept.own])
+    if known is not None and kept.process == PROCESS:
+        return known
+    name = kept.networks[1 - kept.own]
+    return next((d for id_, d in others.items() if s.names()[id_] == name), None)
+
+
+def read_kept(s: Session, block: dict[str, Any]) -> KeptChanges | None:
+    if block["kept"] is None:
+        return None
+    kept = Kept.model_validate(block["kept"])
+    other = find_other(s, kept)
+
+    def has_changed(document: Document, side: int) -> bool:
+        run = run_of(document)
+        if run is None and kept.runs[side] is None:
+            # Another process, or another copy of the network, has other states.
+            is_known = kept.process == PROCESS and kept.ids[side] == document.id
+            return is_known and kept.states[side] != state_of(document)
+        return run != kept.runs[side]
+
     return {
-        "networks": networks,
-        "own": own,
-        "topics": kept["topics"],
-        "note": kept["note"],
-        "is_outdated": is_outdated,
+        "networks": kept.networks,
+        "own": kept.own,
+        "topics": kept.topics,
+        "note": kept.note,
+        "other": None if other is None else other.id,
+        "is_outdated": has_changed(s.document, kept.own)
+        or (other is not None and has_changed(other, 1 - kept.own)),
     }
 
 
@@ -255,7 +297,7 @@ def read(s: Session) -> Report | None:
             | {
                 "at": moment(s, block),
                 "is_stale": is_stale(block, run),
-                "kept": read_kept(s, block["kept"]),
+                "kept": read_kept(s, block),
             },
         )
         for block in found["blocks"]

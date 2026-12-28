@@ -15,8 +15,18 @@ export const useChanges = create<{
 /** Whether the drawing of the overview shows the change now. */
 export function useIsDrawing() {
   const hasResults = useStore((s) => s.results !== null);
-  return useChanges(({ pair, data }) => hasResults && pair !== null && Boolean(data?.has_results));
+  const network = useStore((s) => s.session?.network.id);
+  // A third network can have buses of the same names, but none of these changes.
+  return useChanges(
+    ({ pair, data }) =>
+      hasResults && pair !== null && [pair.before.network, pair.after.network].includes(network) && Boolean(data?.has_results),
+  );
 }
+
+// Whoever chooses a moment wants to see it, and the change is about the whole period.
+useStore.subscribe(({ moment }, before) => {
+  if (moment && moment.index !== before.moment?.index && useChanges.getState().pair) drawChanges(null);
+});
 
 export const drawChanges = (pair: { before: OneCase; after: OneCase } | null) => useChanges.setState({ pair, data: null });
 
@@ -39,12 +49,9 @@ export function comparable(session: SessionState): string[] {
   );
 }
 
-/** The ids of the two networks of a comparison that a report keeps, or undefined if one is not open. */
-export function networksOf(kept: KeptChanges, { network, networks }: SessionState) {
-  return kept.networks.map((name, i) =>
-    i === kept.own ? network.id : networks.find((one) => one.name === name && one.id !== network.id)?.id,
-  ) as [number | undefined, number | undefined];
-}
+/** The ids of the two networks of a comparison that a report keeps, or null while the other one is not open. */
+export const networksOf = (kept: KeptChanges, { network }: SessionState) =>
+  kept.other === null ? null : kept.networks.map((_, i) => (i === kept.own ? network.id : kept.other)) as [number, number];
 
 /** The names of the networks of two cases, or null if it is one network. */
 export function namesOf(before: OneCase, after: OneCase): [string, string] | null {

@@ -39,7 +39,9 @@ def get_report(s: Session) -> Report | None:
 
     `is_stale` marks text with numbers that was not written for the last run: compare it
     with the results and change it. Charts, numbers and explanations always follow the
-    last run.
+    last run, and so does a comparison within the network. One with another network has
+    what it said in `kept`. If that `is_outdated`, renew it: change the block with the
+    same `before` and `after`, each with the id of its `network`.
     """
     return reports.read(s)
 
@@ -115,16 +117,11 @@ def settle(s: Session, before: OneCase | None, after: OneCase | None) -> dict[st
         "after": second.model_dump() | {"network": None},
         "kept": None,
     }
-    if first.network != second.network:
+    ids = (first.network or 0, second.network or 0)
+    if ids[0] != ids[1]:
         said = explain_changes(s, first, second, limit=1)
-        documents = [s.require_network(case.network or 0) for case in (first, second)]
-        found["kept"] = reports.Kept(
-            networks=(s.names()[documents[0].id], s.names()[documents[1].id]),
-            own=0 if first.network == own else 1,
-            runs=(reports.run_of(documents[0]), reports.run_of(documents[1])),
-            topics=said["topics"],
-            note=said["note"],
-        ).model_dump()
+        kept = reports.keep(s, 0 if ids[0] == own else 1, ids, said)
+        found["kept"] = kept.model_dump(mode="json")
     return found
 
 
@@ -265,9 +262,17 @@ def edit_report(
         if not given.keys() <= {"title", "text"}:
             check(s, {k: v for k, v in block.items() if k not in reports.BESIDE})
             if block["kind"] == "comparison" and given.keys() & {"before", "after"}:
-                if block["kept"] and not given.keys() >= {"before", "after"}:
-                    raise ActionError("Give both `before` and `after`.")
-                block |= settle(s, item.before or None, item.after or None)
+                # The block does not say in which network the other case is.
+                sides = [item.before, item.after]
+                if block["kept"] and any(x is None or x.network is None for x in sides):
+                    raise ActionError(
+                        "Give both `before` and `after`, each with its `network`."
+                    )
+                sides = [
+                    OneCase.model_validate(block[key]) if block[key] else None
+                    for key in ("before", "after")
+                ]
+                block |= settle(s, *sides)
         elif block["kind"] == "text":
             require_text(block)
         if "text" in given:

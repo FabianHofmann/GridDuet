@@ -302,9 +302,9 @@ With investment periods, costs are those of one year in the period. PyPSA multip
 
 Press **What changes?** under *Cases* to ask the agent what differs between the networks, scenarios or periods that you compare, and why. Or ask in your own words. It looks at what differs in the inputs, custom constraints included, and then at what follows from it: the total cost and which technology it comes from, supply, capacities, prices and what sets them, and which lines and links are full more or less often. While one of both has no results, it compares only the inputs.
 
-The agent can also colour the map or the schematic in the *Overview*: where the mean price and the mean use of the branches rise, in red, or fall, in blue. The × in the legend brings back the results. The colours are drawn on the network that is shown, and what the other one does not have is pale.
+The agent can also colour the map or the schematic in the *Overview*: where the mean price and the mean use of the branches rise, in red, or fall, in blue. The × in the legend brings back the results, and so does a click on a time. The colours are drawn on the network that is shown, and what the other one does not have is pale.
 
-To keep a comparison, or to read one without the agent, press **Comparison** in the *Report* and choose both cases. That of two scenarios or periods follows each run. That of two networks stays as it was, because the file has only one of them. The report says when one of both has run since, and **Update it** renews it while both are open.
+To keep a comparison, or to read one without the agent, press **Comparison** in the *Report* and choose both cases. That of two scenarios or periods follows each run. That of two networks stays as it was, because the file has only one of them. The report says when one of both has changed since, and **Update it** renews it while both are open.
 
 ### Write a report
 
@@ -461,11 +461,11 @@ An explanation is calculated, not written by a model, so the user and the agent 
 
 ### Changes
 
-`features/results/changes/changes.py` compares two simple networks, each with one scenario and one period of an open network, and writes sentences like those of an explanation. The inputs are those of the run, which has kept them, so an edit after it does not mix causes and effects. `core/changes.ts` holds the answer for the panel and for the colours of the drawings. Prices have a scale of their own for each unit, or those of CO2 would hide those of electricity.
+`features/results/changes/changes.py` compares two simple networks, each with one scenario and one period of an open network, and writes sentences like those of an explanation. The inputs are those of the run, which has kept them, so an edit after it does not mix causes and effects. `core/changes.ts` holds the two cases that the *Overview* has in its colours, and the answer about them. Prices have a scale of their own for each unit, or those of CO2 would hide those of electricity.
 
 ### The report
 
-A report is a list of blocks, see `features/results/report/report.py`. A block keeps what to show and not its numbers. It is no part of the network, but a *note* beside it: `Session.note` keeps something in the network file without making the results outdated.
+A report is a list of blocks, see `features/results/report/report.py`. A block keeps what to show and not its numbers. Only a comparison with another network keeps its sentences, as `Kept`, because the file has only one of both. It is no part of the network, but a *note* beside it: `Session.note` keeps something in the network file without making the results outdated.
 
 ### Add a feature
 
