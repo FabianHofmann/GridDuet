@@ -99,7 +99,9 @@ class Painter:
             order = everything if len(everything) <= len(palette) else names
             place = {name: i for i, name in enumerate(order)}
             found = [
-                self.given(name, "color") or palette[place.get(name, 0) % len(palette)]
+                color
+                if carriers.IS_COLOR.fullmatch(color := self.given(name, "color"))
+                else palette[place.get(name, 0) % len(palette)]
                 for name in names
             ]
         return [

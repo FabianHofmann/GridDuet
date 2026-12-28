@@ -299,8 +299,15 @@ Rows = dict[str, dict[str, Any]]
 
 
 def changes_no_input(s: Session, name: str, **_: Any) -> bool:
-    """Only custom constraints and the math of composites can read a group."""
-    return not overrides.read_groups(s.network, name)
+    """Only custom constraints and the math of composites can read a group.
+
+    One such as `location` writes into an attribute of PyPSA. That is an input, which
+    the results do not get without a run.
+    """
+    members = [type_ for type_ in CATALOGUE if type_ not in groups.NO_MEMBERS]
+    tables = (grid.components(s.network, type_) for type_ in members)
+    is_attribute = any(name in c.defaults.index for c in tables)
+    return not is_attribute and not overrides.read_groups(s.network, name)
 
 
 @action(
@@ -357,8 +364,9 @@ def edit_group(
     label as the bus, so it is mostly enough to assign the buses.
 
     Statistics can group by it. Results stay up to date and get the group at once, or
-    when a proposal is applied, without a new optimization. Only if a custom constraint
-    or a composite type uses groups, they become outdated.
+    when a proposal is applied, without a new optimization. They become outdated only
+    if a custom constraint or a composite type uses groups, or if the group has the name
+    of an attribute, such as `location`.
     """
     n = s.network
     if name in groups.BUILT_IN:

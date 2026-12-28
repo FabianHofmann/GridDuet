@@ -233,7 +233,8 @@ def place_buses(n: pypsa.Network, column: str, labels: dict[str, str]) -> None:
         c.static[column] = given.where(given.notna(), old).fillna("").astype(str)
         return
     known = labels_of(n, column)
-    new = [label for label in dict.fromkeys(labels.values()) if label not in known]
+    given_labels = filter(None, dict.fromkeys(labels.values()))
+    new = [label for label in given_labels if label not in known]
     with following_buses(n):
         if new:
             n.groups[column].add(new)

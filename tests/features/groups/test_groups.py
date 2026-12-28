@@ -407,6 +407,7 @@ def test_one_call_combines_energy_carriers(call: Any, session: Session) -> None:
 
     call("edit_group", name="sector", energy_carriers={"": ["urban heat"]})
     assert group(call, "sector")["heat"]["members"] == 2
+    assert list(group(call, "sector")) == ["heat", "power"]
     assert by_sector(call)["heat"] == pytest.approx(10 * hours)
     call("edit_group", name="sector", rename={"heat": "warm"})
     assert "warm" in by_sector(call)
@@ -504,3 +505,34 @@ def test_charts_use_the_table_of_a_group(call: Any, session: Session) -> None:
         assert entry["label"] == "All heat" and entry["color"] == "#aa0011"
         found = call("get_analysis", metric=source, group_by="domain")
         assert "demand side" in {each["key"] for each in found["groups"]}
+
+    # A file from someone else could have anything there.
+    call("edit_group", name="sector", labels={"heat": {"color": "url(//x.org/a)"}})
+    found = call("get_analysis", metric="demand", group_by="sector")
+    assert all(each["color"].startswith("#") for each in found["groups"])
+
+
+def test_a_group_of_an_attribute_is_not_lost(call: Any, session: Session) -> None:
+    call("optimize")
+    call.wait_for_run()
+    call("edit_group", name="location", labels={"north": {}})
+    call("assign_group", group="location", label="north", components=NORTH)
+    # The file has the results only if they are up to date.
+    assert session.results_outdated
+    call("save_network", path="located.nc")
+    saved = pypsa.Network(session.workspace / "located.nc")
+    assert saved.buses.location["Hamburg"] == "north"
+    call("edit_group", name="unit", labels={"MWh": {}})
+    values = {"type": "Bus", "name": "Hamburg", "values": {"unit": "MWh"}}
+    call("update_components", components=[values])
+
+
+@pytest.mark.usefixtures("heating")
+def test_a_group_is_saved_with_the_results(call: Any, session: Session) -> None:
+    call("optimize")
+    call.wait_for_run()
+    call("edit_group", name="sector", energy_carriers=HEAT)
+    call("save_network", path="grouped.nc")
+    saved = pypsa.Network(session.workspace / "grouped.nc")
+    assert saved.is_solved and saved.buses.sector["rural heat"] == "heat"
+    assert list(saved.groups["sector"].static.index) == ["heat", "power"]
