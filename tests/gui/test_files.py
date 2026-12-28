@@ -182,8 +182,8 @@ def test_open_a_preset(page: Page, server: Any, site: Any) -> None:
     page.keyboard.type("Open a preset")
     page.keyboard.press("Enter")
     dialog = page.get_by_role("dialog").filter(has_text="Or start with a preset")
-    dialog.get_by_role("button", name="Open SciGRID, German grid").click()
-    cancel = dialog.get_by_role("button", name="Cancel the download of SciGRID")
+    dialog.get_by_role("button", name="Open Constant power from wind and sun").click()
+    cancel = dialog.get_by_role("button", name="Cancel the download of Constant power")
     cancel.click()
     site.go_on.set()
     expect(cancel).to_have_count(0)
@@ -191,7 +191,7 @@ def test_open_a_preset(page: Page, server: Any, site: Any) -> None:
 
     # It goes on while the dialog is closed, and then shows the network.
     site.go_on.clear()
-    dialog.get_by_role("button", name="Open SciGRID, German grid").click()
+    dialog.get_by_role("button", name="Open Constant power from wind and sun").click()
     expect(cancel).to_be_visible()
     dialog.get_by_role("button", name="Close").click()
     expect(page.locator("header > .incoming")).to_be_visible()
@@ -199,16 +199,20 @@ def test_open_a_preset(page: Page, server: Any, site: Any) -> None:
     page.get_by_role("button", name="Save as").click()
     save = page.get_by_role("dialog").filter(has_text="File name")
     site.go_on.set()
-    expect(page.locator("header > strong")).to_have_text("SciGRID, German grid")
+    expect(page.locator("header > strong")).to_have_text(
+        "Constant power from wind and sun"
+    )
     expect(save).to_be_visible()
     save.get_by_role("button", name="Cancel").click()
-    expect(page.locator("header > strong")).to_have_text("SciGRID, German grid")
+    expect(page.locator("header > strong")).to_have_text(
+        "Constant power from wind and sun"
+    )
 
     page.get_by_role("button", name="New", exact=True).click()
-    dialog.get_by_role("button", name="Open SciGRID, German grid").click()
+    dialog.get_by_role("button", name="Open Constant power from wind and sun").click()
     expect(dialog).to_be_hidden()
     page.get_by_role("button", name="New", exact=True).click()
-    dialog.get_by_role("button", name="Delete the download of SciGRID").click()
+    dialog.get_by_role("button", name="Delete the download of Constant power").click()
     expect(dialog.get_by_text("downloaded")).to_have_count(0)
     dialog.get_by_role("button", name="Open Six German cities").click()
     expect(page.locator("header > strong")).to_have_text("Six German cities")
