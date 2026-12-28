@@ -16,6 +16,22 @@ export function shortTime(snapshot: string): string {
   return date ? `${period}${date} ${clock}` : snapshot;
 }
 
+/** About the width of a character below a chart, in pixels. */
+const CHARACTER = 6.5;
+
+/** Both ends of an axis of time, shorter if they would overlap: only what tells them apart. */
+export function shortEnds(first: string, last: string, room: number): [string, string] {
+  const fits = (a: string, b: string) => (a.length + b.length + 2) * CHARACTER <= room;
+  if (fits(first, last)) return [first, last];
+  const [a, b] = [first, last].map((end) => {
+    const at = end.lastIndexOf(" ");
+    return [end.slice(0, Math.max(at, 0)), end.slice(at + 1)] as const;
+  }) as [readonly [string, string], readonly [string, string]];
+  const same = a[0] === b[0];
+  if (same && fits(first, b[1])) return [first, b[1]];
+  return same || !a[0] || !b[0] ? [a[1], b[1]] : [a[0], b[0]];
+}
+
 /** A million and a thousand of a unit. */
 const LARGER: Record<string, readonly [string, string]> = {
   MW: ["TW", "GW"],

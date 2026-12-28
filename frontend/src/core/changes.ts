@@ -2,30 +2,33 @@ import { create } from "zustand";
 import { useMemo } from "react";
 import { caseChoices } from "./cases";
 import { scaleChange, type Rgb } from "./colors";
-import type { ElementChange, ExplainedChanges, OneCase, Ref, SessionState } from "./generated";
+import type { ElementChange, ExplainedChanges, KeptChanges, OneCase, Ref, SessionState } from "./generated";
 import { useStore } from "./store";
 
-/** What differs between two cases, for all views that show some of it. */
+/** The two cases whose difference the overview has in its colours, chosen by the agent. */
 export const useChanges = create<{
-  /** What to compare. Null leaves it to the server: what the statistics compare. */
-  before: OneCase | null;
-  after: OneCase | null;
-  /** Whether the view that compares them is open. */
-  isOpen: boolean;
-  /** The drawing above that view has the colours of the change. */
-  isDrawn: boolean;
-  /** The answer to that, or null while there is none. */
+  pair: { before: OneCase; after: OneCase } | null;
+  /** What differs between them, or null while there is no answer. */
   data: ExplainedChanges | null;
-  isCurrent: boolean;
-}>(() => ({ before: null, after: null, isOpen: false, isDrawn: true, data: null, isCurrent: false }));
+}>(() => ({ pair: null, data: null }));
 
-/** Whether the drawing shows the change now. Any other view draws the results. */
+/** Whether the drawing of the overview shows the change now. */
 export function useIsDrawing() {
   const hasResults = useStore((s) => s.results !== null);
-  return useChanges(({ isOpen, isDrawn, data }) => hasResults && isOpen && isDrawn && Boolean(data?.has_results));
+  const network = useStore((s) => s.session?.network.id);
+  // A third network can have buses of the same names, but none of these changes.
+  return useChanges(
+    ({ pair, data }) =>
+      hasResults && pair !== null && [pair.before.network, pair.after.network].includes(network) && Boolean(data?.has_results),
+  );
 }
 
-export const drawChanges = (isDrawn: boolean) => useChanges.setState({ isDrawn });
+// Whoever chooses a moment wants to see it, and the change is about the whole period.
+useStore.subscribe(({ moment }, before) => {
+  if (moment && moment.index !== before.moment?.index && useChanges.getState().pair) drawChanges(null);
+});
+
+export const drawChanges = (pair: { before: OneCase; after: OneCase } | null) => useChanges.setState({ pair, data: null });
 
 /** The name of its network counts only if several are open. */
 export function nameOf({ network, scenario, period }: OneCase) {
@@ -34,10 +37,28 @@ export function nameOf({ network, scenario, period }: OneCase) {
   return [name, scenario, period].filter((one) => one != null).join(", ");
 }
 
-/** Whether there are two cases to compare. */
-export function hasCases(session: SessionState) {
-  const { scenarios, periods } = caseChoices(session, session.results !== null);
-  return session.networks.length > 1 || scenarios.length > 1 || periods.length > 1;
+/** What to compare: the names of several networks, scenarios or periods, or none. */
+export function comparable(session: SessionState): string[] {
+  const { scenarios, periods, cases } = caseChoices(session, session.results !== null);
+  const named = (ids: number[]) => session.networks.filter(({ id }) => ids.includes(id)).map(({ name }) => name);
+  const several = (lists: string[][]) => lists.find((names) => names.length > 1);
+  return (
+    several([named(cases.networks), cases.scenarios, cases.periods.map(String)]) ??
+    several([named(session.networks.map(({ id }) => id)), scenarios, periods.map(String)]) ??
+    []
+  );
+}
+
+/** The ids of the two networks of a comparison that a report keeps, or null while the other one is not open. */
+export const networksOf = (kept: KeptChanges, { network }: SessionState) =>
+  kept.other === null ? null : kept.networks.map((_, i) => (i === kept.own ? network.id : kept.other)) as [number, number];
+
+/** The names of the networks of two cases, or null if it is one network. */
+export function namesOf(before: OneCase, after: OneCase): [string, string] | null {
+  if (before.network === after.network) return null;
+  const { networks } = useStore.getState().session!;
+  const name = ({ network }: OneCase) => networks.find(({ id }) => id === network)?.name ?? "";
+  return [name(before), name(after)];
 }
 
 /** How a change reads in a tip: `use 20 % → 45 %`. */

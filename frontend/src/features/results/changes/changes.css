@@ -1,8 +1,0 @@
-.explain.between-cases { padding: 0 18px 14px; }
-.between-cases > header { position: sticky; top: 0; z-index: 1; align-items: center; gap: 6px 14px; padding: 8px 0; background: var(--surface); }
-.changes-choice { display: grid; grid-template-columns: minmax(0, 170px) auto minmax(0, 170px); align-items: center; gap: 4px; }
-.changes-draw { display: flex; align-items: center; gap: 6px; }
-.changes-answer { columns: 300px; column-gap: 36px; }
-.changes-answer li { break-inside: avoid; }
-.changes-answer h3 { margin-top: 0; padding-top: 8px; break-after: avoid; }
-.changes-answer section { margin-bottom: 8px; }

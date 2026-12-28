@@ -260,3 +260,144 @@ def test_a_chart_compares_scenarios(call: Any, session: Session) -> None:
     call("save_network", path="a.nc")
     call("load_network", path="a.nc")
     assert call("get_report")["blocks"] == report["blocks"]
+
+
+@pytest.fixture
+def two(call: Any, session: Session, solved: Any) -> tuple[int, int]:
+    """The example, and a copy with more wind that its results do not have yet."""
+    first = session.document.id
+    call("rename_network", network=first, name="Base")
+    second = call("duplicate_network", name="More wind")["id"]
+    wind = {"type": "Generator", "name": "Hamburg wind", "values": {"p_nom": 9000}}
+    call("update_components", components=[wind])
+    return first, second
+
+
+def comparison(call: Any, **cases: Any) -> Any:
+    block = {"kind": "comparison", **cases}
+    return call("edit_report", add=[block])["blocks"][-1]
+
+
+def said(block: Any) -> str:
+    topics = block["kept"]["topics"]
+    return " ".join(f["text"] for topic in topics for f in topic["findings"])
+
+
+def test_a_comparison_of_networks_is_kept(
+    call: Any, session: Session, two: tuple[int, int]
+) -> None:
+    first, second = two
+    before, after = {"network": first}, {"network": second}
+    early = comparison(call, before=before, after=after)["kept"]
+    assert "Optimize again" in early["note"]
+    call("optimize")
+    call.wait_for_run()
+    block = comparison(call, before=before, after=after)
+    kept = block["kept"]
+    assert (*kept["networks"], kept["own"]) == ("Base", "More wind", 1)
+    assert "p_nom of Hamburg wind rises from 6,000 to 9,000" in said(block)
+    assert not kept["is_outdated"]
+    # Ids are gone with the session.
+    assert block["before"]["network"] is block["after"]["network"] is None
+
+    # The file has it, too, without the other network.
+    call("save_network", path="wind.nc")
+    call("load_network", path="wind.nc")
+    assert call("get_report")["blocks"][-1]["kept"]["topics"] == kept["topics"]
+
+
+def test_a_kept_comparison_says_when_it_is_old(
+    call: Any, session: Session, two: tuple[int, int]
+) -> None:
+    first, second = two
+    before, after = {"network": first}, {"network": second}
+    id_ = comparison(call, before=before, after=after)["id"]
+
+    def is_outdated() -> bool:
+        return call("get_report")["blocks"][-1]["kept"]["is_outdated"]
+
+    call("optimize")
+    call.wait_for_run()
+    assert is_outdated()
+    # A note does not renew it.
+    call("edit_report", change=[{"id": id_, "text": "More wind is better."}])
+    assert is_outdated()
+    with pytest.raises(ActionError, match="Give both"):
+        call("edit_report", change=[{"id": id_, "before": before}])
+    # Else it would take the network that is not open for its own.
+    cases = {"before": {"scenario": None}, "after": after}
+    with pytest.raises(ActionError, match="its `network`"):
+        call("edit_report", change=[{"id": id_, **cases}])
+    call("edit_report", change=[{"id": id_, "before": before, "after": after}])
+    block = call("get_report")["blocks"][-1]
+    assert not block["kept"]["is_outdated"]
+    assert "The total cost falls" in said(block)
+    assert block["text"] == "More wind is better."
+
+    # The other network counts as well.
+    call("show_cases", networks=[first])
+    less = {"type": "Generator", "name": "Hamburg wind", "values": {"p_nom": 50}}
+    call("update_components", components=[less])
+    call("optimize")
+    call.wait_for_run()
+    call("show_cases", networks=[second])
+    call("rename_network", network=first, name="Other")
+    assert is_outdated()
+    call.confirm(call("close_network", network=first))
+    assert not is_outdated()
+
+
+def test_a_comparison_within_the_network(call: Any, session: Session) -> None:
+    with pytest.raises(ActionError, match="only one case"):
+        comparison(call)
+    names = ["calm", "windy", "a", "b"]
+    call("set_scenarios", weights=dict.fromkeys(names, 0.25))
+    block = comparison(call)
+    assert block["kept"] is None
+    assert block["before"] == {"network": None, "scenario": "calm", "period": None}
+    assert block["after"]["scenario"] == "windy"
+    change = {"id": block["id"], "before": block["after"], "after": block["before"]}
+    block = call("edit_report", change=[change])["blocks"][-1]
+    assert block["before"]["scenario"] == "windy"
+    # What is not given stays.
+    change = {"id": block["id"], "after": {"scenario": "a"}}
+    block = call("edit_report", change=[change])["blocks"][-1]
+    names = [block[side]["scenario"] for side in ("before", "after")]
+    assert names == ["windy", "a"]
+    with pytest.raises(ActionError, match="no case 'x"):
+        comparison(call, before={"scenario": "x"})
+    with pytest.raises(ActionError, match="only for a comparison"):
+        call("edit_report", add=[{"kind": "setup", "before": {"scenario": "calm"}}])
+
+
+def test_a_comparison_is_about_its_own_network(call: Any, two: tuple[int, int]) -> None:
+    first, second = two
+    call("new_network")
+    with pytest.raises(ActionError, match="One of both"):
+        comparison(call, before={"network": first}, after={"network": second})
+
+
+def test_a_comparison_of_inputs_only_gets_old_with_an_edit(call: Any) -> None:
+    first = call("new_network", template="example")["id"]
+    second = call("duplicate_network")["id"]
+    comparison(call, before={"network": first}, after={"network": second})
+    kept = lambda: call("get_report")["blocks"][-1]["kept"]  # noqa: E731
+    assert not kept()["is_outdated"]
+    assert kept()["other"] == first
+    wind = {"type": "Generator", "name": "Hamburg wind", "values": {"p_nom": 100}}
+    call("update_components", components=[wind])
+    assert kept()["is_outdated"]
+    call("undo")
+    assert not kept()["is_outdated"]
+
+
+@pytest.mark.parametrize("kept", [{}, [], "", 0, False, {"own": 5}])
+def test_a_broken_comparison_leaves_the_others(
+    call: Any, session: Session, kept: Any
+) -> None:
+    call("start_report", template="empty")
+    call("edit_report", add=[{"kind": "text", "text": "Fine"}])
+    note = session.notes["report"]
+    broken = {"kind": "comparison", "id": "x", "kept": kept}
+    session.note("report", {**note, "blocks": [broken, *note["blocks"]]})
+    assert kinds(call("get_report")) == ["text"]

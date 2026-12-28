@@ -23,17 +23,20 @@ def test_what_changes_between_two_scenarios(server: Any, page: Page) -> None:
     in_thread(use_tool, server, "update_components", components=[more], scenario="wind")
     in_thread(use_tool, server, "optimize")
     in_thread(use_tool, server, "get_state", wait=50)
-    page.get_by_role("button", name="What changes?").click()
-    panel = page.locator(".between-cases")
-    # It explains both cases, which takes a while on a busy computer.
-    expect(panel).to_contain_text(
-        "p_nom of Hamburg wind rises from 6,000 to 9,000", timeout=60_000
-    )
-    expect(panel).to_contain_text("The total cost falls")
+    page.get_by_role("tab", name="Output").click()
+    expect(page.get_by_role("tab", name="Report")).to_have_count(1)
+    expect(page.get_by_role("tab", name="Changes")).to_have_count(0)
 
-    # The drawing above has the colours of the change, and any other view its own.
-    expect(panel.get_by_label("Colour the network")).to_be_checked()
+    # The agent says it in the chat.
+    page.get_by_role("button", name="What changes?").click()
+    chat = page.get_by_role("log", name="Conversation")
+    question = "What changes between calm and wind, and why?"
+    expect(chat.get_by_text(question).first).to_be_visible()
+
+    # It colours the overview, which stays so until somebody brings back the results.
+    in_thread(use_tool, server, "show_changes")
     legend = page.locator(".legend")
+    # It explains both cases, which takes a while on a busy computer.
     expect(legend).to_contain_text("calm → wind", timeout=60_000)
     # The network keeps clear of the legend, which is higher than that of the results.
     bars = schematic(page).locator(".busbar")
@@ -43,45 +46,27 @@ def test_what_changes_between_two_scenarios(server: Any, page: Page) -> None:
         return min(tops) > legend.evaluate("e => e.getBoundingClientRect().bottom")
 
     eventually(page, is_clear, True)
-    expect(
-        schematic(page).locator('.busbar[title^="mean price"]').first
-    ).to_be_visible()
-    shown = server.session.document.id
-    told = {"network": shown, "scenario": "calm", "period": None}
-    eventually(page, lambda: server.session.view.get("changes", {}).get("before"), told)
+    price = schematic(page).locator('.busbar[title^="mean price"]')
+    expect(price.first).to_be_visible()
+    calm = {"network": server.session.document.id, "scenario": "calm", "period": None}
+    told = lambda: server.session.view.get("changes", {}).get("before")  # noqa: E731
+    eventually(page, told, calm)
+    page.get_by_role("tab", name="Statistics").click()
+    eventually(page, told, None)
     page.get_by_role("tab", name="Overview").click()
-    expect(legend).to_contain_text("Highest loading")
-    page.get_by_role("tab", name="Changes").click()
     expect(legend).to_contain_text("calm → wind", timeout=60_000)
 
-    # The agent turns them round, removes the colours and brings them back.
     wind = {"scenario": "wind"}
-    in_thread(use_tool, server, "show_changes", before=wind, after=told)
+    in_thread(use_tool, server, "show_changes", before=wind, after=calm)
     expect(legend).to_contain_text("wind → calm", timeout=60_000)
     in_thread(use_tool, server, "show_changes", draw=False)
     expect(legend).to_contain_text("Highest loading")
-    page.get_by_role("tab", name="Overview").click()
+    expect(price).to_have_count(0)
     in_thread(use_tool, server, "show_changes")
     expect(legend).to_contain_text("calm → wind", timeout=60_000)
     legend.get_by_role("button", name="Show the results again").click()
     expect(legend).to_contain_text("Highest loading")
-
-    panel.get_by_role("button", name="Swap").click()
-    expect(panel).to_contain_text("p_nom of Hamburg wind falls from 9,000 to 6,000")
-    panel.get_by_role("button", name="Hamburg wind").first.click()
-    chosen = {"type": "Generator", "name": "Hamburg wind"}
-    eventually(page, lambda: server.session.selection, [chosen])
-    panel.get_by_role("button", name="Ask the agent").click()
-    chat = page.get_by_role("log", name="Conversation")
-    question = "What changes from wind to calm, and why?"
-    expect(chat.get_by_text(question).first).to_be_visible()
-
-    # A network that is opened meanwhile can be chosen as well.
-    page.get_by_role("tab", name="Overview").click()
-    in_thread(use_tool, server, "duplicate_network", name="Other")
-    page.get_by_role("tab", name="Changes").click()
-    options = panel.get_by_label("From", exact=True).locator("option")
-    expect(options).to_have_count(4, timeout=60_000)
+    eventually(page, told, None)
 
 
 def test_what_changes_between_two_networks(server: Any, page: Page) -> None:
@@ -91,57 +76,42 @@ def test_what_changes_between_two_networks(server: Any, page: Page) -> None:
     base = server.session.document
     show("duplicate_network", name="More wind")
     wind = {"type": "Generator", "name": "Hamburg wind"}
-    solar = {"type": "Generator", "name": "Munich solar"}
-    more = {**wind, "values": {"p_nom": 9000}}
-    show("update_components", components=[more])
-    # As an action, so that the page knows.
-    show("delete_components", components=[solar])
-    page.get_by_role("button", name="Confirm").click()
-    expect(page.get_by_role("dialog", name="Confirmation")).to_have_count(0)
+    show("update_components", components=[{**wind, "values": {"p_nom": 9000}}])
     show("optimize")
     show("get_state", wait=50)
-
-    page.get_by_role("button", name="What changes?").click()
-    panel = page.locator(".between-cases")
-    # It explains both cases, which takes a while on a busy computer.
-    expect(panel).to_contain_text(
-        "p_nom of Hamburg wind rises from 6,000 to 9,000", timeout=60_000
-    )
-    expect(panel).to_contain_text("Munich solar is gone")
-    expect(panel.get_by_label("Colour the network")).to_be_checked()
+    show("show_changes")
     legend = page.locator(".legend")
     arrow = f"{base.name} → More wind"
     expect(legend).to_contain_text(arrow, timeout=60_000)
-    # What the shown network does not have cannot be selected.
-    expect(panel.get_by_role("button", name="Hamburg wind").first).to_be_visible()
-    expect(panel.get_by_role("button", name="Munich solar")).to_have_count(0)
 
-    # A choice stays while the user looks at the other network.
-    panel.get_by_role("button", name="Swap").click()
-    expect(legend).to_contain_text(f"More wind → {base.name}", timeout=60_000)
+    # The colours stay while the user looks at the other network.
     show("show_cases", networks=[base.id])
     expect(page.get_by_role("banner")).to_contain_text(base.name)
-    expect(legend).to_contain_text(f"More wind → {base.name}", timeout=60_000)
-    expect(panel.get_by_role("button", name="Munich solar").first).to_be_visible()
+    expect(legend).to_contain_text(arrow, timeout=60_000)
 
-    # One without results has no legend, and so no colours of the change either.
-    in_thread(
-        registry.call, server.session, "new_network", {"template": "example"}, "human"
-    )
-    third = server.session.document
-    expect(legend).to_have_count(0)
-    expect(schematic(page).get_by_text("Munich", exact=True)).to_be_visible()
-    expect(schematic(page).locator('.busbar[title^="mean price"]')).to_have_count(0)
+    # A third one has buses of the same names, but none of these changes.
     show("show_cases", networks=[base.id])
-    expect(legend).to_contain_text(f"More wind → {base.name}", timeout=60_000)
+    show("duplicate_network", name="Third")
+    third = server.session.document
+    show("get_state", wait=50)
+    expect(page.get_by_role("banner")).to_contain_text("Third")
+    expect(legend).to_contain_text("Highest loading", timeout=60_000)
+    show("show_cases", networks=[base.id])
+    expect(legend).to_contain_text(arrow, timeout=60_000)
     in_thread(server.session.close_network, third)
 
-    # Without a second network there is nothing left to compare.
+    # Whoever chooses a time wants to see that.
+    show("show_overview", snapshot=3)
+    expect(legend).to_contain_text("Loading at")
+    show("show_changes")
+    expect(legend).to_contain_text("→", timeout=60_000)
+
+    # Without the second network there is nothing left to compare.
     other = next(d.id for d in server.session.documents if d is not base)
     in_thread(server.session.close_network, server.session.require_network(other))
     show("select", components=[wind])
-    expect(legend).to_contain_text("Highest loading")
-    expect(panel).to_have_count(0)
+    expect(legend).to_contain_text("Loading at")
+    expect(page.get_by_role("button", name="What changes?")).to_have_count(0)
 
 
 def test_scenarios_and_periods(server: Any, page: Page) -> None:

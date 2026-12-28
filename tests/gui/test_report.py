@@ -128,3 +128,81 @@ def test_what_is_typed_in_the_report_stays(
     expect(mine).to_have_count(0)
     report.get_by_role("button", name="Save", exact=True).click()
     expect(mine).to_contain_text("Kept")
+
+
+def test_a_comparison_in_the_report(server: Any, page: Page) -> None:
+    show = partial(in_thread, use_tool, server)
+    show("optimize")
+    show("get_state", wait=50)
+    base = server.session.document
+    show("start_report", template="empty")
+    show("open_panel", panel="report")
+    report = page.get_by_role("region", name="Report", exact=True)
+    tools = page.get_by_role("toolbar", name="Report")
+    button = tools.get_by_role("button", name="Comparison")
+    expect(button).to_be_disabled()
+
+    show("duplicate_network", name="More wind")
+    copy = server.session.document
+    wind = {"type": "Generator", "name": "Hamburg wind"}
+    solar = {"type": "Generator", "name": "Munich solar"}
+    show("update_components", components=[{**wind, "values": {"p_nom": 9000}}])
+    show("delete_components", components=[solar])
+    page.get_by_role("button", name="Confirm").click()
+    show("optimize")
+    show("get_state", wait=50)
+
+    # The user chooses both cases.
+    button.click()
+    first = report.get_by_label("From", exact=True)
+    second = report.get_by_label("To", exact=True)
+    expect(first).to_have_value("0", timeout=60_000)
+    expect(second).to_have_value("1")
+    report.get_by_role("button", name="Save", exact=True).click()
+    block = report.get_by_role("region", name=f"What changes from {base.name}")
+    said = "p_nom of Hamburg wind rises from 6,000 to 9,000"
+    expect(block).to_contain_text(said, timeout=60_000)
+    # What this network does not have cannot be selected.
+    expect(block).to_contain_text("Munich solar is gone")
+    expect(block.get_by_role("button", name="Hamburg wind").first).to_be_visible()
+    expect(block.get_by_role("button", name="Munich solar")).to_have_count(0)
+
+    # It stays as it was until somebody renews it.
+    show("update_components", components=[{**wind, "values": {"p_nom": 9500}}])
+    show("optimize")
+    show("get_state", wait=50)
+    expect(block).to_contain_text("One of both networks has changed since")
+    expect(block).to_contain_text(said)
+    block.get_by_role("button", name="Update it").click()
+    expect(block).to_contain_text("from 6,000 to 9,500", timeout=60_000)
+    expect(block).not_to_contain_text("has changed since")
+
+    # Without the other network it is still there.
+    show("update_components", components=[{**wind, "values": {"p_nom": 9600}}])
+    show("optimize")
+    show("get_state", wait=50)
+    in_thread(server.session.close_network, base)
+    show("select", components=[wind])
+    expect(block).to_contain_text(f"Open {base.name} to update it")
+    expect(block).to_contain_text("from 6,000 to 9,500")
+
+    block.hover()
+    block.get_by_role("button", name="Edit").click()
+    expect(report).to_contain_text(f"Open {base.name} to compare it again")
+    expect(report.get_by_label("From", exact=True)).to_have_count(0)
+    report.get_by_role("button", name="Cancel").click()
+
+    # That of two scenarios follows each run. The agent adds one, too.
+    show("set_scenarios", weights={"calm": 0.5, "windy": 0.5})
+    less = {**wind, "values": {"p_nom": 100}}
+    show("update_components", components=[less], scenario="calm")
+    show("optimize")
+    show("get_state", wait=50)
+    show("edit_report", add=[{"kind": "comparison"}])
+    live = report.get_by_role("region", name="What changes from calm to windy")
+    expect(live).to_contain_text("rises from 100 to 9,600", timeout=60_000)
+    live.hover()
+    live.get_by_role("button", name="Edit").click()
+    first = report.get_by_label("From", exact=True)
+    expect(first).to_have_value("0", timeout=60_000)
+    assert server.session.document is copy
