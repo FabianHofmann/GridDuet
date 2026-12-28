@@ -1,5 +1,13 @@
-import { Map as MapLibre, NavigationControl, setWorkerUrl, type Point } from "maplibre-gl";
+import {
+  Map as MapLibre,
+  NavigationControl,
+  setWorkerUrl,
+  type GeoJSONSource,
+  type Point,
+  type StyleSpecification,
+} from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
+import "./basemap.css";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 
 setWorkerUrl(workerUrl);
@@ -12,6 +20,70 @@ const BLANK = {
     { id: "background", type: "background" as const, paint: { "background-color": "#f3f3f3" } },
   ],
 };
+
+/** A box in pixels that belongs to a point of the map. */
+export interface Reserved {
+  position: [number, number];
+  /** From the point to the middle of the box, to the right and down. */
+  offset: [number, number];
+  size: [number, number];
+}
+
+const RESERVED = "reserved";
+/** Sizes are rounded up to this, so that few images are enough. */
+const STEP = 8;
+
+const featuresOf = (boxes: Reserved[]) => ({
+  type: "FeatureCollection" as const,
+  features: boxes.map(({ position, offset, size }) => ({
+    type: "Feature" as const,
+    geometry: { type: "Point" as const, coordinates: position },
+    properties: {
+      offset,
+      image: [RESERVED, ...size.map((length) => Math.ceil(length / STEP) * STEP)].join("-"),
+    },
+  })),
+});
+
+/** With invisible images on top. The map places those first, and hides its names below them. */
+const withReserved = (style: StyleSpecification, boxes: Reserved[]): StyleSpecification => ({
+  ...style,
+  sources: { ...style.sources, [RESERVED]: { type: "geojson", data: featuresOf(boxes) } },
+  layers: [
+    ...style.layers,
+    {
+      id: RESERVED,
+      type: "symbol",
+      source: RESERVED,
+      layout: {
+        "icon-image": ["get", "image"],
+        "icon-offset": ["get", "offset"],
+        "icon-allow-overlap": true,
+        "icon-padding": 0,
+      },
+    },
+  ],
+});
+
+/** Its distance from the edge. */
+const MARGIN = 10;
+/** The least, for one row, so that nothing moves when the background has loaded. */
+const ROW = 34;
+
+/** The credit wraps in a narrow map. What floats over the map stays above all of its rows. */
+function makeRoom(container: HTMLElement) {
+  const area = container.closest<HTMLElement>(".drawing, .pie-map");
+  const credit = container.querySelector<HTMLElement>(".maplibregl-ctrl-attrib");
+  if (!area || !credit) return () => {};
+  const sizes = new ResizeObserver(() =>
+    area.style.setProperty("--credit", `${Math.max(ROW, credit.offsetHeight + MARGIN)}px`),
+  );
+  sizes.observe(credit);
+  return () => {
+    sizes.disconnect();
+    area.style.removeProperty("--credit");
+  };
+}
 
 type OnBox = (from: Point, to: Point, event: MouseEvent) => void;
 
@@ -30,17 +102,33 @@ export function createMap(container: HTMLElement, onBox?: OnBox) {
   map.touchZoomRotate.disableRotation();
   map.keyboard.disableRotation();
   map.addControl(new NavigationControl({ showCompass: false }), "bottom-left");
+  const stopRoom = makeRoom(container);
+  let reserved: Reserved[] = [];
+  // In time for the first names, unlike the event for a missing image.
+  map.setMissingStyleImageResolver((id) => {
+    const [name, width, height] = id.split("-");
+    if (name !== RESERVED || map.hasImage(id)) return;
+    const size = { width: Number(width), height: Number(height) };
+    map.addImage(id, { ...size, data: new Uint8Array(size.width * size.height * 4) });
+  });
   const stop = new AbortController();
   fetch(BASEMAP, { signal: stop.signal })
     .then((response) => {
-      if (response.ok) map.setStyle(BASEMAP);
+      if (response.ok)
+        map.setStyle(BASEMAP, { transformStyle: (_, style) => withReserved(style, reserved) });
     })
     .catch(() => undefined);
   const remove = () => {
     stop.abort();
+    stopRoom();
     map.remove();
   };
-  return { map, remove };
+  /** Keep the names of the background away from here. */
+  const reserve = (boxes: Reserved[]) => {
+    reserved = boxes;
+    map.getSource<GeoJSONSource>(RESERVED)?.setData(featuresOf(boxes));
+  };
+  return { map, remove, reserve };
 }
 
 export type Padding = Record<"top" | "right" | "bottom" | "left", number>;

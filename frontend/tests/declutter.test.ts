@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   clickRadius,
+  covered,
   declutter,
   dotRadius,
   outline,
@@ -76,4 +77,20 @@ test("a small dot has a larger area to click, up to half way to the next bus", (
   assert.equal(clickRadius(2.5, 100 / worldSize(3), 3), 14);
   assert.equal(clickRadius(2.5, 12 / worldSize(3), 3), 6);
   assert.equal(clickRadius(2.5, 1 / worldSize(3), 3), 2.5);
+});
+
+test("names of the background stay clear of the label, the bus and the badges", () => {
+  const alone = bus("a", 10, 50);
+  const radius = 8;
+  const [label, badges] = covered(alone, declutter([alone], 5, radius), radius);
+  const [top, bottom] = [-1, 1].map((side) => label!.offset[1] + (side * label!.size[1]) / 2);
+  assert.ok(top! <= -radius - 20 && bottom! >= radius);
+  assert.equal(label!.size[0], alone.labelWidth);
+  assert.equal(badges!.offset[0] - badges!.size[0] / 2, radius + 5);
+
+  // Below the bus, the name of a city above it would still say the same again.
+  const below = covered(alone, { labels: new Map([["a", 22]]), badges: new Set() }, radius);
+  assert.equal(below.length, 1);
+  assert.ok(below[0]!.offset[1] - below[0]!.size[1] / 2 <= -radius - 20);
+  assert.deepEqual(covered(alone, { labels: new Map(), badges: new Set() }, radius), []);
 });

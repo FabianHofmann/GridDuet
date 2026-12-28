@@ -1,0 +1,5 @@
+/* `--credit` is how much room the credit of the background needs, below all that floats over a
+   map. A narrow map sets a higher one, see `makeRoom`. */
+:is(.drawing:has(.map), .pie-map) { --credit: 34px; }
+/* There, the credit reaches the left edge. */
+@container (max-width: 420px) { .maplibregl-ctrl-bottom-left { bottom: calc(var(--credit) - 8px); } }
