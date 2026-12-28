@@ -58,7 +58,7 @@ To sign the macOS app, add these secrets to the repository: `APPLE_CERTIFICATE` 
 
 | Presets | Download | |
 | --- | --- | --- |
-| European bidding zones, British Isles grid, SciGRID | 2 to 8 MB | Power systems for some days, quick to optimize |
+| European bidding zones, British Isles grid | 3 to 8 MB | Power systems for some days, quick to optimize |
 | [PyPSA-Eur](https://github.com/PyPSA/pypsa-eur), electricity | 4 MB | Europe in 37 regions for a year, with new capacities to find |
 | PyPSA-Eur, all sectors | 10 MB | Europe in 50 regions. Only 24 moments, for a first look |
 | [Open-TYNDP](https://github.com/open-energy-transition/open-tyndp), 2030 and 2040 | 400 MB | Power and hydrogen, hourly for a year |

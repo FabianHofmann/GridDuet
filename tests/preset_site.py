@@ -73,7 +73,7 @@ def cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 def site(
     tmp_path: Path, cache: Path, monkeypatch: pytest.MonkeyPatch
 ) -> Iterator[Site]:
-    """The preset 'scigrid_de' is a small network from a server of the test."""
+    """The preset 'model_energy' is a small network from a server of the test."""
     n = pypsa.Network(name="Some internal name")
     n.add("Bus", "Nowhere", x=9.0, y=51.0)
     n.add("Bus", "Nowhere H2", location="Nowhere")
@@ -81,7 +81,7 @@ def site(
     content = (tmp_path / "source.nc").read_bytes()
     site = Site(content)
     preset = replace(
-        PRESETS["scigrid_de"],
+        PRESETS["model_energy"],
         url=site.url,
         size=len(content),
         sha256=hashlib.sha256(content).hexdigest(),
