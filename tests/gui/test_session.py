@@ -93,7 +93,8 @@ def test_human_creates_edits_undoes_and_saves(server: Any, page: Page) -> None:
     page.get_by_label("File name").fill("mine")
     page.get_by_role("dialog").get_by_role("button", name="Save").click()
     expect(page.get_by_role("banner")).not_to_contain_text("unsaved changes")
-    assert (server.session.workspace / "mine.nc").is_file()
+    # It is written while the page goes on.
+    eventually(page, (server.session.workspace / "mine.nc").is_file, True)
 
 
 def test_views_remember_what_the_user_did(server: Any, page: Page) -> None:
