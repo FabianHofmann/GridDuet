@@ -66,7 +66,8 @@ class Statistics(Head):
     total_cost: Amount
     """Unlike the objective, it includes the capital cost of existing capacity."""
     prices: list[Price]
-    """Means over time and all buses of a kind. None if a run has whole units."""
+    """Means over time and all buses of a kind. None if a run has whole units. Those
+    where most money changes hands come first."""
     carriers: list[CarrierRow]
     missing: list[Missing]
     """The chosen components that these results do not know."""
@@ -220,6 +221,13 @@ def statistics(
     }
     is_same = rows.unit[is_priced] == kinds.map(priced)
     prices, kinds = known.price[is_priced][is_same], kinds[is_same]
+    # Money compares MWh with tonnes. Without prices, only the amounts are left.
+    traded = (known.revenue if has_prices else known.balance).reindex(at.index).abs()
+    ranks = traded.groupby(at.bus_carrier).sum()
+    means = prices.groupby(kinds, sort=False).mean()
+    order = ranks.reindex(means.index, fill_value=0).sort_values(
+        ascending=False, kind="stable"
+    )
     return {
         "total_cost": to_json(float(known.total_cost.reindex(whole.index).sum())),
         "prices": [
@@ -228,7 +236,7 @@ def statistics(
                 "unit": priced[carrier],
                 "price": to_json(price),
             }
-            for carrier, price in prices.groupby(kinds, sort=False).mean().items()
+            for carrier, price in means[order.index].items()
         ],
         "carriers": found,
         "missing": missing(n, chosen),

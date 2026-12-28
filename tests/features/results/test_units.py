@@ -149,6 +149,13 @@ def test_one_kind_of_bus_may_have_several_units(carbon: Any, session: Session) -
     assert found["mean_price"] == pytest.approx(prices["AC"]["price"])
 
 
+def test_the_prices_that_matter_most_come_first(carbon: Any) -> None:
+    prices = {p["bus_carrier"]: p["price"] for p in carbon("get_statistics")["prices"]}
+    # Gas is 20 MWh at 20, power is 10 MWh at 60, and carbon is 7 t at -50.
+    assert prices == pytest.approx({"AC": 60, "gas": 20, "co2": -50})
+    assert list(prices) == ["AC", "gas", "co2"]
+
+
 def test_a_snapshot_says_the_units(carbon: Any) -> None:
     state = carbon("get_snapshot", index=0)
     assert {bus["name"]: bus["unit"] for bus in state["buses"]}["air"] == "t"

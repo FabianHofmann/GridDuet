@@ -658,6 +658,13 @@ def show_overview(
             "above the chart or the table. By default as before"
         ),
     ] = None,
+    all_prices: Annotated[
+        bool | None,
+        Field(
+            description="With many energy carriers, list the mean price of each one, "
+            "and not only of the main ones. By default as before"
+        ),
+    ] = None,
 ) -> ViewRequest:
     """Show the results to the human: the network with its flows, above their numbers.
 
@@ -701,6 +708,7 @@ def show_overview(
         snapshot=snapshot,
         span=span,
         explained=explained,
+        all_prices=all_prices,
     )
 
 
