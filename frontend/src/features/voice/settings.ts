@@ -8,7 +8,10 @@ export interface Settings {
 }
 
 const KEY = "gridduet-voice";
-const DEFAULTS: Settings = { read_aloud: true, voice: "F1", speed: 1, interrupt: true };
+/** The window of the desktop app on Linux does not take out what the loudspeaker says. The agent
+ * would then answer itself again and again. */
+const hearsItself = /Linux/.test(navigator.userAgent) && !/Chrome|Firefox/.test(navigator.userAgent);
+const DEFAULTS: Settings = { read_aloud: true, voice: "F1", speed: 1, interrupt: !hearsItself };
 
 export const VOICES: Settings["voice"][] = ["F1", "F2", "F3", "F4", "F5", "M1", "M2", "M3", "M4", "M5"];
 

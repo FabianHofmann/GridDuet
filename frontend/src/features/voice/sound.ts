@@ -22,7 +22,7 @@ export class Sound {
     onEnd: (problem: string) => void;
   }): Promise<Sound> {
     if (!navigator.mediaDevices?.getUserMedia)
-      throw new Error("This window cannot use the microphone. Open GridDuet in a browser instead.");
+      throw new Error("This window cannot use the microphone.");
     const stream = await navigator.mediaDevices
       .getUserMedia({
         // The browser takes out what the loudspeaker says, so that the agent does not hear itself.
@@ -31,7 +31,7 @@ export class Sound {
       .catch((error: unknown) => {
         const name = error instanceof DOMException ? error.name : "";
         if (name === "NotAllowedError")
-          throw new Error("The browser does not allow the microphone for this page. Allow it beside the address, then try again.");
+          throw new Error("The microphone is not allowed. Allow it beside the address of this page, or for GridDuet in the settings of your system. Then try again.");
         if (name === "NotFoundError") throw new Error("There is no microphone.");
         throw error;
       });

@@ -116,6 +116,9 @@ jobs:
         run: |
           app="/Applications/GridDuet.app"
           codesign --verify --deep --strict "$app"
+          # Without these, macOS refuses the microphone without a question.
+          codesign --display --entitlements - "$app" | grep --quiet device.audio-input
+          plutil -extract NSMicrophoneUsageDescription raw "$app/Contents/Info.plist"
           if [ -n "$APPLE_SIGNING_IDENTITY" ]; then
             xcrun stapler validate "$app"
             spctl --assess --type execute --verbose "$app"

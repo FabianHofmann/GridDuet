@@ -37,6 +37,8 @@ NOT_NEEDED = (
     *("**/site-packages/**/tests", "**/site-packages/**/*.pyi"),
     *("**/site-packages/**/*.[ch]", "**/site-packages/**/*.py[xd]"),
     "**/site-packages/**/*.hpp",
+    # The speech library for programs in C and C++.
+    "**/site-packages/sherpa_onnx/lib/libsherpa-onnx-c*-api.*",
     # Pages with plots of their own, which the GUI does not show.
     *(
         "**/site-packages/pydeck/nbextension/static",
@@ -60,6 +62,7 @@ def install() -> None:
         requirements = work / "requirements.txt"
         run(
             *("uv", "export", "--quiet", "--frozen", "--no-dev"),
+            *("--extra", "voice"),
             *(part for name in LEFT_OUT for part in ("--no-emit-package", name)),
             *("--no-emit-project", "--output-file", requirements),
         )

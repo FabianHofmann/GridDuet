@@ -17,18 +17,22 @@ from gridduet.core import registry
 from gridduet.core.session import Session
 from gridduet.features import load_features
 from gridduet.transport.server import FRONTEND
+from gridduet.transport.voice import Speech
 
 LEFT_OUT = ("pyarrow", "pyogrio")
+MISNAMED = ("_sherpa_onnx",)
+"""Listed as a package of its own, but it is a part of sherpa_onnx, which imports it."""
 
 
 def main() -> None:
     logging.disable()
     warnings.simplefilter("ignore")
     assert FRONTEND.is_dir()
+    assert Speech().installed(), "The app cannot offer to install it."
     packages = importlib.metadata.packages_distributions()
     assert packages.keys().isdisjoint(LEFT_OUT)
     for name in packages:
-        if name.isidentifier() and "__mypyc" not in name:
+        if name.isidentifier() and "__mypyc" not in name and name not in MISNAMED:
             importlib.import_module(name)
 
     load_features()
