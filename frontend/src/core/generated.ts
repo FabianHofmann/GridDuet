@@ -384,7 +384,8 @@ export type Area = {
 
 export type AssignGroupArgs = {
   group: string;
-  components: Array<Ref>;
+  components?: Array<Ref> | null;
+  all_of?: Array<Many> | null;
   label?: string | null;
 };
 
@@ -506,6 +507,7 @@ export type ChangeManyArgs = {
   change: "set" | "multiply" | "add";
   value: unknown;
   names?: Array<string> | null;
+  where?: Record<string, string | number | boolean | Range | Array<string | number | boolean | null> | null> | null;
   scenario?: string | null;
 };
 
@@ -636,7 +638,8 @@ export type DefineCompositeArgs = {
 };
 
 export type DeleteComponentsArgs = {
-  components: Array<Ref>;
+  components?: Array<Ref> | null;
+  all_of?: Array<Many> | null;
 };
 
 export type DeleteShapesArgs = {
@@ -706,6 +709,8 @@ export type EditCompositeArgs = {
   type: string;
   name: string;
   values?: Record<string, unknown>;
+  more?: Array<OneComposite> | null;
+  for_each_bus?: Record<string, string | number | boolean | Range | Array<string | number | boolean | null> | null> | null;
   scenario?: string | null;
 };
 
@@ -869,6 +874,7 @@ export type GetAnalysisOverTimeArgs = {
 export type GetComponentsArgs = {
   type?: ComponentType | null;
   names?: Array<string> | null;
+  where?: Record<string, string | number | boolean | Range | Array<string | number | boolean | null> | null> | null;
   include_series?: boolean;
   limit?: number;
   offset?: number;
@@ -1135,6 +1141,11 @@ export type Losses = {
   rtol?: number | null;
 };
 
+export type Many = {
+  type: ComponentType;
+  where: Record<string, string | number | boolean | Range | Array<string | number | boolean | null> | null>;
+};
+
 export type Matches = {
   refers_to: string;
   count: number;
@@ -1182,6 +1193,7 @@ export type New = {
   name: string;
   values?: Record<string, unknown>;
   like?: string | null;
+  for_each_bus?: Record<string, string | number | boolean | Range | Array<string | number | boolean | null> | null> | null;
 };
 
 export type NewBlock = {
@@ -1220,6 +1232,11 @@ export type OneCase = {
   run?: string | null;
   scenario?: string | null;
   period?: number | null;
+};
+
+export type OneComposite = {
+  name: string;
+  values?: Record<string, unknown>;
 };
 
 export type OpenNetwork = {
@@ -1438,6 +1455,11 @@ export type ProposedValue = {
   after: string | number | boolean | null;
 };
 
+export type Range = {
+  min?: number | null;
+  max?: number | null;
+};
+
 export type ReadGeojsonArgs = {
   path?: string | null;
   geojson?: string | null;
@@ -1528,6 +1550,7 @@ export type RunSensitivityArgs = {
   change: "set" | "multiply" | "add";
   values: Array<number>;
   names?: Array<string> | null;
+  where?: Record<string, string | number | boolean | Range | Array<string | number | boolean | null> | null> | null;
   scenario?: string | null;
   solver?: string;
   options?: Record<string, string | number | boolean> | null;

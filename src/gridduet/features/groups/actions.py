@@ -17,6 +17,8 @@ from gridduet.core.refs import label as label_of
 from gridduet.core.registry import action
 from gridduet.core.selection import Selected
 from gridduet.core.session import Session
+from gridduet.core.where import Many, chosen
+from gridduet.core.where import label as label_many
 from gridduet.features.groups.composites import (
     EXAMPLE,
     CompositeTypeInfo,
@@ -555,11 +557,16 @@ def remove_group(s: Session, name: str) -> Json:
     return {"removed": name}
 
 
+def name_all(components: list[Ref] | None, all_of: list[Many] | None) -> str:
+    listed = [label_of(components)] if components else []
+    return " and ".join([*listed, *([label_many(all_of)] if all_of else [])])
+
+
 @action(
-    summary=lambda s, group, components, label=None: (
-        f"Put {label_of(components)} into the {group} '{label}'"
+    summary=lambda s, group, components=None, all_of=None, label=None: (
+        f"Put {name_all(components, all_of)} into the {group} '{label}'"
         if label
-        else f"Take {label_of(components)} out of the group '{group}'"
+        else f"Take {name_all(components, all_of)} out of the group '{group}'"
     ),
     edits_network=True,
     keeps_results=lambda s, group, **_: (
@@ -571,7 +578,14 @@ def assign_group(
     group: Annotated[
         str, Field(description="`carrier`, or the name of an added group")
     ],
-    components: Annotated[list[Ref], Field(min_length=1)],
+    components: list[Ref] | None = None,
+    all_of: Annotated[
+        list[Many] | None,
+        Field(
+            description="All that fit, for example "
+            '[{"type": "Bus", "where": {"name": "DE*"}}], instead of listing them'
+        ),
+    ] = None,
     label: Annotated[
         str | None,
         Field(description="Where they belong then, or null to take them out"),
@@ -579,8 +593,9 @@ def assign_group(
 ) -> Json:
     """Put components into a group, such as buses into a country.
 
-    What is at a bus follows the bus, unless it has a label of its own. For all buses of
-    an energy carrier, use `energy_carriers` of edit_group instead.
+    Put all into a label in one call, not one by one: `all_of` finds them by what they
+    have in common. What is at a bus follows the bus, unless it has a label of its own.
+    For all buses of an energy carrier, use `energy_carriers` of edit_group instead.
     """
     n = s.network
     if group in {"bus", "bus_carrier"}:
@@ -595,6 +610,7 @@ def assign_group(
         groups.require(n, group)
     if group != "carrier":
         require_no_keys(n, group)
+    components = chosen(n, components, all_of)
     by_type: dict[str, list[str]] = {}
     for c in components:
         grid.require(n, c.type, c.name)
@@ -606,11 +622,11 @@ def assign_group(
         if c.type in groups.NO_MEMBERS:
             raise ActionError(f"A {c.type} cannot be in a group.")
         by_type.setdefault(c.type, []).append(c.name)
-    for type_, chosen in by_type.items():
+    for type_, names in by_type.items():
         if group == "carrier":
             if "carrier" not in grid.inputs(n, type_).index:
                 raise ActionError(f"A {type_} has no carrier.")
-            values = {name: {"carrier": label or ""} for name in chosen}
+            values = {name: {"carrier": label or ""} for name in names}
             grid.set_values(n, type_, values)
     if group != "carrier":
         groups.assign(n, group, by_type, label or "")
