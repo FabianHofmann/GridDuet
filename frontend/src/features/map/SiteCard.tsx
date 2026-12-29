@@ -171,7 +171,7 @@ export function SiteCard({ x, y, elements, sites, kinds, factsOf, onEnter, onLea
             onClick={(event) => pickDrawn([element], event.ctrlKey || event.metaKey)}
             onContextMenu={(event) => openMenu(event, items, () => pickDrawn([element], false))}
           >
-            <TypeDot type={type} symbol />
+            <TypeDot type={type} symbol of={[{ name }]} />
             <span className="name">{proposed && `${SIGNS[proposed]} `}{name}</span>
             {about && <small>{about}</small>}
           </button>

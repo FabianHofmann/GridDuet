@@ -73,7 +73,7 @@ export const CATALOGUE = {
   "Link": {
     "plural": "links",
     "symbol": "\u21c4",
-    "color": "#2f6db5",
+    "color": "#6f665e",
     "main_attributes": [
       "bus0",
       "bus1",
@@ -99,7 +99,7 @@ export const CATALOGUE = {
   "Process": {
     "plural": "processes",
     "symbol": "P",
-    "color": "#2f6db5",
+    "color": "#6f665e",
     "main_attributes": [
       "bus0",
       "bus1",
@@ -126,7 +126,7 @@ export const CATALOGUE = {
   "Generator": {
     "plural": "generators",
     "symbol": "G",
-    "color": "#d0801a",
+    "color": "#6f665e",
     "main_attributes": [
       "bus",
       "carrier",
@@ -164,7 +164,7 @@ export const CATALOGUE = {
   "Store": {
     "plural": "stores",
     "symbol": "S",
-    "color": "#0f9a83",
+    "color": "#6f665e",
     "main_attributes": [
       "bus",
       "carrier",
@@ -192,7 +192,7 @@ export const CATALOGUE = {
   "StorageUnit": {
     "plural": "storage_units",
     "symbol": "U",
-    "color": "#0f9a83",
+    "color": "#6f665e",
     "main_attributes": [
       "bus",
       "carrier",

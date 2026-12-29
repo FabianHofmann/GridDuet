@@ -228,7 +228,7 @@ function Picked() {
           key={`${ref.type} ${ref.name}`}
           name={ref.name}
           kind={ref.type}
-          mark={<TypeDot type={ref.type} symbol />}
+          mark={<TypeDot type={ref.type} symbol of={[ref]} />}
           onOnly={() => select([ref])}
           onRemove={() => choose({ components: [ref], mode: "remove" })}
         />

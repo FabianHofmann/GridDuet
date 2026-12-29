@@ -18,8 +18,8 @@ class ComponentInfo:
     symbol: str
     """Short label on the map and in the schematic."""
     color: str
-    """Related types share a colour, because few colours are easy to tell apart. The
-    symbol tells them apart."""
+    """Calm, because the bright colours belong to the technologies. The symbol tells the
+    types apart."""
     main_attributes: tuple[str, ...]
     """Shown first in the table and for a new component, in this order."""
     result_series: tuple[str, ...]
@@ -34,8 +34,8 @@ class ComponentInfo:
 
 
 GRID = "#8195ab"
-CONVERSION = "#2f6db5"
-STORAGE = "#0f9a83"
+CONVERSION = "#6f665e"
+STORAGE = "#6f665e"
 OTHER = "#7a6f66"
 
 CATALOGUE: dict[str, ComponentInfo] = {
@@ -125,7 +125,7 @@ CATALOGUE: dict[str, ComponentInfo] = {
     "Generator": ComponentInfo(
         plural="generators",
         symbol="G",
-        color="#d0801a",
+        color=CONVERSION,
         main_attributes=(
             "bus",
             "carrier",
