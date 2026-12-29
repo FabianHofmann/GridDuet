@@ -180,8 +180,13 @@ def test_energy_carriers_are_combined(server: Any, page: Page) -> None:
     # The electrolyser follows its buses, and only one of them is in the label.
     assert "sector" not in n.links
     page.get_by_role("button", name="Take the selection out").click()
-    eventually(page, lambda: set(server.session.network.buses.sector), {""})
+
+    def labels() -> set[str]:
+        # The app replaces the column, so it is not there for a moment.
+        return set(server.session.network.buses.get("sector", ()))
+
+    eventually(page, lambda: labels(), {""})
     # The agent does the same with one call.
     carriers = {"power": ["AC"]}
     in_thread(use_tool, server, "edit_group", name="sector", energy_carriers=carriers)
-    eventually(page, lambda: "power" in set(server.session.network.buses.sector), True)
+    eventually(page, lambda: "power" in labels(), True)
