@@ -3,7 +3,7 @@ import test from "node:test";
 import { focusOf, movedCarriers, networkOf } from "../src/core/standout.ts";
 import type { Item } from "../src/core/generated.ts";
 import { arrange } from "../src/features/map/arrange.ts";
-import { LOOP, along, beside, bundle, flowWidth, loadsOf, measure, speedOf } from "../src/features/map/lanes.ts";
+import { GAP_OF_ARROWS, LOOP, along, beside, bundle, flowWidth, loadsOf, measure, paceOf, speedOf } from "../src/features/map/lanes.ts";
 import { byTechnology, pictureOf } from "../src/features/map/technology.ts";
 
 const item = (type: string, name: string, values: Item["values"] = {}) => ({ type, name, values }) as unknown as Item;
@@ -140,5 +140,16 @@ test("arrows are faster on a full line, and none jumps when the loop starts agai
   const speeds = [0, 0.13, 0.5, 0.77, 1].map(speedOf);
   assert.deepEqual(speeds, speeds.toSorted((a, b) => a - b));
   assert.ok(speeds[0]! > 0 && speedOf(3) === speedOf(1));
-  for (const speed of speeds) assert.equal((speed * LOOP) % 30, 0);
+  for (const speed of speeds) assert.equal((speed * LOOP) % GAP_OF_ARROWS, 0);
+});
+
+test("arrows go on from where they are when their speed changes", () => {
+  const at = ({ start, speed }: { start: number; speed: number }, second: number) => (start + speed * second) % GAP_OF_ARROWS;
+  let pace = paceOf(undefined, 12, 5);
+  for (const [speed, second] of [[31.5, 7], [6, 58.3], [20, 3]] as const) {
+    const next = paceOf(pace, speed, second);
+    const jump = Math.abs(at(next, second) - at(pace, second));
+    assert.ok(Math.min(jump, GAP_OF_ARROWS - jump) < 1e-6 && next.start >= 0);
+    pace = next;
+  }
 });

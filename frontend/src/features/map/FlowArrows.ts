@@ -1,9 +1,8 @@
 import type { DefaultProps, UpdateParameters } from "@deck.gl/core";
 import { PathLayer } from "@deck.gl/layers";
-import { LOOP } from "./lanes";
+import { GAP_OF_ARROWS, LOOP } from "./lanes";
 
-/** In pixels, along the line. */
-const GAP = 30;
+/** In pixels. */
 const STROKE = 1.7;
 /** Milliseconds between two pictures. More of them would not look better at this speed. */
 const PAUSE = 30;
@@ -19,11 +18,15 @@ layout(std140) uniform flowUniforms {
 `;
 const flowUniforms = { name: "flow", vs: block, fs: block, uniformTypes: { time: "f32" } } as const;
 
+/** Where the loop of all arrows is. */
+export const secondOfLoop = () => (performance.now() / 1000) % LOOP;
+
 interface Own<D> {
   /** For each point of the path: how far along it is, and the whole length, in parts of the world. */
   getAlong: (item: D) => [number, number][];
-  /** Pixels per second, below zero against the path, and the size in pixels, or 0 for no arrows. */
-  getFlow: (item: D) => [number, number];
+  /** Pixels per second, below zero against the path, the size in pixels, or 0 for no arrows, and
+      how many pixels the arrows were along at the start of the loop. */
+  getFlow: (item: D) => [number, number, number];
   isMoving: boolean;
 }
 
@@ -42,7 +45,7 @@ export class FlowArrows<D> extends PathLayer<D, Own<D>> {
   static override layerName = "FlowArrows";
   static override defaultProps: DefaultProps = {
     getAlong: { type: "accessor", value: () => [] },
-    getFlow: { type: "accessor", value: [0, 0] },
+    getFlow: { type: "accessor", value: [0, 0, 0] },
     isMoving: true,
   };
 
@@ -54,9 +57,9 @@ export class FlowArrows<D> extends PathLayer<D, Own<D>> {
       inject: {
         "vs:#decl": `
 in vec2 instanceAlong;
-in vec2 instanceFlow;
+in vec3 instanceFlow;
 out vec3 vAlong;
-out vec2 vFlow;
+out vec3 vFlow;
 `,
         "vs:#main-end": `
 vAlong = vec3(instanceAlong * 512.0 * project.scale, widthPixels.x);
@@ -64,7 +67,7 @@ vFlow = instanceFlow;
 `,
         "fs:#decl": `
 in vec3 vAlong;
-in vec2 vFlow;
+in vec3 vFlow;
 `,
         // An arrow is where the way along the line and the way across it add up to its tip.
         "fs:#main-end": `
@@ -72,8 +75,8 @@ float whole = vAlong.y;
 float along = vAlong.x + vPathPosition.y * vAlong.z;
 if (vFlow.x < 0.0) along = whole - along;
 float across = abs(vPathPosition.x) * vAlong.z;
-float gap = ${GAP.toFixed(1)};
-float start = flow.time < 0.0 ? mod(whole, gap) / 2.0 : abs(vFlow.x) * flow.time;
+float gap = ${GAP_OF_ARROWS.toFixed(1)};
+float start = flow.time < 0.0 ? mod(whole, gap) / 2.0 : vFlow.z + abs(vFlow.x) * flow.time;
 float behind = mod(along + across - start + gap / 2.0, gap) - gap / 2.0;
 float tip = along + across - behind;
 float line = 1.0 - smoothstep(${(STROKE / 2 - 0.5).toFixed(2)}, ${(STROKE / 2 + 0.5).toFixed(2)}, abs(behind) * 0.7071);
@@ -91,7 +94,7 @@ if (fragColor.a < 0.01) discard;
     super.initializeState();
     this.getAttributeManager()!.addInstanced({
       instanceAlong: { size: 2, accessor: "getAlong" },
-      instanceFlow: { size: 2, accessor: "getFlow" },
+      instanceFlow: { size: 3, accessor: "getFlow" },
     });
   }
 
@@ -102,7 +105,7 @@ if (fragColor.a < 0.01) discard;
 
   override draw(options: { uniforms: unknown }) {
     const { isMoving } = this.props;
-    const time = isMoving ? (performance.now() / 1000) % LOOP : -1;
+    const time = isMoving ? secondOfLoop() : -1;
     (this.state.model as never as { shaderInputs: { setProps: (props: object) => void } }).shaderInputs.setProps({
       flow: { time },
     });

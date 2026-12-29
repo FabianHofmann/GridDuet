@@ -26,7 +26,7 @@ const PANEL_OF: Partial<Record<ViewAction, PanelName>> = {
 };
 
 /** Each request of these counts. Of the others, only the last one does. */
-const ADDS_UP = new Set<ViewAction>(["look_at", "place_in_schematic", "set_voice", "show_statistics"]);
+const ADDS_UP = new Set<ViewAction>(["look_at", "place_in_schematic", "play_results", "set_voice", "show_statistics"]);
 
 interface Opening {
   panel: string;

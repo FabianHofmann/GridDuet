@@ -812,14 +812,6 @@ def show_overview(
             "and not only of the main ones. By default as before"
         ),
     ] = None,
-    moving_arrows: Annotated[
-        bool | None,
-        Field(
-            description="Whether the arrows on the map move with the flow at a "
-            "`snapshot`, faster where a line is closer to its limit. False: they "
-            "rest. By default as before"
-        ),
-    ] = None,
 ) -> ViewRequest:
     """Show the results to the human: the network with its flows, above their numbers.
 
@@ -864,20 +856,46 @@ def show_overview(
         span=span,
         explained=explained,
         all_prices=all_prices,
-        moving_arrows=moving_arrows,
     )
 
 
-@action(summary=lambda s, playing: "Play the results" if playing else "Pause")
-def play_results(s: Session, playing: bool) -> ViewRequest:
-    """Play the snapshots like a film, from the one that the views show, or pause it.
+def name_play(
+    s: Session, playing: bool | None = None, moving_arrows: bool | None = None
+) -> str:
+    if playing is not None:
+        return "Play the results" if playing else "Pause"
+    return "Let the arrows move" if moving_arrows else "Stop the arrows"
+
+
+@action(summary=name_play)
+def play_results(
+    s: Session,
+    playing: Annotated[
+        bool | None,
+        Field(
+            description="Play the snapshots like a film, from the one that the views "
+            "show, or pause it. By default as before"
+        ),
+    ] = None,
+    moving_arrows: Annotated[
+        bool | None,
+        Field(
+            description="Whether the arrows on the map move with the flow, while the "
+            "overview shows one snapshot. They are faster where a line is closer to "
+            "its limit. By default as before"
+        ),
+    ] = None,
+) -> ViewRequest:
+    """Play the results like a film, or let the arrows on the map move or rest.
 
     Everything else in the views stays as it is.
     """
+    if playing is None and moving_arrows is None:
+        raise ActionError("Give `playing` or `moving_arrows`.")
     results, _ = solved(s, None)
     if len(results.snapshots) < 2:
         raise ActionError("There is only one snapshot.")
-    return s.show("play_results", playing=playing)
+    return s.show("play_results", playing=playing, moving_arrows=moving_arrows)
 
 
 Chart = Annotated[

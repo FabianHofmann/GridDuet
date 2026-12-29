@@ -1339,7 +1339,8 @@ export type PlaceInSchematicArgs = {
 };
 
 export type PlayResultsArgs = {
-  playing: boolean;
+  playing?: boolean | null;
+  moving_arrows?: boolean | null;
 };
 
 export type PresetInfo = {
@@ -1809,7 +1810,6 @@ export type ShowOverviewArgs = {
   span?: "All" | "Year" | "Month" | "Week" | "Day";
   explained?: boolean | null;
   all_prices?: boolean | null;
-  moving_arrows?: boolean | null;
 };
 
 export type ShowShapesArgs = {

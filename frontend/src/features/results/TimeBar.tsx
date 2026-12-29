@@ -15,7 +15,7 @@ import "./results.css";
 const PACE = 250;
 
 /** Moves the drawing of the network and the charts through time. */
-export function TimeBar() {
+export function TimeBar({ hasMap = false }: { hasMap?: boolean }) {
   const results = useStore((s) => s.results);
   const count = useResultSnapshots().count;
   const moment = useStore((s) => s.moment);
@@ -24,7 +24,7 @@ export function TimeBar() {
   // Only the map has them, and not while its colours compare two cases.
   const isMap = useArea((s) => s.drawing === "map");
   const isChange = useIsDrawing();
-  const hasArrows = isMap && !isChange && moment !== null;
+  const hasArrows = hasMap && isMap && !isChange && moment !== null;
   /** Where the slider is, while the server still reads that snapshot. */
   const [wanted, setWanted] = useState<number | null>(null);
   const index = wanted ?? moment?.index ?? 0;
@@ -34,13 +34,15 @@ export function TimeBar() {
   useEffect(() => () => setPlaying(false), []);
   useRequest(
     "play_results",
-    async ({ playing }) => {
+    async ({ playing, moving_arrows }) => {
+      if (moving_arrows != null) moveFlows(moving_arrows);
+      if (playing == null) return;
       await momentShown();
       setPlaying(playing);
     },
     { ready: useResultsReady() },
   );
-  useTold("time", { snapshot: moment?.index ?? null, playing });
+  useTold("time", { snapshot: moment?.index ?? null, playing, moving_arrows: isMoving });
   useEffect(() => {
     if (!playing) return;
     let current = true;
@@ -88,7 +90,7 @@ export function TimeBar() {
       <span className="time">{moment ? shortTime(moment.snapshot) : "Whole period"}</span>
       {hasArrows && (
         <button
-          data-agent="show_overview.moving_arrows"
+          data-agent="play_results.moving_arrows"
           className="quiet icon"
           aria-label="Moving arrows"
           aria-pressed={isMoving}

@@ -6,7 +6,6 @@ import { useKept } from "../../core/kept";
 import { refKey } from "../../core/preview";
 import { useRequest } from "../../core/opened";
 import { setPlaying, showMoment } from "../../core/moment";
-import { moveFlows, useMotion } from "../../core/motion";
 import { select, useResultsReady, useStore } from "../../core/store";
 import { useTold } from "../../core/view";
 import { format, formatShort, readable } from "../../ui/scale";
@@ -37,7 +36,7 @@ export default function OverviewPanel() {
   const network = useStore((s) => s.session?.network.id);
   return (
     <>
-      <TimeBar />
+      <TimeBar hasMap />
       <Overview key={network} />
     </>
   );
@@ -60,7 +59,6 @@ function Overview() {
     return (ref: Ref) => keys.has(refKey(ref));
   }, [chosen.refs, behind]);
 
-  const { isMoving } = useMotion();
   const isExplained = useExplained((s) => s.isOpen);
   const take = (request: ShowOverviewArgs) => {
     setView(request.view ?? "time");
@@ -68,7 +66,6 @@ function Overview() {
     setSpan(request.span ?? "All");
     if (request.explained != null) setExplained(request.explained);
     if (request.all_prices != null) setAllPrices(request.all_prices);
-    if (request.moving_arrows != null) moveFlows(request.moving_arrows);
     setPlaying(false);
     void showMoment(request.snapshot ?? null);
   };
@@ -78,7 +75,6 @@ function Overview() {
     span: view === "time" ? span : "All",
     explained: isExplained,
     all_prices: hasAllPrices,
-    moving_arrows: isMoving,
   });
 
   if (!data) return null;

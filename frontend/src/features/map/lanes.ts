@@ -171,5 +171,21 @@ export const LOOP = 60;
  * flow. In steps, so that no arrow jumps when the loop starts again.
  */
 export const speedOf = (loading: number | null) => Math.round((5 + 27 * Math.min(1, loading ?? 0.5)) * 2) / 2;
+/** From one arrow to the next, in pixels. */
+export const GAP_OF_ARROWS = 30;
+
+/** How fast the arrows of a lane are, and how far they were at the start of the loop. */
+export interface Pace {
+  speed: number;
+  start: number;
+}
+
+/** Another speed from this second of the loop on, without a jump of the arrows. */
+export const paceOf = (before: Pace | undefined, speed: number, second: number): Pace => {
+  if (!before) return { speed, start: 0 };
+  const start = (before.start + (before.speed - speed) * second) % GAP_OF_ARROWS;
+  return { speed, start: start < 0 ? start + GAP_OF_ARROWS : start };
+};
+
 /** How far an arrow reaches to each side, in pixels. */
 export const arrowSize = (width: number) => 2.4 + width * 0.45;

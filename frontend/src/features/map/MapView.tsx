@@ -43,8 +43,8 @@ import { areaAt, paint, priceOf, type Area } from "./areas";
 import { arrange, badgeWidth, type Badge, type Bus, type Site } from "./arrange";
 import { amountOf, rateOf } from "../../core/units";
 import { fading, layered } from "./fading";
-import { FlowArrows, widthOf } from "./FlowArrows";
-import { along as alongOf, arrowSize, beside, bundle, flowWidth, loadsOf, measure, speedOf, type Lane } from "./lanes";
+import { FlowArrows, secondOfLoop, widthOf } from "./FlowArrows";
+import { along as alongOf, arrowSize, beside, bundle, flowWidth, loadsOf, measure, paceOf, speedOf, type Lane, type Pace } from "./lanes";
 import { HEIGHT, PLATES, useAtlas, type Plate } from "./pictures";
 import { pictureOf, technologyOf } from "./technology";
 import { routesOf } from "./routes";
@@ -188,6 +188,14 @@ export default function MapView({ withResults = false }: PanelProps) {
     [front, network, kinds],
   );
   const loads = useMemo(() => loadsOf(lanes, flows, capacities), [lanes, flows, capacities]);
+  /** The arrows go on from where they are when the loading changes. */
+  const lastPaces = useRef(new WeakMap<Lane, Pace>());
+  const paces = useMemo(() => {
+    const second = secondOfLoop();
+    for (const [lane, { loading }] of loads)
+      lastPaces.current.set(lane, paceOf(lastPaces.current.get(lane), speedOf(loading), second));
+    return new Map([...loads.keys()].map((lane) => [lane, lastPaces.current.get(lane)!]));
+  }, [loads]);
   /** What lies behind, only to see where it is. */
   const behind = useMemo(
     () => (front === drawn ? [] : layered(bundle(drawn, drawing), () => true, ({ way }) => way)),
@@ -694,8 +702,9 @@ export default function MapView({ withResults = false }: PanelProps) {
           isMoving,
           getAlong: (lane) => ways.get(lane)!,
           getFlow: (lane) => {
-            const { power, loading } = loadOf(lane);
-            return power ? [Math.sign(power) * speedOf(loading), arrowSize(flowWidthOf(lane))] : [0, 0];
+            const { power } = loadOf(lane);
+            const { speed, start } = paces.get(lane)!;
+            return power ? [Math.sign(power) * speed, arrowSize(flowWidthOf(lane)), start] : [0, 0, 0];
           },
           getWidth: (lane) => widthOf(arrowSize(flowWidthOf(lane))),
           getColor: (lane) => faded(darker(colorOfLane(lane)), isFaded(lane.items)),
@@ -781,7 +790,7 @@ export default function MapView({ withResults = false }: PanelProps) {
         }),
       ],
     });
-  }, [drawn, front, lines, isFaded, sizes, loads, paths, behind, focus, colorOf, atlas, items, kinds, changed, moment, marked, visible, radius, zoom, draft, pointer, areas, borders, picked, pickedGroups, directed, ways, isMoving]);
+  }, [drawn, front, lines, isFaded, sizes, loads, paths, behind, focus, colorOf, atlas, items, kinds, changed, moment, marked, visible, radius, zoom, draft, pointer, areas, borders, picked, pickedGroups, directed, ways, paces, isMoving]);
 
   useEffect(() => {
     const points = drawn.buses.map((bus) => bus.position);

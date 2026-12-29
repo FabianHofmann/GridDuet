@@ -93,7 +93,6 @@ def test_the_overview_follows_the_selection(server: Any, page: Page) -> None:
         "span": "All",
         "explained": False,
         "all_prices": False,
-        "moving_arrows": True,
     }
 
     # The results know what was at a bus when they were found.
@@ -468,7 +467,7 @@ def test_arrows_move_with_the_flow_until_someone_stops_them(
     server: Any, page: Page
 ) -> None:
     show = partial(in_thread, use_tool, server)
-    told = lambda: server.session.view["overview"]["moving_arrows"]  # noqa: E731
+    told = lambda: server.session.view["time"]["moving_arrows"]  # noqa: E731
 
     def is_moving() -> bool:
         before = map_view(page).screenshot()
@@ -490,15 +489,24 @@ def test_arrows_move_with_the_flow_until_someone_stops_them(
     eventually(page, told, False)
     eventually(page, is_moving, False)
 
-    # The agent does the same, and leaves it as it is if it asks for something else.
-    show("show_overview", snapshot=7, moving_arrows=True)
+    # The agent does the same, and all else stays.
+    page.get_by_role("button", name="By technology").click()
+    show("play_results", moving_arrows=True)
     expect(button).to_have_attribute("aria-pressed", "true")
     eventually(page, told, True)
-    show("show_overview", snapshot=8)
     eventually(page, is_moving, True)
-    show("show_overview", snapshot=8, moving_arrows=False)
+    expect(page.get_by_label("Snapshot", exact=True)).to_have_value("7")
+    expect(page.get_by_role("row", name="Technology")).to_be_visible()
+    show("play_results", moving_arrows=False)
     expect(button).to_have_attribute("aria-pressed", "false")
     eventually(page, is_moving, False)
+
+    # Statistics has the same time, but no map.
+    page.get_by_role("tab", name="Statistics").click()
+    expect(
+        page.locator(".time-bar").or_(page.locator(".analysis")).first
+    ).to_be_visible()
+    expect(button).to_have_count(0)
 
     # The schematic has its own arrows, which never move.
     show("show_overview", snapshot=8, drawing="schematic")
