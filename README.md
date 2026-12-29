@@ -354,6 +354,22 @@ The agent is always on the right. Write what you want. For example:
 
 The chat runs the [Claude Code](https://code.claude.com/docs) on your computer with your own sign-in. The app never sees your password or key. It was tested with version 2.1.358, and older ones may miss an option that keeps the chat away from your files. If you are not signed in yet, the **Terminal** tab starts Claude Code, which asks you to.
 
+### Use a local model
+
+A model on your own computer can answer instead of Claude. What you write and what it reads of your network then stay there. Press the button with the name of the model below the chat, choose *A local model*, and pick one. Or ask the agent: *Which local models do I have?* If it wants another server than the one you use, you confirm it.
+
+1. Install [Claude Code](https://code.claude.com/docs). It still runs the chat, but needs no sign-in for this.
+2. Start [Ollama](https://ollama.com), [LM Studio](https://lmstudio.ai) 0.4.1 or later, or `llama-server` of llama.cpp. The address is that of Ollama at first. For LM Studio it is usually `http://localhost:1234`.
+3. Download a model there that can call tools.
+4. Give it a context length of 32,000 tokens or more, for example with `OLLAMA_CONTEXT_LENGTH=32000`. Ollama often takes only 4,096 by itself, and then leaves out the start of what it was told without a word. GridDuet says so after the first answer. Other servers do not tell.
+
+- **It starts with few tools.** All tools need about 35,000 tokens before your first question. With *Start with few tools* it is about 7,000: the model gets those for everyday work, and looks up the others when it needs them. It can still do everything. Turn this off for a model with 64,000 tokens or more.
+- **Expect more mistakes than with Claude**, above all in long tasks such as variants, comparisons and reports. Keep *Preview changes first* on.
+- Another model does not know what was said before in the chat.
+- Your sign-in and keys for Claude are not sent to that server. The choice is kept in `~/.config/gridduet/model.json`.
+
+Anthropic does not support other models in Claude Code, so an update can break this. The path has been tested with a scripted server, not yet with a real local model.
+
 ### Talk by voice
 
 You can talk with the agent, and it reads its answers aloud. This is optional and needs one more package:
@@ -367,7 +383,7 @@ Press **Talk** below the chat. The first time, it offers to download the speech 
 - **Just talk.** After a short pause, what you said appears in the chat and goes to the agent. What you say while it works waits until it is done.
 - **Interrupt it by talking.** It then stops speaking, but goes on with its work. Say *Stop* to stop that, too. If it hears itself through your loudspeaker, use headphones or turn this off in the settings beside **Talk**. The microphone then pauses while the agent speaks.
 - **Applying its changes stays a click**, because speech can be misheard. Keep *Preview changes first* on, and watch names and numbers in the chat.
-- **Your voice stays on your computer.** Only the text goes to Claude, like any other message.
+- **Your voice stays on your computer.** Only the text goes to the model of the chat, like any other message.
 
 Only one window talks at a time, the last one that you started. It is made for English and German. Other European languages are recognized too, but numbers may be read out wrong. It works in the browser, not in the desktop app yet.
 
@@ -454,6 +470,10 @@ The code has three layers in the backend and four in the frontend. Each may use 
 | `features/<name>/` | Panels |
 | `ui/` | Shared parts, such as the charts |
 | `core/` | API client, store, generated types, component catalogue |
+
+### Few tools for local models
+
+`build_small_mcp` in `transport/mcp.py` offers the same actions at `/mcp/small/`. Those in `EVERYDAY` are tools of their own, with shorter schemas. `find_tools` lists all others and describes them, and `use_tool` calls them. So a new action is there without any other change, and confirmations and the preview work as usual. Add one to `EVERYDAY` only if most conversations need it. `transport/local.py` has what Claude Code needs to use another model, and `core/model.py` the choice.
 
 ### Open networks
 

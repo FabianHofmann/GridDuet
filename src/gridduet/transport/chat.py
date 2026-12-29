@@ -8,7 +8,7 @@ import contextlib
 import json
 import os
 import signal
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from itertools import count, takewhile
 from typing import Any, Literal, TypedDict
 
@@ -16,7 +16,10 @@ from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from gridduet.core import registry
 from gridduet.core.grid import Json
+from gridduet.core.model import Choice
 from gridduet.core.session import Session
+from gridduet.transport import local
+from gridduet.transport.mcp import FEW, USE
 from gridduet.transport.shell import runnable
 
 TOOLS = "mcp__pypsa__"
@@ -29,7 +32,7 @@ SECONDS_BETWEEN_UPDATES = 0.05
 SECONDS_BETWEEN_CHECKS = 5
 SECONDS_FOR_A_CHECK = 20
 
-Readiness = Literal["ready", "not installed", "signed out"]
+Readiness = Literal["ready", "not installed", "signed out", "no model"]
 
 PROMPT = """\
 You are the assistant in GridDuet, an app to edit and optimize energy system models.
@@ -81,7 +84,9 @@ no web.
 """
 
 
-def chat_command(claude: Sequence[str], mcp_config: str) -> list[str]:
+def chat_command(
+    claude: Sequence[str], mcp_config: str, small: bool = False
+) -> list[str]:
     """Claude Code with only the PyPSA tools, and without settings of the workspace."""
     return [
         *claude,
@@ -96,7 +101,7 @@ def chat_command(claude: Sequence[str], mcp_config: str) -> list[str]:
         "--permission-mode=dontAsk",
         "--disable-slash-commands",
         "--setting-sources=user",
-        f"--system-prompt={PROMPT}",
+        f"--system-prompt={PROMPT + FEW if small else PROMPT}",
     ]
 
 
@@ -115,7 +120,8 @@ class ChatUpdate(TypedDict):
     working: bool
     status: str | None
     readiness: Readiness | None
-    """Whether Claude Code can answer. None as long as nobody knows."""
+    """Whether someone can answer. None as long as nobody knows. With `no model`, the
+    `problem` of `chat_model` in get_state says why."""
     can_retry: bool
     """The last turn has failed, and can start once more."""
     entries: list[Entry]
@@ -125,9 +131,17 @@ class ChatUpdate(TypedDict):
 class Chat:
     """One conversation, the same in every window. Lives in the event loop."""
 
-    def __init__(self, session: Session, command: Sequence[str]) -> None:
+    def __init__(
+        self,
+        session: Session,
+        command: Sequence[str],
+        small_command: Sequence[str] = (),
+    ) -> None:
         self.session = session
         self.command = command
+        self.small_command = small_command or command
+        """The same with few tools, for a local model."""
+        self._model_version = session.model.version
         self.listeners: list[Callable[[], None]] = []
         self.version = 0
         self.closing = False
@@ -143,6 +157,8 @@ class Chat:
         self.versions: dict[int, int] = {}
         self._ids = count(1)
         self.claude_session: str | None = None
+        self._answering = self._who()
+        self._knows_context = False
         self.status: str | None = None
         self.stopping = False
         self._streamed: Entry | None = None
@@ -156,6 +172,27 @@ class Chat:
     def _last_decision(self) -> int | None:
         decision = self.session.decision
         return decision.proposal_id if decision else None
+
+    def _who(self) -> tuple[str, str] | None:
+        """The local model that is chosen, or None for Claude."""
+        model = self.session.model
+        return (model.choice.address, model.name) if model.choice.local else None
+
+    def _meet_model(self) -> None:
+        """Another model cannot go on with the conversation of the last one."""
+        who, before = self._who(), self._answering
+        self._answering = who
+        if who == before:
+            return
+        self._knows_context = False
+        if self.claude_session is None:
+            return
+        self.claude_session = None
+        name = who[1] or "A local model" if who else "Claude"
+        self._add(
+            "note",
+            f"{name} answers from here on, and does not know what was said before.",
+        )
 
     @property
     def working(self) -> bool:
@@ -200,6 +237,7 @@ class Chat:
         """The agent also gets the note, which the conversation does not show."""
         if self.working or self.closing or not text.strip():
             return
+        self._meet_model()
         self._add("human", text.strip())
         self._start(text.strip(), note)
 
@@ -213,6 +251,7 @@ class Chat:
         return self._streamed is entry
 
     def _start(self, prompt: str, note: str = "") -> None:
+        self._meet_model()
         chosen = self.session.chosen
         # The items, because a group can have thousands of components.
         picked = json.dumps(
@@ -277,8 +316,12 @@ class Chat:
 
     async def _turn(self, prompt: str) -> None:
         resume = [f"--resume={self.claude_session}"] if self.claude_session else []
+        choice = self.session.model.choice
         try:
-            await self._run(runnable([*self.command, *resume]), prompt)
+            if choice.local:
+                await self._run_local(choice, resume, prompt)
+            else:
+                await self._run([*self.command, *resume], prompt, os.environ)
         except FileNotFoundError:
             self._not_installed()
         except Exception as error:
@@ -296,6 +339,51 @@ class Chat:
             self._changed()
         self._complete_proposal()
         self.follow_session()
+
+    async def _run_local(self, choice: Choice, resume: list[str], prompt: str) -> None:
+        if not choice.model:
+            await self._look_at_server()
+            self._answering = self._who()
+        address, model = choice.address, choice.model or self.session.model.name
+        if not model:
+            self._fail(self.session.model.problem or "Choose a local model first.")
+            return
+        options, environment = local.local_command(address, model, os.environ)
+        command = self.small_command if choice.few_tools else self.command
+        await self._run([*command, *options, *resume], prompt, environment)
+        if not self._knows_context:
+            await self._check_context(choice, model)
+
+    async def _check_context(self, choice: Choice, model: str) -> None:
+        """A server with too little room leaves out the start without a word."""
+        length = await local.read_context(choice.address, model)
+        self._knows_context = length is not None
+        needed = local.ENOUGH if choice.few_tools else local.PLENTY
+        if length is not None and length < needed:
+            self._add(
+                "note",
+                f"{model} reads only {length:,} tokens at once, so it forgets what "
+                f"it was told. Give it a context length of {needed:,} or more.",
+            )
+
+    async def _look_at_server(self) -> Readiness | None:
+        """Which models there are, for the human and the agent."""
+        model = self.session.model
+        version, choice, before = model.version, model.choice, model.info()
+        available, problem = await local.list_models(choice.address)
+        if model.version != version:
+            return None  # The next check is about another choice.
+        wanted = choice.model
+        if (
+            available
+            and wanted
+            and not any(local.is_same(wanted, a) for a in available)
+        ):
+            problem = f"The server at {choice.address} has no model '{wanted}'."
+        model.available, model.problem = available, problem
+        if model.info() != before:
+            self.session.publish()
+        return "no model" if problem else "ready"
 
     def _complete_proposal(self) -> None:
         """The agent has ended its turn, perhaps without a call of propose_changes."""
@@ -330,6 +418,12 @@ class Chat:
                 self._check = None
 
     async def _find_readiness(self) -> Readiness | None:
+        found = await self._find_claude()
+        if found != "not installed" and self.session.model.choice.local:
+            return await self._look_at_server()  # Nobody has to sign in for this.
+        return found
+
+    async def _find_claude(self) -> Readiness | None:
         claude = list(takewhile(lambda part: part != "--print", self.command))
         try:
             process = await asyncio.create_subprocess_exec(
@@ -365,14 +459,16 @@ class Chat:
             "then send your message again.",
         )
 
-    async def _run(self, command: list[str], prompt: str) -> None:
+    async def _run(
+        self, command: list[str], prompt: str, environment: Mapping[str, str]
+    ) -> None:
         process = await asyncio.create_subprocess_exec(
-            *command,
+            *runnable(command),
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
             cwd=self.session.workspace,
-            env=os.environ | NO_FILES,
+            env={**environment, **NO_FILES},
             start_new_session=True,
             limit=LONGEST_LINE,
         )
@@ -455,7 +551,7 @@ class Chat:
             self._changed(self._streamed)
 
     def _read_text(self, text: str, error: str | None) -> None:
-        if error == "authentication_failed":
+        if error == "authentication_failed" and self._answering is None:
             self._fail("Claude Code is not signed in.", needs_sign_in=True)
             self.readiness = "signed out"
             self.check()
@@ -470,7 +566,14 @@ class Chat:
 
     async def _read_step(self, block: Json) -> None:
         name = str(block["name"]).removeprefix(TOOLS)
-        text = await asyncio.to_thread(self._describe, name, block.get("input") or {})
+        arguments = block.get("input") or {}
+        if name == USE:
+            name = str(arguments.get("name")).removeprefix(TOOLS)
+            arguments = arguments.get("arguments") or {}
+            if isinstance(arguments, str):
+                with contextlib.suppress(ValueError):
+                    arguments = json.loads(arguments)
+        text = await asyncio.to_thread(self._describe, name, arguments)
         self._steps[block["id"]] = self._add("step", text)
 
     def _describe(self, name: str, arguments: Json) -> str:
@@ -488,7 +591,16 @@ class Chat:
                 return plain
 
     def follow_session(self) -> None:
-        """Remember what the agent proposes, and go on once the human has applied it."""
+        """Follow the choice of a model. Remember what the agent proposes, and go on
+        once the human has applied it."""
+        if self.session.model.version != self._model_version:
+            self._model_version = self.session.model.version
+            self.readiness = None
+            if self._check is not None:
+                self._check.cancel()
+                self._check = None
+            self.check()
+            self._changed()
         proposal, decision = self.session.proposal, self.session.decision
         if self.working:
             if proposal is not None:

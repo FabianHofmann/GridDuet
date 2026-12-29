@@ -484,3 +484,26 @@ def test_the_chat_says_early_if_nobody_is_signed_in(
     expect(chat).to_contain_text("The agent is not signed in yet")
     status.write_text('{"loggedIn": true}')
     expect(chat).not_to_contain_text("The agent is not signed in yet", timeout=15_000)
+
+
+def test_choose_a_local_model(server: Any, page: Page) -> None:
+    page.get_by_role("button", name="Model: Claude").click()
+    settings = page.get_by_role("region", name="Model")
+    settings.get_by_label("Answers come from").select_option("local")
+    address = settings.get_by_label("Server")
+    address.fill("nowhere")
+    address.press("Enter")
+    expect(page.get_by_text("is not the address of a server")).to_be_visible()
+    address.fill("http://127.0.0.1:9")
+    address.press("Enter")
+    chat = page.get_by_role("log", name="Conversation")
+    expect(chat).to_contain_text("No model server answers at http://127.0.0.1:9")
+    settings.get_by_label("Start with few tools").click()
+    eventually(page, lambda: server.session.model.choice.few_tools, False)
+    # The agent can do the same, and the page follows.
+    in_thread(use_tool, server, "set_chat_model", model="qwen", few_tools=True)
+    expect(settings.get_by_label("Start with few tools")).to_be_checked()
+    expect(page.get_by_role("button", name="Model: qwen")).to_be_visible()
+    in_thread(use_tool, server, "set_chat_model", local=False)
+    page.get_by_role("dialog").get_by_role("button", name="Confirm").click()
+    expect(page.get_by_role("button", name="Model: Claude")).to_be_visible()

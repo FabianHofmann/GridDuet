@@ -18,7 +18,7 @@ from gridduet.core import registry
 from gridduet.core.grid import ActionError, Json
 from gridduet.core.session import Session
 from gridduet.transport.chat import Chat, serve_chat
-from gridduet.transport.mcp import build_mcp
+from gridduet.transport.mcp import build_mcp, build_small_mcp
 from gridduet.transport.security import WEBSOCKET_PROTOCOL, Access, Guard
 from gridduet.transport.terminal import serve_terminal
 from gridduet.transport.voice import Speech, serve_voice
@@ -36,10 +36,12 @@ def build_app(
     access: Access,
     terminal_command: Sequence[str],
     chat_command: Sequence[str],
+    small_chat_command: Sequence[str],
 ) -> FastAPI:
-    chat = Chat(session, chat_command)
+    chat = Chat(session, chat_command, small_chat_command)
     speech = Speech()
     mcp_app = build_mcp(session).http_app(path="/", stateless_http=True)
+    small_mcp_app = build_small_mcp(session).http_app(path="/", stateless_http=True)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -58,7 +60,7 @@ def build_app(
 
     app = FastAPI(
         title="GridDuet",
-        lifespan=combine_lifespans(lifespan, mcp_app.lifespan),
+        lifespan=combine_lifespans(lifespan, mcp_app.lifespan, small_mcp_app.lifespan),
         docs_url=None,
         redoc_url=None,
         openapi_url=None,
@@ -99,6 +101,7 @@ def build_app(
         await websocket.accept(WEBSOCKET_PROTOCOL)
         await serve_voice(websocket, chat, speech)
 
+    app.mount("/mcp/small", small_mcp_app)
     app.mount("/mcp", mcp_app)
     if FRONTEND.is_dir():
         app.mount("/", StaticFiles(directory=FRONTEND, html=True))

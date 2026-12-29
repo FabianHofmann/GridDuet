@@ -1,6 +1,7 @@
-"""Offer every action as an MCP tool. No logic of its own."""
+"""Offer every action as an MCP tool, all at once or most of them on request."""
 
 import json
+from difflib import get_close_matches
 from typing import Any
 
 from fastmcp import FastMCP
@@ -11,7 +12,7 @@ from pydantic import PrivateAttr
 from starlette.concurrency import run_in_threadpool
 
 from gridduet.core import registry
-from gridduet.core.grid import ActionError
+from gridduet.core.grid import ActionError, Json
 from gridduet.core.session import Session
 
 INSTRUCTIONS = """\
@@ -29,6 +30,27 @@ currency per MWh. At a bus with another `unit`, such as t_co2, it is t, t/h and 
 per t instead.
 """
 
+FEW = """\
+
+You have only the tools for everyday work at once. find_tools lists the others: get the
+arguments of one there first, then call it with use_tool. Never say that you cannot do
+something before you have looked at that list.
+"""
+EVERYDAY = (
+    "get_state",
+    "get_components",
+    "create_components",
+    "update_components",
+    "select",
+    "show_overview",
+    "open_panel",
+    "optimize",
+    "get_statistics",
+    "explain_result",
+    "propose_changes",
+)
+"""What a local model gets at once. Each one costs memory in every turn."""
+FIND, USE = "find_tools", "use_tool"
 
 PROPOSED = (
     "Only proposed so far. Call propose_changes when all changes are complete, so that "
@@ -57,20 +79,121 @@ class ActionTool(Tool):
         return tool
 
     async def run(self, arguments: dict[str, Any]) -> ToolResult:
+        return await run_action(self._session, self._action, arguments)
+
+
+async def run_action(
+    session: Session, action: registry.Action, arguments: Json
+) -> ToolResult:
+    try:
+        result = await run_in_threadpool(
+            registry.call, session, action.name, arguments, "agent"
+        )
+    except ActionError as error:
+        raise ToolError(str(error)) from error
+    texts = [json.dumps(result)]
+    if action.edits_network and session.proposal is not None:
+        texts.append(PROPOSED)
+    return ToolResult(content=[TextContent(type="text", text=t) for t in texts])
+
+
+def shorten(schema: Any, is_names: bool = False) -> Any:
+    """Leave out of a JSON schema what a model does not need to write arguments."""
+    if isinstance(schema, list):
+        return [shorten(each) for each in schema]
+    if not isinstance(schema, dict):
+        return schema
+    if is_names:
+        return {name: shorten(each) for name, each in schema.items()}
+    short = {
+        key: value
+        if key in {"default", "enum", "const"}
+        else shorten(value, key in {"properties", "$defs"})
+        for key, value in schema.items()
+        if key != "title"
+        and (key, value) not in [("default", None), ("additionalProperties", False)]
+    }
+    null = {"type": "null"}
+    if null in short.get("anyOf", []):
+        others = [each for each in short.pop("anyOf") if each != null]
+        short = (others[0] if len(others) == 1 else {"anyOf": others}) | short
+    return short
+
+
+def first_line(action: registry.Action) -> str:
+    return action.description.partition("\n\n")[0].replace("\n", " ")
+
+
+def find_action(name: str) -> registry.Action:
+    action = registry.ACTIONS.get(name.removeprefix("mcp__pypsa__"))
+    if action is None:
+        close = get_close_matches(name, registry.ACTIONS, 3, 0.4)
+        hint = f" Do you mean {' or '.join(close)}?" if close else ""
+        raise ToolError(f"There is no tool '{name}'.{hint}")
+    return action
+
+
+def read_arguments(arguments: Json | str) -> Json:
+    """Small models often write the arguments as a text."""
+    if isinstance(arguments, str):
         try:
-            result = await run_in_threadpool(
-                registry.call, self._session, self._action.name, arguments, "agent"
-            )
-        except ActionError as error:
-            raise ToolError(str(error)) from error
-        texts = [json.dumps(result)]
-        if self._action.edits_network and self._session.proposal is not None:
-            texts.append(PROPOSED)
-        return ToolResult(content=[TextContent(type="text", text=t) for t in texts])
+            arguments = json.loads(arguments or "{}")
+        except ValueError as error:
+            raise ToolError(f"`arguments` is no valid JSON: {error}") from error
+    if not isinstance(arguments, dict):
+        raise ToolError("`arguments` must be an object with the arguments by name.")
+    return arguments
 
 
 def build_mcp(session: Session) -> FastMCP:
     mcp: FastMCP = FastMCP("GridDuet", instructions=INSTRUCTIONS)
     for action in registry.ACTIONS.values():
         mcp.add_tool(ActionTool.build(session, action))
+    return mcp
+
+
+def build_small_mcp(session: Session) -> FastMCP:
+    """The same actions for a model with little memory: all of them, but most only once
+    it looks for them."""
+    mcp: FastMCP = FastMCP("GridDuet", instructions=INSTRUCTIONS + FEW)
+    for name in EVERYDAY:
+        tool = ActionTool.build(session, registry.ACTIONS[name])
+        tool.parameters = shorten(tool.parameters)
+        mcp.add_tool(tool)
+
+    async def find_tools(names: list[str]) -> str:
+        found = [find_action(name) for name in names]
+        return json.dumps(
+            [
+                {
+                    "name": each.name,
+                    "description": each.description,
+                    "arguments": shorten(each.parameters.model_json_schema()),
+                }
+                for each in found
+            ]
+        )
+
+    async def use_tool(name: str, arguments: Json | str | None = None) -> ToolResult:
+        action = find_action(name)
+        try:
+            return await run_action(session, action, read_arguments(arguments or {}))
+        except ToolError as error:
+            hint = f"The arguments of {action.name} are in {FIND}."
+            raise ToolError(f"{error} {hint}") from error
+
+    others = [a for a in registry.ACTIONS.values() if a.name not in EVERYDAY]
+    listed = "\n".join(f"- {each.name}: {first_line(each)}" for each in others)
+    mcp.tool(
+        find_tools,
+        name=FIND,
+        description="Get the description and the arguments of more tools, by their "
+        f"names. Then call them with {USE}. These are all of them:\n{listed}",
+        annotations=ToolAnnotations(read_only_hint=True),
+    )
+    mcp.tool(
+        use_tool,
+        name=USE,
+        description=f"Call a tool that {FIND} lists, with its `name` and `arguments`.",
+    )
     return mcp
