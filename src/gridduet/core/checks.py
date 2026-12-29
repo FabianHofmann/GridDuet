@@ -326,15 +326,18 @@ def counted(
 ) -> pd.DataFrame:
     """The bus and the carrier of all with these carriers that adds to a limit."""
     tables = []
+    # A limit counts all periods as one only if each has the same weight.
+    years = n.investment_period_weightings["years"]
+    is_all = bool(pd.isna(period) and years.nunique() <= 1)
     for type_ in types:
         table = grid.components(n, type_).static
         is_in = table.carrier.isin(carriers) & is_there(n, type_, period)
         for attr in ("e_cyclic", "cyclic_state_of_charge"):
-            # It ends as it began, so all that it gives and takes is zero in sum. Over
-            # several periods it is not, because each has its own weight.
-            attr += "_per_period" if len(n.investment_periods) else ""
-            if attr in table:
+            # It ends as it began, so all that it gives and takes is zero in sum.
+            if attr in table and is_all:
                 is_in &= ~table[attr].astype(bool)
+            if attr in table and len(n.investment_periods):
+                is_in &= ~table[f"{attr}_per_period"].astype(bool)
         tables.append(table.loc[is_in, ["bus", "carrier"]])
     return pd.concat(tables)
 
@@ -601,8 +604,9 @@ def extreme(n: pypsa.Network, type_: ComponentType, attr: str, how: str) -> np.n
     c = grid.components(n, type_)
     found = c.static[attr].copy()
     series = c.dynamic[attr]
-    if len(series.columns):
-        found.loc[series.columns] = series.agg(how)
+    known = series.columns.intersection(found.index)
+    if len(known):
+        found.loc[known] = series[known].agg(how)
     return found.to_numpy(float)
 
 

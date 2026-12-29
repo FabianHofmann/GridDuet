@@ -52,7 +52,7 @@ def word(*names: str) -> str:
 TECHNOLOGIES = (
     Technology("shedding", color="#1f1a17"),
     Technology(
-        "bio|waste|charcoal|renewable|synthetic|syngas|hydrogen|ccu?s(?![a-z])|"
+        "bio|waste|charcoal|renewable|synthetic|syngas|hydrogen|cc(s|us?)(?![a-z])|"
         "green(?!field|land|wich)|" + word("cc", "h2", "e-?(gas|methane?)", "sng"),
         emits=0.0,
     ),

@@ -1,8 +1,8 @@
-import type { Item } from "../../core/generated";
+import type { Item, Period } from "../../core/generated";
 
 const CO2 = /co2|carbon.?dioxide/i;
 /** What is kept out of the air. */
-const KEPT = /stor|sequest|captur|ccu?s/i;
+const KEPT = /stor|sequest|captur|cc(s|us?)(?![a-z])/i;
 /** What a limit counts: what goes through generators, and what is taken out of storage. */
 export const BURN = new Set<string>(["Generator", "Store", "StorageUnit"]);
 
@@ -64,16 +64,17 @@ function reach(buses: string[], pipes: Pipe[]): Set<string> {
  * The stores that a network brings its CO2 to, as PyPSA-Eur does. `check_double` of the server
  * follows the fuels in the same way.
  */
-export function storesOfCarbon(items: Item[], hasPeriods = false): Stores {
+export function storesOfCarbon(items: Item[], periods: Pick<Period, "years">[] = []): Stores {
   const factors = byName(items, "Carrier", (values) => Number(values.co2_emissions ?? 0));
   const carriers = byName(items, "Bus", (values) => String(values.carrier ?? "AC"));
   const flows = items.flatMap((item) => flowOf(item) ?? []);
-  const fed = new Set(flows.flatMap(({ gives }) => gives));
+  const fed = new Set(flows.flatMap(({ main, gives, isTwoWay }) => (isTwoWay ? [main, ...gives] : gives)));
   const stores = items.filter(({ type, values }) => type === "Store" && values.active !== false && values.carrier && fed.has(String(values.bus)));
   const named = (found: Item[]) => [...new Set(found.map(({ values }) => String(values.carrier)))].sort();
 
-  // It ends as it began, so what is added to it is zero in sum.
-  const isCyclic = ({ values }: Item) => values[hasPeriods ? "e_cyclic_per_period" : "e_cyclic"] === true;
+  // It ends as it began, so what is added to it is zero in sum, unless the periods have different weights.
+  const isEqual = new Set(periods.map(({ years }) => years)).size <= 1;
+  const isCyclic = ({ values }: Item) => (isEqual && values.e_cyclic === true) || (periods.length > 0 && values.e_cyclic_per_period === true);
   const counted = stores.filter((store) => !isCyclic(store)).filter(({ values }) => (factors.get(String(values.carrier)) ?? 0) < 0);
   if (counted.length === 0) {
     const isForAir = ({ values }: Item) => {

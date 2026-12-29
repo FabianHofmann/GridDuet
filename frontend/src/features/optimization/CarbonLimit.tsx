@@ -62,9 +62,8 @@ function Form() {
   const id = useId();
   const field = useRef<HTMLInputElement>(null);
   const items = useStore((s) => s.items);
-  const hasPeriods = useStore((s) => s.session!.parts.periods.length > 0);
-  const stores = useMemo(() => storesOfCarbon(items, hasPeriods), [items, hasPeriods]);
-  const partly = stores.partly.filter((name) => typicalFactor(name) !== null);
+  const periods = useStore((s) => s.session!.parts.periods);
+  const stores = useMemo(() => storesOfCarbon(items, periods), [items, periods]);
   const { asked, typed: { amount, factors: typed } } = useOpen();
   const fuels = useFuels(stores, typed);
   const setAmount = (amount: string) => useOpen.setState({ typed: { amount, factors: typed } });
@@ -78,6 +77,7 @@ function Form() {
 
   const factorOf = (name: string) => typed[name] ?? String(fuels.get(name)?.values.co2_emissions ?? 0);
   const names = [...fuels.keys()];
+  const partly = stores.partly.filter((name) => typicalFactor(name) !== null || Number(factorOf(name)) !== 0);
   const hidden = stores.tracked.filter((name) => !fuels.has(name));
   const emitsNothing = names.every((name) => !Number(factorOf(name)));
   // They would count twice what already comes to a store.

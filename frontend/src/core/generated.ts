@@ -281,7 +281,7 @@ export const TECHNOLOGIES = [
     "weather": null
   },
   {
-    "words": "bio|waste|charcoal|renewable|synthetic|syngas|hydrogen|ccu?s(?![a-z])|green(?!field|land|wich)|(?<![a-z])(cc|h2|e-?(gas|methane?)|sng)(?![a-z])",
+    "words": "bio|waste|charcoal|renewable|synthetic|syngas|hydrogen|cc(s|us?)(?![a-z])|green(?!field|land|wich)|(?<![a-z])(cc|h2|e-?(gas|methane?)|sng)(?![a-z])",
     "color": null,
     "picture": null,
     "emits": 0.0,
