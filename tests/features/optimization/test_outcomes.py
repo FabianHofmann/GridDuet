@@ -37,7 +37,9 @@ def limited(call: Any, session: Session) -> Any:
             },
         ],
     )
-    assert made["notes"] == ["Oil limits nothing: no component has the carrier 'oil'."]
+    assert made["notes"] == [
+        "Oil limits nothing: no active generator or storage has the carrier 'oil'."
+    ]
     for name, plant, most in (("typo", "Colone", 1), ("cap", "Cologne lignite", 1500)):
         definition = LIMIT.format(name=name, where=f"generator == '{plant}'", most=most)
         found = call("set_override", name=name, definition=definition)
