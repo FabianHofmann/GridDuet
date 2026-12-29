@@ -23,6 +23,7 @@ import { editedScenario } from "../../core/parts";
 import { useTold } from "../../core/view";
 import { BulkBar } from "./BulkBar";
 import { compare, COMPOSITE, parseBlock, toValue, valueOf } from "./cells";
+import { AttributeName, inWords } from "./AttributeName";
 import { openSeries } from "./series";
 import "./table.css";
 
@@ -246,7 +247,9 @@ function Table({ type, query }: { type: ComponentType; query: string }) {
           <option value="">Add a column …</option>
           {others.length > 1 && <option value={ALL}>All {others.length} others</option>}
           {others.map((a) => (
-            <option key={a.name}>{a.name}</option>
+            <option key={a.name} value={a.name}>
+              {inWords(a)}
+            </option>
           ))}
         </select>
       </BulkBar>
@@ -377,7 +380,7 @@ function Grid({ type, columns, rows, chosen, isFiltered, sorting, onSort, onNote
     if (aim) focusCell(aim.index, aim.column);
   }, [aim]);
 
-  const width = PICK + 200 + (columns.length - 1) * 128;
+  const width = PICK + 200 + (columns.length - 1) * 148;
   return (
     <div
       ref={box}
@@ -399,7 +402,7 @@ function Grid({ type, columns, rows, chosen, isFiltered, sorting, onSort, onNote
       </datalist>
       <div className="grid-head" role="row" style={{ width }}>
         <span role="columnheader" className="pick" aria-label="Selected" />
-        {columns.map(({ name, unit, description, kind }) => (
+        {columns.map(({ name, label, unit, description, kind }) => (
           <button
             data-agent="show_table.sort_by show_table.descending"
             key={name}
@@ -409,8 +412,7 @@ function Grid({ type, columns, rows, chosen, isFiltered, sorting, onSort, onNote
             title={description}
             onClick={() => onSort(name)}
           >
-            {name}
-            {unit && unit !== "n/a" && <small>{unit}</small>}
+            <AttributeName of={{ name, label, unit }} />
             {sorting?.by === name && (sorting.down ? <ArrowDown /> : <ArrowUp />)}
           </button>
         ))}

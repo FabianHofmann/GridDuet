@@ -44,7 +44,7 @@ def test_the_agent_has_the_right_side(server: Any, page: Page) -> None:
     add(page, "Generator")
     form = new(page, "Generator")
     munich.click()
-    expect(form.get_by_label("bus", exact=True)).to_have_value("Munich")
+    expect(form.get_by_label("Bus", exact=True)).to_have_value("Munich")
     left, area = form.bounding_box(), schematic(page).bounding_box()
     assert left and area and area["x"] + area["width"] <= left["x"] + 1
     page.keyboard.press("Escape")
@@ -151,7 +151,7 @@ def test_changes_and_deletions_are_marked(server: Any, page: Page) -> None:
     # A change of the human goes on below the proposal.
     add(page, "Bus")
     form = new(page, "Bus")
-    form.get_by_label("name", exact=True).fill("Kiel")
+    form.get_by_label("Name", exact=True).fill("Kiel")
     form.get_by_role("button", name="Create").click()
     expect(listed(page, "Bus", "Kiel")).to_be_visible()
     expect(bar).to_contain_text("~1 changed")
@@ -194,7 +194,7 @@ def test_the_agent_shows_the_table(server: Any, page: Page) -> None:
     )
     expect(page.get_by_label("Component type")).to_have_value("Generator")
     expect(page.get_by_label("Filter")).to_have_value("munich")
-    header = page.get_by_role("columnheader", name="p_nom MW", exact=True)
+    header = page.get_by_role("columnheader", name="Capacity p_nom · MW", exact=True)
     expect(header).to_have_attribute("aria-sort", "descending")
     cells = page.get_by_label(re.compile("^p_nom of "))
     values = [float(cell.input_value()) for cell in cells.all()]
@@ -205,7 +205,7 @@ def test_the_agent_shows_the_table(server: Any, page: Page) -> None:
     load = {"type": "Load", "name": "Berlin load", "attribute": "p_set"}
     in_thread(use_tool, server, "show_time_series", **load)
     dialog = page.get_by_role("dialog", name="Time series")
-    expect(dialog).to_contain_text("p_set of Berlin load")
+    expect(dialog).to_contain_text("Demand of Berlin load")
 
 
 def test_the_agent_shows_the_results(server: Any, page: Page) -> None:
@@ -348,7 +348,7 @@ def test_the_agent_leaves_what_is_typed(server: Any, page: Page) -> None:
     expect(values).to_have_value("5")
     dialog = page.get_by_role("dialog", name="Time series")
     dialog.get_by_role("button", name="Cancel").click()
-    expect(dialog).to_contain_text("p_set of Munich load")
+    expect(dialog).to_contain_text("Demand of Munich load")
 
 
 def test_the_agent_catches_up_after_a_lost_connection(server: Any, page: Page) -> None:

@@ -373,8 +373,8 @@ def test_a_line_is_drawn_between_two_buses(server: Any, page: Page) -> None:
     add(page, "Line")
     schematic(page).get_by_text("Hamburg", exact=True).click()
     schematic(page).get_by_text("Munich", exact=True).click()
-    expect(form.get_by_label("name", exact=True)).to_have_value("Hamburg-Munich")
-    form.get_by_label("x Ohm").fill("80")
+    expect(form.get_by_label("Name", exact=True)).to_have_value("Hamburg-Munich")
+    form.get_by_label("Reactance").fill("80")
     form.get_by_role("button", name="Create").click()
     expect(title(page)).to_have_text("Hamburg-Munich")
 

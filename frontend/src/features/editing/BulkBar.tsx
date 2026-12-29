@@ -1,3 +1,4 @@
+import { inWords } from "./AttributeName";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { callAction } from "../../core/api";
 import type { Actions, Attribute, ComponentType, Item } from "../../core/generated";
@@ -72,7 +73,9 @@ export function BulkBar(props: Props) {
       <span className="muted">For {scope}:</span>
       <select data-agent="change_many.attribute" aria-label="Attribute" value={name} onChange={(e) => setName(e.target.value)}>
         {columns.map((a) => (
-          <option key={a.name}>{a.name}</option>
+          <option key={a.name} value={a.name}>
+            {inWords(a)}
+          </option>
         ))}
       </select>
       <select

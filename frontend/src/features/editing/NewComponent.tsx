@@ -17,6 +17,7 @@ import { notify } from "../../core/notice";
 import { attempt, inputsVersion, loadSchema, select, useStore } from "../../core/store";
 import { callAction } from "../../core/api";
 import { openSeries } from "./series";
+import { AttributeName } from "./AttributeName";
 import { toValue } from "./cells";
 import "./editing.css";
 
@@ -77,8 +78,7 @@ function Form({ draft }: { draft: Draft }) {
     return (
       <div className="field" key={attribute.name} title={attribute.description}>
         <label htmlFor={id}>
-          {attribute.name}
-          {attribute.unit && <small> {attribute.unit}</small>}
+          <AttributeName of={attribute} />
         </label>
         {attribute.kind === "boolean" ? (
           <input data-agent="step" id={id} type="checkbox" checked={value === true} onChange={(e) => edit(e.target.checked)} />
@@ -154,7 +154,7 @@ function Form({ draft }: { draft: Draft }) {
         {main.flatMap((key) => schema.filter((a) => a.name === key).map(field))}
         {needsBuses(type) && siblings.length > 0 && (
           <div className="field" title={`Copies the carrier, the efficiency, the profile over time and the costs, unless they depend on a length, but not the size. What you fill in counts more`}>
-            <label htmlFor="field-like">like</label>
+            <label htmlFor="field-like">Like</label>
             <select
               data-agent="create_components.components"
               id="field-like"

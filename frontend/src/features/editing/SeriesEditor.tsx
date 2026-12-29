@@ -111,7 +111,7 @@ function Series({ of }: { of: SeriesRef }) {
   return (
     <>
       <h2>
-        {attribute} of {name}
+        {schema?.label ?? attribute} of {name} {schema?.label && <small className="muted">{attribute}</small>}
         {schema.unit && <small>, {schema.unit}</small>}
       </h2>
       <p className="muted">{schema.description}</p>

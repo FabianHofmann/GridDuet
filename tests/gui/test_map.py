@@ -210,7 +210,7 @@ def test_clicks_between_close_buses_on_the_map(server: Any, page: Page) -> None:
     assert box
     page.mouse.click(box["x"] + box["width"] / 2 - 14.5, y)
     form = new(page, "Bus")
-    expect(form.get_by_label("x", exact=True)).to_have_value(re.compile("^9.99|^10.0"))
+    expect(form.get_by_label("Longitude")).to_have_value(re.compile("^9.99|^10.0"))
 
 
 def test_buses_in_metres_do_not_break_the_map(server: Any, page: Page) -> None:
@@ -264,11 +264,11 @@ def test_the_map_stays_where_the_user_left_it(server: Any, page: Page) -> None:
         """The coordinates in the middle of the map."""
         add(page, "Bus")
         page.mouse.click(*middle)
-        x = form.get_by_label("x", exact=True)
+        x = form.get_by_label("Longitude")
         expect(x).to_have_value(re.compile(r"\d"))
         values = (
             float(x.input_value()),
-            float(form.get_by_label("y", exact=True).input_value()),
+            float(form.get_by_label("Latitude").input_value()),
         )
         page.keyboard.press("Escape")
         return values
@@ -291,9 +291,7 @@ def test_a_new_bus_is_placed_on_the_map(page: Page) -> None:
     add(page, "Bus")
     canvas = page.get_by_role("region", name="Map").locator("canvas").first
     canvas.click(position={"x": 20, "y": 200})
-    expect(form.get_by_label("x", exact=True)).to_have_value(
-        re.compile(r"^-?\d+\.\d{4}$")
-    )
+    expect(form.get_by_label("Longitude")).to_have_value(re.compile(r"^-?\d+\.\d{4}$"))
     form.get_by_role("button", name="Create").click()
     expect(title(page)).to_have_text("New bus")
 
@@ -550,8 +548,8 @@ def test_a_new_wind_farm_gets_a_profile(server: Any, page: Page) -> None:
     page.keyboard.type("add generator")
     page.keyboard.press("Enter")
     form = page.get_by_role("form", name="New Generator")
-    form.get_by_label("bus", exact=True).select_option("Berlin")
-    form.get_by_label("carrier", exact=True).fill("wind")
+    form.get_by_label("Bus", exact=True).select_option("Berlin")
+    form.get_by_label("Technology").fill("wind")
     create = form.get_by_role("button", name="Create")
     # Without a profile, it is created, but the user hears about it.
     create.click()
@@ -564,8 +562,8 @@ def test_a_new_wind_farm_gets_a_profile(server: Any, page: Page) -> None:
     page.keyboard.press("Control+k")
     page.keyboard.type("add generator")
     page.keyboard.press("Enter")
-    form.get_by_label("bus", exact=True).select_option("Munich")
-    form.get_by_label("carrier", exact=True).fill("wind")
+    form.get_by_label("Bus", exact=True).select_option("Munich")
+    form.get_by_label("Technology").fill("wind")
     form.get_by_role("button", name="Use its profile and costs").click()
     expect(form.get_by_label("like")).to_have_value("Hamburg wind")
     create.click()
@@ -585,13 +583,13 @@ def test_the_map_shows_buses_that_are_far_away(
     form = new(page, "Bus")
     # Far from where the empty map is.
     if way == "type":
-        form.get_by_label("x", exact=True).fill("-65")
-        form.get_by_label("y", exact=True).fill("-35")
+        form.get_by_label("Longitude").fill("-65")
+        form.get_by_label("Latitude").fill("-35")
         form.get_by_role("button", name="Create").click()
     else:
         if "click" in way:
             map_view(page).click()
-            expect(form.get_by_label("x", exact=True)).not_to_have_value("0")
+            expect(form.get_by_label("Longitude")).not_to_have_value("0")
         form.get_by_role("button", name="Cancel").click()
         far = [
             {"type": "Bus", "name": name, "values": {"x": x, "y": -35}}

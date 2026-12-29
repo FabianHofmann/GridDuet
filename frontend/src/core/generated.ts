@@ -385,6 +385,7 @@ export type AssignGroupArgs = {
 
 export type Attribute = {
   name: string;
+  label: string | null;
   kind: "number" | "integer" | "boolean" | "text";
   unit: string | null;
   default: string | number | boolean | null;

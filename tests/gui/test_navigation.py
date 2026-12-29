@@ -313,7 +313,7 @@ def test_an_empty_network_says_what_to_do_first(server: Any, page: Page) -> None
     # Far from the middle, where a map that fits itself to the bus would put it.
     x, y = box["x"] + box["width"] / 4, box["y"] + box["height"] / 2
     page.mouse.click(x, y)
-    expect(form.get_by_label("x", exact=True)).not_to_have_value("0")
+    expect(form.get_by_label("Longitude")).not_to_have_value("0")
     form.get_by_role("button", name="Create").click()
     expect(listed(page, "Bus", "Here")).to_be_visible()
 
