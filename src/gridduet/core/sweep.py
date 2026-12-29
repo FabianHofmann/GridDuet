@@ -2,6 +2,7 @@
 
 import math
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Literal, TypedDict
 
 import pandas as pd
@@ -38,8 +39,8 @@ class SweepInfo(TypedDict):
     scenario: str | None
     runs: list[SweepRun]
     now: str | None
-    """The run with the value that the network has. Its results are those of the
-    network."""
+    """The run with the value that the network had when they were started. Its results
+    became those of the network."""
     is_apart: bool
     """The network has results of its own, which are those of no run."""
     outdated: bool
@@ -64,6 +65,7 @@ class OneRun:
     value: float
     step: Step
     solved: pypsa.Network | None = None
+    solved_at: str | None = None
     carried_state_id: int | None = None
     """The state whose shapes and labels its results have."""
 
@@ -86,11 +88,13 @@ class Sweep:
 
 
 def name_of(change: Change, value: float) -> str:
+    """Never with an exponent, as the page writes it, too."""
+    rounded = Decimal(f"{value:.10g}")
     if change == "multiply":
-        return f"× {value:,.10g}"  # noqa: RUF001
+        return f"× {rounded:,f}"  # noqa: RUF001
     if change == "add":
-        return f"{value:+,.10g}"
-    return f"{value:,.10g}"
+        return f"{rounded:+,f}"
+    return f"{rounded:,f}"
 
 
 def names_in(n: pypsa.Network, setup: Setup) -> list[str]:
@@ -117,10 +121,9 @@ def check(n: pypsa.Network, setup: Setup) -> None:
     for name in chosen:
         grid.require(n, setup.type, name)
     attrs = grid.inputs(n, setup.type)
-    is_number = setup.attribute in attrs.index and grid.value_kind(
-        attrs.at[setup.attribute, "dtype"]
-    ) in {"number", "integer"}
-    if not is_number:
+    is_known = setup.attribute in attrs.index
+    kind = grid.value_kind(attrs.at[setup.attribute, "dtype"]) if is_known else None
+    if kind not in {"number", "integer"}:
         raise ActionError(
             f"{setup.type} has no input number '{setup.attribute}'. See describe_type."
         )
@@ -132,7 +135,9 @@ def check(n: pypsa.Network, setup: Setup) -> None:
     if not 2 <= len(names) <= MOST_VALUES:
         raise ActionError(f"Give 2 to {MOST_VALUES} values, not {len(names)}.")
     for value in setup.values:
-        apply(parts.copy_network(n), setup, value)
+        grid.coerce(setup.attribute, kind, value)
+    # All else does not depend on the value. A copy for each takes long if n is large.
+    apply(parts.copy_network(n), setup, setup.values[0])
 
 
 def value_now(n: pypsa.Network, setup: Setup) -> float | None:
@@ -207,7 +212,12 @@ def unit(n: pypsa.Network, setup: Setup) -> str:
     if setup.type == "GlobalConstraint":
         table = table_of(n, setup.type)
         kinds = set(table.carrier_attribute[names_in(n, setup)])
-        is_co2 = setup.attribute == "constant" and kinds == {"co2_emissions"}
+        # All types of limits have this carrier_attribute by default.
+        is_co2 = (
+            setup.attribute == "constant"
+            and kinds == {"co2_emissions"}
+            and set(table.type[names_in(n, setup)]) == {"primary_energy"}
+        )
         return "t" if is_co2 else ""
     known = grid.inputs(n, setup.type).unit[setup.attribute]
     return "" if pd.isna(known) else str(known)

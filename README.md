@@ -567,7 +567,7 @@ Use the browser for daily work. To check the desktop window without building an 
 - One optimization runs at a time, also with several open networks.
 - Custom constraints lose comments in their YAML. Python code for linopy (`extra_functionality`) is not supported.
 - An explanation cannot trace transmission losses. With them, it often finds nothing that sets a price, and says so.
-- A sensitivity has up to 25 values of one number. It cannot change a time series, or two values at once.
+- A sensitivity has up to 25 values of one number. It can scale a time series, but not replace it with another one. It cannot change two values at once.
 - The other ways of PyPSA to optimize, such as a rolling horizon, are not in the settings.
 - A number that a custom constraint reads from a component is the same in all scenarios.
 - The results do not show the shadow price of a custom constraint yet. An explanation counts its effect as part of the cost of a unit.

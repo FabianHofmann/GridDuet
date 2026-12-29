@@ -28,6 +28,9 @@ export const MOST_VALUES = 25;
 /** By the id of the network. It stays while another page is open. */
 export const useForms = create<Record<number, Form>>(() => ({}));
 
+/** The last sensitivity of each network that the page has taken over. What is typed after it stays. */
+export const useTaken = create<Record<number, number>>(() => ({}));
+
 export const setForm = (network: number, form: Form) => useForms.setState({ [network]: form });
 
 /** Limits first, then technologies, and what is selected. */

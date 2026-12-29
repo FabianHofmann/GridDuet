@@ -1,9 +1,11 @@
 """One optimization for each of several values, whose results are cases."""
 
+import time
 from typing import Any
 
 import pytest
 
+from gridduet.core import sweep as sweeping
 from gridduet.core.grid import ActionError
 from gridduet.core.session import Session
 
@@ -343,10 +345,87 @@ def test_runs_chosen_before_the_last_one_stay_chosen(
     assert session.cases.runs == ["15", "10", "6"]
     swept("show_cases", runs=["10"])
     # As if the last value were still to come.
-    session._finish_sweep(document, document.sweep)
+    session._finish_sweep(document, document.sweep, is_shown=True)
     assert session.cases.runs == ["10"]
     # The next sensitivity has other runs, even if some have the same name.
     swept("run_sensitivity", **LIMIT, values=[15, 10])
     assert session.cases.runs == []
     swept.wait_for_run()
     assert session.cases.runs == ["15", "10"]
+
+
+def wait_for(document: Any) -> None:
+    deadline = time.monotonic() + 60
+    while document.run.status == "running":
+        assert time.monotonic() < deadline
+        time.sleep(0.05)
+
+
+@pytest.mark.parametrize("tool", ["optimize", "run_sensitivity"])
+def test_a_run_of_a_hidden_network_changes_nothing_in_the_shown_one(
+    swept: Any, session: Session, tool: str
+) -> None:
+    first = session.document
+    swept("duplicate_network")
+    hidden = session.document
+    arguments = {**LIMIT, "values": [12, 10, 6]} if tool == "run_sensitivity" else {}
+    swept(tool, **arguments)
+    swept("show_cases", networks=[first.id])
+    swept("show_cases", runs=["6", "10"])
+    before = (session.cases, session.shown_run(first))
+    wait_for(hidden)
+    assert session.document is first
+    assert (session.cases, session.shown_run(first)) == before
+    assert before[1] == "6"
+    if tool == "run_sensitivity":
+        # Without a choice, nothing is chosen either.
+        swept("show_cases", networks=[hidden.id])
+        swept(tool, **arguments)
+        swept("show_cases", networks=[first.id], runs=[])
+        wait_for(hidden)
+        assert session.cases.runs == []
+
+
+def test_the_co2_of_the_shown_period(small: Any) -> None:
+    small("set_investment_periods", years=[2030, 2040], last_period_years=5)
+    # This one is for all periods, and does not fit to the numbers of one.
+    always = {"type": "GlobalConstraint", "name": "CO2 limit"}
+    small("update_components", components=[{**always, "values": {"constant": 1000}}])
+    small(
+        "create_components",
+        components=[
+            {
+                "type": "GlobalConstraint",
+                "name": f"c{year}",
+                "values": {
+                    "carrier_attribute": "co2_emissions",
+                    "sense": "<=",
+                    "constant": most,
+                    "investment_period": year,
+                },
+            }
+            for year, most in [(2030, 90), (2040, 40)]
+        ],
+    )
+    load = {"type": "Load", "attribute": "p_set", "change": "multiply"}
+    small("run_sensitivity", **load, values=[1, 1.1])
+    small.wait_for_run()
+    for year, most in [(2030, 90), (2040, 40)]:
+        small("show_cases", periods=[year])
+        found = small("get_sensitivity")
+        assert found["emissions_of"] == f"c{year}"
+        assert found["results"][0]["emissions"] == pytest.approx(most)
+
+
+def test_only_a_limit_of_emissions_counts_tonnes(small: Any, session: Session) -> None:
+    # This carrier_attribute is the default of each type of limit.
+    session.network.global_constraints["type"] = "transmission_expansion_cost_limit"
+    setup = sweeping.Setup("GlobalConstraint", "constant", "set", [1, 2])
+    assert sweeping.unit(session.network, setup) == ""
+
+
+def test_names_have_no_exponent() -> None:
+    assert sweeping.name_of("set", 1e11) == "100,000,000,000"
+    assert sweeping.name_of("set", 1e-5) == "0.00001"
+    assert sweeping.name_of("add", -2.5) == "-2.5"
+    assert sweeping.name_of("add", 1000) == "+1,000"

@@ -72,7 +72,7 @@ export function RunChoice() {
               data-agent="show_cases.runs"
               key={name}
               title={[
-                name === now ? "The value that the network has" : null,
+                name === now && !outdated ? "The value that the network has" : null,
                 chosen.length > 1 && name === chosen[0] ? `${HINT}. The others are compared with this one` : HINT,
               ]
                 .filter(Boolean)

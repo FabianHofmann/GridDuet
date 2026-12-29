@@ -473,7 +473,8 @@ def get_sensitivity(s: Session) -> Sensitivity | None:
     if info is None or sweep is None:
         return None
     solved = {name: (n, s.shown_results(n)) for name, n in sweep.solved.items()}
-    return sensitivity(info, sweep.setup, solved, s.inputs)
+    first = next(iter(sweep.solved.values()), s.network)
+    return sensitivity(info, sweep.setup, solved, s.inputs, s.shown_in(first)[1])
 
 
 class Explanation(Head, Explained):

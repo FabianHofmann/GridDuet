@@ -798,8 +798,9 @@ class Session:
         )
         if as_previous:
             run = old.previous
-        if of_run is not None:
-            run = PreviousRun(old.runs[of_run], uuid4().hex[:12], old.solved_at)
+        if of_run is not None and old.sweep is not None:
+            one = next(one for one in old.sweep.runs if one.name == of_run)
+            run = PreviousRun(old.runs[of_run], uuid4().hex[:12], one.solved_at)
         n = run.solved if as_solved and run is not None else old.network
         document = Document(
             next(self._network_ids),
@@ -975,7 +976,7 @@ class Session:
         self.run.finished = now()
         self.document.stop_run()
         if (sweep := self._sweep_of(self.document, self.run)) is not None:
-            left = self._finish_sweep(self.document, sweep)
+            left = self._finish_sweep(self.document, sweep, is_shown=True)
             self.run.message = f"Cancelled. {left}"
 
     def _sweep_of(self, document: Document, run: Run) -> Sweep | None:
@@ -988,7 +989,7 @@ class Session:
             update={"runs": [], "difference": self._other_difference("run")}
         )
 
-    def _finish_sweep(self, document: Document, sweep: Sweep) -> str:
+    def _finish_sweep(self, document: Document, sweep: Sweep, is_shown: bool) -> str:
         """Compare all runs that have a solution, and say how many have.
 
         If some were chosen while others were still to come, they stay.
@@ -997,7 +998,7 @@ class Session:
             if one.step.status in {"waiting", "running"}:
                 one.step.status, one.step.message = "cancelled", "Not optimized."
         solved = list(sweep.solved)
-        if document is self.document and solved and not self.cases.runs:
+        if is_shown and solved and not self.cases.runs:
             first = sweep.now if sweep.now in solved else solved[0]
             wanted = self.cases.model_copy(
                 update={"runs": [first, *(name for name in solved if name != first)]}
@@ -1059,8 +1060,9 @@ class Session:
                     return
                 document.solver_log = process.output()
                 document.process = None
+                is_shown = document is self.document
                 with self.at(document.id):
-                    self._end_run(run, problem or process.last_output())
+                    self._end_run(run, problem or process.last_output(), is_shown)
             self.publish()
         finally:
             process.clean_up()
@@ -1078,11 +1080,12 @@ class Session:
             return
         sweep = self._sweep_of(document, run)
         if sweep is None:
-            # The new results are those to look at.
-            self._show_no_runs()
+            # The new results are those to look at, unless another network is shown.
+            if document is self.document:
+                self._show_no_runs()
         else:
             one = sweep.runs[event.step]
-            one.solved = result
+            one.solved, one.solved_at = result, now()
             if one.name != sweep.now:
                 document.results_id = next(self._results_ids)
                 self.carry_shapes(document)
@@ -1108,12 +1111,14 @@ class Session:
         # Shapes can have come while it ran.
         self.carry_shapes(document)
 
-    def _end_sweep(self, run: Run, sweep: Sweep, last_output: str) -> None:
+    def _end_sweep(
+        self, run: Run, sweep: Sweep, last_output: str, is_shown: bool
+    ) -> None:
         unfinished = [s for s in run.steps if s.status in {"waiting", "running"}]
         if unfinished:
             unfinished[0].status = "failed"
             unfinished[0].message = f"The solver process failed: {last_output}"
-        said = self._finish_sweep(self.document, sweep)
+        said = self._finish_sweep(self.document, sweep, is_shown)
         run.message = f"{sweep.title}: {said}"
         run.status, run.finished = "solved" if sweep.solved else "failed", now()
         if run.status == "failed":
@@ -1123,9 +1128,10 @@ class Session:
         outcome: Outcome = "done" if sweep.solved else "failed"
         self.record("run_sensitivity", outcome, run.message)
 
-    def _end_run(self, run: Run, last_output: str) -> None:
+    def _end_run(self, run: Run, last_output: str, is_shown: bool) -> None:
+        """The document is that of the run, also if another network is shown."""
         if (sweep := self._sweep_of(self.document, run)) is not None:
-            return self._end_sweep(run, sweep, last_output)
+            return self._end_sweep(run, sweep, last_output, is_shown)
         unfinished = [step for step in run.steps if step.status != "solved"]
         if not unfinished:
             run.status, run.message = "solved", run.steps[-1].message

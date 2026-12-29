@@ -4,20 +4,14 @@ import { useArea } from "../../core/area";
 import { useCommands } from "../../core/commands";
 import { useFresh } from "../../core/fresh";
 import { withKeys } from "../../core/keys";
-import { openPanel, useRequest } from "../../core/opened";
+import { useRequest } from "../../core/opened";
 import { act, useStore } from "../../core/store";
 import { useTold } from "../../core/view";
-import { enter, show } from "./drafts";
+import { enter, openPage } from "./drafts";
 import { useNetworkSettings, useReadSettings } from "./network";
 import { optimize } from "./run";
 import { choose, fromArguments, isChanged, toArguments, useSolver } from "./settings";
 import "./optimization.css";
-
-function openPage(page: "settings" | "sensitivity") {
-  enter(useStore.getState().session!.network.id);
-  show(page);
-  openPanel("optimization");
-}
 
 export function OptimizeButtons() {
   const running = useStore((s) => s.session!.optimization?.status === "running");

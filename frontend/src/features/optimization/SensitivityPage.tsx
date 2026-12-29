@@ -9,7 +9,7 @@ import { withUnsaved } from "../../core/unsaved";
 import { useTold } from "../../core/view";
 import { format, formatShort } from "../../ui/scale";
 import { toArguments, useSolver } from "./settings";
-import { formOf, MOST_VALUES, nameOf, numbersOf, setForm, spread, startOf, subjectsOf, useForms, usualAttribute, valueNow, withChange, type Change, type Form } from "./sweep";
+import { formOf, MOST_VALUES, nameOf, numbersOf, setForm, spread, startOf, subjectsOf, useForms, usualAttribute, useTaken, valueNow, withChange, type Change, type Form } from "./sweep";
 import "./sensitivity.css";
 
 const CHANGES: Record<Change, string> = { set: "Set to", multiply: "Multiply by", add: "Add" };
@@ -36,10 +36,9 @@ export function SensitivityPage() {
   }, [type, schema]);
   // What was run last, also by the agent, is what one changes next.
   const last = sensitivity?.id ?? null;
-  const [taken, setTaken] = useState<number | null>(null);
   useEffect(() => {
-    if (!sensitivity || taken === last || items.length === 0) return;
-    setTaken(last);
+    if (!sensitivity || useTaken.getState()[network] === last || items.length === 0) return;
+    useTaken.setState({ [network]: last! });
     const form = formOf(sensitivity, subjects, items);
     if (form && (!kept || !isSameRun(kept, form))) setForm(network, form);
   }, [last, items.length === 0]);
@@ -335,7 +334,7 @@ function Runs({ sensitivity }: { sensitivity: SweepInfo }) {
             </th>
             <th className="number">
               Change
-              {reference && <small>from {reference.name === now ? "now" : reference.name}</small>}
+              {reference && <small>from {reference.name === now && !outdated ? "now" : reference.name}</small>}
             </th>
             <th className="number">
               Mean price
@@ -363,7 +362,7 @@ function Runs({ sensitivity }: { sensitivity: SweepInfo }) {
         </thead>
         <tbody>
           {data.results.map((run) => (
-            <tr key={run.name} data-now={run.name === now} aria-selected={run.name === current}>
+            <tr key={run.name} data-now={run.name === now && !outdated} aria-selected={run.name === current}>
               <td>
                 {run.status === "solved" ? (
                   <button data-agent="show_cases.runs" className="link" title="Show it in all views" onClick={() => void act("show_cases", { runs: [run.name] })}>
@@ -372,7 +371,7 @@ function Runs({ sensitivity }: { sensitivity: SweepInfo }) {
                 ) : (
                   run.name
                 )}
-                {run.name === now && <small className="muted"> now</small>}
+                {run.name === now && !outdated && <small className="muted"> now</small>}
               </td>
               {run.status === "solved" ? (
                 <>

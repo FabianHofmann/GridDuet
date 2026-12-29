@@ -66,6 +66,7 @@ export function RunsView({ setup, filter, cases, sensitivity, onPick, onTip, onE
         <span className="muted">
           {unit && `${unit} `}for each value of {sensitivity.title}. Click a point to show that run
         </span>
+        {sensitivity.outdated && <span className="warning">The network has changed since these runs</span>}
         {isNet && <span className="muted">Supply minus withdrawal</span>}
         {setup.metric.note && <span className="muted">({setup.metric.note})</span>}
         <Notes notes={data.notes} />
@@ -145,7 +146,7 @@ function Chart(props: {
       })
       .join("");
   };
-  const now = runs.find(({ name }) => name === sensitivity.now);
+  const now = sensitivity.outdated ? undefined : runs.find(({ name }) => name === sensitivity.now);
   const showRun = (name: string) => void act("show_cases", { runs: [name] });
   const axis = [sensitivity.title, sensitivity.unit].filter(Boolean).join(", ") + (sensitivity.change === "set" ? "" : ", compared with now");
 

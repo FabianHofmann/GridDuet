@@ -103,8 +103,10 @@ def sensitivity(
     setup: Setup,
     solved: dict[str, tuple[pypsa.Network, pypsa.Network]],
     colors: pypsa.Network,
+    period: int | None,
 ) -> Sensitivity:
-    """`solved` has the results of each run, as a whole and in the shown part."""
+    """`solved` has the results of each run, as a whole and in the shown part, which is
+    that of `period`."""
     found = {name: statistics(n, colors, None) for name, (_, n) in solved.items()}
     first = next(iter(solved.values()), None)
     whole = None if first is None else first[0]
@@ -117,7 +119,12 @@ def sensitivity(
             varied = names[0]
             tighter = "more" if limits.sense[varied] == ">=" else "less"
         if varied is None:
-            is_co2 = limits.carrier_attribute == "co2_emissions"
+            is_co2 = (limits.carrier_attribute == "co2_emissions") & (
+                limits.type == "primary_energy"
+            )
+            if whole.has_periods:
+                # A limit of all periods does not fit to the costs of one, either.
+                is_co2 &= limits.investment_period == period
             other = next((str(name) for name in limits.index[is_co2]), None)
     key: tuple[str, str] | None = None
     if whole is not None and not is_limit and CATALOGUE[setup.type].capacity:
