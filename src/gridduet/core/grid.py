@@ -2,7 +2,8 @@
 
 import math
 import re
-from typing import Any, Literal, NotRequired, TypedDict
+from collections.abc import Sequence
+from typing import Any, Literal, NamedTuple, NotRequired, TypedDict, cast
 
 import numpy as np
 import pandas as pd
@@ -210,8 +211,14 @@ def set_in_part(
                 f"{type_} has no input attribute '{attr}'. See describe_type."
             )
         kind = value_kind(attrs.at[attr, "dtype"])
+        # Many components can share one list, which is then read only once.
+        lists = {id(v): v for v in given.values() if isinstance(v, list)}
+        read_once = {
+            key: np.array([coerce(attr, kind, v) for v in value])
+            for key, value in lists.items()
+        }
         series = {
-            name: [coerce(attr, kind, v) for v in value]
+            name: read_once[id(value)]
             for name, value in given.items()
             if isinstance(value, list)
         }
@@ -300,7 +307,7 @@ def shift_in_part(
 
 
 def check_series(
-    n: pypsa.Network, c: Any, attr: str, series: dict[str, list[Any]]
+    n: pypsa.Network, c: Any, attr: str, series: dict[str, np.ndarray]
 ) -> None:
     if not c.defaults.at[attr, "varying"]:
         raise ActionError(f"'{attr}' cannot be a time series.")
@@ -374,60 +381,113 @@ def own(type_: ComponentType, attr: str) -> Own:
     return "never"
 
 
-def copy_values(n: pypsa.Network, type_: ComponentType, source: str, to: str) -> None:
-    """Give a component the carrier, the costs, the profile and so on of another one."""
-    require(n, type_, source)
-    c = components(n, type_)
-    has_length = (
-        "length" in c.static
-        and (
-            c.static.length[c.static.index.get_level_values("name") == source] > 0
-        ).any()
-    )
-    kept = {"always", "with a length"} if has_length else {"always"}
-    attrs = [a for a in inputs(n, type_).index if own(type_, str(a)) not in kept]
-    for scenario in n.scenarios if n.has_scenarios else [None]:
-        old, new = ((scenario, x) if scenario is not None else x for x in (source, to))
-        for attr in attrs:
-            if attr in c.static:
-                c.static.at[new, attr] = c.static.at[old, attr]
-            if attr in c.dynamic and old in c.dynamic[attr]:
-                c.dynamic[attr][new] = c.dynamic[attr][old]
-
-
-def create(
-    n: pypsa.Network,
-    type_: ComponentType,
-    name: str,
-    values: Json,
-    like: str | None = None,
+def copy_values(
+    n: pypsa.Network, type_: ComponentType, sources: dict[str, str]
 ) -> None:
-    if not name.strip():
-        raise ActionError("A component needs a name.")
-    if name in names(n, type_):
-        raise ActionError(f"{type_} '{name}' already exists.")
-    add_ports(n, type_, values)
-    buses = {k: values[k] for k in bus_attributes(n, type_) if values.get(k)}
-    known = names(n, "Bus")
-    unknown = [b for b in buses.values() if b not in known]
-    if unknown:
-        raise ActionError(f"{type_} '{name}': bus {unknown[0]!r} does not exist.")
-    n.add(type_, name, **buses)
-    if like is not None:
-        copy_values(n, type_, like, name)
-    set_values(n, type_, {name: values})
+    """Give components what others have: the carrier, the costs, the profile and so on.
+
+    `sources` has the other one by the name of each.
+    """
+    for source in dict.fromkeys(sources.values()):
+        require(n, type_, source)
+    c = components(n, type_)
+    attrs = inputs(n, type_).index
+    with_length: set[str] = set()
+    if "length" in c.static:
+        long = c.static.index[c.static.length > 0]
+        with_length = set(long.get_level_values("name"))
+    # Where the source has a length, some costs depend on it.
+    for has_length in (False, True):
+        pairs = {k: v for k, v in sources.items() if (v in with_length) == has_length}
+        if not pairs:
+            continue
+        kept = {"always", "with a length"} if has_length else {"always"}
+        copied = [a for a in attrs if own(type_, str(a)) not in kept]
+        static = [a for a in copied if a in c.static]
+        for scenario in n.scenarios if n.has_scenarios else [None]:
+            old, new = (
+                [(scenario, x) if scenario is not None else x for x in names]
+                for names in (pairs.values(), pairs)
+            )
+            rows = c.static.index.get_indexer(old)
+            for attr in static:
+                c.static.loc[new, attr] = c.static[attr].iloc[rows].to_numpy()
+            for attr in copied:
+                if attr not in c.dynamic:
+                    continue
+                series = c.dynamic[attr]
+                found = [k for k, x in enumerate(old) if x in series.columns]
+                if not found:
+                    continue
+                given = series.iloc[
+                    :, series.columns.get_indexer([old[k] for k in found])
+                ]
+                to = [new[k] for k in found]
+                given.columns = (
+                    pd.MultiIndex.from_tuples(cast(Any, to), names=series.columns.names)
+                    if scenario is not None
+                    else pd.Index(to, name=series.columns.name)
+                )
+                rest = series.drop(columns=to, errors="ignore")
+                c.dynamic[attr] = pd.concat([rest, given], axis=1)
 
 
-def rename(n: pypsa.Network, type_: ComponentType, old: str, new: str) -> None:
-    if not new.strip():
+class NewComponent(NamedTuple):
+    name: str
+    values: Json
+    like: str | None = None
+
+
+def create(n: pypsa.Network, type_: ComponentType, new: Sequence[NewComponent]) -> None:
+    """Create components of one type at once, because one by one takes much longer."""
+    taken = set(names(n, type_))
+    for one in new:
+        if not one.name.strip():
+            raise ActionError("A component needs a name.")
+        if one.name in taken:
+            raise ActionError(f"{type_} '{one.name}' already exists.")
+        taken.add(one.name)
+    add_ports(n, type_, {attr: None for one in new for attr in one.values})
+    ports, known = bus_attributes(n, type_), set(names(n, "Bus"))
+    for one in new:
+        for port in ports:
+            bus = one.values.get(port)
+            if bus and bus not in known:
+                raise ActionError(f"{type_} '{one.name}': bus {bus!r} does not exist.")
+    buses: Any = {
+        port: [one.values.get(port) or "" for one in new]
+        for port in ports
+        if any(one.values.get(port) for one in new)
+    }
+    n.add(type_, [one.name for one in new], **buses)
+    waiting = {one.name: one.like for one in new if one.like is not None}
+    while waiting:
+        # One can be like another new one, which needs its own values first.
+        ready = {k: v for k, v in waiting.items() if v not in waiting}
+        if not ready:
+            raise ActionError(f"{type_}: each is like another one of the new ones.")
+        sources = {one.name: one.values for one in new if one.name in ready.values()}
+        if sources:
+            set_values(n, type_, sources)
+        copy_values(n, type_, ready)
+        waiting = {k: v for k, v in waiting.items() if k not in ready}
+    set_values(n, type_, {one.name: one.values for one in new})
+
+
+def rename(n: pypsa.Network, type_: ComponentType, new_names: dict[str, str]) -> None:
+    """Give components other names, by the old ones. None can be a new one as well."""
+    if any(not new.strip() for new in new_names.values()):
         raise ActionError("A component needs a name.")
     probe = parts.copy_network(n)
-    probe.remove(type_, old)
-    if new in names(probe, type_):
-        raise ActionError(f"{type_} '{new}' already exists.")
+    probe.remove(type_, list(new_names))
+    taken = set(names(probe, type_))
+    for new in new_names.values():
+        if new in taken:
+            raise ActionError(f"{type_} '{new}' already exists.")
+        taken.add(new)
     no_buses: Json = dict.fromkeys(bus_columns(components(n, type_)), "")
-    probe.add(type_, new, **no_buses)
-    components(n, type_).rename_component_names(**{old: new})
+    probe.add(type_, list(new_names.values()), **no_buses)
+    components(n, type_).rename_component_names(**new_names)
 
 
 def bus_columns(c: Any) -> list[str]:

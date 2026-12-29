@@ -13,6 +13,7 @@ from gridduet.core.registry import action, later
 from gridduet.core.runs import Run, StepPlan
 from gridduet.core.session import Session, ViewRequest
 from gridduet.core.settings import CycleBasis, Losses, Settings, Window
+from gridduet.core.where import Many, Wanted, Where, label, named
 from gridduet.features.optimization.options import Option, check
 from gridduet.features.optimization.outcomes import Outcome, read_outcomes
 
@@ -287,8 +288,12 @@ def name_sensitivity(
     change: Change,
     values: list[float],
     names: list[str] | None = None,
+    where: dict[str, Wanted] | None = None,
     **_: object,
 ) -> str:
+    if where is not None:
+        whom = label([Many(type=type, where=where)])
+        return f"Start {len(values)} optimizations: {change} {attribute} of {whom}"
     many = "all" if names is None else len(names)
     whom = f"'{names[0]}'" if names and len(names) == 1 else f"{many} of type {type}"
     return f"Start {len(values)} optimizations: {change} {attribute} of {whom}"
@@ -311,6 +316,9 @@ def run_sensitivity(
     names: Annotated[
         list[str] | None, Field(description="By default all of the type")
     ] = None,
+    where: Annotated[
+        Where | None, Field(description="Only those that fit, instead of `names`")
+    ] = None,
     scenario: Annotated[
         str | None, Field(description="Only in this scenario, by default in all")
     ] = None,
@@ -329,6 +337,9 @@ def run_sensitivity(
     the one before, and a file has no runs: keep one with duplicate_network.
     """
     settings.window(s.network)
+    if scenario is not None and scenario not in s.network.scenarios:
+        raise ActionError(f"There is no scenario '{scenario}'.")
+    names = named(s.network, type, names, where, scenario)
     setup = sweep.Setup(type, attribute, change, values, names, scenario)
     sweep.check(s.network, setup)
     return s.start_sweep(setup, chosen(solver, options))

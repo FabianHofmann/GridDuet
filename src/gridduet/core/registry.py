@@ -56,6 +56,7 @@ class Action:
     about: Callable[..., int] | None
     uses_web: bool
     keeps_results: Callable[..., bool] | None
+    settle: Callable[..., Json] | None
 
     @property
     def read_only(self) -> bool:
@@ -108,6 +109,7 @@ def action(
     about: Callable[..., int] | None = None,
     uses_web: bool = False,
     keeps_results: Callable[..., bool] | None = None,
+    settle: Callable[..., Json] | None = None,
 ) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
     """Register a function as an action.
 
@@ -120,6 +122,7 @@ def action(
     With `any_network`, its arguments say which network it is about. With
     `shows_network`, its result says which one is shown from then on. The agent cannot
     use any other action on a network that it does not know of.
+    `settle` puts what a rule stands for into the arguments before the human sees it.
     `about` finds the network that a confirmation is about, if not the shown one.
     `uses_web` tells agents that it reaches beyond this computer.
     `keeps_results` says if an edit changes nothing that is optimized, so that the
@@ -155,6 +158,7 @@ def action(
             about=about,
             uses_web=uses_web,
             keeps_results=keeps_results,
+            settle=settle,
         )
         return fn
 
@@ -211,6 +215,9 @@ def call(session: Session, name: str, arguments: Json, actor: Actor) -> Any:
                         "propose_changes, say in `then` that you want to do this "
                         "next, and end your turn."
                     )
+            if act.settle:
+                kwargs = act.settle(session, **kwargs)
+                arguments = act.parameters(**kwargs).model_dump(mode="json")
             reason = act.confirm(session, **kwargs) if act.confirm else None
             if reason:
                 return ask(session, act, arguments, kwargs, reason)
@@ -333,6 +340,8 @@ def propose(session: Session, act: Action, kwargs: Json) -> Any:
     try:
         with session.on_draft(proposal):
             before, state_before = copy_network(session.network), session.state_id
+            if act.settle:
+                kwargs = act.settle(session, **kwargs)
             same_as = state_kept(session, act, kwargs)
             result, summary = attempt(session, act, kwargs, before)
             session.mark_changed(same_as)
