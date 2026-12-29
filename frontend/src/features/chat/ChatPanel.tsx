@@ -5,6 +5,7 @@ import remarkGfm from "remark-gfm";
 import { useQuestion } from "../../core/ask";
 import type { Entry } from "../../core/generated";
 import { openPanel, useFocusRequest } from "../../core/opened";
+import { useRight } from "../../core/right";
 import { act, useStore } from "../../core/store";
 import { inBlocks } from "./conversation";
 import { useConversation } from "./useConversation";
@@ -21,7 +22,9 @@ function ideas(hasResults: boolean, selected: string | undefined): string[] {
   ];
 }
 
-export default function ChatPanel({ visible }: { visible: boolean }) {
+export default function ChatPanel(props: { visible: boolean }) {
+  const isFolded = useRight((s) => s.isFolded);
+  const visible = props.visible && !isFolded;
   const { conversation, tell } = useConversation();
   const [text, setText] = useState("");
   const session = useStore((s) => s.session!);

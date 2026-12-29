@@ -13,7 +13,7 @@ import { inWords, signed } from "../../ui/exchange";
 import { TypeDot } from "../../ui/TypeDot";
 import { WIDTH } from "./layout";
 import { type BusNode, type FrameNode, asStyle, height, shown } from "./network";
-import { onlyComposite, openParts, openMenuOf } from "./clicks";
+import { onKeyOf, onlyComposite, openParts, openMenuOf } from "./clicks";
 
 /** Whether what is not selected fades. */
 export const Fading = createContext(false);
@@ -98,7 +98,7 @@ function BusCard({ data: { spot, assets, kinds } }: NodeProps<BusNode>) {
           </div>
           {shown(assets).map(({ type, items, elements, text }) => (
             <button
-              data-agent="select look_at.open_composites"
+              data-agent="select look_at.open_composites delete_components"
               key={type + elements[0]!.name}
               title={
                 onlyComposite(elements)
@@ -118,6 +118,7 @@ function BusCard({ data: { spot, assets, kinds } }: NodeProps<BusNode>) {
                 e.stopPropagation();
                 openMenuOf(elements, e);
               }}
+              onKeyDown={(e) => onKeyOf(elements, e)}
               onDoubleClick={(e) => {
                 e.stopPropagation();
                 openParts(elements);

@@ -11,7 +11,9 @@ export function Menu({ label, children }: { label: string; children: ReactNode }
   const list = useRef<HTMLDivElement>(null);
   // It is on top of the page, because the panel around it would cut it off.
   useLayoutEffect(() => {
-    if (isOpen) placeBelow(button.current!, list.current!);
+    if (!isOpen) return;
+    placeBelow(button.current!, list.current!);
+    list.current!.querySelector<HTMLElement>("button:enabled")?.focus({ preventScroll: true });
   }, [isOpen]);
   useEffect(() => {
     if (!isOpen) return;
@@ -34,15 +36,25 @@ export function Menu({ label, children }: { label: string; children: ReactNode }
       document.removeEventListener("scroll", scroll, true);
     };
   }, [isOpen]);
+  /** The entries go away, so the cursor moves to the button. */
+  const close = () => {
+    setOpen(false);
+    button.current?.focus({ preventScroll: true });
+  };
   return (
     <div
       className="menu"
       ref={area}
       data-agent="step"
       onKeyDown={(e) => {
-        if (e.key !== "Escape" || !isOpen) return;
+        const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+        if (!isOpen || (e.key !== "Escape" && !step)) return;
         e.stopPropagation();
-        setOpen(false);
+        e.preventDefault();
+        if (!step) return close();
+        const entries = [...list.current!.querySelectorAll<HTMLElement>("button:enabled")];
+        const at = entries.indexOf(document.activeElement as HTMLElement);
+        entries.at((at + step) % entries.length)?.focus();
       }}
     >
       <button
@@ -57,7 +69,7 @@ export function Menu({ label, children }: { label: string; children: ReactNode }
         <Plus />
       </button>
       {isOpen && (
-        <div ref={list} className="menu-list" data-agent="step" onClick={() => setOpen(false)}>
+        <div ref={list} className="menu-list" data-agent="step" onClick={close}>
           {children}
         </div>
       )}

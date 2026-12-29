@@ -27,7 +27,8 @@ PANELS: dict[str, str] = {
     "below the cases. See get_groups, select",
     "component_lists": "the same panel, with the components by type and the composites "
     "below the cases. For their values, see components",
-    "agent": "the chat with you, which is always visible",
+    "agent": "the panel on the right with the chat with you, which goes on while it is "
+    "folded",
     "help": "a window with a short guide for the human and all keys. For what you can "
     "do yourself, see your tools",
     "log": "what the human and the agent did",
@@ -43,6 +44,11 @@ BOTTOM = {"log", "solver", "terminal"}
 DRAWN = {"map", "schematic", "overview"}
 #: What the panel on the left shows.
 LEFT = {"cases", "groups", "component_lists"}
+
+#: The panel on the right.
+RIGHT = {"agent"}
+#: Panels that can be folded.
+FOLDED = BOTTOM | LEFT | RIGHT
 
 Drawing = Literal["map", "schematic"]
 

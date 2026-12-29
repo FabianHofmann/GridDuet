@@ -191,6 +191,9 @@ export function chooseInChart(find: () => Promise<Ref[]>, add: boolean) {
   });
 }
 
+/** Whether a click still waits for the server, so that the selection is about to change. */
+export const isChoosing = () => waiting > 0;
+
 /** Delete what is selected, also if the page does not know yet what that is. */
 export async function deleteSelected() {
   const selecting = waiting > 0 ? choosing : null;

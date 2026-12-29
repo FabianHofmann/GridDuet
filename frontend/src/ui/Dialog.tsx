@@ -1,20 +1,16 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { edit } from "../core/groups";
+import { opener } from "../core/opener";
 import { useStore } from "../core/store";
 import "./Dialog.css";
-
-/** Where the focus goes after a dialog: to the line that opened it. */
-function opener(): HTMLElement | null {
-  const active = document.activeElement;
-  return active?.closest(".row, .menu")?.querySelector("button") ?? null;
-}
 
 /** A form for a group or a composite. */
 export function Dialog({ label, children }: { label: string; children: ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const error = useStore((s) => s.error);
   useEffect(() => {
-    const before = opener();
+    // In the lists, that is the line itself, and not a button that shows up beside it.
+    const before = document.activeElement?.closest(".row")?.querySelector("button") ?? opener();
     useStore.setState({ error: null });
     dialog.current?.showModal();
     return () => before?.focus();

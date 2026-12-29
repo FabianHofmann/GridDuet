@@ -10,7 +10,7 @@ from gridduet.core.grid import ActionError
 from gridduet.core.panels import (
     BOTTOM,
     DRAWN,
-    LEFT,
+    FOLDED,
     PANELS,
     RESULTS,
     Drawing,
@@ -30,9 +30,10 @@ def open_panel(
     size: Annotated[
         Literal["folded", "normal", "tall"] | None,
         Field(
-            description="Only for log, solver and terminal, and for the panel on the "
-            "left, which cannot be `tall`. `folded` hides them, and any other request "
-            "opens them. See `left` and `bottom` in the view"
+            description="Only for log, solver and terminal, and for the panels on the "
+            "left and on the right (agent), which cannot be `tall`. `folded` hides "
+            "them, and any other request opens them. See `left`, `right` and `bottom` "
+            "in the view"
         ),
     ] = None,
     drawing_share: Annotated[
@@ -53,10 +54,10 @@ def open_panel(
     at the start.
     To show results on the map, use show_overview. To highlight components, use select.
     """
-    if size is not None and panel not in BOTTOM | LEFT:
-        raise ActionError(f"`size` is only for {', '.join(sorted(BOTTOM | LEFT))}.")
-    if size == "tall" and panel in LEFT:
-        raise ActionError("The panel on the left cannot be tall.")
+    if size is not None and panel not in FOLDED:
+        raise ActionError(f"`size` is only for {', '.join(sorted(FOLDED))}.")
+    if size == "tall" and panel not in BOTTOM:
+        raise ActionError("Only a panel at the bottom can be tall.")
     if panel == "proposal" and s.proposal is None:
         raise ActionError("There are no proposed changes.")
     if panel in RESULTS and s.results is None:

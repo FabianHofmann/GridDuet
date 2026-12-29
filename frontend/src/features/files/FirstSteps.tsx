@@ -1,8 +1,8 @@
 import { Check, Circle } from "lucide-react";
 import { askAgent } from "../../core/ask";
-import { NEW_COMPONENT, startDraft } from "../../core/draft";
+import { startDraft } from "../../core/draft";
 import type { ComponentType } from "../../core/generated";
-import { goTo, openPanel } from "../../core/opened";
+import { openPanel } from "../../core/opened";
 import { useStore } from "../../core/store";
 import { FILES } from "./FileButtons";
 
@@ -39,7 +39,6 @@ export function FirstSteps() {
                 const buses = useStore.getState().items.filter((item) => item.type === "Bus");
                 // If there is only one, it is meant.
                 startDraft(type, type !== "Bus" && buses.length === 1 ? [buses[0]!.name] : undefined);
-                goTo(NEW_COMPONENT);
               }}
             >
               {todo}
