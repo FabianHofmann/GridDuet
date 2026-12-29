@@ -1,4 +1,4 @@
-import { Handle, Position, useViewportStore, type NodeProps } from "@xyflow/react";
+import { Handle, Position, type NodeProps } from "@xyflow/react";
 import { createContext, useContext } from "react";
 import type { Element } from "../../core/catalogue";
 import type { useDrawnChanges } from "../../core/changes";
@@ -12,11 +12,13 @@ import { useStore } from "../../core/store";
 import { inWords, signed } from "../../ui/exchange";
 import { TypeDot } from "../../ui/TypeDot";
 import { WIDTH } from "./layout";
-import { type BusNode, FAR, type FrameNode, asStyle, height, shown } from "./network";
+import { type BusNode, type FrameNode, asStyle, height, shown } from "./network";
 import { onlyComposite, openParts, openMenuOf } from "./clicks";
 
 /** Whether what is not selected fades. */
 export const Fading = createContext(false);
+/** Whether the text is too small to read. */
+export const Far = createContext(false);
 /** Whether a bus stands for everything at it, as in the numbers of the results. */
 export const Together = createContext(false);
 /** What the colours say about a bus while the drawing compares two cases. */
@@ -37,7 +39,7 @@ function BusCard({ data: { spot, assets, kinds } }: NodeProps<BusNode>) {
   const isBus = element.type === "Bus";
   const own = element.items;
   const all = [...own, ...assets.flatMap(({ items }) => items)];
-  const far = useViewportStore((s) => s.transform[2] < FAR);
+  const far = useContext(Far);
   // A plain text, so that only the cards with a change are drawn again.
   const chosen = useStore((s) => {
     const keys = keysOf(s.session!.selection);

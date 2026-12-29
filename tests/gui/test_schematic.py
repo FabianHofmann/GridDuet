@@ -102,6 +102,69 @@ def test_far_away_only_the_colours_fade(server: Any, page: Page) -> None:
     expect(path).to_have_css("stroke-opacity", "1")
 
 
+def middle_of(path: Any) -> tuple[float, float]:
+    """Where a curved branch is. The middle of its box can be beside it."""
+    x, y = path.evaluate(
+        """(path) => {
+          const at = path.getPointAtLength(path.getTotalLength() / 2);
+          const { x, y } = at.matrixTransform(path.getScreenCTM());
+          return [x, y];
+        }"""
+    )
+    return x, y
+
+
+def test_a_branch_can_be_clicked_from_far_away(server: Any, page: Page) -> None:
+    session = server.session
+    with session.lock:
+        session.add_network(large_network(), None)
+    session.publish()
+    draw_as(page, "Schematic")
+    view = schematic(page)
+    branches = view.locator(".react-flow__edge")
+    count = len(session.network.lines) + len(session.network.links)
+    expect(branches).to_have_count(count)
+    # Some are behind the cards or cross others there.
+    for branch in branches.all()[:40]:
+        path = branch.locator(".react-flow__edge-path")
+        point = middle_of(path)
+        on_top = page.evaluate(
+            "([x, y]) => document.elementFromPoint(x, y)?.closest('[data-id]')"
+            "?.getAttribute('aria-label')",
+            point,
+        )
+        name = branch.get_attribute("aria-label")
+        if on_top == name:
+            break
+    else:
+        raise AssertionError("No branch can be reached.")
+    page.mouse.click(*point)
+    expect(title(page)).to_have_text(name.split(" ", 1)[1])
+    page.mouse.click(*point, button="right")
+    expect(page.get_by_role("dialog", name="Selection", exact=True)).to_be_visible()
+
+
+def test_the_schematic_comes_back_as_it_was(server: Any, page: Page) -> None:
+    session = server.session
+    with session.lock:
+        session.add_network(large_network(), None)
+    session.publish()
+    draw_as(page, "Schematic")
+    viewport = schematic(page).locator(".react-flow__viewport")
+    canvas = schematic(page).locator(".react-flow")
+    expect(canvas).to_have_attribute("data-far", "true")
+    schematic(page).get_by_role("button", name=re.compile("zoom in", re.I)).click()
+    in_thread(use_tool, server, "look_at", zoom=6)
+    expect(canvas).to_have_attribute("data-far", "false")
+    page.wait_for_timeout(500)
+    before = viewport.get_attribute("style")
+    draw_as(page, "Map")
+    draw_as(page, "Schematic")
+    expect(viewport).to_have_attribute("style", before)
+    expect(canvas).to_have_attribute("data-far", "false")
+    expect(schematic(page).locator(".busbar").first).to_be_visible()
+
+
 def test_a_large_network_fits_into_the_views(server: Any, page: Page) -> None:
     server.session.workspace.mkdir(exist_ok=True)
     large_network().export_to_netcdf(server.session.workspace / "large.nc")

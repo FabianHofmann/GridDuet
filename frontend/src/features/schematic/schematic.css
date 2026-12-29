@@ -30,6 +30,9 @@
 /* The width on the screen stays the same from far away. The container knows the zoom, so that
    not each branch has to be rendered again. */
 .react-flow__edge-interaction { stroke-width: calc(16px / var(--scale)); }
+/* Below the cards and the frames. What takes the clicks beside a branch is not painted. */
+.far-branches { position: absolute; z-index: -2; overflow: visible; pointer-events: none; }
+.far-branches .react-flow__edge-interaction { fill: none; stroke: none; pointer-events: stroke; }
 /* What the agent proposes. The sign tells the kinds apart without the colour. */
 .bus-card[data-proposed="added"], .bus-card[data-proposed="removed"] { border: 2px dashed; margin: -1px; }
 .bus-card[data-proposed="added"] { border-color: var(--added); }

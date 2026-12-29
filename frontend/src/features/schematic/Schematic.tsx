@@ -4,12 +4,13 @@ import {
   Controls,
   ReactFlow,
   ReactFlowProvider,
+  useReactFlow,
   useViewportStore,
   type FitViewOptions,
   type Viewport,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { isBranch, type Element } from "../../core/catalogue";
 import { useDrawnChanges } from "../../core/changes";
 import { ACCENT, css } from "../../core/colors";
@@ -24,6 +25,7 @@ import { useStore } from "../../core/store";
 import { useRoom } from "../../ui/room";
 import { arrange, type Arranged, type Positions } from "./layout";
 import {
+  type BranchEdge,
   type BusNode,
   FAR,
   type Network,
@@ -35,9 +37,10 @@ import {
   toNodes,
 } from "./network";
 import { CLICKS } from "./clicks";
-import { Changed, Exchanges, Fading, Together, nodeTypes } from "./cards";
+import { Changed, Exchanges, Fading, Far, Together, nodeTypes } from "./cards";
 import { FollowAgent, FollowSelection, KeepFitted, useSteadyView } from "./following";
 import { edgeTypes, useBranches } from "./branches";
+import { FarBranches } from "./FarBranches";
 import "./schematic.css";
 
 export default function Schematic({ withResults = false }: PanelProps) {
@@ -74,24 +77,52 @@ export default function Schematic({ withResults = false }: PanelProps) {
   // takes seconds, so do it once.
   const isArranged = layout?.choice === choice;
   const isEmpty = !layout || Object.keys(layout.arranged.positions).length === 0;
+  const section = useRef<HTMLElement>(null);
+  const [size, setSize] = useState<{ width: number; height: number }>();
+  useLayoutEffect(() => {
+    const { clientWidth, clientHeight } = section.current!;
+    setSize({ width: clientWidth, height: clientHeight });
+  }, []);
   return (
-    <section className="view" aria-label="Schematic">
-      {/* The key makes another network or choice start with a view of all its buses. */}
-      <ReactFlowProvider key={`${layout?.of} ${isEmpty} ${layout?.choice}`}>
-        <Canvas
-          of={layout?.of ?? null}
-          choice={layout?.choice ?? ""}
-          isArranged={isArranged}
-          network={layout && !isArranged ? layout.network : network}
-          arranged={layout?.arranged ?? NOWHERE}
-          withResults={withResults}
-        />
-      </ReactFlowProvider>
+    <section ref={section} className="view" aria-label="Schematic">
+      {layout && size && (
+        // The key makes another network or choice start with a view of all its buses.
+        <Start key={`${layout.of} ${isEmpty} ${layout.choice}`} layout={layout} size={size}>
+          <Canvas
+            of={layout.of}
+            choice={layout.choice}
+            isArranged={isArranged}
+            network={isArranged ? network : layout.network}
+            arranged={layout.arranged}
+            withResults={withResults}
+          />
+        </Start>
+      )}
     </section>
   );
 }
 
-const NOWHERE: Arranged = { positions: {}, sizes: {} };
+/**
+ * Tells the library at once where the buses are and how much room there is. It would else
+ * draw all of a large network from close by first, only to find out that it has to be small.
+ */
+function Start({ layout, size, children }: { layout: Layout; size: { width: number; height: number }; children: ReactNode }) {
+  const [nodes] = useState(() => toNodes(layout.network, layout.arranged));
+  return (
+    <ReactFlowProvider
+      initialNodes={nodes}
+      initialWidth={size.width}
+      initialHeight={size.height}
+      initialMinZoom={MIN_ZOOM}
+      fitView
+    >
+      {children}
+    </ReactFlowProvider>
+  );
+}
+
+const MIN_ZOOM = 0.01;
+const NO_EDGES: BranchEdge[] = [];
 
 /** Where the buses are, for one network and one choice of energy carriers. */
 interface Layout {
@@ -161,6 +192,9 @@ function Canvas({ of, choice, isArranged, network, arranged, withResults }: Canv
   const edges = useBranches({ network, positions, flows, exchanges, moment, changed, selection, withResults, far });
 
   const [before] = useState(() => recall<Viewport>(viewport, of));
+  /** The library would else begin without any zoom, and draw all of that. */
+  const { getViewport } = useReactFlow();
+  const [begin] = useState(() => before ?? getViewport());
   const moved = useRef(before !== undefined);
   const start = useRef<string>(null);
   /** The buses and composites inside the box that the user draws. */
@@ -175,6 +209,7 @@ function Canvas({ of, choice, isArranged, network, arranged, withResults }: Canv
     <Exchanges value={exchanges}>
     <Together value={withResults}>
     <Fading value={isFading}>
+    <Far value={far}>
       <ReactFlow
         ref={canvas}
         style={asStyle({ "--scale": scale })}
@@ -182,7 +217,7 @@ function Canvas({ of, choice, isArranged, network, arranged, withResults }: Canv
         data-far={far}
         data-agent="select look_at.open_composites place_in_schematic create_components"
         nodes={nodes}
-        edges={edges}
+        edges={far ? NO_EDGES : edges}
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
         onNodesChange={(changes) => setNodes((old) => changes.applyTo(old))}
@@ -230,15 +265,17 @@ function Canvas({ of, choice, isArranged, network, arranged, withResults }: Canv
         onlyRenderVisibleElements
         fitView={!before}
         fitViewOptions={fit}
-        defaultViewport={before}
-        minZoom={0.01}
+        defaultViewport={begin}
+        minZoom={MIN_ZOOM}
       >
         <Background />
+        {far && <FarBranches edges={edges} nodes={nodes} />}
         <Controls data-agent="look_at.zoom" showInteractive={false} fitViewOptions={fit} />
         <KeepFitted moved={moved} fit={fit} />
         <FollowSelection network={network} />
         {isArranged && nodes.length > 0 && <FollowAgent network={network} moved={moved} fit={fit} placed={placed} onPlace={place} />}
       </ReactFlow>
+    </Far>
     </Fading>
     </Together>
     </Exchanges>
