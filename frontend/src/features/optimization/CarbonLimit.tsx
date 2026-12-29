@@ -6,7 +6,7 @@ import type { Item } from "../../core/generated";
 import { goTo, useOpened } from "../../core/opened";
 import { attempt, select, useStore } from "../../core/store";
 import { typicalFactor } from "../../core/technology";
-import { storesOfCarbon, type Stores } from "./emissions";
+import { BURN, storesOfCarbon, type Stores } from "./emissions";
 
 interface Typed {
   amount: string;
@@ -26,24 +26,21 @@ export function addCarbonLimit() {
   useOpen.setState(({ asked, network, typed }) => ({ isOpen: true, network: id, asked: asked + 1, typed: network === id ? typed : NOTHING }));
 }
 
-/** What a limit counts: what goes through generators, and what is taken out of storage. */
-const BURN = new Set<string>(["Generator", "Store", "StorageUnit"]);
-
 /**
  * What the network burns, with the emissions of each if they are known. If the limit
- * counts what comes to a store of CO2, the fuels must not count as well.
+ * counts what comes to a store of CO2, the fuels that bring it there must not count as well.
  */
-function useFuels({ carriers: stores, isCounted }: Stores): Map<string, Item | null> {
+function useFuels({ carriers: stores, isCounted, tracked }: Stores, typed: Typed["factors"]): Map<string, Item | null> {
   const items = useStore((s) => s.items);
   return useMemo(() => {
     const carriers = new Map(items.flatMap((item) => (item.type === "Carrier" ? [[item.name, item] as const] : [])));
-    const names = isCounted
-      ? [...stores]
-      : items.flatMap(({ type, values }) => (BURN.has(type) && values.carrier ? [String(values.carrier)] : []));
+    const burnt = items.flatMap(({ type, values }) => (BURN.has(type) && values.carrier ? [String(values.carrier)] : []));
+    const names = burnt.filter((name) => !tracked.includes(name) || name in typed);
+    if (isCounted) names.push(...stores);
     // Others count as well, if they have emissions.
     for (const [name, { values }] of carriers) if (Number(values.co2_emissions ?? 0) !== 0) names.push(name);
     return new Map([...new Set(names)].sort().map((name) => [name, carriers.get(name) ?? null]));
-  }, [items, stores, isCounted]);
+  }, [items, stores, isCounted, tracked, typed]);
 }
 
 /** One number for the limit, and what each fuel emits, because the limit needs both. */
@@ -66,8 +63,8 @@ function Form() {
   const field = useRef<HTMLInputElement>(null);
   const items = useStore((s) => s.items);
   const stores = useMemo(() => storesOfCarbon(items), [items]);
-  const fuels = useFuels(stores);
   const { asked, typed: { amount, factors: typed } } = useOpen();
+  const fuels = useFuels(stores, typed);
   const setAmount = (amount: string) => useOpen.setState({ typed: { amount, factors: typed } });
   const setTyped = (factors: Typed["factors"]) => useOpen.setState({ typed: { amount, factors } });
   const [isBusy, setBusy] = useState(false);
@@ -79,6 +76,7 @@ function Form() {
 
   const factorOf = (name: string) => typed[name] ?? String(fuels.get(name)?.values.co2_emissions ?? 0);
   const names = [...fuels.keys()];
+  const hidden = stores.tracked.filter((name) => !fuels.has(name));
   const emitsNothing = names.every((name) => !Number(factorOf(name)));
   // They would count twice what already comes to a store.
   const typical = stores.carriers.length ? [] : names.filter((name) => !Number(factorOf(name)) && typicalFactor(name) !== null);
@@ -131,16 +129,18 @@ function Form() {
         </span>
       </label>
       <fieldset>
-        <legend>{stores.isCounted ? "What counts, for each tonne" : "What each fuel emits, in t CO2 per MWh of fuel"}</legend>
+        <legend>What each fuel emits, in t CO2 per MWh of fuel</legend>
         {stores.isCounted && (
           <p className="muted">
-            This network brings its CO2 to a store. With −1, the limit counts what is added there. So the fuels are not listed: they would count twice.
+            This network brings CO2 to a store ({stores.carriers.join(", ")}). With −1, the limit counts what is added there.
+            {hidden.length > 0 && ` ${hidden.join(", ")} would count twice, so ${hidden.length === 1 ? "it is" : "they are"} not listed.`} Set only fuels that
+            bring nothing there.
           </p>
         )}
         {!stores.isCounted && stores.carriers.length > 0 && (
           <p className="muted">
-            This network has stores for CO2 ({stores.carriers.join(", ")}). If what the fuels emit goes to one of them, set that one to −1 and leave the fuels
-            at 0. Else it would count twice.
+            This network has stores for CO2 ({stores.carriers.join(", ")}). If one of them is for the CO2 that gets to the air, set it to −1, and leave the fuels
+            that bring theirs there at 0. Else they would count twice. A store for CO2 that is kept out of the air stays at 0.
           </p>
         )}
         {names.length === 0 && <p className="muted">There are no generators with a technology yet.</p>}

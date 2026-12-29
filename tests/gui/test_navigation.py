@@ -239,8 +239,15 @@ def test_a_store_of_co2_counts_instead_of_the_fuels(server: Any, page: Page) -> 
     in_thread(use_tool, server, "update_components", components=[counted])
     page.get_by_role("button", name="New limit").click()
     expect(form.get_by_label("co2", exact=True)).to_have_value("-1")
-    expect(form).to_contain_text("they would count twice")
-    expect(form.get_by_label("lignite")).to_have_count(0)
+    # Lignite does not bring its CO2 to the store, so it can still have a value.
+    expect(form.get_by_label("lignite")).to_be_visible()
+    source = {"bus": "Munich", "carrier": "peat"}
+    peat = [{"type": "Generator", "name": "peat", "values": source}]
+    in_thread(use_tool, server, "create_components", components=peat)
+    expect(form).to_contain_text(
+        "peat, solar would count twice, so they are not listed"
+    )
+    expect(form.get_by_label("peat")).to_have_count(0)
 
 
 def test_what_is_typed_for_a_limit_stays(server: Any, page: Page) -> None:

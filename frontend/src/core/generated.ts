@@ -281,28 +281,28 @@ export const TECHNOLOGIES = [
     "weather": null
   },
   {
-    "words": "bio|waste|charcoal|green|renewable|synthetic|syngas|(?<![a-z])(ccs?|h2|hydrogen|e-?gas|sng)(?![a-z])",
+    "words": "bio|waste|charcoal|renewable|synthetic|syngas|hydrogen|ccs(?![a-z])|(?<![a-z])(cc|green|h2|e-?(gas|methane?)|sng)(?![a-z])",
     "color": null,
     "picture": null,
     "emits": 0.0,
     "weather": null
   },
   {
-    "words": "offshore|offwind",
+    "words": "offwind|^(?!.*(gas|oil)).*offshore",
     "color": "#2b5c9e",
     "picture": "wind",
     "emits": null,
     "weather": "wind or sun"
   },
   {
-    "words": "wind(?!ow)",
+    "words": "wind(?!ow|ing|hoek)",
     "color": "#5b93d1",
     "picture": "wind",
     "emits": null,
     "weather": "wind or sun"
   },
   {
-    "words": "solar|photovolt|(?<![a-z])(pv|csp)(?![a-z])",
+    "words": "solar|photovolt|pv(?![a-z])|(?<![a-z])(csp)(?![a-z])",
     "color": "#f2b632",
     "picture": "sun",
     "emits": null,
@@ -386,11 +386,18 @@ export const TECHNOLOGIES = [
     "weather": null
   },
   {
+    "words": "run.of.river|laufwasser|(?<![a-z])(ror)(?![a-z])",
+    "color": null,
+    "picture": null,
+    "emits": null,
+    "weather": "water"
+  },
+  {
     "words": "(?<![a-z])river|laufwasser|(?<![a-z])(ror)(?![a-z])",
     "color": "#74c0b6",
     "picture": "water",
     "emits": null,
-    "weather": "water"
+    "weather": null
   },
   {
     "words": "(?<![a-z])(wave|tidal)(?![a-z])",
@@ -421,7 +428,7 @@ export const TECHNOLOGIES = [
     "weather": null
   },
   {
-    "words": "(?<![a-z])oil|diesel|heiz\u00f6l",
+    "words": "(?<![a-z])(gas)?oil|diesel|heiz\u00f6l",
     "color": "#8a2f1f",
     "picture": "oil",
     "emits": 0.257,
@@ -435,10 +442,17 @@ export const TECHNOLOGIES = [
     "weather": null
   },
   {
+    "words": "gas(?!ol|if)|[oc]cgt|methan(?!ol|ation)",
+    "color": null,
+    "picture": null,
+    "emits": 0.198,
+    "weather": null
+  },
+  {
     "words": "gas(?!ol|if)|[oc]cgt|methan(?!ol)",
     "color": "#e07b39",
     "picture": "flame",
-    "emits": 0.198,
+    "emits": null,
     "weather": null
   },
   {

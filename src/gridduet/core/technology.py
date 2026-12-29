@@ -52,14 +52,20 @@ def word(*names: str) -> str:
 TECHNOLOGIES = (
     Technology("shedding", color="#1f1a17"),
     Technology(
-        "bio|waste|charcoal|green|renewable|synthetic|syngas|"
-        + word("ccs?", "h2", "hydrogen", "e-?gas", "sng"),
+        "bio|waste|charcoal|renewable|synthetic|syngas|hydrogen|ccs(?![a-z])|"
+        + word("cc", "green", "h2", "e-?(gas|methane?)", "sng"),
         emits=0.0,
     ),
-    Technology("offshore|offwind", "#2b5c9e", "wind", weather="wind or sun"),
-    Technology("wind(?!ow)", "#5b93d1", "wind", weather="wind or sun"),
+    # There is gas and oil offshore, too.
     Technology(
-        "solar|photovolt|" + word("pv", "csp"), "#f2b632", "sun", weather="wind or sun"
+        "offwind|^(?!.*(gas|oil)).*offshore", "#2b5c9e", "wind", weather="wind or sun"
+    ),
+    Technology("wind(?!ow|ing|hoek)", "#5b93d1", "wind", weather="wind or sun"),
+    Technology(
+        "solar|photovolt|pv(?![a-z])|" + word("csp"),
+        "#f2b632",
+        "sun",
+        weather="wind or sun",
     ),
     Technology("nuclear|uranium|kernkraft", "#b3629a", "atom"),
     # What makes heat from a fuel has the colour of the fuel.
@@ -73,20 +79,17 @@ TECHNOLOGIES = (
     Technology("co2|sequest|emission|" + word("dac"), picture="cloud"),
     Technology("pumped|pumpspeicher|" + word("phs"), "#1d6b74", "mountain"),
     Technology("hydrogen|electrolysis|" + word("h2"), "#cf6fa8"),
-    Technology(
-        "(?<![a-z])river|laufwasser|" + word("ror"),
-        "#74c0b6",
-        "water",
-        weather="water",
-    ),
+    Technology("run.of.river|laufwasser|" + word("ror"), weather="water"),
+    Technology("(?<![a-z])river|laufwasser|" + word("ror"), "#74c0b6", "water"),
     Technology(word("wave", "tidal"), picture="water", weather="water"),
     Technology("hydro(?!gen)|reservoir|wasserkraft", "#2e8b84", "water"),
     Technology("lignite|brown.?coal|braunkohle", "#7a4a2e", "factory", 0.407),
     Technology("coal|steinkohle", "#4a3c35", "factory", 0.336),
     # Not a boiler.
-    Technology("(?<![a-z])oil|diesel|heizöl", "#8a2f1f", "oil", 0.257),
+    Technology("(?<![a-z])(gas)?oil|diesel|heizöl", "#8a2f1f", "oil", 0.257),
     Technology("naphtha|methanol|fischer", picture="oil"),
-    Technology("gas(?!ol|if)|[oc]cgt|methan(?!ol)", "#e07b39", "flame", 0.198),
+    Technology("gas(?!ol|if)|[oc]cgt|methan(?!ol|ation)", emits=0.198),
+    Technology("gas(?!ol|if)|[oc]cgt|methan(?!ol)", "#e07b39", "flame"),
     Technology("geothermal", "#b5473c"),
     Technology("heat|boiler|resistive", "#d1453b"),
 )

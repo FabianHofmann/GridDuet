@@ -188,7 +188,11 @@ def update_components(
     """Change values of components, or rename them. All change, or none."""
     require_scenario(s, scenario)
     apply(s, components, scenario)
-    return {"updated": [c.new_name or c.name for c in components]}
+    updated = [c.new_name or c.name for c in components]
+    if not {c.type for c in components} & {"Carrier", "GlobalConstraint"}:
+        return {"updated": updated}
+    limits = s.network.c.global_constraints.names
+    return {"updated": updated, "notes": checks.about(s.network, limits)}
 
 
 def apply(s: Session, components: list[Update], scenario: str | None = None) -> None:

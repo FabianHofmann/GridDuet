@@ -41,6 +41,12 @@ NEEDS_EXPANSION = {
     "transmission_expansion_cost_limit",
     "tech_capacity_expansion_limit",
 }
+WHAT = {
+    "operational_limit": "generator or storage",
+    "transmission_volume_expansion_limit": "line or link",
+    "transmission_expansion_cost_limit": "line or link",
+}
+"""What each kind counts, in words."""
 KINDS = {*LIMITED, *NEEDS_EXPANSION, "flow_based"}
 """All that PyPSA knows. It says nothing about others, and leaves them out."""
 MOST_HOURS = 1000
@@ -149,9 +155,14 @@ def has_text(value: Any) -> bool:
 def is_there(n: pypsa.Network, type_: ComponentType, period: float) -> pd.Series:
     """What is in use, in the period of a limit if it has one."""
     c = grid.components(n, type_)
-    is_known = pd.notna(period) and period in n.investment_periods
-    found = c.get_active_assets(int(period) if is_known else None)
+    if is_unknown(n, period):
+        return pd.Series(False, index=c.static.index)
+    found = c.get_active_assets(int(period) if pd.notna(period) else None)
     return cast(pd.Series, found).astype(bool)
+
+
+def is_unknown(n: pypsa.Network, period: float) -> bool:
+    return bool(pd.notna(period) and period not in n.investment_periods)
 
 
 def extendable(n: pypsa.Network, type_: ComponentType) -> pd.Series:
@@ -172,26 +183,33 @@ def check_limits(n: pypsa.Network) -> Iterator[Oddity]:
         kind, attribute = str(row["type"]), str(row["carrier_attribute"])
         if kind not in KINDS:
             # A custom constraint can give it a meaning.
-            if kind not in custom:
+            if not any(f"'{each}'" in custom for each in (kind, found["name"]) if each):
                 yield {
                     "about": "limit",
                     "name": found["name"],
                     "text": unknown_kind(n, found["name"], kind, attribute),
                 }
             continue
-        if kind == "primary_energy" and not found["factors"]:
+        if is_unknown(n, cast(float, row.investment_period)):
+            why = f"{row.investment_period:.0f} is no investment period of the network"
+        elif kind == "primary_energy" and not found["factors"]:
             why = f"no carrier has a value for {attribute}"
         elif kind == "primary_energy":
             carriers = named(factor["carrier"] for factor in found["factors"])
-            why = f"no generator or storage has a carrier with {attribute} ({carriers})"
+            why = "no active generator or storage has a carrier with "
+            why += f"{attribute} ({carriers})"
         elif kind == "flow_based":
             continue
         elif attribute:
-            what = (
-                "component that can expand" if kind in NEEDS_EXPANSION else "component"
-            )
-            why = f"no {what} "
             is_elsewhere = kind == "tech_capacity_expansion_limit" and has_text(row.bus)
+            if is_elsewhere and row.bus not in n.c.buses.static.index:
+                why = f"there is no bus '{row.bus}'."
+                why += did_you_mean(str(row.bus), n.c.buses.static.index)
+                yield limits_nothing(found["name"], why)
+                continue
+            why = f"no active {WHAT.get(kind, 'component')} "
+            if kind in NEEDS_EXPANSION:
+                why += "that can expand "
             if is_elsewhere:
                 why += f"at {row.bus} "
             why += f"has the carrier '{attribute}'"
@@ -199,17 +217,21 @@ def check_limits(n: pypsa.Network) -> Iterator[Oddity]:
                 why += "." + did_you_mean(attribute, used_carriers(n))
         else:
             why = "it names no carrier"
-        yield {
-            "about": "limit",
-            "name": found["name"],
-            "text": f"{found['name']} limits nothing: {why.removesuffix('.')}"
-            + ("" if why.endswith("?") else "."),
-        }
+        yield limits_nothing(found["name"], why)
+
+
+def limits_nothing(name: str, why: str) -> Oddity:
+    text = f"{name} limits nothing: {why.removesuffix('.')}"
+    text += "" if why.endswith("?") else "."
+    return {"about": "limit", "name": name, "text": text}
 
 
 def unknown_kind(n: pypsa.Network, name: str, kind: str, attribute: str) -> str:
-    text = f"{name} limits nothing: PyPSA does not know its type '{kind}', and "
-    text += "optimizes without it."
+    text = f"{name} limits nothing: "
+    if kind:
+        text += f"PyPSA does not know its type '{kind}', and optimizes without it."
+    else:
+        text += "it has no type, and PyPSA optimizes without it."
     values = n.c.carriers.static.get(attribute)
     if match := did_you_mean(kind, KINDS):
         return text + match
@@ -227,71 +249,152 @@ def check_double(n: pypsa.Network) -> Iterator[Oddity]:
     A network can bring its emissions to a store, which counts with a negative value
     for what is added to it. A value for the fuel itself then counts the same again.
     """
-    gives, takes = exchanged(n)
+    periods = n.c.global_constraints.static.investment_period
     for limit in coverage(n):
         factors = {each["carrier"]: each["value"] for each in limit["factors"]}
-        tracked = with_carrier(n, ("Store",), {c for c, v in factors.items() if v < 0})
-        fuels = {carrier for carrier, value in factors.items() if value > 0}
-        if not len(tracked) or not fuels:
+        period = cast(float, periods[limit["name"]])
+        tracked = counted(
+            n, ("Store",), {c for c, v in factors.items() if v < 0}, period
+        )
+        sources = counted(
+            n,
+            LIMITED["primary_energy"],
+            {carrier for carrier, value in factors.items() if value > 0},
+            period,
+        )
+        if tracked.empty or sources.empty:
             continue
-        emitters = gives.index[gives.isin(tracked.bus)]
-        burnt = takes[takes.index.isin(emitters)]
-        sources = with_carrier(n, LIMITED["primary_energy"], fuels)
-        twice = sorted(set(sources.carrier[sources.bus.isin(burnt)]))
-        if not twice:
+        ports = exchanged(n, period)
+        if ports.empty:
             continue
-        ends = sources.bus[sources.carrier.isin(twice)]
-        used = burnt.index[burnt.isin(ends)]
-        stores = set(gives[gives.index.isin(used)]) & set(tracked.bus)
-        yield {
-            "about": "limit",
-            "name": limit["name"],
-            "text": f"{limit['name']} counts {named(twice)} twice: once as a fuel, and "
-            f"once more at {named(sorted(stores))}, where links bring what it emits. "
-            f"Set the value of {'this fuel' if len(twice) == 1 else 'these fuels'} "
-            "to 0.",
-        }
+        gives, takes = ports[ports.rate > 0], ports[ports.rate < 0]
+        air = gives[gives.bus.isin(tracked.bus)]
+        emits = takes.unit.isin(air.unit)
+        pipes = transport(n, ports[~ports.unit.isin(air.unit)])
+        others = takes[~emits & ~takes.unit.isin(pipes.index)]
+        whole: list[str] = []
+        ends: set[str] = set()
+        for fuel, buses in sources.groupby("carrier").bus:
+            reached = reach(set(buses), pipes)
+            # What a plant needs besides its fuel is not what it burns.
+            burnt = takes[emits & takes.is_main & takes.bus.isin(reached)]
+            if burnt.empty:
+                continue
+            stores = set(air.bus[air.unit.isin(burnt.unit)])
+            rest = [name for _, name in others.unit[others.bus.isin(reached)]]
+            rest += users(n, reached, period)
+            if not rest:
+                whole.append(str(fuel))
+                ends |= stores
+                continue
+            plants = list(dict.fromkeys(name for _, name in burnt.unit))
+            rest = list(dict.fromkeys(rest))
+            text = f"{limit['name']} counts a part of {fuel} twice: once as a fuel, "
+            text += f"and once more at {named(sorted(stores))}, where {named(plants)} "
+            text += f"{'brings' if len(plants) == 1 else 'bring'} what comes from it. "
+            text += f"But {named(rest)} {'takes' if len(rest) == 1 else 'take'} "
+            text += f"{fuel} as well, and {'brings' if len(rest) == 1 else 'bring'} "
+            text += "nothing there. If that emits anything, let a link bring it "
+            text += f"to the store first. Then set the value of {fuel} to 0."
+            yield {"about": "limit", "name": limit["name"], "text": text}
+        if whole:
+            yield {
+                "about": "limit",
+                "name": limit["name"],
+                "text": f"{limit['name']} counts {named(whole)} twice: once as a fuel, "
+                f"and once more at {named(sorted(ends))}, where links bring what it "
+                "emits. Set the value of "
+                f"{'this fuel' if len(whole) == 1 else 'these fuels'} to 0.",
+            }
 
 
-def with_carrier(
-    n: pypsa.Network, types: Iterable[ComponentType], carriers: set[str]
+def counted(
+    n: pypsa.Network,
+    types: Iterable[ComponentType],
+    carriers: set[str],
+    period: float,
 ) -> pd.DataFrame:
-    """The bus and the carrier of all that has one of these carriers."""
-    tables = [grid.components(n, type_).static[["bus", "carrier"]] for type_ in types]
-    found = pd.concat(tables)
-    return found[found.carrier.isin(carriers)]
+    """The bus and the carrier of all with these carriers that adds to a limit."""
+    tables = []
+    for type_ in types:
+        table = grid.components(n, type_).static
+        is_in = table.carrier.isin(carriers) & is_there(n, type_, period)
+        for each in ("e_cyclic", "cyclic_state_of_charge"):
+            # It ends as it began, so all that it gives and takes is zero in sum.
+            for attr in (each, f"{each}_per_period"):
+                if attr in table:
+                    is_in &= ~table[attr].astype(bool)
+        tables.append(table.loc[is_in, ["bus", "carrier"]])
+    return pd.concat(tables)
 
 
-def exchanged(n: pypsa.Network) -> tuple[pd.Series, pd.Series]:
-    """The buses that each link or process gives to, and those that it takes from."""
-    ends: list[pd.Series] = []
-    rates: list[pd.Series] = []
-    for type_ in ("Link", "Process"):
-        c = grid.components(n, type_)  # type: ignore[arg-type]
-        for end in filter(re.compile(r"bus\d+").fullmatch, c.static.columns):
+def exchanged(n: pypsa.Network, period: float) -> pd.DataFrame:
+    """What each link or process gives to each of its buses, or takes with a rate < 0.
+
+    `is_main` is the first bus of a link, and what a process takes most of.
+    """
+    found: list[pd.DataFrame] = []
+    for type_ in cast(tuple[ComponentType, ...], ("Link", "Process")):
+        c = grid.components(n, type_)
+        table = c.static[is_there(n, type_, period)]
+        for end in filter(re.compile(r"bus\d+").fullmatch, table.columns):
             port = end[3:]
-            index = pd.MultiIndex.from_product([[type_], c.static.index])
             if type_ == "Link" and port == "0":
-                rate = pd.Series(-1.0, index=c.static.index)
+                rate = pd.Series(-1.0, index=table.index)
             else:
                 attr = f"efficiency{port if port != '1' else ''}"
                 attr = attr if type_ == "Link" else f"rate{port}"
-                if attr not in c.static:
+                if attr not in table:
                     continue
-                rate = c.static[attr].astype(float).copy()
+                rate = table[attr].astype(float).copy()
                 series = c.dynamic.get(attr)
-                if series is not None and len(series.columns):
-                    rate.loc[series.columns] = series.mean()
-            ends.append(c.static[end].set_axis(index))
-            rates.append(rate.set_axis(index))
-    if not ends:
-        nothing = pd.Series(dtype=object)
-        return nothing, nothing
-    buses, rate = pd.concat(ends), pd.concat(rates)
-    is_used = (buses.notna() & (buses != "")).to_numpy()
-    return buses[is_used & (rate > 0).to_numpy()], buses[
-        is_used & (rate < 0).to_numpy()
-    ]
+                if series is not None:
+                    varying = series.columns.intersection(table.index)
+                    rate.loc[varying] = series[varying].mean()
+            units = [(type_, name) for name in table.index]
+            values = {"unit": units, "bus": table[end].array, "rate": rate.array}
+            found.append(
+                pd.DataFrame(values).assign(
+                    is_link=type_ == "Link", is_first=end == "bus0"
+                )
+            )
+    ports = pd.concat(found, ignore_index=True)
+    ports = ports[ports.bus.notna() & (ports.bus != "")]
+    is_link = ports.is_link
+    most = ports.rate.groupby(ports.unit).transform("min")
+    return ports.assign(is_main=ports.is_first.where(is_link, ports.rate == most))
+
+
+def transport(n: pypsa.Network, ports: pd.DataFrame) -> pd.DataFrame:
+    """The ends of links that only move something, such as pipelines."""
+    carriers = n.c.buses.static.carrier
+    links = ports[ports.is_link]
+    start = links[links.is_first].set_index("unit").bus
+    gives = links[~links.is_first & (links.rate > 0)].drop_duplicates("unit")
+    end = gives.set_index("unit").bus
+    pipes = pd.DataFrame({"start": start, "end": end}).dropna()
+    what = pipes.start.map(carriers)
+    # This is what a bus has if nobody says what it is for.
+    return pipes[(what == pipes.end.map(carriers)) & ~what.isin(["AC", ""])]
+
+
+def reach(buses: set[str], pipes: pd.DataFrame) -> set[str]:
+    """Where something can get to from these buses."""
+    found = set(buses)
+    while new := set(pipes.end[pipes.start.isin(found)]) - found:
+        found |= new
+    return found
+
+
+def users(n: pypsa.Network, buses: set[str], period: float) -> list[str]:
+    """What uses these buses, or brings away what is there, but is no link."""
+    found: list[str] = []
+    for type_ in cast(tuple[ComponentType, ...], ("Load", "Line", "Transformer")):
+        table = grid.components(n, type_).static
+        ends = [end for end in ("bus", "bus0", "bus1") if end in table]
+        is_at = table[ends].isin(buses).any(axis=1) & is_there(n, type_, period)
+        found += [str(name) for name in table.index[is_at]]
+    return found
 
 
 def used_carriers(
