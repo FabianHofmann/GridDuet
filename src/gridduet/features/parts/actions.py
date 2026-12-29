@@ -10,7 +10,7 @@ from gridduet.core import parts
 from gridduet.core.grid import ActionError
 from gridduet.core.parts import Cases, Parts
 from gridduet.core.registry import action
-from gridduet.core.session import Session, require_cases, require_few
+from gridduet.core.session import Session, require_cases, require_few, require_runs
 
 
 def current(s: Session) -> Parts:
@@ -20,6 +20,7 @@ def current(s: Session) -> Parts:
 def name_cases(
     s: Session,
     networks: list[int] | None = None,
+    runs: list[str] | None = None,
     scenarios: list[str] | None = None,
     expected: bool = False,
     periods: list[int] | None = None,
@@ -28,14 +29,17 @@ def name_cases(
     reference: int | None = None,
 ) -> str:
     known = s.names()
-    if reference is not None and not (networks or scenarios or periods):
+    if reference is not None and not (networks or runs or scenarios or periods):
         return f"Compare with '{known.get(reference, reference)}'"
     chosen = [
         [f"'{known.get(id_, id_)}'" for id_ in networks or []],
+        runs or [],
         [*(scenarios or []), *(["the expected value"] if expected else [])],
         [*map(str, periods or []), *(["all years"] if total else [])],
     ]
     if not any(chosen):
+        if runs is not None:
+            return "Show the results of the network itself"
         return "Show differences" if difference else "Show the values"
     verb = "Compare" if max(map(len, chosen)) > 1 else "Show"
     return f"{verb} {' in '.join(', '.join(names) for names in chosen if names)}"
@@ -49,6 +53,14 @@ def show_cases(
         Field(
             description="Ids of `networks` in get_state. The first one is shown, and "
             "all tools work on it from then on"
+        ),
+    ] = None,
+    runs: Annotated[
+        list[str] | None,
+        Field(
+            description="Names of solved `runs` of `sensitivity` in get_state. The "
+            "first one is shown everywhere and is the reference. An empty list shows "
+            "the results of the network itself"
         ),
     ] = None,
     scenarios: Annotated[
@@ -97,6 +109,7 @@ def show_cases(
     """
     wanted = Cases(
         networks=networks if networks is not None else s.cases.networks,
+        runs=s.cases.runs if runs is None else runs,
         scenarios=scenarios or [],
         expected=expected,
         periods=periods or [],
@@ -110,11 +123,17 @@ def show_cases(
         [
             n
             for d in chosen or [s.document]
-            for n in (d.network, d.solved, d.proposal.network if d.proposal else None)
+            for n in (
+                d.network,
+                s.shown_solved(d),
+                d.proposal.network if d.proposal else None,
+            )
             if n is not None
         ],
         wanted,
     )
+    if runs is not None:
+        require_runs(chosen or [s.document], wanted)
     if scenarios is None and not expected:
         wanted.scenarios, wanted.expected = s.cases.scenarios, s.cases.expected
     if periods is None and not total:
@@ -127,12 +146,14 @@ def show_cases(
         raise ActionError(f"Choose at least two {difference}s to see a difference.")
     require_few(wanted)
     before = (s.scenario, s.period)
+    shown_runs = [s.shown_run(document) for document in s.documents]
     s.cases = wanted
     s.scenario = scenarios[0] if scenarios else s.scenario
     s.period = periods[0] if periods else s.period
     if chosen:
         s.show_network(chosen[0])
-    if (s.scenario, s.period) != before:
+    now_shown = [s.shown_run(document) for document in s.documents]
+    if (s.scenario, s.period) != before or now_shown != shown_runs:
         s.forget_shown_results()
     return current(s)
 

@@ -1,7 +1,8 @@
 """Run named steps on a copy of the network, in a separate process.
 
 A run is a list of steps. Each step continues with the network that the step before
-it left, and has its own status and result.
+it left, and has its own status and result. Steps that are `apart` do not: each of them
+starts with the input, and the next one also runs if it fails.
 """
 
 import json
@@ -25,6 +26,8 @@ from gridduet.core import parts
 Actor = Literal["human", "agent"]
 INPUT = "input.nc"
 PLAN = "plan.json"
+OUTCOMES = "gridduet_limits"
+"""Where a network with results keeps how much of each limit it has used."""
 ALWAYS_SENT = ConfigDict(json_schema_serialization_defaults_required=True)
 
 
@@ -35,6 +38,7 @@ class StepPlan:
     kind: str
     name: str
     options: dict[str, Any] = field(default_factory=dict)
+    apart: bool = False
 
 
 @dataclass
@@ -56,6 +60,8 @@ class Run:
     status: Literal["queued", "running", "solved", "failed", "cancelled"] = "running"
     message: str = "Optimization is running."
     finished: str | None = None
+    sweep: int | None = None
+    """The `id` of the sensitivity that it is for."""
 
 
 class StepFailed(Exception):

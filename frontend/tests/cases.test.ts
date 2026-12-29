@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { between, caseChoices, pickCase } from "../src/core/cases";
-import type { AnalysisChoices, OpenNetwork, SessionState, ShownCases } from "../src/core/generated";
+import type { AnalysisChoices, OpenNetwork, SessionState, ShownCases, SweepInfo } from "../src/core/generated";
 import { byCase, casesOf, isSame, ofOneNetwork, references } from "../src/features/results/analysis/compared";
 
 type Metric = AnalysisChoices["metrics"][number];
 const supply = { label: "Supply", adds_up_over_periods: true } as Metric;
 const capacity = { label: "Capacity", adds_up_over_periods: false } as Metric;
-const both: ShownCases = { networks: [1], scenarios: ["calm", "windy"], expected: true, periods: [2030, 2040], total: true, difference: null, reference: null };
+const both: ShownCases = { networks: [1], runs: [], scenarios: ["calm", "windy"], expected: true, periods: [2030, 2040], total: true, difference: null, reference: null };
 
 test("a click shows one case, and with Ctrl it joins the others", () => {
   assert.deepEqual(pickCase(["calm", "windy"], "calm", false), ["calm"]);
@@ -34,7 +34,7 @@ test("the same values in all cases are noticed", () => {
 
 test("a map has room for one case and says which", () => {
   const { cases, note } = casesOf(both, "map", supply);
-  assert.deepEqual(cases, { networks: [1], scenarios: ["calm"], expected: false, periods: [2030], total: false, difference: null, reference: null });
+  assert.deepEqual(cases, { networks: [1], runs: [], scenarios: ["calm"], expected: false, periods: [2030], total: false, difference: null, reference: null });
   assert.match(note!, /calm, 2030/);
 });
 
@@ -60,7 +60,7 @@ test("the values of other networks can be subtracted from those of the first", (
 });
 
 test("a network without results stays chosen", () => {
-  const cases: ShownCases = { networks: [1, 2], scenarios: [], expected: false, periods: [], total: false, difference: "network", reference: null };
+  const cases: ShownCases = { networks: [1, 2], runs: [], scenarios: [], expected: false, periods: [], total: false, difference: "network", reference: null };
   const network = { name: "", path: null, scenarios: [], periods: [] };
   const session = {
     network: { id: 1 },
@@ -80,4 +80,26 @@ test("a comparison is called by what differs", () => {
   assert.equal(between(at(null, 2030), at(null, 2050), null), "from 2030 to 2050");
   assert.equal(between(at("calm", null), at("calm", null), ["Base", "Exit"]), "from Base to Exit (calm)");
   assert.equal(between(at(null, null), at("calm", null), ["Base", "Exit"]), "from Base to Exit, calm");
+});
+
+const sweep = {
+  title: "CO2 limit",
+  runs: [
+    { name: "20", value: 20, status: "solved", message: "" },
+    { name: "10", value: 10, status: "solved", message: "" },
+    { name: "0", value: 0, status: "failed", message: "" },
+  ],
+} as unknown as SweepInfo;
+
+test("the chart over the runs has all of them, unless some were chosen", () => {
+  const one = { ...both, runs: ["10"] };
+  const { cases, note } = casesOf(one, "runs", supply, [], sweep);
+  assert.deepEqual(cases.runs, ["10", "20"]);
+  assert.deepEqual([cases.scenarios, cases.periods], [["calm"], [2030]]);
+  assert.match(note!, /shows calm, 2030$/);
+  const alone = { ...one, scenarios: [], expected: false, periods: [], total: false, runs: ["20", "10"], difference: "run" as const };
+  assert.deepEqual(casesOf(alone, "runs", supply, [], sweep), { cases: alone, note: null, problem: null });
+  assert.deepEqual(casesOf(alone, "map", supply, [], sweep).cases.runs, ["20"]);
+  assert.deepEqual(references(alone, [], sweep), [{ key: "run", name: "CO2 limit 20" }]);
+  assert.deepEqual(ofOneNetwork(alone).runs, []);
 });

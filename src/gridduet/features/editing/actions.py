@@ -1,12 +1,13 @@
 """Read, create, change and delete components."""
 
+from contextlib import nullcontext
 from typing import Annotated, Any, Literal, NotRequired, TypedDict
 
 from pydantic import Field
 
 from gridduet.core import checks, grid, groups, parts, shapes
 from gridduet.core.catalogue import CATALOGUE, ComponentType
-from gridduet.core.grid import ActionError, Attribute, Item, Json
+from gridduet.core.grid import ActionError, Attribute, Change, Item, Json
 from gridduet.core.refs import Ref, label
 from gridduet.core.registry import action
 from gridduet.core.session import Session
@@ -219,7 +220,7 @@ def change_many(
     s: Session,
     type: ComponentType,
     attribute: str,
-    change: Literal["set", "multiply", "add"],
+    change: Change,
     value: Any,
     names: Annotated[
         list[str] | None, Field(description="By default all of the type")
@@ -237,12 +238,8 @@ def change_many(
         grid.require(s.network, type, name)
     if not chosen:
         raise ActionError(f"There is no {type}.")
-    if change == "set":
-        changes = {name: {attribute: value} for name in chosen}
-        with groups.following_buses(s.network):
-            grid.set_values(s.network, type, changes, scenario)
-    else:
-        grid.shift_values(s.network, type, attribute, chosen, change, value, scenario)
+    with groups.following_buses(s.network) if change == "set" else nullcontext():
+        grid.change_values(s.network, type, attribute, chosen, change, value, scenario)
     return {"changed": len(chosen)}
 
 

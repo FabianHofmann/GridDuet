@@ -1,4 +1,4 @@
-"""Compare networks, scenarios and investment periods in the statistics.
+"""Compare networks, runs, scenarios and investment periods in the statistics.
 
 Each case is a simple network with statistics of its own. The expected value of all
 scenarios and the sum of all periods are cases, too, which add up those of others.
@@ -25,11 +25,13 @@ EXPECTED, TOTAL = "\0expected", "\0total"
 LABELS = {EXPECTED: "Expected", TOTAL: "All periods"}
 DIMENSIONS: dict[Dimension, str] = {
     "network": "Network",
+    "run": "Run",
     "scenario": "Scenario",
     "period": "Period",
 }
 WITHOUT: dict[Dimension, str] = {
     "network": "",
+    "run": "Not varied",
     "scenario": "No scenarios",
     "period": "No periods",
 }
@@ -68,13 +70,13 @@ def members_of(n: pypsa.Network, chosen: Sequence[GroupRef]) -> set[tuple[str, s
     return found
 
 
-Key = tuple[str, str, str]
-"""The network, the scenario and the period of a case."""
+Key = tuple[str, str, str, str]
+"""The network, the run, the scenario and the period of a case."""
 
 
 @dataclass(frozen=True)
 class Case:
-    """One network in one scenario and period. Empty for what the network lacks."""
+    """One network in one run, scenario and period. Empty for what the network lacks."""
 
     key: Key
     sources: tuple[Source, ...]
@@ -147,7 +149,7 @@ class Comparison:
 
     @property
     def reference_key(self) -> str:
-        """The network, scenario or period to subtract."""
+        """The network, run, scenario or period to subtract."""
         assert self.difference is not None
         keys = self.keys(self.difference)
         wanted = [k for k in self.first.get(self.difference, ()) if k in keys]
@@ -297,17 +299,26 @@ class Comparison:
         return carriers.PALETTE[keys.index(key) % len(carriers.PALETTE)]
 
 
-Read = Callable[[str | None, int | None], tuple[Rows, pypsa.Network]]
+Read = Callable[[str, str | None, int | None], tuple[Rows, pypsa.Network]]
 
 
 @dataclass(frozen=True)
 class Compared:
-    """One of the networks. `read` gives its statistics in a scenario and period."""
+    """One network. `read` gives its statistics in a run, scenario and period."""
 
     key: str
     name: str
     n: pypsa.Network
     read: Read
+    runs: Sequence[str] = ()
+    """Those of its sensitivity that have a solution, in their order."""
+    shown_run: str = ""
+    """The one that `n` is from, or empty for the network itself."""
+
+
+def runs_of(each: Compared, wanted: Cases) -> list[str]:
+    """The wanted ones that a network has, or else what it shows."""
+    return [name for name in each.runs if name in wanted.runs] or [each.shown_run]
 
 
 def scenarios_of(
@@ -366,16 +377,16 @@ def compare(
                 notes.append(f"'{each.name}' has no {' and no '.join(lacking)}")
         cases += [
             Case(
-                (each.key, scenario, period),
+                (each.key, run, scenario, period),
                 tuple(
-                    Source(*each.read(name, year), probability, years, objective)
+                    Source(*each.read(run, name, year), probability, years, objective)
                     for (name, probability), (year, years, objective) in product(
                         names, all_years
                     )
                 ),
             )
-            for (scenario, names), (period, all_years) in product(
-                by_scenario, by_period
+            for run, (scenario, names), (period, all_years) in product(
+                runs_of(each, wanted), by_scenario, by_period
             )
         ]
     if not cases:
@@ -387,6 +398,7 @@ def compare(
         tuple(in_groups),
         notes=tuple(notes),
         first={
+            "run": tuple(wanted.runs),
             "scenario": (*wanted.scenarios, EXPECTED),
             "period": (*map(str, wanted.periods), TOTAL),
             "network": () if wanted.reference is None else (str(wanted.reference),),

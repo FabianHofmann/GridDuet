@@ -398,16 +398,19 @@ SECTIONS: tuple[str, ...] = EntryKind.__args__  # type: ignore[attr-defined]
         if override
         else "Show the formulation of the optimization"
         if part == "formulation" or (part is None and (search or kind != "constraints"))
+        else "Show the sensitivity"
+        if part == "sensitivity"
         else "Show the optimization settings"
     )
 )
 def show_optimization(
     s: Session,
     part: Annotated[
-        Literal["settings", "formulation"] | None,
+        Literal["settings", "sensitivity", "formulation"] | None,
         Field(
-            description="The settings with the solver, or all that PyPSA optimizes. By "
-            "default the settings, unless `override`, `search` or another `kind` is set"
+            description="The settings with the solver, the runs of run_sensitivity, "
+            "or all that PyPSA optimizes. By default the settings, unless `override`, "
+            "`search` or another `kind` is set"
         ),
     ] = None,
     override: Annotated[
@@ -416,7 +419,8 @@ def show_optimization(
     search: Annotated[str, Field(description="In the formulation")] = "",
     kind: EntryKind | None = "constraints",
 ) -> ViewRequest:
-    """Show the optimization settings, a custom constraint or the formulation."""
+    """Show the optimization settings, the sensitivity, a custom constraint or the
+    formulation."""
     if override is not None:
         draft = s.proposal.network if s.proposal else None
         if draft is None or override not in draft.optimize.overrides:

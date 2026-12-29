@@ -24,6 +24,7 @@ Amount = float | Literal["inf", "-inf"] | None
 Kind = Literal["number", "integer", "boolean", "text"]
 
 
+Change = Literal["set", "multiply", "add"]
 Own = Literal["always", "with a length", "never"]
 
 
@@ -252,6 +253,22 @@ def shift_values(
         scenario,
         lambda part: shift_in_part(part, type_, attr, names, change, value),
     )
+
+
+def change_values(
+    n: pypsa.Network,
+    type_: ComponentType,
+    attr: str,
+    names: list[str],
+    change: Change,
+    value: Any,
+    scenario: str | None = None,
+) -> None:
+    """Change one attribute of many components in the same way."""
+    if change == "set":
+        set_values(n, type_, {name: {attr: value} for name in names}, scenario)
+    else:
+        shift_values(n, type_, attr, names, change, value, scenario)
 
 
 def shift_in_part(

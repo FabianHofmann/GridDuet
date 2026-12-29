@@ -10,7 +10,8 @@ PANELS: dict[str, str] = {
     "show_table",
     "composites": "the composite types with their parts and math, and a table of the "
     "composites with their parameters. See get_groups, edit_composite",
-    "optimization": "the settings of the optimization and its solver, custom "
+    "optimization": "the settings of the optimization and its solver, the "
+    "sensitivity to one input, custom "
     "constraints, and the formulation that PyPSA optimizes. See show_optimization",
     "input_statistics": "charts and maps of the inputs, such as demand and capacities, "
     "as the human left them. See show_statistics",
@@ -21,7 +22,8 @@ PANELS: dict[str, str] = {
     "statistics": "charts and maps of the results, as the human left them. See "
     "show_statistics",
     "report": "the report about the network and its results. See get_report",
-    "cases": "the panel on the left with the open networks, scenarios and periods. "
+    "cases": "the panel on the left with the open networks, the runs of a "
+    "sensitivity, scenarios and periods. "
     "They are always at its top. See show_cases",
     "groups": "the same panel, with the energy carriers, technologies and other groups "
     "below the cases. See get_groups, select",

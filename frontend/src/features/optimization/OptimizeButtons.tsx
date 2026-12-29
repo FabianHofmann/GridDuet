@@ -4,20 +4,14 @@ import { useArea } from "../../core/area";
 import { useCommands } from "../../core/commands";
 import { useFresh } from "../../core/fresh";
 import { withKeys } from "../../core/keys";
-import { openPanel, useRequest } from "../../core/opened";
+import { useRequest } from "../../core/opened";
 import { act, useStore } from "../../core/store";
 import { useTold } from "../../core/view";
-import { enter, show } from "./drafts";
+import { enter, openPage } from "./drafts";
 import { useNetworkSettings, useReadSettings } from "./network";
 import { optimize } from "./run";
 import { choose, fromArguments, isChanged, toArguments, useSolver } from "./settings";
 import "./optimization.css";
-
-function openSettings() {
-  enter(useStore.getState().session!.network.id);
-  show("settings");
-  openPanel("optimization");
-}
 
 export function OptimizeButtons() {
   const running = useStore((s) => s.session!.optimization?.status === "running");
@@ -58,7 +52,13 @@ export function OptimizeButtons() {
       title: "Optimization settings",
       section: "Network",
       words: "solver options arguments snapshots losses unit commitment",
-      run: openSettings,
+      run: () => openPage("settings"),
+    },
+    {
+      title: "Sensitivity to one value",
+      section: "Network",
+      words: "sweep several optimizations runs vary limit cost parameter",
+      run: () => openPage("sensitivity"),
     },
   ]);
   const isNew = useFresh((s) => s.isNew) && !isBusy;
@@ -79,7 +79,7 @@ export function OptimizeButtons() {
         aria-label="Optimization settings"
         title={hasOwn ? "Optimization settings (changed)" : "Optimization settings"}
         data-changed={hasOwn}
-        onClick={openSettings}
+        onClick={() => openPage("settings")}
       >
         <SlidersHorizontal />
       </button>

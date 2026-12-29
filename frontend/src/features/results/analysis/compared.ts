@@ -1,14 +1,14 @@
-import { countOf } from "../../../core/cases";
-import type { Analysis, AnalysisChoices, OpenNetwork, ShownCases } from "../../../core/generated";
+import { countOf, runName, solvedRuns } from "../../../core/cases";
+import type { Analysis, AnalysisChoices, OpenNetwork, ShownCases, SweepInfo } from "../../../core/generated";
 import type { View } from "./state";
 
 type MetricChoice = AnalysisChoices["metrics"][number];
 const OVER_TIME: View[] = ["time", "duration", "days"];
 /** These have room for one case only. */
-const SINGLE: View[] = ["days", "map"];
+const SINGLE: View[] = ["days", "map", "runs"];
 
 /** What a chart can show of the chosen cases, and what it must say about the others. */
-export function casesOf(cases: ShownCases, view: View, metric: MetricChoice, networks: OpenNetwork[] = []) {
+export function casesOf(cases: ShownCases, view: View, metric: MetricChoice, networks: OpenNetwork[] = [], sensitivity: SweepInfo | null = null) {
   const isOverTime = OVER_TIME.includes(view);
   let next = cases;
   let note: string | null = null;
@@ -23,18 +23,26 @@ export function casesOf(cases: ShownCases, view: View, metric: MetricChoice, net
       };
     next = { ...next, total: false };
   }
-  if (SINGLE.includes(view) && Object.values(countOf(next)).some((count) => count > 1)) {
+  const isOverRuns = view === "runs";
+  // The axis has all of them, unless some were chosen.
+  if (isOverRuns && next.runs.length < 2) {
+    const all = solvedRuns(sensitivity);
+    next = { ...next, runs: [...next.runs, ...all.filter((run) => !next.runs.includes(run))] };
+  }
+  if (SINGLE.includes(view) && Object.entries(countOf(next)).some(([key, count]) => count > 1 && !(isOverRuns && key === "run"))) {
     const isSeveral = next.networks.length > 1;
+    const { runs, difference } = next;
     next = {
       networks: next.networks.slice(0, 1),
+      runs: isOverRuns ? runs : runs.slice(0, 1),
       scenarios: next.scenarios.slice(0, 1),
       expected: next.scenarios.length === 0 && next.expected,
       periods: next.periods.slice(0, 1),
       total: next.periods.length === 0 && next.total,
-      difference: null,
+      difference: isOverRuns && difference === "run" ? difference : null,
       reference: null,
     };
-    note = `This chart has room for one case and shows ${namesOf(next, isSeveral ? networks : []).join(", ")}`;
+    note = `This chart has room for one case and shows ${namesOf(isOverRuns ? { ...next, runs: [] } : next, isSeveral ? networks : []).join(", ")}`;
   }
   const left = countOf(next);
   if (next.difference && left[next.difference] < 2) next = { ...next, difference: null };
@@ -47,22 +55,24 @@ export const isCompared = (cases: ShownCases) =>
 
 /** What is chosen, in words. `networks` are those to name. */
 export const namesOf = (
-  { networks: ids, scenarios, expected, periods, total }: ShownCases,
+  { networks: ids, runs, scenarios, expected, periods, total }: ShownCases,
   networks: OpenNetwork[] = [],
 ) => [
   ...networks.filter(({ id }) => ids.includes(id)).map(({ name }) => name),
+  ...runs,
   ...scenarios,
   ...(expected ? ["the expected value"] : []),
   ...periods.map(String),
   ...(total ? ["all periods"] : []),
 ];
 
-/** What the values can be subtracted from: the network of reference, the first scenario and the first period. */
-export function references(cases: ShownCases, networks: OpenNetwork[] = []) {
+/** What the values can be subtracted from: the network of reference, the first run, scenario and the first period. */
+export function references(cases: ShownCases, networks: OpenNetwork[] = [], sensitivity: SweepInfo | null = null) {
   const count = countOf(cases);
   const found: { key: NonNullable<ShownCases["difference"]>; name: string }[] = [];
   if (count.network > 1)
     found.push({ key: "network", name: networks.find(({ id }) => id === (cases.reference ?? cases.networks[0]))?.name ?? "the first network" });
+  if (count.run > 1) found.push({ key: "run", name: runName(sensitivity, cases.runs[0]!) });
   if (count.scenario > 1) found.push({ key: "scenario", name: cases.scenarios[0] ?? "Expected" });
   if (count.period > 1) found.push({ key: "period", name: String(cases.periods[0] ?? "All periods") });
   return found;
@@ -86,6 +96,7 @@ export function byCase<T extends { case: string }>(parts: T[]): [string, T[]][] 
 export const ofOneNetwork = (cases: ShownCases): ShownCases => ({
   ...cases,
   networks: [],
-  difference: cases.difference === "network" ? null : cases.difference,
+  runs: [],
+  difference: cases.difference === "network" || cases.difference === "run" ? null : cases.difference,
   reference: null,
 });

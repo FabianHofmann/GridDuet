@@ -10,6 +10,7 @@ type MetricChoice = AnalysisChoices["metrics"][number];
 export type Metric = MetricChoice["key"];
 export const VIEWS = {
   bars: "Bars",
+  runs: "Over the runs",
   time: "Over time",
   duration: "Duration",
   days: "Day pattern",
@@ -146,15 +147,16 @@ export function resolve(setup: Setup, choices: AnalysisChoices, only: Shown[] | 
   }
   const filters = Object.values(where).reduce((sum, values) => sum + values.length, 0);
   const needsTime = ["time", "duration", "days"].includes(setup.view);
-  const view = needsTime && !metric.over_time ? ("bars" as const) : setup.view;
+  const isMissing = (needsTime && !metric.over_time) || (setup.view === "runs" && !grouping("run"));
+  const view = isMissing ? ("bars" as const) : setup.view;
   const chosen = grouping(setup.groupBy);
-  const by = chosen && !(chosen.is_case && view === "days") ? chosen.key : null;
+  const by = chosen && !(chosen.is_case && ["days", "runs"].includes(view)) ? chosen.key : null;
   const split = grouping(setup.splitBy);
   const usual = usualGroups(metric, view, by, metric.is_sum && split && !split.is_case ? split.key : null, comparesComposites(metric, choices, only));
   return {
     metric,
     view,
-    // A day pattern shows a part of one case.
+    // A day pattern shows a part of one case, and the runs are on the axis already.
     groupBy: usual.groupBy,
     splitBy: usual.splitBy === usual.groupBy ? null : usual.splitBy,
     place: grouping(setup.place)?.is_place ? setup.place : "bus",
@@ -198,6 +200,8 @@ export function onOneCarrier(setup: Resolved, only: Shown[] | null, items: Item[
 export type Resolved = ReturnType<typeof resolve>;
 
 const MOST_BARS = 25;
+/** More lines are hard to tell apart. */
+const MOST_LINES = 12;
 const MOST_ROWS = 500;
 /** Every place is on the map. */
 const ALL = 1_000_000;
@@ -211,7 +215,7 @@ export function questionOf(setup: Resolved, only: Shown[] | null, cases: ShownCa
     metric: setup.metric.key,
     group_by: groupBy,
     split_by: isMap ? onMap : setup.splitBy === groupBy ? null : setup.splitBy,
-    limit: isMap || withAll ? ALL : setup.view === "table" ? MOST_ROWS : MOST_BARS,
+    limit: isMap || withAll ? ALL : setup.view === "table" ? MOST_ROWS : setup.view === "runs" ? MOST_LINES : MOST_BARS,
     where: setup.where,
     components: only,
     cases,
