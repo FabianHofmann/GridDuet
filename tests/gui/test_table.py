@@ -433,6 +433,13 @@ def test_the_table_stays_with_a_selection(server: Any, page: Page) -> None:
     page.get_by_role("tab", name="Overview").click()
     page.get_by_role("tab", name="Components").click()
     expect(kind).to_have_value("Load")
+    kind.select_option("Generator")
+    gas = page.get_by_role("button", name="Select Munich gas")
+    gas.click(modifiers=["Control"])
+    expect(gas).to_have_attribute("aria-pressed", "true")
+    page.get_by_role("tab", name="Overview").click()
+    page.get_by_role("tab", name="Components").click()
+    expect(kind).to_have_value("Generator")
 
     # What the user changes after the agent stays, too.
     in_thread(use_tool, server, "show_table", type="Generator", sort_by="p_nom")

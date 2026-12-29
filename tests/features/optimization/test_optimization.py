@@ -236,13 +236,15 @@ def test_a_run_that_cannot_start_lets_the_next_one_start(
     monkeypatch.setattr(session_module, "RunProcess", start)
     call("optimize")
     large = call("duplicate_network", name="Large")["id"]
+    call.session.document.solver_log = "of the run before"
     call("optimize")
     call("duplicate_network", name="Small")
     call("optimize")
     call.wait_for_run()
     assert call.session.run.status == "solved"
-    run = next(d.run for d in call.session.documents if d.id == large)
-    assert run.status == "failed" and "too large" in run.message
+    failed = next(d for d in call.session.documents if d.id == large)
+    assert failed.run.status == "failed" and "too large" in failed.run.message
+    assert failed.solver_log == ""
 
 
 def test_nothing_starts_once_the_app_stops(call: Any) -> None:

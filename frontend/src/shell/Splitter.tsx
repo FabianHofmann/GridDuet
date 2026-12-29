@@ -3,6 +3,8 @@ import { SMALLEST, setSplit, useSplit } from "../core/split";
 import { useTold } from "../core/view";
 
 const STEP = 0.05;
+/** The numbers below keep this height, see `style.css`. */
+const BELOW = 76;
 
 /** Divides the height between the drawing above it and the numbers below. */
 export function Splitter() {
@@ -22,10 +24,12 @@ export function Splitter() {
     observer.observe(drawing);
     return () => observer.disconnect();
   }, []);
-  /** In a low window, both together are higher than the visible part, and it scrolls. */
+  /** In a low window, both together can be higher than the visible part before the first move. */
   const moveBy = (from: number, by: number) => {
     const room = bar.current!.parentElement!.clientHeight;
-    setSplit((from + by) / room);
+    const next = Math.min(from + by, room - BELOW);
+    // It never moves the other way.
+    if ((next - from) * by > 0) setSplit(next / room);
   };
   const start = useRef({ y: 0, height: 0 });
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
@@ -45,7 +49,6 @@ export function Splitter() {
     const by = { ArrowUp: -STEP, ArrowDown: STEP }[event.key];
     if (by === undefined) return;
     event.preventDefault();
-    if (share !== null) return setSplit(share + by);
     moveBy(heightOf(event.currentTarget.previousElementSibling), by * event.currentTarget.parentElement!.clientHeight);
   };
   return (

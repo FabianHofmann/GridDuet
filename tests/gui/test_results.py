@@ -519,7 +519,7 @@ def test_the_explanation_leaves_room_for_the_chart(server: Any, page: Page) -> N
         eventually(page, lambda: server.session.view["drawing_share"], "usual")
         assert height() == pytest.approx(before, abs=2)
 
-    # In a low window, it keeps its height as far as the numbers have room.
+    # In a low window, it does not jump either.
     page.set_viewport_size({"width": 1300, "height": 480})
     page.wait_for_timeout(300)
     bar.scroll_into_view_if_needed()
@@ -533,8 +533,9 @@ def test_the_explanation_leaves_room_for_the_chart(server: Any, page: Page) -> N
     assert box
     page.mouse.move(box["x"] + 100, box["y"] + 3)
     page.mouse.down()
-    page.mouse.move(box["x"] + 100, box["y"] + 4)
+    page.mouse.move(box["x"] + 100, box["y"] - 7)
     page.mouse.up()
-    below = page.locator(".views.below").bounding_box()
-    assert below
-    assert height() == pytest.approx(before, abs=8) or below["height"] <= 111
+    assert height() == pytest.approx(before - 10, abs=3)
+    bar.dblclick()
+    bar.press("ArrowDown")
+    assert height() >= before

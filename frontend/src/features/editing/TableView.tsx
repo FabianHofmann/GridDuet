@@ -75,16 +75,15 @@ function OfNetwork() {
   const query = typed.trim().toLowerCase();
   // Follow a selection from another view.
   const chosenType = new Set(selection.map((ref) => ref.type)).size === 1 && selection[0]!.type;
-  // Another one of the same type counts, too, because the table can show a different type by now.
-  const chosenNames = JSON.stringify(selection.map((ref) => ref.name));
   const before = useRef(selected);
   useEffect(() => {
     // The type at the start is chosen above.
     if (before.current === selected) return;
     before.current = selected;
+    keepType({ type, selected });
     // But not while the user types in a cell.
     if (chosenType && !document.activeElement?.closest(".grid-box")) setType(chosenType);
-  }, [chosenType, chosenNames]);
+  }, [selected]);
   // Follow the lists on the left, but not what was used there before the table opened.
   const listed = useListedType();
   const followed = useRef(listed.count);
@@ -112,6 +111,13 @@ function OfNetwork() {
     const found = items.filter((item) => item.type === type && names.has(item.name) && matches(item, query));
     return found.map(({ name }) => ({ type, name }));
   }, [selection, items, type, query]);
+  // Another component can have the name later.
+  useEffect(() => {
+    const refused = refusedIn(network);
+    if (refused.size === 0) return;
+    const names = new Set(items.map((item) => `${item.type} ${item.name}`));
+    for (const [place, { of }] of refused) if (!names.has(of)) refused.delete(place);
+  }, [items]);
   const edited = useEdited((s) => s.row);
   useEffect(() => {
     if (!edited) return;
@@ -475,9 +481,16 @@ function Grid({ type, columns, rows, chosen, isFiltered, sorting, onSort, onNote
 
 /** What was typed, why it was not accepted, and what the network has instead. */
 interface Refused {
+  of: string;
   typed: string;
   problem: string;
   instead: string;
+}
+
+function refusedIn(network: number) {
+  const found = recall<Map<string, Refused>>("refused", network) ?? new Map<string, Refused>();
+  keep("refused", network, found);
+  return found;
 }
 
 function Cell(props: {
@@ -495,17 +508,18 @@ function Cell(props: {
   const shown = useRef(text);
   /** Why the server has refused what is typed here. It stays, to correct it. */
   const network = useStore((s) => s.session!.network.id);
-  const place = `refused ${useStore((s) => s.session!.parts.scenario)} ${item.type} ${attribute.name} ${item.name}`;
+  const place = `${useStore((s) => s.session!.parts.scenario)} ${item.type} ${attribute.name} ${item.name}`;
   // Also while the row is out of sight, unless something else has changed the value since.
   const [refused] = useState(() => {
-    const found = recall<Refused | null>(place, network);
+    const found = refusedIn(network).get(place);
     return found?.instead === text ? found : null;
   });
   const [problem, showProblem] = useState(refused?.problem ?? null);
   const setProblem = (next: string | null, typed = "") => {
     showProblem(next);
-    if (next !== null) keep(place, network, { typed, problem: next, instead: text });
-    else if (recall(place, network)) keep(place, network, null);
+    const refused = refusedIn(network);
+    if (next === null) refused.delete(place);
+    else refused.set(place, { of: `${item.type} ${item.name}`, typed, problem: next, instead: text });
   };
   /** What is on its way, as the cell can be left again before the answer comes. */
   const saving = useRef<string | null>(null);

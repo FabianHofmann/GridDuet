@@ -136,7 +136,7 @@ main > .tabs { flex-wrap: wrap; padding-bottom: 5px; }
 /* Drawing is easier with more room, and these numbers need less. */
 .below.of-inputs { flex: 6; min-height: 200px; }
 .stack[data-split="true"] > .drawing { flex: var(--above); min-height: 110px; }
-.stack[data-split="true"] > .below { flex: var(--below); min-height: 110px; }
+.stack[data-split="true"] > .below { flex: var(--below); min-height: 76px; }
 /* An explanation needs room beside the chart below it. */
 .stack[data-split="false"]:has(.explanation) > .below { flex: 24; }
 .splitter { position: relative; z-index: 6; flex: none; height: 7px; margin: -3px 0; cursor: row-resize; touch-action: none; }

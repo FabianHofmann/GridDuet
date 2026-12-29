@@ -883,6 +883,7 @@ class Session:
                 self._start(document, run)
             except Exception as error:
                 # The next one may need less memory.
+                document.process, document.solver_log = None, ""
                 run.status, run.finished = "failed", now()
                 run.message = f"It could not start. {type(error).__name__}: {error}"
         # Each one that still waits says for how long.
