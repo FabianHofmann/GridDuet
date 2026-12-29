@@ -9,6 +9,7 @@ from gridduet.core import grid
 from gridduet.core.document import UndoStep
 from gridduet.core.grid import ActionError, Json
 from gridduet.core.groups import require_label
+from gridduet.core.proposal import LEAVE_OUT
 from gridduet.core.refs import GroupRef, Ref, label
 from gridduet.core.registry import action
 from gridduet.core.selection import Mode, Selected, reverse
@@ -141,6 +142,8 @@ def undo_proposed(s: Session) -> Json:
     """Take back the last step of a proposal."""
     draft = s.proposal
     assert draft is not None
+    if draft.steps[-1].action == LEAVE_OUT:
+        raise ActionError("The last step left something out. Change it again.")
     s.forget_apply()
     step = draft.steps.pop()
     if not draft.steps:

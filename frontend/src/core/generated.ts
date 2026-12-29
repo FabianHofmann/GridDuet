@@ -73,7 +73,7 @@ export const CATALOGUE = {
   "Link": {
     "plural": "links",
     "symbol": "\u21c4",
-    "color": "#2f6db5",
+    "color": "#6f665e",
     "main_attributes": [
       "bus0",
       "bus1",
@@ -99,7 +99,7 @@ export const CATALOGUE = {
   "Process": {
     "plural": "processes",
     "symbol": "P",
-    "color": "#2f6db5",
+    "color": "#6f665e",
     "main_attributes": [
       "bus0",
       "bus1",
@@ -126,7 +126,7 @@ export const CATALOGUE = {
   "Generator": {
     "plural": "generators",
     "symbol": "G",
-    "color": "#d0801a",
+    "color": "#6f665e",
     "main_attributes": [
       "bus",
       "carrier",
@@ -164,7 +164,7 @@ export const CATALOGUE = {
   "Store": {
     "plural": "stores",
     "symbol": "S",
-    "color": "#0f9a83",
+    "color": "#6f665e",
     "main_attributes": [
       "bus",
       "carrier",
@@ -192,7 +192,7 @@ export const CATALOGUE = {
   "StorageUnit": {
     "plural": "storage_units",
     "symbol": "U",
-    "color": "#0f9a83",
+    "color": "#6f665e",
     "main_attributes": [
       "bus",
       "carrier",
@@ -269,6 +269,10 @@ export type ComponentType = keyof typeof CATALOGUE;
 export type PanelName = "schematic" | "map" | "components" | "composites" | "optimization" | "input_statistics" | "overview" | "statistics" | "report" | "cases" | "groups" | "component_lists" | "agent" | "help" | "log" | "solver" | "terminal" | "proposal";
 
 export const INPUT_METRICS: readonly string[] = ["demand", "available_energy", "installed_capacity", "installed_storage", "expansion_limit", "availability", "marginal_cost", "investment_cost", "installed_cost"];
+
+/** Colours by name, for carriers that have none in the network. */
+
+export const CARRIER_STYLES: readonly [string, string][] = [["shedding", "#1f1a17"], ["offshore|offwind", "#2b5c9e"], ["wind", "#5b93d1"], ["solar|pv", "#f2b632"], ["nuclear|uranium", "#b3629a"], ["lignite|brown", "#7a4a2e"], ["coal", "#4a3c35"], ["hydrogen|electrolysis|\\bh2\\b", "#cf6fa8"], ["biomass|biogas", "#6b8f2a"], ["gas|ccgt|ocgt|methane", "#e07b39"], ["oil|diesel", "#8a2f1f"], ["pumped|\\bphs\\b", "#1d6b74"], ["river|\\bror\\b", "#74c0b6"], ["hydro|reservoir", "#2e8b84"], ["battery", "#8cb84a"], ["geothermal", "#b5473c"], ["waste", "#a8993f"], ["heat", "#d1453b"]];
 
 export const READ_ONLY: ReadonlySet<string> = new Set([
   "check_network",
@@ -507,6 +511,8 @@ export type ChatUpdate = {
   conversation: number;
   working: boolean;
   status: string | null;
+  readiness: "ready" | "not installed" | "signed out" | null;
+  can_retry: boolean;
   entries: Array<Entry>;
 };
 
@@ -656,6 +662,7 @@ export type DiscardDownloadArgs = {
 };
 
 export type DiscardProposalArgs = {
+  components?: Array<Ref> | null;
 };
 
 export type Dispatch = {
@@ -1225,6 +1232,7 @@ export type OpenPanelArgs = {
   panel: PanelName;
   size?: "folded" | "normal" | "tall" | null;
   drawing_share?: number | "usual" | null;
+  left_width?: number | "usual" | null;
 };
 
 export type OpenPresetArgs = {

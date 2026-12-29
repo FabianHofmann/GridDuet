@@ -2,7 +2,7 @@ import { Download } from "lucide-react";
 import type { Analysis } from "../../../core/generated";
 import { byCase } from "./compared";
 import { number, scaleOf, show, toCsv } from "./numbers";
-import type { OnPick } from "./parts";
+import type { IsMarked, OnPick } from "./parts";
 import { hasSides, idOf, nameOf } from "./sides";
 
 /** Let the browser save the numbers of a table. */
@@ -32,10 +32,11 @@ interface Props {
   isSplit: boolean;
   /** This is still the answer to the question before. */
   isWaiting: boolean;
+  isMarked: IsMarked;
   onPick: OnPick;
 }
 
-export function AnalysisTable({ data, isSplit, isWaiting, onPick }: Props) {
+export function AnalysisTable({ data, isSplit, isWaiting, isMarked, onPick }: Props) {
   const all = data.groups.flatMap(({ total, values }) => [total, ...values].map(number));
   const { factor, unit } = scaleOf(all, data.unit);
   const isComparing = data.groups.some((group) => group.case !== "");
@@ -49,6 +50,7 @@ export function AnalysisTable({ data, isSplit, isWaiting, onPick }: Props) {
       data-agent="find_result_components select"
       className="link"
       title="Select its components"
+      aria-pressed={isMarked(group.key, null)}
       onClick={(e) => onPick(group.key, null, e.ctrlKey || e.metaKey)}
     >
       {group.label}

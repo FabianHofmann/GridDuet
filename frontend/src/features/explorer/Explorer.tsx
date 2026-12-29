@@ -271,7 +271,7 @@ function TypeList(props: { type: ComponentType; items: Item[]; count: number; is
           onClick={(e) => chooseListed({ components: [item] }, e)}
           onContextMenu={(e) => openMenu(e, [item], () => select([item]))}
         >
-          <span className="name">{item.name}</span>
+          <TypeDot type={type} of={[item]} /> <span className="name">{item.name}</span>
         </button>
       ))}
       {more}

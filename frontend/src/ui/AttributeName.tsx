@@ -1,4 +1,4 @@
-import type { Attribute } from "../../core/generated";
+import type { Attribute } from "../core/generated";
 
 /** Whether the name of PyPSA says something that the plain words do not. */
 export const isOther = ({ name, label }: Pick<Attribute, "name" | "label">) => Boolean(label) && label!.toLowerCase() !== name;
@@ -14,6 +14,12 @@ export function AttributeName({ of }: { of: Pick<Attribute, "name" | "label" | "
     </>
   );
 }
+
+/** In one line, with the unit behind the value. */
+export const nameAndUnit = (of: Pick<Attribute, "name" | "label" | "unit"> | undefined, name: string) => ({
+  name: of?.label ?? name,
+  unit: of?.unit && of.unit !== "n/a" ? ` ${of.unit}` : "",
+});
 
 /** For a list to choose from, which has only text. */
 export const inWords = (of: Pick<Attribute, "name" | "label">) =>

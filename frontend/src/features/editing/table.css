@@ -40,3 +40,16 @@
 .grid-row .start { position: absolute; left: 2px; display: none; padding: 0 7px; }
 .grid-row:hover .start, .grid-row :focus-within > .start, .grid-row > :focus-within > .start { display: inline; }
 .grid-row input[aria-invalid="true"], .grid-row input[aria-invalid="true"]:hover { border-color: var(--danger); background: #fdeceb; color: var(--danger); }
+/* What the agent proposes. The sign tells the kinds apart without the colour. */
+.grid-row[data-proposed="added"] { --kind: var(--added); }
+.grid-row[data-proposed="changed"] { --kind: var(--changed); }
+.grid-row[data-proposed="removed"] { --kind: var(--danger); }
+.grid-row .sign { color: var(--kind); font-size: 15px; }
+.grid-row > .pick:has(> .sign) { justify-content: center; }
+.grid-row[data-proposed="added"] { color: var(--added); }
+.grid-row[data-proposed="added"] > .number { justify-content: flex-end; }
+.grid-row[data-proposed="removed"] input[type="text"] { color: var(--danger); text-decoration: line-through; }
+.grid-row > [data-proposed="changed"] { background: color-mix(in srgb, var(--changed) 9%, transparent); }
+.grid-row > [data-proposed="changed"] input { flex: 1; width: 0; padding-right: 0; text-decoration: line-through; color: var(--muted); }
+.grid-row > [data-proposed="changed"] input:focus { text-decoration: none; color: inherit; }
+.new-value { flex: none; max-width: 65%; padding: 0 7px 0 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--changed); font-weight: 650; }

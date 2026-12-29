@@ -1,6 +1,7 @@
 import { createContext, useContext } from "react";
 import { create, useStore } from "zustand";
-import type { Actions, AnalysisChoices, Shown, ShownCases, ShowStatisticsArgs } from "../../../core/generated";
+import type { Actions, AnalysisChoices, Item, Shown, ShownCases, ShowStatisticsArgs } from "../../../core/generated";
+import { busesOf } from "../../../core/look";
 import { useSource, type Source } from "../source";
 import type { Span } from "../spans";
 import { usualGroups } from "./usual";
@@ -158,8 +159,41 @@ export function resolve(setup: Setup, choices: AnalysisChoices, only: Shown[] | 
     splitBy: usual.splitBy === usual.groupBy ? null : usual.splitBy,
     place: grouping(setup.place)?.is_place ? setup.place : "bus",
     where,
-    filters,
+    filters: filters - (where.bus_carrier?.length ?? 0),
+    /** Those that a map can choose from, if it shows one at a time. */
+    carriers: [] as string[],
   };
+}
+
+/** Means of different energy carriers, such as the prices of power and hydrogen, share no scale. */
+export const isApart = (setup: Resolved) => setup.view === "map" && !setup.metric.is_sum;
+
+/** Other charts show an energy carrier that is selected. A filter for it would be out of sight there. */
+export function onAllCarriers(setup: Resolved): Resolved {
+  const { bus_carrier: _, ...where } = setup.where;
+  return { ...setup, where, carriers: [] };
+}
+
+/**
+ * A map of means shows one energy carrier at a time, at first that with the most buses.
+ * `known` has those with a value, once the server has said so.
+ */
+export function onOneCarrier(setup: Resolved, only: Shown[] | null, items: Item[], known: string[]): Resolved {
+  if (!isApart(setup)) return onAllCarriers(setup);
+  const buses = only && new Set(busesOf(items, only));
+  const counts = new Map<string, number>();
+  for (const { type, name, values } of items) {
+    const carrier = String(values.carrier ?? "AC");
+    if (type === "Bus" && (!buses || buses.has(name))) counts.set(carrier, (counts.get(carrier) ?? 0) + 1);
+  }
+  const all = [...counts].sort((a, b) => b[1] - a[1]).map(([carrier]) => carrier);
+  const wanted = setup.where.bus_carrier ?? [];
+  // One that was asked for by name stays, also if it has no value.
+  const found = known.length > 0 ? all.filter((carrier) => known.includes(carrier) || wanted.includes(carrier)) : [];
+  const carriers = found.length > 0 ? found : all;
+  if (carriers.length < 2) return onAllCarriers(setup);
+  const shown = carriers.find((carrier) => wanted.includes(carrier)) ?? carriers[0]!;
+  return { ...setup, where: { ...setup.where, bus_carrier: [shown] }, carriers };
 }
 export type Resolved = ReturnType<typeof resolve>;
 
@@ -169,7 +203,7 @@ const MOST_ROWS = 500;
 const ALL = 1_000_000;
 
 /** What bars, a map or a table ask the server for. */
-export function questionOf(setup: Resolved, only: Shown[] | null, cases: ShownCases) {
+export function questionOf(setup: Resolved, only: Shown[] | null, cases: ShownCases, withAll = false) {
   const isMap = setup.view === "map";
   const groupBy = isMap ? setup.place : setup.groupBy;
   const onMap = setup.metric.is_sum ? "carrier" : null;
@@ -177,7 +211,7 @@ export function questionOf(setup: Resolved, only: Shown[] | null, cases: ShownCa
     metric: setup.metric.key,
     group_by: groupBy,
     split_by: isMap ? onMap : setup.splitBy === groupBy ? null : setup.splitBy,
-    limit: isMap ? ALL : setup.view === "table" ? MOST_ROWS : MOST_BARS,
+    limit: isMap || withAll ? ALL : setup.view === "table" ? MOST_ROWS : MOST_BARS,
     where: setup.where,
     components: only,
     cases,

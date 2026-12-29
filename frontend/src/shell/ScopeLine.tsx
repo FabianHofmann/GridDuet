@@ -3,6 +3,8 @@ import { useRef } from "react";
 import { useArea } from "../core/area";
 import { caseChoices } from "../core/cases";
 import type { SessionState } from "../core/generated";
+import { listOf } from "../core/chosen";
+import { useMarkedNames } from "../core/marks";
 import { goTo, openPanel } from "../core/opened";
 import type { Panel } from "../core/panels";
 import { showSelection, useScope } from "../core/scope";
@@ -38,6 +40,8 @@ export function ScopeLine({ panel }: { panel: Panel | undefined }) {
   // Only the charts stay as they are when one selects in them.
   const { refs, name } = isOfCharts ? shown : (picked ?? shown);
   const cases = isOfCharts ? compared : one;
+  const names = useMarkedNames();
+  const pickedName = names ? listOf(names) : picked?.name;
   return (
     <div className="scope-line" role="group" aria-label="What this shows">
       <button
@@ -72,14 +76,19 @@ export function ScopeLine({ panel }: { panel: Panel | undefined }) {
       )}
       <span className="spacer" />
       {isOfCharts && picked?.refs ? (
-        <button
-          data-agent="show_statistics.components"
-          className="link"
-          title={`Selected in the chart: ${picked.name}`}
-          onClick={showSelection}
-        >
-          Only the selection
-        </button>
+        <>
+          <span className="in-chart" title={`Selected in the chart: ${pickedName}`}>
+            Selected: <strong>{pickedName}</strong>
+          </span>
+          <button
+            data-agent="show_statistics.components"
+            className="link"
+            title={`Show only ${pickedName} in the charts`}
+            onClick={showSelection}
+          >
+            Only the selection
+          </button>
+        </>
       ) : isComparing && !isOfCharts && whole === null ? (
         <button
           data-agent="open_panel.panel"

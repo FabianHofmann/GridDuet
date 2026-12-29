@@ -119,7 +119,7 @@ function useSections(query: string): Section[] {
       entries: ofItems.found.map(({ type, name }) => ({
         key: `${type} ${name}`,
         title: name,
-        icon: <TypeDot type={type} />,
+        icon: <TypeDot type={type} of={[{ name }]} />,
         hint: type,
         run: (add: boolean) => {
           select([{ type, name }], add);

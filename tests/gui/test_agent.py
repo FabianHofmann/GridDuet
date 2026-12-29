@@ -91,7 +91,7 @@ def test_the_chat_proposes_changes_and_goes_on(server: Any, page: Page) -> None:
     expect(card).to_have_attribute("data-proposed", "added")
     card.click()  # It is not there yet, so it cannot be selected.
     bar.get_by_role("button", name="Details").click()
-    expect(bar.get_by_role("list")).to_contain_text("p_nom 500")
+    expect(bar.get_by_role("list")).to_contain_text("Capacity 500 MW")
     expect(listed(page, "Bus", "Bremen")).to_have_count(0)
     assert server.session.selection == []
 
@@ -106,7 +106,7 @@ def test_the_chat_proposes_changes_and_goes_on(server: Any, page: Page) -> None:
     expect(page.locator(".overview").get_by_text("Bremen", exact=True)).to_be_visible()
 
     page.reload()
-    expect(chat).to_contain_text("Applied. Next: optimize")
+    expect(chat).to_contain_text("You applied the changes. Next: optimize")
     page.get_by_role("button", name="New conversation").click()
     expect(chat).to_contain_text("Ask about the network")
 
@@ -145,7 +145,7 @@ def test_changes_and_deletions_are_marked(server: Any, page: Page) -> None:
     page.get_by_role("tab", name="Output").click()
     bar.get_by_role("button", name="Show in the network").click()
     bar.get_by_role("button", name="Details").click()
-    expect(bar.get_by_role("listitem").first).to_contain_text("s_nom 1,500 → 9")
+    expect(bar.get_by_role("listitem").first).to_contain_text("Capacity 1,500 → 9")
     asset = schematic(page).get_by_role("button", name="Berlin load")
     expect(asset).to_have_attribute("data-proposed", "removed")
     # A change of the human goes on below the proposal.
@@ -460,3 +460,27 @@ def test_marks_go_away_with_the_proposal_while_offline(server: Any, page: Page) 
     expect(schematic(page).get_by_text("Berlin", exact=True)).to_be_visible()
     expect(card).to_have_count(0)
     assert len(sockets) == 2
+
+
+def test_the_chat_says_early_if_nobody_is_signed_in(
+    server: Any, page: Page, monkeypatch: Any, tmp_path: Any
+) -> None:
+    status = tmp_path / "status.json"
+    status.write_text('{"loggedIn": false}')
+    monkeypatch.setenv("FAKE_CLAUDE_STATUS", str(status))
+    # The page has asked already, and somebody has signed out since then.
+    field = page.get_by_label("Message to the agent")
+    field.fill("I did not sign in")
+    field.press("Enter")
+    chat = page.get_by_role("log", name="Conversation")
+    expect(chat).to_contain_text("Claude Code is not signed in")
+    again = chat.get_by_role("button", name="Try again")
+    again.click()
+    expect(chat.get_by_role("alert")).to_have_count(2)
+    expect(again).to_be_visible()
+
+    # Before the first message, too.
+    page.get_by_role("button", name="New conversation").click()
+    expect(chat).to_contain_text("The agent is not signed in yet")
+    status.write_text('{"loggedIn": true}')
+    expect(chat).not_to_contain_text("The agent is not signed in yet", timeout=15_000)

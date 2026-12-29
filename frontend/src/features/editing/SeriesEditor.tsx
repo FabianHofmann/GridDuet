@@ -1,4 +1,3 @@
-import { isOther } from "./AttributeName";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { callAction } from "../../core/api";
 import type { Attribute } from "../../core/generated";
@@ -7,6 +6,7 @@ import { useTold } from "../../core/view";
 import { inputsVersion, loadSchema, showError, useStore } from "../../core/store";
 import { editedScenario } from "../../core/parts";
 import { formatShort, shortTime } from "../../ui/scale";
+import { isOther } from "../../ui/AttributeName";
 import { TimeChart } from "../../ui/TimeChart";
 import { chooseCsv, openSeries, parseSeries, repeat, seriesText, useSeries, type SeriesRef } from "./series";
 import "./editing.css";

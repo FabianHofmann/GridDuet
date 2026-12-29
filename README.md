@@ -114,7 +114,7 @@ The terminal keeps its own keys. On Linux, leave it with Ctrl+Shift+P. In the br
 
 ## Groups and composites
 
-The panel on the left has the cases at the top, and below them either the **Groups** or the **Components**. A line opens to show what is in it, and **+** adds something. The field above the lists looks in both. A dot at the other list says that something in it is selected. **«** folds the panel to a narrow strip, for more room. The agent on the right folds the same way, and goes on working. In a narrow window, both start folded. Or ask the agent: *Fold the panel on the left*.
+The panel on the left has the cases at the top, and below them either the **Groups** or the **Components**. A line opens to show what is in it, and **+** adds something. The field above the lists looks in both. A dot at the other list says that something in it is selected. Drag the right edge of the panel to make it wider, and double-click it for the usual width. **«** folds the panel to a narrow strip, for more room. The agent on the right folds the same way, and goes on working. In a narrow window, both start folded. Or ask the agent: *Fold the panel on the left*.
 
 **Groups** divide the network. Click a label to select all that belongs to it, or hold Ctrl or ⌘ to add it to the selection or take it out. The arrow beside it opens the next level, and the pencil edits it.
 
@@ -285,10 +285,10 @@ The main area has two groups. **Input** is what goes into the optimization: an o
 
 - **Pick a statistic** on the left, such as the energy balance, capacities, costs, revenue or prices.
 - **Energy balance** has supply and withdrawal in one chart, with what each technology gives and takes. A battery is on both sides. **Net balance** is the difference, in which what is stored and used again cancels out. A line counts where it brings energy from one bus or region to another, and else only with its losses.
-- **Pick a chart** from the list: bars, values over time, a duration curve, a pattern by day and hour, a map with a pie for each place, or a table that you can save as CSV.
+- **Pick a chart** from the list: bars, values over time, a duration curve, a pattern by day and hour, a map with a pie for each place, which adds up all buses there, or a table that you can save as CSV.
 - **Group and split** by technology, component type, energy carrier, bus or component. If your buses have a column such as `country`, you can group by it too.
 - **Filter** by any of these groups. To see one energy carrier, select it in the panel on the left. A chart that adds up several of them says so. Group or split by energy carrier to tell them apart.
-- **Click a bar, a pie or an entry of the legend** to select the components behind it. The chart stays as it is, so that you can still compare. Press **Only the selection**, below the tabs, to see just these.
+- **Click a bar, a pie or an entry of the legend** to select the components behind it. The chart stays as it is, so that you can still compare, and what you clicked stays marked. The line below the tabs names it. Press **Only the selection** there to see just that.
 
 **Explain**, below the drawing in *Overview*, opens a section with what drives the results. For a selected component, it also has its numbers and its values over time.
 
@@ -331,10 +331,11 @@ The agent is always on the right. Write what you want. For example:
 
 > Add a 500 MW wind farm in Bremen, connect it to Hamburg and Hannover, and optimize.
 
-- **You decide on its changes.** The agent works on a copy first. A bar above the views sums up what it proposes, and the map and the schematic in *Input* mark it: green is new, amber is changed, red goes away. **Apply** makes the changes as one step for undo, **Discard** drops them. If the agent has more to do, such as optimizing, it goes on after you apply.
+- **You decide on its changes.** The agent works on a copy first. A bar above the views sums up what it proposes, and the map, the schematic and the tables in *Input* mark it: green is new, amber is changed, red goes away. **Apply** makes the changes as one step for undo, **Discard** drops them, and the **×** next to a change leaves out only that one, with what depends on it. If the agent has more to do, such as optimizing, it goes on after you apply.
 - You can edit meanwhile. The proposal follows your changes, and says so if a part no longer fits.
 - Opening another network, taking back a change of yours and overwriting a file need your confirmation. When you save the open file yourself, it does not ask.
 - Without **Preview changes first**, its changes happen at once. You can undo them.
+- If an answer breaks off, **Try again** sends your message once more.
 - It sees what you have selected, and can do everything in the GUI that you can do. For example: *Show the results on the map*, *Select Munich and zoom in*, *Show the costs by country as a table and save it*, or *Sort the lines by length*.
 - What is yours to decide stays yours: it can ask to apply its changes or to turn the preview off, but you confirm it.
 - The log shows who did what and when.

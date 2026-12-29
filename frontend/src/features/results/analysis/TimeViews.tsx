@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
 import type { AnalysisChoices, AnalysisOverTime, ShownCases } from "../../../core/generated";
+import { isAmong, useMarks } from "../../../core/marks";
 import { showMoment } from "../../../core/moment";
 import { useStore } from "../../../core/store";
 import { meanOf, shortTime } from "../../../ui/scale";
@@ -91,6 +92,7 @@ function Chart(props: Picking & {
   const isInput = useSource() === "inputs";
   const moment = useStore((s) => (isInput ? null : s.moment));
   const [hover, setHover] = useState<number | null>(null);
+  const marks = useMarks();
   /** The case under the pointer. The numbers beside the chart are of this one. */
   const [pane, setPane] = useState(0);
   const [focus, setFocus] = useState<string | null>(null);
@@ -233,6 +235,7 @@ function Chart(props: Picking & {
           unit={unit}
           hint="Select its components"
           entries={entriesOf(active.parts, ({ mean, values }) => show(at === null ? mean : (values[at] ?? null)))}
+          marked={active.parts.map(({ key }) => key).filter((key) => isAmong(marks, [[splitBy, key]]))}
           onFocus={setFocus}
           onPick={(key, add) => onPick(key, null, add)}
         />

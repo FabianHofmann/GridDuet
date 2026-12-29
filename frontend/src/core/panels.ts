@@ -13,6 +13,7 @@ export type Slot =
   | "main"
   | "main-status"
   | "main-header"
+  | "main-footer"
   | "below-inputs"
   | "no-results"
   | "right"
