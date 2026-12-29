@@ -530,6 +530,8 @@ def test_keys_work_on_what_has_the_cursor(server: Any, page: Page) -> None:
     page.keyboard.press("Delete")
     expect(question).to_contain_text("Bus 'Hamburg'")
     question.get_by_role("button", name="Deny").click()
+    # Nothing behind the question can have the cursor.
+    expect(question).to_be_hidden()
 
     view.get_by_role("group", name="Line Berlin-Munich").focus()
     page.keyboard.press(" ")
