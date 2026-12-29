@@ -39,3 +39,4 @@
 .write button { width: 32px; height: 32px; }
 .chat-options { display: flex; justify-content: space-between; align-items: center; padding: 6px 12px 8px 14px; font-size: 13px; color: var(--muted); }
 .chat-options label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.again { align-self: flex-start; }

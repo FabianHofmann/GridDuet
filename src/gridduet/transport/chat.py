@@ -9,7 +9,7 @@ import json
 import os
 import signal
 from collections.abc import Callable, Sequence
-from itertools import count
+from itertools import count, takewhile
 from typing import Any, Literal, TypedDict
 
 from starlette.websockets import WebSocket, WebSocketDisconnect
@@ -26,6 +26,10 @@ comes from the name of a component."""
 LONGEST_LINE = 64 * 1024 * 1024
 SECONDS_TO_STOP = 5
 SECONDS_BETWEEN_UPDATES = 0.05
+SECONDS_BETWEEN_CHECKS = 5
+SECONDS_FOR_A_CHECK = 20
+
+Readiness = Literal["ready", "not installed", "signed out"]
 
 PROMPT = """\
 You are the assistant in GridDuet, an app to edit and optimize energy system models.
@@ -110,6 +114,10 @@ class ChatUpdate(TypedDict):
     """Changes when a new conversation starts. The entries before it are gone."""
     working: bool
     status: str | None
+    readiness: Readiness | None
+    """Whether Claude Code can answer. None as long as nobody knows."""
+    can_retry: bool
+    """The last turn has failed, and can start once more."""
     entries: list[Entry]
     """The ones that are new or have changed."""
 
@@ -123,6 +131,8 @@ class Chat:
         self.listeners: list[Callable[[], None]] = []
         self.version = 0
         self.closing = False
+        self.readiness: Readiness | None = None
+        self._check: asyncio.Task[None] | None = None
         self._reset(1)
         self.process: asyncio.subprocess.Process | None = None
         self.task: asyncio.Task[None] | None = None
@@ -140,6 +150,8 @@ class Chat:
         self._proposals: set[int] = set()
         self._decided = self._last_decision()
         self._news = ""
+        self._last: tuple[str, str] | None = None
+        self._failed = False
 
     def _last_decision(self) -> int | None:
         decision = self.session.decision
@@ -154,6 +166,8 @@ class Chat:
             "conversation": self.conversation,
             "working": self.working,
             "status": self.status,
+            "readiness": self.readiness,
+            "can_retry": self._failed and not self.working,
             "entries": [e for e in self.entries if self.versions[e["id"]] > version],
         }
 
@@ -189,6 +203,12 @@ class Chat:
         self._add("human", text.strip())
         self._start(text.strip(), note)
 
+    def retry(self) -> None:
+        """Start the last turn once more, after it has failed."""
+        if self.working or self.closing or not self._failed or self._last is None:
+            return
+        self._start(*self._last)
+
     def is_writing(self, entry: Entry) -> bool:
         return self._streamed is entry
 
@@ -213,7 +233,10 @@ class Chat:
             f"<gui>{self._news}{note}Selected in the GUI: {picked}, "
             f"in all {total} components</gui>"
         )
+        # Without the news, a second try would not know what the first one has heard.
+        self._last = prompt, f"{self._news}{note}"
         self._news = ""
+        self._failed = False
         self.stopping = False
         self.task = asyncio.create_task(self._turn(f"{context}\n\n{prompt}"))
         self._changed()
@@ -236,9 +259,13 @@ class Chat:
             self._reset(self.conversation + 1)
         finally:
             self.closing = False
+        self.check()
         self._changed()
 
     async def close(self) -> None:
+        if self._check is not None:
+            self._check.cancel()
+            self._check = None
         if self.task is None:
             return
         self.stopping = True
@@ -255,7 +282,7 @@ class Chat:
         except FileNotFoundError:
             self._not_installed()
         except Exception as error:
-            self._add("error", f"The agent failed: {type(error).__name__}: {error}")
+            self._fail(f"The agent failed: {type(error).__name__}: {error}")
         finally:
             self.process = None
             self.task = None
@@ -278,9 +305,62 @@ class Chat:
                 proposal.title = proposal.headline
                 self.session.publish()
 
+    def _fail(self, text: str, needs_sign_in: bool = False) -> None:
+        self._failed = True
+        self._add("error", text, needs_sign_in)
+
+    def check(self) -> None:
+        """Find out whether Claude Code can answer, before someone asks it."""
+        if self.readiness != "ready" and self._check is None:
+            self._check = asyncio.create_task(self._check_until_ready())
+
+    async def _check_until_ready(self) -> None:
+        try:
+            while self.listeners and not self.closing:
+                found = await self._find_readiness()
+                if found != self.readiness:
+                    self.readiness = found
+                    self._changed()
+                if found in {"ready", None}:
+                    return
+                # Someone may sign in now, in the terminal or elsewhere.
+                await asyncio.sleep(SECONDS_BETWEEN_CHECKS)
+        finally:
+            if self._check is asyncio.current_task():
+                self._check = None
+
+    async def _find_readiness(self) -> Readiness | None:
+        claude = list(takewhile(lambda part: part != "--print", self.command))
+        try:
+            process = await asyncio.create_subprocess_exec(
+                *runnable([*claude, "auth", "status"]),
+                stdin=asyncio.subprocess.DEVNULL,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.DEVNULL,
+                cwd=self.session.workspace,
+                start_new_session=True,
+            )
+        except FileNotFoundError:
+            return "not installed"
+        try:
+            async with asyncio.timeout(SECONDS_FOR_A_CHECK):
+                output, _ = await process.communicate()
+        except TimeoutError:
+            return None
+        finally:
+            kill(process)
+        if process.returncode == 127:
+            return "not installed"
+        # A login shell may print something first. An old version says nothing useful.
+        text = output.decode(errors="replace")
+        try:
+            status = json.loads(text[text.index("{") : text.rindex("}") + 1])
+            return "ready" if status["loggedIn"] else "signed out"
+        except (ValueError, KeyError, TypeError):
+            return None
+
     def _not_installed(self) -> None:
-        self._add(
-            "error",
+        self._fail(
             "Claude Code is not installed. Get it from https://claude.com/claude-code, "
             "then send your message again.",
         )
@@ -326,7 +406,7 @@ class Chat:
             self._not_installed()
         elif not ended:
             reason = text.decode(errors="replace").strip()[-500:]
-            self._add("error", f"The agent ended without an answer. {reason}".strip())
+            self._fail(f"The agent ended without an answer. {reason}".strip())
 
     async def _read(self, event: Json) -> None:
         if event.get("parent_tool_use_id"):
@@ -359,7 +439,7 @@ class Chat:
             and self.entries[-1]["kind"] != "error"
         ):
             text = event.get("result") or "; ".join(event.get("errors") or [])
-            self._add("error", text or "The agent could not finish.")
+            self._fail(text or "The agent could not finish.")
 
     def _read_part(self, part: Json) -> None:
         """Text arrives in small parts first, and then once more as a whole."""
@@ -376,9 +456,11 @@ class Chat:
 
     def _read_text(self, text: str, error: str | None) -> None:
         if error == "authentication_failed":
-            self._add("error", "Claude Code is not signed in.", needs_sign_in=True)
+            self._fail("Claude Code is not signed in.", needs_sign_in=True)
+            self.readiness = "signed out"
+            self.check()
         elif error:
-            self._add("error", text)
+            self._fail(text)
         elif self._streamed is not None:
             self._streamed["text"] = text
             self._changed(self._streamed)
@@ -421,6 +503,7 @@ class Chat:
             return
         if not decision.applied:
             self._news = "The human discarded the changes that you proposed. "
+            self._add("note", "You discarded the changes. The network is as it was.")
             return
         self._news = "The human applied the changes that you proposed. "
         if decision.dropped:
@@ -428,9 +511,17 @@ class Chat:
                 "But these no longer fitted and were left out: "
                 f"{json.dumps(decision.dropped, ensure_ascii=False)}. "
             )
+        if decision.left_out:
+            names = json.dumps(decision.left_out, ensure_ascii=False)
+            self._news += f"But they left out these of them on purpose: {names}. "
+        done = "You applied the changes"
+        if decision.left_out:
+            done += f", without {', '.join(decision.left_out)}"
         if decision.then:
-            self._add("note", f"Applied. Next: {decision.then}")
+            self._add("note", f"{done}. Next: {decision.then}")
             self._start(f"Go on: {decision.then}")
+        else:
+            self._add("note", f"{done}.")
 
 
 def kill(process: asyncio.subprocess.Process) -> None:
@@ -457,12 +548,15 @@ async def serve_chat(websocket: WebSocket, chat: Chat) -> None:
             message: Any = json.loads(await websocket.receive_text())
             if "send" in message:
                 chat.send(str(message["send"]))
+            elif "retry" in message:
+                chat.retry()
             elif "stop" in message:
                 chat.stop()
             elif "restart" in message:
                 await chat.restart()
 
     chat.listeners.append(changed.set)
+    chat.check()
     try:
         async with asyncio.TaskGroup() as group:
             group.create_task(push())

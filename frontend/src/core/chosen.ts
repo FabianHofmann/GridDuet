@@ -19,7 +19,7 @@ export function nameOf(refs: Shown[]) {
 /** As many items as fit in a title. */
 const NAMED = 3;
 
-function listOf(names: string[]) {
+export function listOf(names: string[]) {
   const shown = names.length > NAMED ? names.slice(0, NAMED - 1) : names;
   const last = names.length > shown.length ? `${(names.length - shown.length).toLocaleString()} more` : shown.at(-1)!;
   const first = names.length > shown.length ? shown : shown.slice(0, -1);

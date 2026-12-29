@@ -99,6 +99,13 @@ async def main() -> None:
     emit(type="result", subtype="success", is_error=False, result="")
 
 
+if sys.argv[1:] == ["auth", "status"]:
+    # A file that says if someone is signed in. Without it, someone is.
+    status = os.environ.get("FAKE_CLAUDE_STATUS")
+    print("Welcome to this computer!")
+    print(Path(status).read_text() if status else '{"loggedIn": true}')
+    raise SystemExit
+
 parser = argparse.ArgumentParser(allow_abbrev=False)
 parser.add_argument("--mcp-config", required=True)
 parser.add_argument("--resume")

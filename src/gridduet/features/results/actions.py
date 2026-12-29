@@ -1013,11 +1013,14 @@ def show_statistics(
     show_cases, so choose them first. Map and days show the first of them, and the chart
     `runs` the first network, scenario and period in each run.
     Metrics of the inputs, see get_analysis, need no results. They open in Input.
+    A map of means, such as `price`, shows one energy carrier: that of `bus_carrier` in
+    `where`, or else, of those with a value, the one with the most buses.
     To read the numbers yourself, use get_analysis or get_analysis_over_time.
     """
     if save_csv and chart != "table":
         raise ActionError("`save_csv` is only for table.")
-    if where and "bus_carrier" in where:
+    is_apart = chart == "map" and not metrics.is_sum(METRICS[metric])
+    if where and "bus_carrier" in where and not is_apart:
         raise ActionError("Use select with the group `bus_carrier`, not `where`.")
     require_all(s, components)
     shown = components

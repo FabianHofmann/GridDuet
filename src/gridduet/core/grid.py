@@ -448,6 +448,16 @@ def attached(n: pypsa.Network, buses: list[str]) -> list[tuple[str, str]]:
     return found
 
 
+def users(n: pypsa.Network, carriers: list[str]) -> list[tuple[str, str]]:
+    """The components with one of these carriers."""
+    return [
+        (c.name, name)
+        for c in n.components
+        if "carrier" in c.static and c.name != "SubNetwork"
+        for name in c.static.index[c.static.carrier.isin(carriers)].unique("name")
+    ]
+
+
 def count_users(n: pypsa.Network, carriers: list[str]) -> int:
     tables = (c.static for c in n.components if "carrier" in c.static)
     return sum(int(table.carrier.isin(carriers).sum()) for table in tables)

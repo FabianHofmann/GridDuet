@@ -710,7 +710,12 @@ class Session:
         if proposal is None:
             raise ActionError("The agent proposes no changes.")
         self.decision = Decision(
-            proposal.id, applied, proposal.then, proposal.dropped, self.actor
+            proposal.id,
+            applied,
+            proposal.then,
+            proposal.dropped,
+            proposal.left_out,
+            self.actor,
         )
         self.proposal = None
         self.forget_apply()
@@ -885,6 +890,7 @@ class Session:
                 False,
                 document.proposal.then,
                 document.proposal.dropped,
+                document.proposal.left_out,
                 self.actor,
             )
             document.proposal = None

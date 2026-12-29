@@ -124,7 +124,7 @@ function BusCard({ data: { spot, assets, kinds } }: NodeProps<BusNode>) {
                 openParts(elements);
               }}
             >
-              <TypeDot type={type} symbol /> <span className="name">{text}</span>
+              <TypeDot type={type} symbol of={elements} /> <span className="name">{text}</span>
               {exchangeOf(elements).map((exchange) => (
                 <small key={exchange.bus}>{signed(exchange)}</small>
               ))}

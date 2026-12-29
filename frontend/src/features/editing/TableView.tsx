@@ -11,10 +11,11 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { CATALOGUE, COMPONENT_TYPES, GROUP_TYPES, isBusAttribute, TYPES } from "../../core/catalogue";
-import type { Attribute, ComponentType, Item } from "../../core/generated";
+import type { Attribute, ComponentType, Item, ValueChange } from "../../core/generated";
 import { useEdited, useListedType } from "../../core/edit";
 import { selectGroup } from "../../core/groups";
 import { keep, recall, useKept } from "../../core/kept";
+import { SIGNS, type Kind } from "../../core/preview";
 import { hasWords } from "../../core/search";
 import { openMenu } from "../../core/menu";
 import { leaveField, useRequest } from "../../core/opened";
@@ -23,8 +24,8 @@ import { editedScenario } from "../../core/parts";
 import { useTold } from "../../core/view";
 import { BulkBar } from "./BulkBar";
 import { compare, COMPOSITE, parseBlock, toValue, valueOf } from "./cells";
-import { inWords } from "../../core/attributes";
-import { AttributeName } from "./AttributeName";
+import { AttributeName, inWords } from "../../ui/AttributeName";
+import { format, side } from "../../ui/values";
 import { openSeries } from "./series";
 import "./table.css";
 
@@ -35,6 +36,8 @@ const ROW = 32;
 const PICK = 28;
 /** Rows above and below the visible ones, so that scrolling shows no gaps. */
 const SPARE = 10;
+/** New components that the agent proposes. The bar with the proposal counts them all. */
+const MOST_ADDED = 200;
 
 interface Sorting {
   by: string;
@@ -223,6 +226,7 @@ function Table({ type, query }: { type: ComponentType; query: string }) {
     [selection, type],
   );
 
+  const proposed = useProposed(type, query);
   if (!schema) return null;
   const others = schema.filter((a) => !columns.includes(a));
   return (
@@ -260,6 +264,7 @@ function Table({ type, query }: { type: ComponentType; query: string }) {
         rows={rows}
         chosen={chosen}
         isFiltered={query !== ""}
+        proposed={proposed}
         sorting={sorting}
         onNote={setNote}
         onSort={(by) =>
@@ -270,18 +275,41 @@ function Table({ type, query }: { type: ComponentType; query: string }) {
   );
 }
 
+/** What the agent proposes for one component. */
+interface Proposed {
+  kind: Kind;
+  values: Map<string, ValueChange>;
+}
+
+/** What the agent proposes for one type, in the scenario that is shown. */
+function useProposed(type: ComponentType, query: string) {
+  const preview = useStore((s) => s.preview);
+  const scenario = useStore((s) => s.session!.parts.scenario);
+  return useMemo(() => {
+    const changes = new Map<string, Proposed>();
+    for (const change of preview?.changes ?? []) {
+      if (change.type !== type) continue;
+      const values = change.values.filter((value) => value.scenario === null || value.scenario === scenario);
+      changes.set(change.name, { kind: change.kind, values: new Map(values.map((value) => [value.attribute, value])) });
+    }
+    const isNew = (item: Item) => item.type === type && changes.get(item.name)?.kind === "added" && matches(item, query);
+    return { changes, added: (preview?.items ?? []).filter(isNew) };
+  }, [preview, type, scenario, query]);
+}
+
 interface GridProps {
   type: ComponentType;
   columns: Attribute[];
   rows: Item[];
   chosen: Set<string>;
   isFiltered: boolean;
+  proposed: ReturnType<typeof useProposed>;
   sorting: Sorting | null;
   onSort: (by: string) => void;
   onNote: (note: string) => void;
 }
 
-function Grid({ type, columns, rows, chosen, isFiltered, sorting, onSort, onNote }: GridProps) {
+function Grid({ type, columns, rows, chosen, isFiltered, proposed, sorting, onSort, onNote }: GridProps) {
   const scenario = useStore((s) => s.session!.parts.scenario);
   const box = useRef<HTMLDivElement>(null);
   const [view, setView] = useState({ top: 0, height: 600 });
@@ -381,6 +409,7 @@ function Grid({ type, columns, rows, chosen, isFiltered, sorting, onSort, onNote
     if (aim) focusCell(aim.index, aim.column);
   }, [aim]);
 
+  const added = proposed.added.slice(0, MOST_ADDED);
   const width = PICK + 200 + (columns.length - 1) * 148;
   return (
     <div
@@ -418,7 +447,7 @@ function Grid({ type, columns, rows, chosen, isFiltered, sorting, onSort, onNote
           </button>
         ))}
       </div>
-      <div style={{ height: rows.length * ROW, width, position: "relative" }}>
+      <div style={{ height: (rows.length + added.length) * ROW, width, position: "relative" }}>
         {shown.map((index) => {
           const item = rows[index]!;
           return (
@@ -428,6 +457,7 @@ function Grid({ type, columns, rows, chosen, isFiltered, sorting, onSort, onNote
               role="row"
               aria-rowindex={index + 2}
               data-selected={chosen.has(item.name)}
+              data-proposed={proposed.changes.get(item.name)?.kind}
               style={{ top: index * ROW }}
               data-agent="select"
               onMouseDownCapture={(e) => {
@@ -454,7 +484,7 @@ function Grid({ type, columns, rows, chosen, isFiltered, sorting, onSort, onNote
                 title="Select this row. Ctrl or ⌘ adds it, Shift selects all up to it"
                 onClick={(e) => pickRow(index, e)}
               >
-                {chosen.has(item.name) ? <Check /> : null}
+                {chosen.has(item.name) ? <Check /> : <Sign of={proposed.changes.get(item.name)?.kind} />}
               </button>
               </span>
               {columns.map((attribute, column) => (
@@ -464,6 +494,7 @@ function Grid({ type, columns, rows, chosen, isFiltered, sorting, onSort, onNote
                   id={`${index}/${column}`}
                   item={item}
                   attribute={attribute}
+                  proposed={proposed.changes.get(item.name)?.values.get(attribute.name)}
                   onFocus={() => setActive(index)}
                   onWrite={(block) => write(index, column, block)}
                   onMove={(down, right) => goTo(index + down, column + right)}
@@ -472,8 +503,21 @@ function Grid({ type, columns, rows, chosen, isFiltered, sorting, onSort, onNote
             </div>
           );
         })}
+        {/* What is new comes last, so that no other row moves. It can be edited once it is applied. */}
+        {added.map((item, index) => (
+          <div key={`new ${item.name}`} className="grid-row" role="row" data-proposed="added" style={{ top: (rows.length + index) * ROW }}>
+            <span role="cell" className="pick">
+              <Sign of="added" />
+            </span>
+            {columns.map((attribute) => (
+              <span role="cell" key={attribute.name} className={isNumeric(attribute) ? "number" : ""}>
+                {item.series_attributes?.includes(attribute.name) ? "∿ over time" : shownValue(valueOf(item, attribute))}
+              </span>
+            ))}
+          </div>
+        ))}
       </div>
-      {rows.length === 0 && (
+      {rows.length + added.length === 0 && (
         <p className="muted" role="status">
           {isFiltered ? "Nothing fits the filter. It looks for all words in the name, the carrier, the composite and the buses." : "Nothing to show."}
         </p>
@@ -496,15 +540,34 @@ function refusedIn(network: number) {
   return found;
 }
 
+const isNumeric = ({ kind }: Attribute) => kind === "number" || kind === "integer";
+const shownValue = (value: ReturnType<typeof valueOf>) => (value === null || value === "" ? "" : format(value));
+
+const Sign = ({ of }: { of: Kind | undefined }) =>
+  of ? (
+    <b className="sign" title={`${of} by the agent, once you apply it`}>
+      {SIGNS[of]}
+    </b>
+  ) : null;
+
+/** The new value beside the one that counts until the user applies the proposal. */
+const NewValue = ({ of }: { of: ValueChange | undefined }) =>
+  of ? (
+    <b className="new-value" title={`The agent proposes ${side(of, "after")} instead of ${side(of, "before")}`}>
+      → {side(of, "after")}
+    </b>
+  ) : null;
+
 function Cell(props: {
   id: string;
   item: Item;
   attribute: Attribute;
+  proposed: ValueChange | undefined;
   onFocus: () => void;
   onWrite: (block: string[][]) => Promise<boolean>;
   onMove: (down: number, right: number) => void;
 }) {
-  const { id, item, attribute, onWrite, onMove } = props;
+  const { id, item, attribute, proposed, onWrite, onMove } = props;
   const input = useRef<HTMLInputElement>(null);
   const value = valueOf(item, attribute);
   const text = value === null ? "" : String(value);
@@ -596,6 +659,7 @@ function Cell(props: {
         >
           ∿ over time
         </button>
+        <NewValue of={proposed} />
       </span>
     );
   if (attribute.kind === "boolean")
@@ -611,6 +675,7 @@ function Cell(props: {
           onKeyDown={onKeyDown}
           onChange={(e) => onWrite([[String(e.target.checked)]])}
         />
+        <NewValue of={proposed} />
       </span>
     );
 
@@ -640,7 +705,7 @@ function Cell(props: {
   };
   const isNumber = attribute.kind === "number" || attribute.kind === "integer";
   return (
-    <span role="cell" data-attribute={attribute.name}>
+    <span role="cell" data-attribute={attribute.name} data-proposed={proposed && "changed"}>
       <input
         data-agent="update_components"
         ref={input}
@@ -688,6 +753,7 @@ function Cell(props: {
           ∿
         </button>
       )}
+      <NewValue of={proposed} />
     </span>
   );
 }

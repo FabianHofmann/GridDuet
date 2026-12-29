@@ -1,7 +1,7 @@
 import { CircleStop, GitCompareArrows, Plus, Repeat, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { callAction } from "../../core/api";
-import { inWords } from "../../core/attributes";
+import { inWords } from "../../ui/AttributeName";
 import { solvedRuns } from "../../core/cases";
 import type { Run, RunSensitivityArgs, Sensitivity, SweepInfo } from "../../core/generated";
 import { openPanel } from "../../core/opened";

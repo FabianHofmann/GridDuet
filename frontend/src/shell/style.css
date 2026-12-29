@@ -66,11 +66,13 @@ header > button:not(.quiet) { margin-left: 8px; padding: 7px 16px; }
 .right > h2 { display: flex; align-items: center; gap: 8px; margin: 0; padding: 14px 14px 8px; }
 .right > h2 svg { width: 18px; height: 18px; color: var(--accent); }
 /* The drawings of the schematic use the class `left`, too. */
-.app > .left { position: relative; width: 236px; padding: 8px 6px; }
+.app > .left { position: relative; width: min(var(--left, 236px), max(236px, 40vw)); padding: 8px 6px; }
 .app > .left[data-folded="true"] { width: 64px; padding: 6px 4px; }
 /* The cases stay in view, and the lists below them scroll. In a low window, all of it does. */
 .left-lists { display: flex; flex-direction: column; height: 100%; padding: 2px; overflow: auto; scrollbar-width: thin; scrollbar-color: #dccfc0 transparent; }
 .left-lists[hidden] { display: none; }
+.left .widen { position: absolute; top: 14px; bottom: 14px; right: -8px; z-index: 1; width: 7px; border-radius: 4px; cursor: col-resize; touch-action: none; }
+.left .widen:hover, .left .widen:focus-visible { background: var(--accent-soft); outline: 2px solid var(--accent); outline-offset: -3px; }
 .left .fold-left { position: absolute; top: 14px; right: 11px; z-index: 1; }
 .strip { display: flex; flex-direction: column; gap: 4px; }
 .strip button { flex-direction: column; gap: 3px; padding: 8px 0; border-color: transparent; background: none; color: var(--muted); font-size: 11px; }
@@ -95,12 +97,14 @@ header > button:not(.quiet) { margin-left: 8px; padding: 7px 16px; }
 .scope-line > * { flex: none; }
 .scope-line > .spacer { flex: 1; }
 .scope-line > svg { width: 13px; height: 13px; color: var(--muted); }
-.scope-line > .case, .scope-line > .selected, .scope-line > small { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.scope-line > .case, .scope-line > .selected, .scope-line > .in-chart, .scope-line > small { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .scope-line .case { display: block; padding: 1px 4px; border: 0; background: none; font-weight: 600; }
 .scope-line .selected { display: flex; align-items: center; gap: 2px; height: 22px; padding: 0 2px 0 9px; border-radius: 7px; background: var(--accent-soft); color: var(--accent-hover); }
 .scope-line .selected strong { overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
 .scope-line .selected button { flex: none; padding: 2px; }
 .scope-line .selected svg { width: 14px; height: 14px; }
+.scope-line .in-chart { padding-right: 4px; color: var(--muted); }
+.scope-line .in-chart strong { color: var(--ink); font-weight: 600; }
 .scope-line .link { color: var(--accent-hover); }
 .scope-line > small { flex-shrink: 4; font-size: 12px; }
 /* A titled part of the left side. */

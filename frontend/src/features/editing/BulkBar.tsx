@@ -1,4 +1,4 @@
-import { inWords } from "../../core/attributes";
+import { inWords } from "../../ui/AttributeName";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { callAction } from "../../core/api";
 import type { Actions, Attribute, ComponentType, Item } from "../../core/generated";

@@ -75,7 +75,7 @@ def test_the_agent_uses_the_panel_on_the_left(server: Any, page: Page) -> None:
     show = partial(in_thread, use_tool, server, "open_panel")
     show(panel="component_lists")
     expect(fold_of(page, "Bus")).to_be_visible()
-    wanted = {"list": "component_lists", "size": "normal"}
+    wanted = {"list": "component_lists", "size": "normal", "width": "usual"}
     eventually(page, lambda: left(server), wanted)
     show(panel="cases", size="folded")
     expect(explorer(page)).to_be_hidden()
@@ -413,3 +413,38 @@ def test_the_cursor_comes_back(page: Page) -> None:
     expect(page.get_by_role("dialog", name="Save as")).to_be_visible()
     page.keyboard.press("Escape")
     expect(button).to_be_focused()
+
+
+def test_the_panel_on_the_left_can_be_wider(server: Any, page: Page) -> None:
+    long = "urban decentral solar thermal collector"
+    both = [{"type": "Carrier", "name": f"{long} {end}"} for end in ("new", "old")]
+    in_thread(use_tool, server, "create_components", components=both)
+    # The whole name can be read.
+    for one in both:
+        name = page.locator("nav .name").get_by_text(one["name"], exact=True).first
+        assert name.evaluate("e => e.scrollWidth <= e.clientWidth")
+        assert name.evaluate("e => getComputedStyle(e).whiteSpace") == "normal"
+
+    left = page.locator(".app > .left")
+    width = lambda: left.bounding_box()["width"]  # noqa: E731
+    before = width()
+    bar = page.get_by_role("separator", name="Width of the panel on the left")
+    box = bar.bounding_box()
+    assert box
+    page.mouse.move(box["x"] + 3, 400)
+    page.mouse.down()
+    page.mouse.move(box["x"] + 103, 400)
+    page.mouse.up()
+    assert width() == pytest.approx(before + 100, abs=2)
+    bar.press("ArrowLeft")
+    assert width() < before + 90
+    bar.press("Enter")
+    assert width() == before
+    show = partial(in_thread, use_tool, server, "open_panel", panel="groups")
+    show(left_width=400)
+    eventually(page, width, 400)
+    eventually(page, lambda: server.session.view["left"]["width"], 400)
+    page.reload()
+    eventually(page, width, 400)
+    show(left_width="usual")
+    eventually(page, width, before)

@@ -17,7 +17,7 @@ import { notify } from "../../core/notice";
 import { attempt, inputsVersion, loadSchema, select, useStore } from "../../core/store";
 import { callAction } from "../../core/api";
 import { openSeries } from "./series";
-import { AttributeName } from "./AttributeName";
+import { AttributeName } from "../../ui/AttributeName";
 import { toValue } from "./cells";
 import "./editing.css";
 

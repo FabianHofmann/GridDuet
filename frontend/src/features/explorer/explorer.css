@@ -16,8 +16,10 @@ nav .row { display: flex; align-items: center; border-radius: 6px; }
 nav .row > .toggle, nav .row > .item { flex: 1; min-width: 0; }
 /* Buttons of a line appear when it is in use, so that names have the room. */
 nav .row { position: relative; }
-nav .row > .icon { position: absolute; opacity: 0; pointer-events: none; }
-nav .row:hover > .icon, nav .row:focus-within > .icon, nav .row > .icon[aria-pressed="true"] { position: static; opacity: 1; pointer-events: auto; }
+nav .row > .icon { position: absolute; right: 2px; opacity: 0; pointer-events: none; background: var(--surface); }
+nav .row > .icon:has(+ .icon) { right: 26px; }
+/* Above the number, because a name that wraps anew would move all lines below it. */
+nav .row:hover > .icon, nav .row:focus-within > .icon, nav .row > .icon[aria-pressed="true"] { opacity: 1; pointer-events: auto; }
 @media (hover: none) { nav .row > .icon { position: static; opacity: 1; pointer-events: auto; } }
 nav .toggle, nav .item {
   display: flex;
@@ -38,7 +40,8 @@ nav .open:disabled { visibility: hidden; }
 nav .unit { flex: none; color: var(--muted); font-size: 11px; }
 nav .toggle small, nav .item small { margin-left: auto; padding-left: 6px; font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
 nav .toggle small b { color: var(--accent); }
-nav .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Names that begin the same must not be cut to the same text. */
+nav .name { min-width: 0; overflow-wrap: anywhere; line-height: 17px; }
 nav .chevron { width: 13px; height: 13px; color: var(--muted); transition: transform 0.12s; }
 nav [aria-expanded="true"] > .chevron { transform: rotate(90deg); }
 nav .mark { width: 12px; height: 12px; margin: 0 -1.5px; color: var(--accent); }

@@ -1,9 +1,9 @@
-import { ArrowUp, Check, LoaderCircle, SquarePen, Square, X } from "lucide-react";
+import { ArrowUp, Check, LoaderCircle, RotateCw, SquarePen, Square, X } from "lucide-react";
 import { memo, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { useQuestion } from "../../core/ask";
-import type { Entry } from "../../core/generated";
+import type { ChatUpdate, Entry } from "../../core/generated";
 import { openPanel, useFocusRequest } from "../../core/opened";
 import { useRight } from "../../core/right";
 import { act, useStore } from "../../core/store";
@@ -111,6 +111,7 @@ export default function ChatPanel(props: { visible: boolean }) {
           isAtEnd.current = scrollHeight - scrollTop - clientHeight < NEAR;
         }}
       >
+        {conversation && !working && !entries.at(-1)?.needs_sign_in && <Readiness is={conversation.readiness} />}
         {conversation && entries.length === 0 && (
           <div className="welcome">
             <p>Ask about the network, or say what to change.</p>
@@ -127,6 +128,11 @@ export default function ChatPanel(props: { visible: boolean }) {
           ) : (
             <Message key={block[0]!.id} entry={block[0]!} />
           ),
+        )}
+        {conversation?.can_retry && (
+          <button data-agent="conversation" className="again" onClick={() => tell({ retry: true })}>
+            <RotateCw /> Try again
+          </button>
         )}
         {isWaiting && (
           <p className="waiting muted" role="status">
@@ -188,6 +194,28 @@ export default function ChatPanel(props: { visible: boolean }) {
           <SquarePen />
         </button>
       </div>
+    </div>
+  );
+}
+
+/** Says before the first message if nobody would answer. It goes away by itself. */
+function Readiness({ is }: { is: ChatUpdate["readiness"] }) {
+  if (is === null || is === "ready") return null;
+  if (is === "not installed")
+    return (
+      <div className="error" role="status">
+        <p>The agent is Claude Code, which is not installed on this computer.</p>
+        <a data-agent="page" href="https://claude.com/claude-code" target="_blank" rel="noreferrer">
+          Get Claude Code
+        </a>
+      </div>
+    );
+  return (
+    <div className="error" role="status">
+      <p>The agent is not signed in yet. Open the terminal, where Claude Code starts and asks you to sign in.</p>
+      <button data-agent="open_panel.panel" onClick={() => openPanel("terminal")}>
+        Open the terminal
+      </button>
     </div>
   );
 }

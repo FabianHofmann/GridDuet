@@ -1,13 +1,15 @@
-import { ChevronDown, ChevronUp, Sparkles } from "lucide-react";
-import { useState } from "react";
+import { ChevronDown, ChevronUp, Sparkles, X } from "lucide-react";
+import { useEffect, useState } from "react";
 import { useArea } from "../../core/area";
 import { CATALOGUE } from "../../core/catalogue";
 import { useCommands } from "../../core/commands";
-import type { Change, Item, Preview, ProposalInfo, ValueChange } from "../../core/generated";
+import type { Attribute, Change, Item, Preview, ProposalInfo } from "../../core/generated";
 import { openPanel, useOpenRequest } from "../../core/opened";
 import { SIGNS, isOnlyProposed, refKey } from "../../core/preview";
-import { act, select, useStore } from "../../core/store";
+import { act, loadSchema, select, useStore } from "../../core/store";
+import { nameAndUnit } from "../../ui/AttributeName";
 import { TypeDot } from "../../ui/TypeDot";
+import { format, side } from "../../ui/values";
 import "./proposal.css";
 
 /** A longer list cannot be read anyway. */
@@ -107,6 +109,10 @@ function Bar({ proposal }: { proposal: ProposalInfo }) {
 function Changes({ preview }: { preview: Preview }) {
   const { changes, items, overrides, override_values } = preview;
   const byKey = new Map(items.map((item) => [refKey(item), item]));
+  const schemas = useStore((s) => s.schemas);
+  const types = [...new Set(changes.slice(0, MOST_ROWS).map(({ type }) => type))];
+  useEffect(() => types.forEach((type) => schemas[type] ?? void loadSchema(type)), [types.join()]);
+  const leaveOut = ({ type, name }: Change) => act("discard_proposal", { components: [{ type, name }] });
   return (
     <ul className="changes">
       {changes.slice(0, MOST_ROWS).map((change) => (
@@ -124,7 +130,16 @@ function Changes({ preview }: { preview: Preview }) {
           >
             {change.name}
           </button>
-          <span className="values">{describe(change, byKey.get(refKey(change)))}</span>
+          <span className="values">{describe(change, byKey.get(refKey(change)), schemas[change.type])}</span>
+          <button
+            data-agent="discard_proposal.components"
+            className="quiet icon"
+            aria-label={`Leave out ${change.name}`}
+            title="Leave this out, and what cannot be without it"
+            onClick={() => leaveOut(change)}
+          >
+            <X />
+          </button>
         </li>
       ))}
       {changes.length > MOST_ROWS && (
@@ -158,12 +173,16 @@ function Changes({ preview }: { preview: Preview }) {
   );
 }
 
-function describe(change: Change, item: Item | undefined) {
+function describe(change: Change, item: Item | undefined, schema: Attribute[] | undefined) {
+  const of = (name: string) => schema?.find((attribute) => attribute.name === name);
+  const unitOf = (name: string, value: unknown) => (typeof value === "number" ? nameAndUnit(of(name), name).unit : "");
   if (change.kind === "removed") return `${change.type}, removed`;
   if (change.kind === "changed")
     return change.values.map((value) => (
       <span key={`${value.attribute} ${value.scenario}`}>
-        {nameOf(value)} <s>{show(value, "before")}</s> → <b>{show(value, "after")}</b>
+        <Named of={of(value.attribute)} name={value.attribute} scenario={value.scenario} /> <s>{side(value, "before")}</s> →{" "}
+        <b>{side(value, "after")}</b>
+        {unitOf(value.attribute, value.after)}
       </span>
     ));
   const values = Object.entries(item?.values ?? {});
@@ -176,27 +195,31 @@ function describe(change: Change, item: Item | undefined) {
       .sort(([a], [b]) => rank(a) - rank(b))
       .map(([name, value]) => (
         <span key={name}>
-          {name} <b>{format(value)}</b>
+          <Named of={of(name)} name={name} /> <b>{format(value)}</b>
+          {unitOf(name, value)}
         </span>
       )),
     ...change.values.map((value) => (
       <span key={`${value.attribute} ${value.scenario}`}>
-        {nameOf(value)} <b>{show(value, "after")}</b>
+        <Named of={of(value.attribute)} name={value.attribute} scenario={value.scenario} /> <b>{side(value, "after")}</b>
+        {unitOf(value.attribute, value.after)}
       </span>
     )),
-    ...(item?.series_attributes ?? []).filter((name) => !differs(name)).map((name) => <span key={name}>{name} ∿ over time</span>),
+    ...(item?.series_attributes ?? []).filter((name) => !differs(name)).map((name) => (
+      <span key={name}>
+        <Named of={of(name)} name={name} /> ∿ over time
+      </span>
+    )),
   ];
 }
 
-const nameOf = ({ attribute, scenario }: ValueChange) =>
-  scenario === null ? attribute : `${attribute} in ${scenario}`;
-
-const show = (value: ValueChange, side: "before" | "after") =>
-  value[`series_${side}`] ? `∿ mean ${format(value[side])}` : format(value[side]);
-
-function format(value: Item["values"][string] | undefined) {
-  if (value === null || value === undefined || value === "") return "not set";
-  if (typeof value === "boolean") return value ? "yes" : "no";
-  if (typeof value === "number") return value.toLocaleString(undefined, { maximumSignificantDigits: 6 });
-  return value === "inf" ? "∞" : value;
+/** What an attribute is in plain words, with its name in PyPSA for whoever looks for that. */
+function Named({ of, name, scenario }: { of: Attribute | undefined; name: string; scenario?: string | null }) {
+  const plain = nameAndUnit(of, name).name;
+  return (
+    <span title={plain === name ? undefined : name}>
+      {plain}
+      {scenario && ` in ${scenario}`}
+    </span>
+  );
 }

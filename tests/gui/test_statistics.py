@@ -139,7 +139,7 @@ def test_the_statistics_follow_the_selection(server: Any, page: Page) -> None:
     # A click on the chart keeps it, until something else is selected.
     count = bars.count()
     bars.filter(has_text="lignite").locator(".bars-name").click()
-    expect(only).to_have_attribute("title", re.compile("Berlin lignite and"))
+    expect(only).to_have_attribute("title", re.compile("Show only lignite"))
     expect(bars).to_have_count(count)
     page.wait_for_timeout(500)
     assert len(server.session.selection) == 2
@@ -159,13 +159,13 @@ def test_the_statistics_follow_the_selection(server: Any, page: Page) -> None:
     solar = bars.filter(has_text="solar").locator(".bars-name")
     # What the chart shows is no part of what is picked in it, also taken back.
     solar.click(modifiers=["ControlOrMeta"])
-    expect(only).to_have_attribute("title", re.compile("Munich solar"))
+    expect(only).to_have_attribute("title", re.compile("Show only solar"))
     solar.click(modifiers=["ControlOrMeta"])
     expect(only).to_have_count(0)
     expect(line).to_contain_text("Munich")
     solar.click()
     expect(line).to_contain_text("Munich")
-    expect(only).to_have_attribute("title", re.compile("Munich solar"))
+    expect(only).to_have_attribute("title", re.compile("Show only solar"))
     # Selected again on the left, after something else, it counts.
     listed(page, "Bus", "Hamburg").click()
     expect(line).to_contain_text("Hamburg")
@@ -307,9 +307,9 @@ def test_the_statistics_answer_with_charts(server: Any, page: Page) -> None:
     assert text.splitlines()[0].endswith('"Capacity, MW"')
     assert len(text.splitlines()) == 6
     kind.select_option("Map")
-    # Five cities have power plants, and hydrogen has a bus of its own.
+    # Five cities have power plants. The bus for hydrogen is at one of them.
     spots = area.get_by_role("group", name="Capacity on the map").get_by_role("button")
-    expect(spots).to_have_count(6)
+    expect(spots).to_have_count(5)
     area.get_by_role("button", name="Price", exact=True).click()
     # The scale has the colours of the circles.
     ramp = area.locator(".ramp").evaluate("e => getComputedStyle(e).backgroundImage")
@@ -317,3 +317,192 @@ def test_the_statistics_answer_with_charts(server: Any, page: Page) -> None:
     circles = area.locator(".pie-map .spot circle:not(.target)")
     fills = circles.evaluate_all("all => all.map(e => getComputedStyle(e).fill)")
     assert {lowest, highest} <= set(fills)
+
+
+def test_a_clicked_bar_stays_marked(server: Any, page: Page) -> None:
+    show = partial(in_thread, use_tool, server)
+    show("show_statistics", metric="installed_capacity")
+    area = page.get_by_role("region", name="Statistics of the inputs")
+    chart = area.get_by_role("figure")
+    line = scope(page)
+    lignite = chart.get_by_role("button", name="lignite")
+    gas = chart.get_by_role("button", name="gas")
+    lignite.locator(".bars-name").click()
+    expect(lignite).to_have_attribute("aria-pressed", "true")
+    expect(gas).to_have_attribute("aria-pressed", "false")
+    expect(line).to_contain_text("Selected: lignite")
+    gas.locator(".bars-name").click(modifiers=["Control"])
+    expect(gas).to_have_attribute("aria-pressed", "true")
+    expect(line).to_contain_text("Selected: lignite and gas")
+    lignite.locator(".bars-name").click(modifiers=["Control"])
+    expect(lignite).to_have_attribute("aria-pressed", "false")
+    expect(line).to_contain_text("Selected: gas")
+
+    # What another mark takes away is not marked any more.
+    area.get_by_label("Group by").select_option("bus")
+    munich = chart.get_by_role("button", name="Munich")
+    munich.locator(".bars-name").click()
+    expect(munich).to_have_attribute("aria-pressed", "true")
+    area.get_by_label("Group by").select_option("carrier")
+    expect(gas).to_have_attribute("aria-pressed", "false")
+    gas.locator(".bars-name").click(modifiers=["Control"])
+    gas.locator(".bars-name").click(modifiers=["Control"])
+    expect(gas).to_have_attribute("aria-pressed", "false")
+    area.get_by_label("Group by").select_option("bus")
+    expect(munich).to_have_attribute("aria-pressed", "false")
+    area.get_by_label("Group by").select_option("carrier")
+    gas.locator(".bars-name").click()
+    expect(gas).to_have_attribute("aria-pressed", "true")
+
+    # It is also marked in another chart, but not once something else is selected.
+    area.get_by_label("Chart", exact=True).select_option("Table")
+    row = area.get_by_role("table").get_by_role("button", name="gas")
+    expect(row).to_have_attribute("aria-pressed", "true")
+    munich = {"components": [MUNICH]}
+    show("select", **munich)
+    expect(line).to_contain_text("Munich")
+    show("select", components=[])
+    expect(row).to_have_attribute("aria-pressed", "false")
+
+
+def test_a_place_has_one_pie(server: Any, page: Page) -> None:
+    show = partial(in_thread, use_tool, server)
+    network = server.session.network
+    x, y = network.buses.loc["Hamburg", ["x", "y"]]
+    place = {"carrier": "hydrogen", "x": x, "y": y}
+    names = ["Hamburg gas grid", "Hamburg H2"]
+    buses = [{"type": "Bus", "name": name, "values": place} for name in names]
+    unit = {"bus": names[0], "carrier": "gas", "p_nom": 500}
+    plant = {"type": "Generator", "name": "Reformer", "values": unit}
+    farm = {"bus": names[0], "carrier": "wind", "p_nom": 1000}
+    wind = {"type": "Generator", "name": "Offshore", "values": farm}
+    show("create_components", components=[*buses, plant, wind])
+    show("show_statistics", metric="installed_capacity", chart="map")
+    area = page.get_by_role("region", name="Statistics of the inputs")
+    spots = area.locator(".pie-map .spot")
+    pie = area.get_by_role("button", name="Hamburg and 1 more at this place")
+    expect(pie).to_have_count(1)
+    expect(spots).to_have_count(5)
+    expect(pie.locator("path")).to_have_count(2)
+    # It adds up the wind farm at one bus and the new plant at the other.
+    pie.hover()
+    tip = page.get_by_role("tooltip")
+    expect(tip).to_contain_text(re.compile(r"7[.,]0\d* .W ?wind"))
+    pie.click()
+    names = lambda: {ref["name"] for ref in server.session.selection}  # noqa: E731
+    at_hamburg = {
+        "Offshore",
+        "Hamburg wind",
+        "Hamburg storage electrolyser",
+        "Reformer",
+    }
+    eventually(page, names, at_hamburg)
+    expect(pie).to_have_attribute("aria-pressed", "true")
+
+
+def test_the_map_of_prices_shows_one_energy_carrier(server: Any, page: Page) -> None:
+    show = partial(in_thread, use_tool, server)
+    show("optimize")
+    show("get_state", wait=50)
+    show("show_statistics", metric="price", chart="map")
+    area = page.get_by_role("region", name="Statistics", exact=True)
+    spots = area.locator(".pie-map .spot")
+    choice = area.get_by_label("Energy carrier")
+    expect(choice).to_have_value("AC")
+    expect(spots).to_have_count(6)
+    choice.select_option("hydrogen")
+    expect(spots).to_have_count(1)
+
+    # Other charts show all of them again, and so does a selection without hydrogen.
+    kind = area.get_by_label("Chart", exact=True)
+    kind.select_option("Bars")
+    expect(area.get_by_role("figure").get_by_role("button")).to_have_count(2)
+    expect(area.get_by_role("button", name="Filter", exact=True)).to_be_visible()
+    kind.select_option("Map")
+    expect(spots).to_have_count(1)
+    show("select", components=[MUNICH])
+    expect(spots).to_have_count(1)
+    expect(choice).to_have_count(0)
+    show("select", components=[])
+
+    # Energy carriers without a value do not count, also if they have many buses.
+    stops = [
+        {
+            "type": "Bus",
+            "name": f"Stop {i}",
+            "values": {"carrier": "EV", "x": 10, "y": 48 + i / 10},
+        }
+        for i in range(9)
+    ]
+    show("create_components", components=stops)
+    show("show_statistics", metric="availability", chart="map")
+    inputs = page.get_by_role("region", name="Statistics of the inputs")
+    expect(inputs.locator(".pie-map .spot")).to_have_count(2)
+    show("undo")
+    show("show_statistics", metric="price", chart="map", where={"bus_carrier": ["AC"]})
+    expect(choice).to_have_value("AC")
+    where = lambda: server.session.view["statistics"]["where"]  # noqa: E731
+    eventually(page, where, {"bus_carrier": ["AC"]})
+
+
+def test_a_map_of_means_offers_every_energy_carrier(server: Any, page: Page) -> None:
+    show = partial(in_thread, use_tool, server)
+    many = [f"c{i:02}" for i in range(30)]
+    carriers = [{"type": "Carrier", "name": name} for name in many]
+    carriers[1]["values"] = {"nice_name": "Second"}
+    buses = [
+        {
+            "type": "Bus",
+            "name": f"Bus {name}",
+            "values": {"carrier": name, "x": 10, "y": 48 + i / 10},
+        }
+        for i, name in enumerate(many)
+    ]
+    # The last has no generator, so it has no cost.
+    generators = [
+        {
+            "type": "Generator",
+            "name": f"Plant {name}",
+            "values": {"bus": f"Bus {name}", "p_nom": 1, "marginal_cost": i + 1},
+        }
+        for i, name in enumerate(many[:-1])
+    ]
+    show("create_components", components=[*carriers, *buses, *generators])
+    asked = {"metric": "marginal_cost", "chart": "map"}
+    show("show_statistics", **asked, where={"bus_carrier": ["c01"]})
+    area = page.get_by_role("region", name="Statistics of the inputs")
+    choice = area.get_by_label("Energy carrier")
+    expect(choice.locator("option")).to_have_count(30)
+    expect(choice).to_have_value("c01")
+    expect(choice.locator("option:checked")).to_have_text("Second")
+    expect(area.locator(".pie-map .spot")).to_have_count(1)
+    show("show_statistics", **asked, where={"bus_carrier": ["c29"]})
+    expect(choice).to_have_value("c29")
+    expect(area.locator(".pie-map .spot")).to_have_count(0)
+
+
+def test_the_energy_carrier_stays_while_the_map_loads(server: Any, page: Page) -> None:
+    show = partial(in_thread, use_tool, server)
+    values = {"bus": "Hamburg storage h2", "marginal_cost": 5, "capital_cost": 7}
+    plant = {"type": "Generator", "name": "Plant", "values": values}
+    show("create_components", components=[plant])
+    held = []
+
+    def hold(route: Any) -> None:
+        if (route.request.post_data_json or {}).get("group_by") == "bus_carrier":
+            held.append(route)
+        else:
+            route.continue_()
+
+    page.route("**/get_analysis", hold)
+    where = {"bus_carrier": ["hydrogen"]}
+    show("show_statistics", metric="investment_cost", chart="map", where=where)
+    area = page.get_by_role("region", name="Statistics of the inputs")
+    eventually(page, lambda: len(held) > 0, True)
+    expect(area.locator(".pie-map .spot")).to_have_count(1)
+    expect(area.get_by_label("Energy carrier")).to_have_value("hydrogen")
+    assert server.session.view["statistics"]["where"] == where
+    for route in held:
+        route.continue_()
+    page.unroute("**/get_analysis")
+    expect(area.get_by_label("Energy carrier")).to_have_value("hydrogen")

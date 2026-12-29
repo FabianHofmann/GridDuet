@@ -16,7 +16,7 @@ import { useFlows, type Flow } from "../../core/moment";
 import type { PanelProps } from "../../core/panels";
 import { draftBuses, editDraft, pickDrawn } from "../../core/draft";
 import { openComposite, useDrawn } from "../../core/drawn";
-import { useCarrierColors, useFocus, useFocusedNetwork } from "../../core/focus";
+import { useCarrierColors, useTechnologyColors, useFocus, useFocusedNetwork } from "../../core/focus";
 import { FEW } from "../../core/standout";
 import { SIGNS, refKey as key } from "../../core/preview";
 import { kindOf as sharedKind } from "../../core/sketch";
@@ -168,6 +168,7 @@ export default function MapView({ withResults = false }: PanelProps) {
   const focus = useFocus(!withResults);
   const network = useFocusedNetwork(focus, !withResults) ?? drawing;
   const colorOf = useCarrierColors();
+  const technologyColor = useTechnologyColors();
   const atlas = useAtlas();
   /** What stands out. Without a focus on some energy carriers, that is everything. */
   const front = useMemo(() => (network === drawing ? drawn : arrange(network, routes)), [network, drawing, drawn, routes]);
@@ -473,7 +474,7 @@ export default function MapView({ withResults = false }: PanelProps) {
 
     const colorOfBadge = ({ type, elements }: Badge): Rgb => {
       const technology = type === "Load" ? null : technologyOf(elements);
-      return (technology && colorOf(technology)) || TYPE_COLORS[type];
+      return (technology && technologyColor(technology)) || TYPE_COLORS[type];
     };
     const inkOf = (badge: Badge) => (isLight(colorOfBadge(badge)) ? INK : WHITE);
     /** Says how much is at a bus whose badges do not fit. It works like them. */

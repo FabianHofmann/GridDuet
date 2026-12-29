@@ -9,7 +9,7 @@ import { useStore } from "../../../core/store";
 import { Ramp } from "../../../ui/Ramp";
 import { createMap, lookAt } from "../../../ui/basemap";
 import { extent, number, scaleOf, show, slice, slices } from "./numbers";
-import type { OnPick, OnTip } from "./parts";
+import type { IsMarked, OnPick, OnTip } from "./parts";
 import { nameOf } from "./sides";
 
 const LARGEST = 34;
@@ -24,12 +24,13 @@ interface Props {
   /** Lines connect buses, but not whole regions. */
   withLines: boolean;
   focus: string | null;
+  isMarked: IsMarked;
   onPick: OnPick;
   onTip: OnTip;
 }
 
 /** A pie for each place, as large as its value. Means and ratios have a colour instead. */
-export default function PieMap({ data, withLines, focus, onPick, onTip }: Props) {
+export default function PieMap({ data, withLines, focus, isMarked, onPick, onTip }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const drawing = useRef<SVGGElement>(null);
   const map = useRef<MapLibre>(null);
@@ -37,16 +38,26 @@ export default function PieMap({ data, withLines, focus, onPick, onTip }: Props)
   const [rest, setRest] = useState(0);
   const items = useStore((s) => s.items);
 
-  const places = useMemo(
-    () =>
-      data.groups.flatMap((group) => {
-        const place = group.place as Position | null;
-        if (!place || !isDegrees(place)) return [];
-        const values = group.values.map(extent);
-        return [{ group, place, total: number(group.total), values, ...slices(values) }];
-      }),
-    [data],
-  );
+  const places = useMemo(() => {
+    const found = data.groups.filter(({ place }) => place && isDegrees(place as Position));
+    // Sums at the same place are one pie, such as those of all buses of a region. Means cannot be added.
+    const together = data.is_sum
+      ? [...Map.groupBy(found, ({ place }) => place!.join()).values()]
+      : found.map((group) => [group]);
+    return together.map((groups) => {
+      const values = data.parts.map((_, i) => groups.reduce((sum, group) => sum + extent(group.values[i]), 0));
+      // The shortest name is that of the place itself.
+      groups.sort(({ label: a }, { label: b }) => a.length - b.length || (a < b ? -1 : 1));
+      return {
+        keys: groups.map(({ key }) => key),
+        label: groups.length > 1 ? `${groups[0]!.label} and ${groups.length - 1} more at this place` : groups[0]!.label,
+        place: groups[0]!.place as Position,
+        total: number(groups[0]!.total),
+        values,
+        ...slices(values),
+      };
+    });
+  }, [data]);
   const lines = useMemo(() => {
     if (!withLines) return [];
     const buses = new Map(
@@ -92,7 +103,7 @@ export default function PieMap({ data, withLines, focus, onPick, onTip }: Props)
     };
   }, []);
 
-  /** Buses at the same place stand side by side, which takes room on the right. */
+  /** Means at the same place stand side by side, which takes room on the right. */
   const isShared = new Set(places.map(({ place }) => place.join())).size < places.length;
   const outline = JSON.stringify(
     places.length === 0
@@ -106,7 +117,9 @@ export default function PieMap({ data, withLines, focus, onPick, onTip }: Props)
     const box = JSON.parse(outline) as [Position, Position] | null;
     if (!box) return;
     const [[west, east], [south, north]] = box;
-    const padding = { top: 60, bottom: 60, left: 60, right: isShared ? 150 : 60 };
+    // The scale is at the bottom.
+    const bottom = Math.min(170, container.current!.clientHeight / 3.5);
+    const padding = { top: 60, bottom, left: 60, right: isShared ? 150 : 60 };
     map.current?.fitBounds([west, south, east, north], { padding, maxZoom: 8, animate: false });
   }, [outline, isShared]);
 
@@ -125,7 +138,7 @@ export default function PieMap({ data, withLines, focus, onPick, onTip }: Props)
   );
 
   const isPie = data.is_sum;
-  const totals = places.map(({ group }) => extent(group.total));
+  const totals = places.map(({ total }) => extent(total));
   const low = totals.reduce((a, b) => Math.min(a, b), Infinity);
   const high = totals.reduce((a, b) => Math.max(a, b), -Infinity);
   const most = places.reduce((a, { size }) => Math.max(a, size), 0) || 1;
@@ -172,7 +185,7 @@ export default function PieMap({ data, withLines, focus, onPick, onTip }: Props)
         <g ref={drawing}>
           <path className="grid-lines" d={shapes?.strokes} />
           {!isUnplaced &&
-            shapes?.spots.map(({ group, place, at, size, slices, values, total }) => {
+            shapes?.spots.map(({ keys, label, place, at, size, slices, values, total }) => {
               const radius = radiusOf(size);
               const rows = isPie
                 ? slices
@@ -187,19 +200,20 @@ export default function PieMap({ data, withLines, focus, onPick, onTip }: Props)
               return (
                 <g
                   data-agent="find_result_components select"
-                  key={group.key}
+                  key={keys[0]}
                   className="spot"
                   transform={`translate(${at.x + shifted(place, radius)} ${at.y})`}
                   role="button"
                   tabIndex={0}
-                  aria-label={group.label}
-                  onPointerMove={(e) => onTip(e, { title: group.label, rows })}
+                  aria-label={label}
+                  aria-pressed={keys.every((key) => isMarked(key, null))}
+                  onPointerMove={(e) => onTip(e, { title: label, rows })}
                   onPointerLeave={() => onTip(null)}
-                  onClick={(e) => onPick(group.key, null, e.ctrlKey || e.metaKey)}
+                  onClick={(e) => onPick(keys, null, e.ctrlKey || e.metaKey)}
                   onKeyDown={(e) => {
                     if (e.key !== "Enter" && e.key !== " ") return;
                     e.preventDefault();
-                    onPick(group.key, null, e.ctrlKey || e.metaKey);
+                    onPick(keys, null, e.ctrlKey || e.metaKey);
                   }}
                 >
                   {/* Easy to hit, also if the pie is tiny. */}

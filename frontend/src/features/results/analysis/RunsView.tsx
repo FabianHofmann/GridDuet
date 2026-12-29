@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { ShownCases, SweepInfo } from "../../../core/generated";
+import { isAmong, useMarks } from "../../../core/marks";
 import { act } from "../../../core/store";
 import { formatShort, ticks } from "../../../ui/scale";
 import "../../../ui/TimeChart.css";
@@ -36,6 +37,7 @@ export function RunsView({ setup, filter, cases, sensitivity, onPick, onTip, onE
     in_groups: filter.in_groups,
   });
   const [focus, setFocus] = useState<string | null>(null);
+  const marks = useMarks();
   const isEmpty = data?.groups.length === 0;
   useEmpty(Boolean(isEmpty && isCurrent), onEmpty);
   if (!data) return null;
@@ -84,6 +86,7 @@ export function RunsView({ setup, filter, cases, sensitivity, onPick, onTip, onE
             unit=""
             hint="Select its components"
             entries={raw.map(({ key, label, color }) => ({ key, label, color, value: "" }))}
+            marked={raw.map(({ key }) => key).filter((key) => isAmong(marks, [[setup.groupBy, key]]))}
             onFocus={setFocus}
             onPick={(key, add) => onPick(key, null, add)}
           />

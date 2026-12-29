@@ -2,7 +2,7 @@ import type { CSSProperties } from "react";
 import type { Analysis } from "../../../core/generated";
 import { format, ticks } from "../../../ui/scale";
 import { extent, number, scaleOf, show } from "./numbers";
-import type { OnPick, OnTip } from "./parts";
+import type { IsMarked, OnPick, OnTip } from "./parts";
 import { hasSides, idOf, nameOf } from "./sides";
 
 /** So few split bars have room to be thicker, which makes small parts easier to see. */
@@ -14,6 +14,7 @@ interface Props {
   /** One colour for all bars, if the groups have none of their own. */
   plain: string | null;
   focus: string | null;
+  isMarked: IsMarked;
   onPick: OnPick;
   onTip: OnTip;
 }
@@ -30,7 +31,7 @@ function CaseName({ name }: { name: string }) {
 }
 
 /** A bar for each group, from zero to both sides, stacked by part. */
-export function BarChart({ data, isSplit, plain, focus, onPick, onTip }: Props) {
+export function BarChart({ data, isSplit, plain, focus, isMarked, onPick, onTip }: Props) {
   const rows = data.groups.map((group) => {
     let [low, high] = [0, 0];
     const pieces = data.parts.map((part, i) => {
@@ -82,6 +83,7 @@ export function BarChart({ data, isSplit, plain, focus, onPick, onTip }: Props) 
           key={`${group.key}/${group.case}`}
           className="bars-row"
           data-first={isFirst}
+          aria-pressed={isMarked(group.key, null)}
           aria-label={isComparing ? `${name} ${valueOf(group)}` : undefined}
           title={`Select what is behind ${group.label}`}
           onClick={(e) => onPick(group.key, null, e.ctrlKey || e.metaKey)}
@@ -101,6 +103,7 @@ export function BarChart({ data, isSplit, plain, focus, onPick, onTip }: Props) 
                 data-agent="find_result_components select"
                 key={idOf(part)}
                 className="piece"
+                data-marked={isSplit && (isMarked(group.key, part.key) || isMarked(null, part.key))}
                 data-dimmed={isSplit && focus !== null && focus !== part.key}
                 style={{
                   left: `${at(from)}%`,

@@ -336,3 +336,192 @@ def test_a_proposal_says_what_stands_out(agent: Any, call: Any) -> None:
     [found] = agent("propose_changes", title="A wind farm")["findings"]
     assert found.startswith("new has no profile")
     assert call("get_proposal")["findings"] == [found]
+
+
+def proposed(session: Session) -> dict[str, str]:
+    assert session.proposal is not None
+    return {change["name"]: change["kind"] for change in session.proposal.changes}
+
+
+def test_single_changes_can_be_left_out(
+    agent: Any, call: Any, session: Session
+) -> None:
+    before = session.network.generators.loc["Hamburg wind"].copy()
+    profile = session.network.generators_t.p_max_pu["Hamburg wind"].copy()
+    agent("create_components", components=[BREMEN, WIND])
+    agent("update_components", **edit("Berlin lignite", p_nom=1))
+    agent("update_components", **edit("Hamburg wind", p_nom=2, p_max_pu=0.5))
+    agent("delete_components", components=[{"type": "Bus", "name": "Munich"}])
+    agent("propose_changes", title="Many things")
+
+    def leave_out(type_: str, name: str) -> None:
+        call("discard_proposal", components=[{"type": type_, "name": name}])
+
+    leave_out("Generator", "Hamburg wind")
+    assert session.proposal is not None
+    draft = session.proposal.network
+    assert draft.generators.loc["Hamburg wind"].equals(before)
+    assert draft.generators_t.p_max_pu["Hamburg wind"].equals(profile)
+    # What is at a bus goes with it, and the bus comes back with what is at it.
+    leave_out("Bus", "Bremen")
+    assert not {"Bremen", "Wind"} & set(proposed(session))
+    leave_out("Generator", "Munich gas")
+    assert "Munich" not in proposed(session)
+    assert proposed(session)["Munich solar"] == "removed"
+    with pytest.raises(ActionError, match="does not change"):
+        leave_out("Generator", "Hamburg wind")
+
+    # It stays like that when the human changes the network below.
+    call("update_components", **edit("Cologne lignite", p_nom=3))
+    assert "Hamburg wind" not in proposed(session)
+    assert "Munich" not in proposed(session)
+    assert proposed(session)["Berlin lignite"] == "changed"
+
+    call("apply_proposal", version=session.proposal.state_id)
+    generators = session.network.generators
+    assert generators.p_nom["Berlin lignite"] == 1
+    assert generators.p_nom["Hamburg wind"] == before.p_nom
+    assert "Munich gas" in generators.index
+    assert "Munich solar" not in generators.index
+    assert session.decision is not None
+    assert "Generator 'Hamburg wind'" in session.decision.left_out
+    call("undo")
+    assert "Munich solar" in session.network.generators.index
+
+
+def test_leaving_out_all_ends_the_proposal(
+    agent: Any, call: Any, session: Session
+) -> None:
+    agent("update_components", **edit("Berlin lignite", p_nom=1))
+    ref = {"type": "Generator", "name": "Berlin lignite"}
+    call("discard_proposal", components=[ref])
+    assert session.proposal is None
+
+
+def test_a_change_can_be_left_out_with_scenarios(
+    agent: Any, call: Any, session: Session
+) -> None:
+    call("set_scenarios", weights={"low": 0.5, "high": 0.5})
+    agent("update_components", scenario="high", **edit("Berlin lignite", p_nom=1))
+    agent("create_components", components=[BREMEN, WIND])
+    ref = {"type": "Generator", "name": "Berlin lignite"}
+    call("discard_proposal", components=[ref])
+    assert set(proposed(session)) == {"Bremen", "Wind"}
+    assert session.proposal is not None
+    index = session.proposal.network.generators.index
+    assert index.names == session.network.generators.index.names
+    assert ("high", "Berlin lignite") in index
+
+
+def test_what_cannot_be_left_out_alone_is_refused(
+    agent: Any, call: Any, session: Session
+) -> None:
+    gas = {"type": "Generator", "name": "Munich gas"}
+    lignite = {"type": "Generator", "name": "Berlin lignite"}
+    agent("update_components", components=[gas | {"new_name": "MG"}])
+    agent("update_components", **edit("Berlin lignite", p_nom=1))
+    for name in ("Munich gas", "MG"):
+        with pytest.raises(ActionError, match="new name 'MG'"):
+            call("discard_proposal", components=[gas | {"name": name}])
+    call("discard_proposal", components=[lignite])
+    assert [c["name"] for c in call("get_proposal")["changes"]] == ["MG", "Munich gas"]
+
+    agent("set_scenarios", weights={"low": 0.5, "high": 0.5})
+    agent("update_components", **edit("Berlin lignite", p_nom=2))
+    draft = session.proposal and session.proposal.network
+    with pytest.raises(ActionError, match="scenarios as well"):
+        call("discard_proposal", components=[lignite])
+    assert draft is not None
+    assert draft.generators.p_nom.xs("Berlin lignite", level="name").eq(2).all()
+
+
+def test_what_was_left_out_with_something_stays_out(
+    agent: Any, call: Any, session: Session
+) -> None:
+    agent("create_components", components=[BREMEN])
+    agent("create_components", components=[WIND])
+    agent("update_components", **edit("Berlin lignite", p_nom=1))
+    bremen = {"type": "Bus", "name": "Bremen"}
+    call("discard_proposal", components=[bremen])
+    call("create_components", components=[BREMEN])
+    assert [c["name"] for c in call("get_proposal")["changes"]] == ["Berlin lignite"]
+    assert session.proposal
+    wind = f"Generator '{WIND['name']}'"
+    assert wind in session.proposal.left_out
+
+    # What the agent takes back itself is no wish of the human.
+    agent(
+        "discard_proposal",
+        components=[{**bremen, "type": "Generator", "name": "Berlin lignite"}],
+    )
+    assert session.proposal is None
+    assert session.decision and "Berlin lignite" not in str(session.decision.left_out)
+
+
+def test_a_restored_component_has_labels_that_exist(agent: Any, call: Any) -> None:
+    munich = {"type": "Bus", "name": "Munich"}
+    call("edit_group", name="country", labels={"DE": {}})
+    call("assign_group", group="country", label="DE", components=[munich])
+    agent("edit_group", name="country", rename={"DE": "GER"})
+    agent("edit_group", name="zone", labels={"north": {}})
+    berlin = {"type": "Bus", "name": "Berlin"}
+    agent("assign_group", group="zone", label="north", components=[berlin])
+    agent("update_components", components=[munich | {"values": {"v_nom": 1.0}}])
+    call("discard_proposal", components=[munich])
+    version = call("get_state")["proposal"]["version"]
+    call("apply_proposal", version=version)
+    bus = call.session.network.buses.loc["Munich"]
+    assert (bus.country, bus.zone) == ("GER", "")
+    assert bus.v_nom != 1
+
+
+def test_a_swapped_or_removed_label_is_not_restored(agent: Any, call: Any) -> None:
+    buses = [{"type": "Bus", "name": name} for name in ("Munich", "Berlin")]
+    call("edit_group", name="country", labels={"DE": {}, "FR": {}, "CH": {}})
+    call("assign_group", group="country", label="DE", components=buses[:1])
+    call("assign_group", group="country", label="CH", components=buses[1:])
+    agent("edit_group", name="country", rename={"DE": "FR", "FR": "DE"})
+    agent("edit_group", name="country", remove=["CH"])
+    changed = [bus | {"values": {"v_nom": 1.0}} for bus in buses]
+    agent("update_components", components=changed)
+    call("discard_proposal", components=buses)
+    draft = call.session.proposal.network
+    assert list(draft.buses.country[["Munich", "Berlin"]]) == ["FR", ""]
+
+
+def test_changes_are_left_out_after_a_link_with_a_third_bus(
+    agent: Any, call: Any
+) -> None:
+    ends = {"bus0": "Munich", "bus1": "Berlin"}
+    links = [{"type": "Link", "name": name} for name in ("L1", "L2", "L3")]
+    call(
+        "create_components",
+        components=[link | {"values": ends | {"p_nom": 5}} for link in links[:2]],
+    )
+    agent("update_components", components=[links[0] | {"values": {"p_nom": 1}}])
+    agent("delete_components", components=[links[1]])
+    three = ends | {"bus2": "Cologne", "efficiency2": 0.4}
+    agent("create_components", components=[links[2] | {"values": three}])
+    call("discard_proposal", components=links[:2])
+    table = call.session.proposal.network.links
+    for name in ("L1", "L2"):
+        row = table.loc[name]
+        assert (row.p_nom, row.bus2, row.efficiency2, row.delay2) == (5, "", 1, 0)
+    assert proposed(call.session) == {"L3": "added"}
+
+
+def test_a_carrier_goes_with_what_is_left_out(agent: Any, call: Any) -> None:
+    gas = {"type": "Generator", "name": "Munich gas"}
+    solar = {"type": "Generator", "name": "Munich solar"}
+    fusion = {"type": "Carrier", "name": "fusion"}
+    renamed = {"type": "Carrier", "name": "gas", "new_name": "methane"}
+    agent("update_components", components=[renamed])
+    agent("update_components", components=[gas | {"values": {"p_nom": 1}}])
+    agent("create_components", components=[fusion])
+    agent("update_components", components=[solar | {"values": {"carrier": "fusion"}}])
+    call("discard_proposal", components=[gas])
+    draft = call.session.proposal.network
+    assert draft.generators.carrier["Munich gas"] == "methane"
+    call("discard_proposal", components=[fusion])
+    assert draft.generators.carrier["Munich solar"] == "solar"
+    assert "fusion" not in draft.carriers.index

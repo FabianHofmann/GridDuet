@@ -2,20 +2,44 @@ import { useMemo } from "react";
 import { countCarriers } from "./carriers";
 import { carrierColor, type Rgb } from "./colors";
 import { isOpen, useDrawnCarriers, useOpenComposites } from "./drawn";
+import { CARRIER_STYLES, type Item } from "./generated";
 import { useShown } from "./preview";
 import type { Sketch } from "./sketch";
 import { FEW, focusOf, networkOf } from "./standout";
 import { useStore } from "./store";
 
+const colorsOf = new WeakMap<Item[], Map<string, Rgb | null>>();
+
 /** The colours of energy carriers and of technologies, as in the panel on the left. */
 export function useCarrierColors(): (carrier: string) => Rgb | null {
   const items = useStore((s) => s.items);
   return useMemo(() => {
-    const colors = new Map(
-      items.flatMap(({ type, name, values }) => (type === "Carrier" ? [[name, carrierColor(values.color)] as const] : [])),
-    );
+    // Each dot in a long list asks for them.
+    let colors = colorsOf.get(items);
+    if (!colors) {
+      colors = new Map(
+        items.flatMap(({ type, name, values }) => (type === "Carrier" ? [[name, carrierColor(values.color)] as const] : [])),
+      );
+      colorsOf.set(items, colors);
+    }
     return (carrier) => colors.get(carrier) ?? null;
   }, [items]);
+}
+
+const byName = new Map<string, Rgb | null>();
+
+/** Also of technologies without a colour in the network, as the charts have them. */
+export function useTechnologyColors(): (technology: string) => Rgb | null {
+  const colorOf = useCarrierColors();
+  return (technology) => {
+    const own = colorOf(technology);
+    if (own) return own;
+    if (!byName.has(technology)) {
+      const found = CARRIER_STYLES.find(([pattern]) => new RegExp(pattern, "i").test(technology));
+      byName.set(technology, carrierColor(found?.[1]));
+    }
+    return byName.get(technology)!;
+  };
 }
 
 export interface Focus {
