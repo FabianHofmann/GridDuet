@@ -101,6 +101,8 @@ def local_command(
         "CLAUDE_CODE_USE_BEDROCK": "",
         "CLAUDE_CODE_USE_VERTEX": "",
         "CLAUDE_CODE_USE_FOUNDRY": "",
+        "CLAUDE_CODE_USE_MANTLE": "",
+        "CLAUDE_CODE_USE_ANTHROPIC_AWS": "",
         "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
     }
     if is_here(address):
@@ -110,7 +112,9 @@ def local_command(
         changes |= dict.fromkeys(names, here)
     options = [
         f"--model={model}",
-        # These win over the settings of the human and over a login shell.
-        f"--settings={json.dumps({'env': changes})}",
+        # The settings of the human can name another provider, or a program for keys.
+        "--setting-sources=",
+        # These win over a login shell, and over settings that still apply.
+        f"--settings={json.dumps({'env': changes, 'apiKeyHelper': ''})}",
     ]
     return options, kept | changes

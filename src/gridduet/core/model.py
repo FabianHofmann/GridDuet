@@ -3,6 +3,7 @@
 import contextlib
 import json
 import os
+import re
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import TypedDict
@@ -20,7 +21,7 @@ class Choice:
     local: bool = False
     address: str = OLLAMA
     model: str = ""
-    """Of the local ones. Empty takes the first that the server has."""
+    """Of the local ones. Empty takes the first of the server that can chat."""
     few_tools: bool = True
     """Give a local model a few tools, and the others only when it looks for them."""
 
@@ -41,6 +42,9 @@ class ModelInfo(TypedDict):
 class ChatModel:
     choice: Choice = field(default_factory=Choice)
     available: list[str] = field(default_factory=list)
+    picked: str = ""
+    """The one that answers if nobody has chosen one. It stays while the server has it,
+    also if there are newer ones."""
     problem: str | None = None
     version: int = 0
     """Rises with each choice, also with the same one, to look at the server again."""
@@ -49,16 +53,22 @@ class ChatModel:
     @property
     def name(self) -> str:
         """Empty if nobody has chosen one and none was found."""
-        return self.choice.model or next(iter(self.available), "")
+        return self.choice.model or self.picked
 
     def choose(self, choice: Choice) -> None:
         if (choice.address, choice.local) != (self.choice.address, self.choice.local):
-            self.available = []
+            self.available, self.picked = [], ""
         self.choice = choice
         self.problem = None
         self.version += 1
         if self.file is not None:
             save(choice, self.file)
+
+    def found(self, available: list[str]) -> None:
+        self.available = available
+        if self.picked not in available:
+            can_chat = (a for a in available if not is_cloud(a) and "embed" not in a)
+            self.picked = next(can_chat, "")
 
     def info(self) -> ModelInfo:
         return {
@@ -69,6 +79,11 @@ class ChatModel:
             "available": self.available,
             "problem": self.problem,
         }
+
+
+def is_cloud(model: str) -> bool:
+    """Ollama lists these beside the local ones, but runs them on its own servers."""
+    return re.search(r"[:-]cloud$", model) is not None
 
 
 def clean_address(text: str) -> str:

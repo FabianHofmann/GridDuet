@@ -356,17 +356,18 @@ The chat runs the [Claude Code](https://code.claude.com/docs) on your computer w
 
 ### Use a local model
 
-A model on your own computer can answer instead of Claude. What you write and what it reads of your network then stay there. Press the button with the name of the model below the chat, choose *A local model*, and pick one. Or ask the agent: *Which local models do I have?* If it wants another server than the one you use, you confirm it.
+A model on your own computer can answer instead of Claude. What you write and what it reads of your network then go only to that model. Press the button with the name of the model below the chat, choose *A local model*, and pick one. Or ask the agent: *Let a local model answer from now on*. You confirm it, because it decides who gets the conversation.
 
 1. Install [Claude Code](https://code.claude.com/docs). It still runs the chat, but needs no sign-in for this.
 2. Start [Ollama](https://ollama.com), [LM Studio](https://lmstudio.ai) 0.4.1 or later, or `llama-server` of llama.cpp. The address is that of Ollama at first. For LM Studio it is usually `http://localhost:1234`.
 3. Download a model there that can call tools.
-4. Give it a context length of 32,000 tokens or more, for example with `OLLAMA_CONTEXT_LENGTH=32000`. Ollama often takes only 4,096 by itself, and then leaves out the start of what it was told without a word. GridDuet says so after the first answer. Other servers do not tell.
+4. Give it a context length of at least 16,000 tokens, better 32,000 or more, for example with `OLLAMA_CONTEXT_LENGTH=32000`. Ollama often takes only 4,096 by itself, and then leaves out the start of what it was told without a word. GridDuet says so after the first answer. Other servers do not tell.
 
 - **It starts with few tools.** All tools need about 35,000 tokens before your first question. With *Start with few tools* it is about 7,000: the model gets those for everyday work, and looks up the others when it needs them. It can still do everything. Turn this off for a model with 64,000 tokens or more.
 - **Expect more mistakes than with Claude**, above all in long tasks such as variants, comparisons and reports. Keep *Preview changes first* on.
 - Another model does not know what was said before in the chat.
-- Your sign-in and keys for Claude are not sent to that server. The choice is kept in `~/.config/gridduet/model.json`.
+- **Models with `cloud` in their name are not local.** Ollama lists them beside the others, but runs them on its own servers. GridDuet never picks one by itself, and the agent has to ask you.
+- Your sign-in and keys for Claude are not sent to that server, and your own Claude Code settings do not count for a local model. The choice is kept in `~/.config/gridduet/model.json`.
 
 Anthropic does not support other models in Claude Code, so an update can break this. The path has been tested with a scripted server, not yet with a real local model.
 

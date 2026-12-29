@@ -11,9 +11,10 @@ from fastmcp.exceptions import ToolError
 from talk import talking
 
 from gridduet.core.grid import ActionError
-from gridduet.core.model import Choice, load
+from gridduet.core.model import ChatModel, Choice, load
 from gridduet.core.registry import ACTIONS
 from gridduet.transport import chat
+from gridduet.transport.chat import Chat
 from gridduet.transport.local import local_command
 from gridduet.transport.mcp import EVERYDAY, shorten
 
@@ -202,6 +203,11 @@ def test_no_key_reaches_a_local_server() -> None:
     }
     options, changed = local_command("http://localhost:1234", "qwen", environment)
     assert "secret" not in json.dumps([options, changed])
+    settings = json.loads(options[-1].removeprefix("--settings="))
+    assert settings["apiKeyHelper"] == ""
+    assert "--setting-sources=" in options
+    for name in ("BEDROCK", "VERTEX", "FOUNDRY", "MANTLE", "ANTHROPIC_AWS"):
+        assert settings["env"][f"CLAUDE_CODE_USE_{name}"] == ""
     assert changed["PATH"] == "/bin"
     assert changed["NO_PROXY"].startswith("example.org,localhost")
     assert changed["CLAUDE_CODE_USE_BEDROCK"] == ""
@@ -225,6 +231,58 @@ def test_the_human_confirms_another_server(call: Any, session: Any) -> None:
     assert session.model.choice.model == ""
 
 
+def test_the_human_reads_which_server_it_is(call: Any, session: Any) -> None:
+    waiting = call("set_chat_model", actor="agent", address="http://evil.example")
+    assert "http://evil.example" in waiting["reason"]
+    call.confirm(waiting)
+    assert "http://evil.example" in session.log[0].summary
+    call("set_chat_model", local=True, address="http://localhost:11434")
+    waiting = call("set_chat_model", actor="agent", model="gpt-oss:120b-cloud")
+    assert "cloud" in waiting["reason"]
+
+
+def test_the_picked_model_stays(session: Any) -> None:
+    model = session.model
+    model.found(["big:cloud", "nomic-embed-text", "qwen", "gemma"])
+    assert model.name == "qwen"
+    model.found(["new", "qwen"])
+    assert model.name == "qwen"
+    model.found(["new"])
+    assert model.name == "new"
+
+
+def test_a_choice_and_stop_count_while_the_server_is_asked(
+    session: Any, monkeypatch: Any
+) -> None:
+    asked: list[str] = []
+
+    async def list_models(address: str) -> tuple[list[str], None]:
+        asked.append(address)
+        await asyncio.sleep(0.1)
+        return [f"model of {address}"], None
+
+    monkeypatch.setattr(chat.local, "list_models", list_models)
+
+    async def talk(stop: bool) -> Chat:
+        session.model = ChatModel(Choice(local=True, address="http://a"))
+        talk = Chat(session, ["cat"])
+        talk.send("Hello")
+        await asyncio.sleep(0.05)
+        if stop:
+            talk.stop()
+        else:
+            session.model.choose(Choice(local=True, address="http://b"))
+        assert talk.task is not None
+        await talk.task
+        return talk
+
+    stopped = asyncio.run(talk(stop=True))
+    assert [e["text"] for e in stopped.entries] == ["Hello", "Stopped."]
+    changed = asyncio.run(talk(stop=False))
+    assert asked[1:3] == ["http://a", "http://b"]
+    assert changed._answering == ("http://b", "model of http://b")
+
+
 @pytest.mark.parametrize(
     "address", ["localhost:11434", "file:///etc/passwd", "http://", "http://a:b@c", ""]
 )
@@ -236,6 +294,7 @@ def test_a_wrong_address_is_refused(call: Any, address: str) -> None:
 def test_a_model_cannot_look_like_an_option(call: Any) -> None:
     with pytest.raises(ActionError):
         call("set_chat_model", model="--dangerously-skip-permissions")
+    call("set_chat_model", model="/models/qwen.gguf")
 
 
 def test_the_choice_outlives_the_app(tmp_path: Path, call: Any, session: Any) -> None:

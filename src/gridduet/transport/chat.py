@@ -281,13 +281,17 @@ class Chat:
         self._changed()
 
     def stop(self) -> None:
-        if self.process is None or self.stopping:
+        if not self.working or self.stopping:
             return
         self.stopping = True
         self._changed()
+        if self.process is not None:
+            self._interrupt(self.process)
+
+    def _interrupt(self, process: asyncio.subprocess.Process) -> None:
         with contextlib.suppress(ProcessLookupError):
-            self.process.send_signal(signal.SIGINT)
-        asyncio.get_running_loop().call_later(SECONDS_TO_STOP, kill, self.process)
+            process.send_signal(signal.SIGINT)
+        asyncio.get_running_loop().call_later(SECONDS_TO_STOP, kill, process)
 
     async def restart(self) -> None:
         """Forget the conversation."""
@@ -315,9 +319,15 @@ class Chat:
         self.task = None
 
     async def _turn(self, prompt: str) -> None:
-        resume = [f"--resume={self.claude_session}"] if self.claude_session else []
-        choice = self.session.model.choice
         try:
+            await self._find_model()
+            if self.stopping:
+                self._add("note", "Stopped.")
+                return
+            # The human can choose another one until here, but not in between.
+            self._meet_model()
+            choice = self.session.model.choice
+            resume = [f"--resume={self.claude_session}"] if self.claude_session else []
             if choice.local:
                 await self._run_local(choice, resume, prompt)
             else:
@@ -340,11 +350,16 @@ class Chat:
         self._complete_proposal()
         self.follow_session()
 
-    async def _run_local(self, choice: Choice, resume: list[str], prompt: str) -> None:
-        if not choice.model:
+    async def _find_model(self) -> None:
+        """Ask the server for a model if nobody has chosen one, also after a new
+        choice meanwhile."""
+        model, version = self.session.model, None
+        while model.choice.local and not model.name and model.version != version:
+            version = model.version
             await self._look_at_server()
-            self._answering = self._who()
-        address, model = choice.address, choice.model or self.session.model.name
+
+    async def _run_local(self, choice: Choice, resume: list[str], prompt: str) -> None:
+        address, model = choice.address, self.session.model.name
         if not model:
             self._fail(self.session.model.problem or "Choose a local model first.")
             return
@@ -380,7 +395,10 @@ class Chat:
             and not any(local.is_same(wanted, a) for a in available)
         ):
             problem = f"The server at {choice.address} has no model '{wanted}'."
-        model.available, model.problem = available, problem
+        model.found(available)
+        if not problem and not model.name:
+            problem = f"The server at {choice.address} has no local model to chat with."
+        model.problem = problem
         if model.info() != before:
             self.session.publish()
         return "no model" if problem else "ready"
@@ -473,6 +491,8 @@ class Chat:
             limit=LONGEST_LINE,
         )
         self.process = process
+        if self.stopping:
+            self._interrupt(process)
         assert process.stdin and process.stdout and process.stderr
         problems = asyncio.create_task(process.stderr.read())
         ended = False
