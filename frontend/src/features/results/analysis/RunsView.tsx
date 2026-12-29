@@ -148,7 +148,7 @@ function Chart(props: {
   };
   const now = sensitivity.outdated ? undefined : runs.find(({ name }) => name === sensitivity.now);
   const showRun = (name: string) => void act("show_cases", { runs: [name] });
-  const axis = [sensitivity.title, sensitivity.unit].filter(Boolean).join(", ") + (sensitivity.change === "set" ? "" : ", compared with now");
+  const axis = [sensitivity.title, sensitivity.unit].filter(Boolean).join(", ") + (sensitivity.change === "set" ? "" : `, compared with ${sensitivity.outdated ? "the value then" : "now"}`);
 
   return (
     <div className="fill" ref={box}>

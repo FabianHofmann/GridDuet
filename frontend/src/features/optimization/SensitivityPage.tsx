@@ -22,6 +22,8 @@ export function SensitivityPage() {
   const run = useStore((s) => s.session!.optimization);
   const scenario = useStore((s) => s.session!.parts.scenario);
   const items = useStore((s) => s.items);
+  /** After a switch to another network, its components come a moment later. */
+  const isLoaded = useStore((s) => s.itemsOf === s.session!.network.id) && items.length > 0;
   const selection = useStore((s) => s.session!.selection);
   const schemas = useStore((s) => s.schemas);
   const kept = useForms((s) => s[network]);
@@ -37,11 +39,11 @@ export function SensitivityPage() {
   // What was run last, also by the agent, is what one changes next.
   const last = sensitivity?.id ?? null;
   useEffect(() => {
-    if (!sensitivity || useTaken.getState()[network] === last || items.length === 0) return;
+    if (!sensitivity || useTaken.getState()[network] === last || !isLoaded) return;
     useTaken.setState({ [network]: last! });
     const form = formOf(sensitivity, subjects, items);
     if (form && (!kept || !isSameRun(kept, form))) setForm(network, form);
-  }, [last, items.length === 0]);
+  }, [network, last, isLoaded]);
 
   const attributes = schema ? numbersOf(schema) : [];
   const has = (name: string | undefined) => attributes.some((one) => one.name === name);

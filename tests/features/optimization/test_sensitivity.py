@@ -172,7 +172,11 @@ def test_it_needs_a_sensitivity(small: Any) -> None:
 
 def test_a_run_becomes_a_network(swept: Any, session: Session) -> None:
     first = session.document
+    assert first.sweep is not None
+    times = ["2030-01-01T00:00:00", "2030-01-01T00:01:00"]
+    first.sweep.runs[1].solved_at, first.solved_at = times
     copy = swept("duplicate_network", run="10")
+    assert session.document.solved_at == times[0]
     assert copy["name"].endswith("CO2 limit 10")
     assert copy["status"] == "solved"
     assert copy["unsaved_changes"]

@@ -89,3 +89,42 @@ def test_a_sensitivity_of_the_agent(server: Any, limited: Page) -> None:
     in_thread(use_tool, server, "show_statistics", metric="supply", chart="runs")
     expect(page.get_by_label("Chart", exact=True)).to_have_value("runs")
     expect(page.get_by_role("button", name="lignite, 40,000").first).to_be_visible()
+
+
+def test_the_page_after_other_networks_and_edits(server: Any, limited: Page) -> None:
+    page = limited
+    first = server.session.document.id
+    in_thread(use_tool, server, "run_sensitivity", **LIMIT, values=[60000, 45000])
+    in_thread(use_tool, server, "get_state", wait=50)
+    # The page first sees this sensitivity when it comes from another network.
+    in_thread(use_tool, server, "new_network", hours=2)
+    load = {"type": "Load", "name": "l", "values": {"bus": "b", "p_set": 5}}
+    new = [{"type": "Bus", "name": "b"}, load]
+    in_thread(use_tool, server, "create_components", components=new)
+    in_thread(use_tool, server, "show_optimization", part="sensitivity")
+    expect(page.get_by_label("Vary")).to_contain_text("All loads")
+    in_thread(use_tool, server, "show_cases", networks=[first])
+    in_thread(use_tool, server, "show_optimization", part="sensitivity")
+    expect(page.get_by_label("To", exact=True)).to_have_value("45000")
+    expect(page.get_by_role("button", name="Run again")).to_be_visible()
+
+    # An old value is not the one that the network has now.
+    runs = page.get_by_role("region", name="Runs")
+    expect(runs.get_by_role("row", name="60,000 now")).to_be_visible()
+    limit = {"type": "GlobalConstraint", "name": "CO2 limit"}
+    changed = [{**limit, "values": {"constant": 50000}}]
+    in_thread(use_tool, server, "update_components", components=changed)
+    expect(runs).to_contain_text("The network has changed since these runs.")
+    expect(runs.get_by_role("row", name="60,000 now")).to_have_count(0)
+
+
+def test_a_failed_sensitivity_leads_back_to_its_page(
+    server: Any, limited: Page
+) -> None:
+    page = limited
+    in_thread(use_tool, server, "run_sensitivity", **LIMIT, values=[-1, -2])
+    in_thread(use_tool, server, "get_state", wait=50)
+    page.get_by_role("tab", name="Output").click()
+    page.get_by_role("button", name="Change the sensitivity").click()
+    expect(page.get_by_role("heading", name="Sensitivity")).to_be_visible()
+    expect(page.get_by_label("To", exact=True)).to_have_value("-2")
