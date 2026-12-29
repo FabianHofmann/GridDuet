@@ -133,7 +133,7 @@ def test_group_and_delete_what_fits(
     wind = {"type": "Generator", "where": {"carrier": "wind"}}
     names = find(session, "Generator", carrier="wind")
     waiting = call("delete_components", all_of=[wind])
-    assert "all generators with carrier 'wind'" in waiting["reason"]
+    assert all(name in waiting["reason"] for name in sorted(names)[:5])
     assert names <= call.names("Generator")
     assert set(call.confirm(waiting)["deleted"]) == names
     assert not names & call.names("Generator")
@@ -229,6 +229,9 @@ def test_rename_many(call: Any, session: Session) -> None:
     same = [
         {"type": "Bus", "name": name, "new_name": "same"} for name in ("B", "Berlin AC")
     ]
+    twice = [{"type": "Bus", "name": "B", "new_name": new} for new in ("x", "y")]
+    with pytest.raises(ActionError, match="two new names"):
+        call("update_components", components=twice)
     with pytest.raises(ActionError, match="'same' already exists"):
         call("update_components", components=same)
     assert "B" in call.names("Bus")
@@ -288,6 +291,90 @@ def test_the_agent_proposes_it_in_one_step(call: Any, session: Session) -> None:
     call("create_components", components=[new | {"values": {"bus": "Berlin"}}])
     assert session.proposal.info()["dropped"] == []
     assert session.proposal.info()["counts"]["removed"] == len(names) + 1
+
+
+def test_results_are_no_rule(call: Any) -> None:
+    """The inputs have 0 for all of them, so each one would fit."""
+    call("optimize")
+    call.wait_for_run()
+    small = {"type": "Generator", "where": {"p_nom_opt": {"max": 1}}}
+    with pytest.raises(ActionError, match="'p_nom_opt' is a result"):
+        call("delete_components", all_of=[small])
+
+
+def test_scenarios_that_differ(call: Any, session: Session) -> None:
+    call("set_scenarios", weights={"calm": 0.5, "windy": 0.5})
+    gas = {"type": "Generator", "name": "Munich gas", "values": {"marginal_cost": 500}}
+    call("update_components", components=[gas], scenario="windy")
+    about = {
+        "type": "Generator",
+        "attribute": "marginal_cost",
+        "change": "set",
+        "value": 90,
+        "where": {"marginal_cost": {"min": 400}},
+    }
+    with pytest.raises(ActionError, match="differs between the scenarios"):
+        call("change_many", **about)
+    assert call("change_many", **about, scenario="windy") == {"changed": 1}
+    wind = {"where": {"carrier": "wind"}, "value": 1}
+    assert call("change_many", **about | wind)["changed"] > 0
+    with pytest.raises(ActionError, match="carrier 'wnd'"):
+        call("change_many", **about | {"where": {"carrier": "wnd"}})
+
+
+def test_blanks_and_ends(session: Session, countries: Any) -> None:
+    n = session.network
+    name = n.generators.index[0]
+    n.generators.loc[name, "bus"] = ""
+    assert name not in find(session, "Generator", country=["A", "B"])
+    assert name in find(session, "Generator", country=None)
+    blank = n.buses.index[0]
+    n.buses.loc[blank, "country"] = ""
+    assert blank not in find(session, "Bus", country="*")
+    between = {
+        x
+        for x, a, b in zip(n.lines.index, n.lines.bus0, n.lines.bus1, strict=True)
+        if {countries[a], countries[b]} == {"A", "B"}
+    }
+    assert between
+    assert not between & find(session, "Line", country=["A", "B"])
+
+
+def test_only_what_was_confirmed_is_deleted(call: Any, session: Session) -> None:
+    every = {"type": "Generator", "where": {"p_nom": {"min": 0}}}
+    names = call.names("Generator")
+    waiting = call("delete_components", actor="agent", all_of=[every])
+    new = {"type": "Generator", "name": "mine", "values": {"bus": "Berlin"}}
+    call("create_components", components=[new])
+    call.confirm(waiting)
+    assert call.names("Generator") == {"mine"}
+    assert names
+
+
+def test_a_sensitivity_of_what_fits(call: Any, session: Session) -> None:
+    call(
+        "run_sensitivity",
+        type="Generator",
+        attribute="capital_cost",
+        change="multiply",
+        values=[1, 2],
+        where={"carrier": "wind"},
+    )
+    sweep = session.document.sweep
+    assert sweep is not None
+    assert set(sweep.setup.names or []) == find(session, "Generator", carrier="wind")
+    call.wait_for_run()
+
+
+def test_edited_composites_are_called_so(call: Any, session: Session) -> None:
+    call(
+        "edit_composite",
+        type="hydrogen_storage",
+        name="{bus} storage",
+        values={"bus": "{bus}"},
+        for_each_bus={"name": "Hamburg"},
+    )
+    assert session.undo_steps[-1].summary.startswith("Edit hydrogen_storage")
 
 
 def test_a_thousand_are_fast(call: Any, session: Session) -> None:

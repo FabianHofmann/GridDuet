@@ -19,6 +19,7 @@ from gridduet.core.where import (
     buses_for,
     chosen,
     each_bus,
+    few,
     named,
     repeat,
 )
@@ -188,7 +189,8 @@ def get_components(
     if where is not None:
         if type is None:
             raise ActionError("Give the `type` for `where`.")
-        names = named(s.network, type, names, where, scenario)
+        shown_scenario = scenario or s.shown_in(s.network)[0]
+        names = named(s.network, type, names, where, shown_scenario)
     wanted = None if names is None else set(names)
     total = 0
     items: list[Item] = []
@@ -248,7 +250,7 @@ def create_components(
     if updates:
         apply(s, updates)
     names = [c.name for c in new]
-    return {"created": names, "notes": checks.about(s.network, names)}
+    return {"created": few(names), "notes": checks.about(s.network, names)}
 
 
 @action(
@@ -269,7 +271,7 @@ def update_components(
     """
     require_scenario(s, scenario)
     apply(s, components, scenario)
-    return {"updated": [c.new_name or c.name for c in components]}
+    return {"updated": few([c.new_name or c.name for c in components])}
 
 
 def apply(s: Session, components: list[Update], scenario: str | None = None) -> None:
@@ -286,7 +288,9 @@ def apply(s: Session, components: list[Update], scenario: str | None = None) -> 
     renames: dict[ComponentType, dict[str, str]] = {}
     for c in components:
         if c.new_name is not None and c.new_name != c.name:
-            renames.setdefault(c.type, {})[c.name] = c.new_name
+            of_type = renames.setdefault(c.type, {})
+            if of_type.setdefault(c.name, c.new_name) != c.new_name:
+                raise ActionError(f"{c.type} '{c.name}' cannot get two new names.")
     for type_, new_names in renames.items():
         # One can get the old name of another one, but only after that has a new one.
         is_chain = not new_names.keys().isdisjoint(new_names.values())
@@ -422,6 +426,13 @@ def deletions(s: Session, components: list[Ref]) -> list[tuple[str, str]]:
     return list(found)
 
 
+def settle_delete(
+    s: Session, components: list[Ref] | None = None, all_of: list[Many] | None = None
+) -> Json:
+    """What the human confirms is this list, whatever fits by then."""
+    return {"components": chosen(s.network, components, all_of), "all_of": None}
+
+
 def confirm_delete(
     s: Session, components: list[Ref] | None = None, all_of: list[Many] | None = None
 ) -> str:
@@ -429,8 +440,6 @@ def confirm_delete(
     extra = deletions(s, components)[len({(c.type, c.name) for c in components}) :]
     many = f"{len(components)} components: " if len(components) > 5 else ""
     text = f"Delete {many}{label(components)}."
-    if all_of:
-        text += f" That is {label_many(all_of)}."
     if extra:
         attached = ", ".join(f"{t} '{name}'" for t, name in extra[:10])
         more = f" and {len(extra) - 10} more" if len(extra) > 10 else ""
@@ -448,6 +457,7 @@ def confirm_delete(
     ),
     edits_network=True,
     confirm=confirm_delete,
+    settle=settle_delete,
 )
 def delete_components(
     s: Session, components: list[Ref] | None = None, all_of: AllOf = None
@@ -463,4 +473,4 @@ def delete_components(
         by_type.setdefault(type_, []).append(name)
     for type_, names in by_type.items():
         s.network.remove(type_, names)
-    return {"deleted": [name for _, name in found]}
+    return {"deleted": few([name for _, name in found])}

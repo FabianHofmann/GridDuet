@@ -12,7 +12,7 @@ from gridduet.core.catalogue import CATALOGUE, ComponentType
 from gridduet.core.grid import ActionError, Json, Value
 from gridduet.core.registry import action
 from gridduet.core.session import Session
-from gridduet.core.where import Wanted, buses_for, each_bus, repeat
+from gridduet.core.where import Wanted, buses_for, each_bus, few, repeat
 
 EXAMPLE = """\
 name: battery
@@ -326,7 +326,12 @@ def name_composites(
     scenario: str | None = None,
     **_: Any,
 ) -> str:
-    verb = "Edit" if name in groups.instances(s.network) else "Add"
+    names = [name]
+    if for_each_bus is not None:
+        names = [repeat(name, b) for b in buses_for(s.network, name, for_each_bus)]
+    known = groups.instances(s.network)
+    is_new = [one not in known for one in names]
+    verb = "Add" if all(is_new) else "Add or edit" if any(is_new) else "Edit"
     text = f"{verb} {type} '{name}'"
     if for_each_bus is not None:
         text += f" for {each_bus(for_each_bus)}"
@@ -419,7 +424,7 @@ def edit_composite(
             if of_type != "Bus":
                 grid.check_buses(n, of_type, names)
     if len(wanted) > 1:
-        return {"composites": [one for one, _ in wanted]}
+        return {"composites": few([one for one, _ in wanted])}
     parts = [{"type": t, "name": m} for t, m in members]
     return {"composite": wanted[0][0], "parts": parts}
 
