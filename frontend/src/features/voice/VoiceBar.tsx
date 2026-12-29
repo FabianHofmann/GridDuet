@@ -71,8 +71,7 @@ function Preparing({ state, download }: { state: VoiceUpdate | null; download: (
   if (state?.status === "no_package")
     return (
       <p>
-        Voice needs an extra package, which the desktop app does not have yet. Elsewhere, run{" "}
-        <code>uv sync --extra voice</code> and start GridDuet again.
+        Voice needs an extra package. Run <code>uv sync --extra voice</code> and start GridDuet again.
       </p>
     );
   if (state?.status === "no_models" || state?.status === "failed")
@@ -116,7 +115,7 @@ function VoiceSettings({ settings, onChange }: { settings: Settings; onChange: (
         />{" "}
         Read answers aloud
       </label>
-      <label title="Turn this off if the agent hears itself through your loudspeaker">
+      <label title="Turn this off if the agent hears itself through your loudspeaker. With headphones, it cannot">
         <input
           data-agent="set_voice.interrupt"
           type="checkbox"

@@ -8,7 +8,6 @@ use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Manager, Url};
 
-pub const HOST: &str = "127.0.0.1";
 /// Python first finishes a file that it is saving, which takes a while for a large network.
 const TIME_TO_STOP: Duration = Duration::from_secs(90);
 

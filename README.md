@@ -356,7 +356,7 @@ The chat runs the [Claude Code](https://code.claude.com/docs) on your computer w
 
 ### Talk by voice
 
-You can talk with the agent, and it reads its answers aloud. This is optional and needs one more package:
+You can talk with the agent, and it reads its answers aloud. The desktop app has what this needs. In the browser it is optional and needs one more package:
 
 ```bash
 uv sync --extra voice
@@ -365,11 +365,11 @@ uv sync --extra voice
 Press **Talk** below the chat. The first time, it offers to download the speech models, 618 MB. They need 780 MB in `~/.cache/gridduet/speech`, and about 1 GB of memory from then on until you stop the app.
 
 - **Just talk.** After a short pause, what you said appears in the chat and goes to the agent. What you say while it works waits until it is done.
-- **Interrupt it by talking.** It then stops speaking, but goes on with its work. Say *Stop* to stop that, too. If it hears itself through your loudspeaker, use headphones or turn this off in the settings beside **Talk**. The microphone then pauses while the agent speaks.
+- **Interrupt it by talking.** It then stops speaking, but goes on with its work. Say *Stop* to stop that, too. If it hears itself through your loudspeaker, use headphones or turn this off in the settings beside **Talk**. The microphone then pauses while the agent speaks. The desktop app on Linux cannot take out this echo, so this is off there. With headphones, you can turn it on, again after each start.
 - **Applying its changes stays a click**, because speech can be misheard. Keep *Preview changes first* on, and watch names and numbers in the chat.
 - **Your voice stays on your computer.** Only the text goes to Claude, like any other message.
 
-Only one window talks at a time, the last one that you started. It is made for English and German. Other European languages are recognized too, but numbers may be read out wrong. It works in the browser, not in the desktop app yet.
+Only one window talks at a time, the last one that you started. It is made for English and German. Other European languages are recognized too, but numbers may be read out wrong.
 
 [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) runs the models: [Parakeet](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) by NVIDIA (CC-BY-4.0) recognizes speech, [Supertonic](https://huggingface.co/Supertone/supertonic-3) by Supertone (OpenRAIL-M, with some limits of use) speaks, and [Silero VAD](https://github.com/snakers4/silero-vad) (MIT) finds the pauses.
 
@@ -525,7 +525,7 @@ A network can have scenarios and investment periods. `core/parts.py` takes one o
 
 ### Remove the voice
 
-Nothing else needs it, and networks hold nothing of it. Delete `transport/voice`, `features/voice` in the backend and in the frontend, and `fake_speech.py`, `test_voice.py`, `features/voice` and `test_talk_with_the_agent` in the tests. Then take out what mentions them: the route in `transport/server.py`, the type in `typescript.py`, `set_voice` in `core/opened.ts`, the `voice` extra and `num2words` in `pyproject.toml`, and this text. In `chat.py`, `note` and `is_writing` are only for the voice. At last, run `uv lock` and update the TypeScript types.
+Nothing else needs it, and networks hold nothing of it. Delete `transport/voice`, `features/voice` in the backend and in the frontend, and `fake_speech.py`, `test_voice.py`, `features/voice` and `test_talk_with_the_agent` in the tests. Then take out what mentions them: the route in `transport/server.py`, the type in `typescript.py`, `set_voice` in `core/opened.ts`, the `voice` extra and `num2words` in `pyproject.toml`, and this text. In `chat.py`, `note` and `is_writing` are only for the voice. In `desktop`, take out `--extra voice` and the pattern with `sherpa_onnx` in `build_runtime.py`, `Speech` and `MISNAMED` in `check_runtime.py`, the microphone in `main.rs`, `webkit2gtk` in `Cargo.toml`, and the two `.plist` files with `entitlements` in `tauri.conf.json` and their checks in `desktop.yml`. At last, run `uv lock` and update the TypeScript types.
 
 ### Add a component type
 
@@ -581,7 +581,7 @@ Use the browser for daily work. To check the desktop window without building an 
 - Undo goes back 50 steps. A new change ends redo.
 - Solver options that could write files are refused. Options are supported for HiGHS and Gurobi.
 - The conversation with the agent ends when the server stops.
-- The voice has been tested with recorded speech only, not yet with a real microphone and loudspeaker.
+- The voice has been tested with recorded speech only, not yet with a real microphone and loudspeaker. In the desktop app for macOS, it has not been tried at all.
 - The log ends when the server stops.
 - Reloading the page ends the terminal session.
 - The map background comes from [OpenFreeMap](https://openfreemap.org) and needs internet. Without it, the background is plain.

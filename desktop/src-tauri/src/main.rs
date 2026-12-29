@@ -1,16 +1,21 @@
 mod backend;
 
+use std::sync::OnceLock;
+
 use backend::Backend;
 use tauri::WindowEvent;
-use tauri::webview::NewWindowResponse;
+use tauri::webview::{NewWindowResponse, PermissionKind, PermissionResponse, PlatformWebview};
 use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tauri_plugin_opener::OpenerExt;
 
 const UNSAVED_MARK: char = '●';
 
+/// The address of our own server. A server on another port belongs to someone else.
+static GUI: OnceLock<Url> = OnceLock::new();
+
 fn is_internal(url: &Url) -> bool {
-    url.scheme() == "tauri" || url.host_str() == Some(backend::HOST)
+    url.scheme() == "tauri" || GUI.get().is_some_and(|gui| gui.origin() == url.origin())
 }
 
 fn open_in_browser(app: &AppHandle, url: &Url) {
@@ -37,10 +42,16 @@ fn open_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
             open_in_browser(&for_new_window, &url);
             NewWindowResponse::Deny
         })
+        // For the voice. Only our own page can open here, and macOS still asks the human once.
+        .on_permission_request(|_, kind| match kind {
+            PermissionKind::Microphone => PermissionResponse::Allow,
+            _ => PermissionResponse::Default,
+        })
         .on_document_title_changed(|window, title| {
             let _ = window.set_title(&title);
         })
         .build()?;
+    window.with_webview(offer_microphone)?;
 
     let closing = window.clone();
     window.on_window_event(move |event| {
@@ -53,6 +64,18 @@ fn open_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     });
     Ok(window)
 }
+
+/// Older versions of WebKitGTK hide the microphone from pages unless this is on.
+#[cfg(target_os = "linux")]
+fn offer_microphone(webview: PlatformWebview) {
+    use webkit2gtk::{SettingsExt, WebViewExt};
+    if let Some(settings) = webview.inner().settings() {
+        settings.set_enable_media_stream(true);
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn offer_microphone(_: PlatformWebview) {}
 
 fn ask_before_closing(window: &WebviewWindow) {
     let confirmed = window.clone();
@@ -91,7 +114,10 @@ fn main() {
             let window = open_window(app.handle())?;
             let handle = app.handle().clone();
             std::thread::spawn(move || {
-                let show = |url: Url| window.navigate(url).map_err(|e| e.to_string());
+                let show = |url: Url| {
+                    let _ = GUI.set(url.clone());
+                    window.navigate(url).map_err(|e| e.to_string())
+                };
                 if let Err(message) = handle.state::<Backend>().run(&handle, show) {
                     fail(&handle, message);
                 }
