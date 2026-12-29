@@ -152,3 +152,24 @@ export function beside(path: Point[], shift: number): Point[] {
     return unproject(x - (down / length) * shift, y + (right / length) * shift);
   });
 }
+
+/** For each point of a path: how far along it is, and how long all of it is, in parts of the world. */
+export function along(path: Point[]): [number, number][] {
+  const points = path.map((point) => project(...point));
+  const ways = [0];
+  for (let i = 1; i < points.length; i++) {
+    const [a, b] = [points[i - 1]!, points[i]!];
+    ways.push(ways[i - 1]! + Math.hypot(b.x - a.x, b.y - a.y));
+  }
+  return ways.map((way) => [way, ways.at(-1)!]);
+}
+
+/** Seconds until all arrows are where they were. */
+export const LOOP = 60;
+/**
+ * How fast the arrows move, in pixels per second. This says the loading, as the width says the
+ * flow. In steps, so that no arrow jumps when the loop starts again.
+ */
+export const speedOf = (loading: number | null) => Math.round((5 + 27 * Math.min(1, loading ?? 0.5)) * 2) / 2;
+/** How far an arrow reaches to each side, in pixels. */
+export const arrowSize = (width: number) => 2.4 + width * 0.45;

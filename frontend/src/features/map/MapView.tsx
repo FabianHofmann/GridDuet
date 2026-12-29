@@ -4,7 +4,7 @@ import { MapboxOverlay } from "@deck.gl/mapbox";
 import type { Map as MapLibre } from "maplibre-gl";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useDrawnChanges } from "../../core/changes";
-import { ACCENT, AREA_GRADIENT, BALANCE_GRADIENT, KIND_COLORS, TYPE_COLORS, UNCOMPARED, branchColor, faded, isLight, shade, type Rgb } from "../../core/colors";
+import { ACCENT, AREA_GRADIENT, BALANCE_GRADIENT, KIND_COLORS, TYPE_COLORS, UNCOMPARED, branchColor, darker, faded, isLight, shade, type Rgb } from "../../core/colors";
 import { carrierOf, countCarriers } from "../../core/carriers";
 import { CATALOGUE, isBranch, type Element } from "../../core/catalogue";
 import type { Exchange, Item } from "../../core/generated";
@@ -13,6 +13,7 @@ import { useRequest } from "../../core/opened";
 import { keep, recall } from "../../core/kept";
 import { openMenu } from "../../core/menu";
 import { useFlows, type Flow } from "../../core/moment";
+import { useMotion } from "../../core/motion";
 import type { PanelProps } from "../../core/panels";
 import { draftBuses, editDraft, pickDrawn } from "../../core/draft";
 import { openComposite, useDrawn } from "../../core/drawn";
@@ -42,10 +43,11 @@ import { areaAt, paint, priceOf, type Area } from "./areas";
 import { arrange, badgeWidth, type Badge, type Bus, type Site } from "./arrange";
 import { amountOf, rateOf } from "../../core/units";
 import { fading, layered } from "./fading";
-import { beside, bundle, flowWidth, loadsOf, measure, type Lane } from "./lanes";
+import { FlowArrows, widthOf } from "./FlowArrows";
+import { along as alongOf, arrowSize, beside, bundle, flowWidth, loadsOf, measure, speedOf, type Lane } from "./lanes";
 import { HEIGHT, PLATES, useAtlas, type Plate } from "./pictures";
 import { pictureOf, technologyOf } from "./technology";
-import { middleOf, routesOf } from "./routes";
+import { routesOf } from "./routes";
 import { SiteCard, useSiteCard } from "./SiteCard";
 import "./map.css";
 
@@ -54,8 +56,8 @@ const WHITE: Rgb = [255, 255, 255];
 const FONT = "Figtree Variable, system-ui, sans-serif";
 /** What is visible is decided anew when the zoom has changed this much. */
 const ZOOM_STEP = 0.25;
-/** In pixels. */
-const SHORTEST_ARROW = 36;
+/** In pixels. A shorter line has no room for an arrow. */
+const SHORTEST_ARROW = 14;
 /** How far a click may be from a thin line, in pixels. */
 const TOLERANCE = 4;
 
@@ -112,26 +114,6 @@ function hasMore(sites: Map<string, Site[]>, place: string) {
   return others.length > 0 || (first?.attached.length ?? 0) > 0;
 }
 
-interface Arrow {
-  lane: Lane;
-  position: Point;
-  angle: number;
-}
-
-/** One arrow in the middle of each lane that is long enough, in the direction of flow. */
-const arrows = (
-  lanes: Lane[],
-  powerOf: (lane: Lane) => number | null,
-  pathOf: (lane: Lane) => Point[],
-  zoom: number,
-): Arrow[] =>
-  lanes.flatMap((lane) => {
-    const power = powerOf(lane);
-    const middle = power ? middleOf(pathOf(lane), SHORTEST_ARROW / worldSize(zoom)) : null;
-    if (!power || !middle) return [];
-    return [{ lane, position: middle.position, angle: middle.angle + (power > 0 ? 0 : 180) }];
-  });
-
 export default function MapView({ withResults = false }: PanelProps) {
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<MapLibre>(null);
@@ -155,6 +137,7 @@ export default function MapView({ withResults = false }: PanelProps) {
   const { items } = drawing;
   const itemsOf = useStore((s) => s.itemsOf);
   const { flows, prices, exchanges, moment } = useFlows(withResults);
+  const { isMoving } = useMotion();
   const changed = useDrawnChanges(withResults);
   const selection = useStore((s) => s.session!.selection);
   const picked = useStore((s) => s.session!.selected_components);
@@ -378,6 +361,9 @@ export default function MapView({ withResults = false }: PanelProps) {
     [lanes, sizes, zoom],
   );
 
+  /** How far along each point of these paths is. */
+  const ways = useMemo(() => new Map([...paths].map(([lane, path]) => [lane, alongOf(path)])), [paths]);
+
   /** What fades, and the lines in the order to draw. Not again for each moment, because the
       routes of thousands of lines take a while. */
   const { isFaded, isNameFaded, isDotFaded: isUnderBadge, isAside, lines } = useMemo(() => {
@@ -406,6 +392,12 @@ export default function MapView({ withResults = false }: PanelProps) {
       : sorted;
     return { ...found, isAside: (lane: Lane) => aside.has(lane), lines };
   }, [front, lanes, sizes, items, withResults, kept, kinds, focus, draft === null]);
+
+  /** The same ones at each moment, so that only their numbers change while the results play. */
+  const directed = useMemo(
+    () => lines.filter((lane) => !isAside(lane) && (ways.get(lane)?.[0]?.[1] ?? 0) * worldSize(zoom) >= SHORTEST_ARROW),
+    [lines, isAside, ways, zoom],
+  );
 
   useEffect(() => {
     const { buses, badges } = front;
@@ -444,7 +436,7 @@ export default function MapView({ withResults = false }: PanelProps) {
       return branchColor(first.type, loading);
     };
     const isFlow = moment !== null && !changed;
-    const flowArrows = isFlow ? arrows(lines.filter((lane) => !isAside(lane)), (lane) => loadOf(lane).power, along.getPath, zoom) : [];
+    const flowWidthOf = (lane: Lane) => flowWidth(sizeOf(lane), loadOf(lane).power ?? 0);
     const markedLanes = draft ? [] : lines.filter(({ items }) => items.some(selected));
     /** A new branch fills its buses instead. */
     const isMarked = (bus: Bus) => !draft && anySelected(bus);
@@ -695,17 +687,25 @@ export default function MapView({ withResults = false }: PanelProps) {
           getLineColor: ACCENT,
           getLineWidth: 2,
         }),
-        new TextLayer<Arrow>({
+        new FlowArrows<Lane>({
           id: "flows",
-          data: flowArrows,
-          getPosition: (a) => a.position,
-          getAngle: (a) => a.angle,
-          getText: () => ">",
-          getSize: (a) => 12 + sizeOf(a.lane).width * 1.5,
-          getColor: (a) => faded(INK, isFaded(a.lane.items)),
-          updateTriggers: { getColor: stands, getSize: [sizes] },
-          fontFamily: FONT,
-          fontWeight: 900,
+          data: isFlow ? directed : [],
+          ...along,
+          isMoving,
+          getAlong: (lane) => ways.get(lane)!,
+          getFlow: (lane) => {
+            const { power, loading } = loadOf(lane);
+            return power ? [Math.sign(power) * speedOf(loading), arrowSize(flowWidthOf(lane))] : [0, 0];
+          },
+          getWidth: (lane) => widthOf(arrowSize(flowWidthOf(lane))),
+          getColor: (lane) => faded(darker(colorOfLane(lane)), isFaded(lane.items)),
+          updateTriggers: {
+            getPath: [paths],
+            getAlong: [ways],
+            getFlow: [loads, sizes],
+            getWidth: [loads, sizes],
+            getColor: [loads, ...stands],
+          },
         }),
         new ScatterplotLayer<Bus>({
           id: "buses",
@@ -781,7 +781,7 @@ export default function MapView({ withResults = false }: PanelProps) {
         }),
       ],
     });
-  }, [drawn, front, lines, isFaded, sizes, loads, paths, behind, focus, colorOf, atlas, items, kinds, changed, moment, marked, visible, radius, zoom, draft, pointer, areas, borders, picked, pickedGroups]);
+  }, [drawn, front, lines, isFaded, sizes, loads, paths, behind, focus, colorOf, atlas, items, kinds, changed, moment, marked, visible, radius, zoom, draft, pointer, areas, borders, picked, pickedGroups, directed, ways, isMoving]);
 
   useEffect(() => {
     const points = drawn.buses.map((bus) => bus.position);

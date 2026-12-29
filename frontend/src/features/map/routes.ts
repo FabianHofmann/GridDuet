@@ -1,7 +1,6 @@
 import { CATALOGUE, isBranch, refKey, type Element } from "../../core/catalogue";
 import type { ComponentType, Shape, ShapeLayer } from "../../core/generated";
 import type { Point } from "../../core/places";
-import { project, unproject } from "./declutter";
 
 interface Lines {
   type: string;
@@ -94,26 +93,3 @@ export function wayOf(path: Point[]): string {
 
 /** Without the same point twice in a row. */
 const clean = (path: Point[]) => path.filter((point, i) => i === 0 || point.join() !== path[i - 1]!.join());
-
-/** The place half way along a path, and the angle there. Null if it is shorter than `least`, in
-    parts of the world. */
-export function middleOf(path: Point[], least: number): { position: Point; angle: number } | null {
-  const points = path.map((point) => project(...point));
-  const lengths = [0];
-  for (let i = 1; i < points.length; i++) {
-    const [a, b] = [points[i - 1]!, points[i]!];
-    lengths.push(lengths[i - 1]! + Math.hypot(b.x - a.x, b.y - a.y));
-  }
-  const whole = lengths.at(-1)!;
-  if (whole === 0 || whole < least) return null;
-  const at = (length: number) => {
-    const i = Math.max(1, lengths.findIndex((each) => each >= length));
-    const [a, b] = [points[i - 1]!, points[i]!];
-    const share = (length - lengths[i - 1]!) / (lengths[i]! - lengths[i - 1]! || 1);
-    return { x: a.x + (b.x - a.x) * share, y: a.y + (b.y - a.y) * share };
-  };
-  // The general direction, because a route can have small bends.
-  const [before, middle, after] = [at((whole - least) / 2), at(whole / 2), at((whole + least) / 2)];
-  const angle = (Math.atan2(before.y - after.y, after.x - before.x) * 180) / Math.PI;
-  return { position: unproject(middle.x, middle.y), angle };
-}

@@ -4,7 +4,7 @@ import { sketch } from "../src/core/sketch.ts";
 import type { Item, Shape, ShapeLayer } from "../src/core/generated.ts";
 import { paint } from "../src/features/map/areas.ts";
 import { arrange } from "../src/features/map/arrange.ts";
-import { connect, middleOf, routesOf, wayOf } from "../src/features/map/routes.ts";
+import { connect, routesOf, wayOf } from "../src/features/map/routes.ts";
 
 type Point = [number, number];
 const shape = (type: string, name: string, kind: string, coordinates: unknown, value: number | null = null): Shape => ({
@@ -54,14 +54,6 @@ test("a way and its reverse are the same", () => {
 test("a gap in a route is bridged", () => {
   const parts: Point[][] = [[[6, 50], [8, 51]], [[8.5, 51], [12, 50]]];
   assert.deepEqual(connect(west, parts, east), [west, [8, 51], [8.5, 51], east]);
-});
-
-test("the arrow is half way along the route", () => {
-  const { position, angle } = middleOf([[0, 0], [10, 0], [10, -10], [10, -30]], 0.001)!;
-  assert.ok(Math.abs(position[0] - 10) < 1e-9 && position[1] < -9);
-  assert.ok(Math.abs(angle + 90) < 1e-6);
-  assert.equal(middleOf([west, east], 0.5), null);
-  assert.equal(middleOf([west, west], 0), null);
 });
 
 const buses = [item("Bus", "west", { x: 6, y: 50 }), item("Bus", "east", { x: 12, y: 50 })];

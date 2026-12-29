@@ -62,6 +62,9 @@ const mix = (from: Rgb, to: Rgb, share: number) =>
 const PAPER: Rgb = [252, 247, 241];
 const INK: Rgb = [44, 37, 33];
 
+/** The same hue, but visible on a line that has this colour. */
+export const darker = (color: Rgb) => mix(color, INK, 0.45);
+
 /** PyPSA takes every colour of matplotlib, so that a name such as "gold" is one, too. */
 function toHex(color: string): string | null {
   if (/^#[\da-f]{6}$/i.test(color)) return color;

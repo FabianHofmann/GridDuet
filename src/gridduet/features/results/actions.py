@@ -812,6 +812,14 @@ def show_overview(
             "and not only of the main ones. By default as before"
         ),
     ] = None,
+    moving_arrows: Annotated[
+        bool | None,
+        Field(
+            description="Whether the arrows on the map move with the flow at a "
+            "`snapshot`, faster where a line is closer to its limit. False: they "
+            "rest. By default as before"
+        ),
+    ] = None,
 ) -> ViewRequest:
     """Show the results to the human: the network with its flows, above their numbers.
 
@@ -856,6 +864,7 @@ def show_overview(
         span=span,
         explained=explained,
         all_prices=all_prices,
+        moving_arrows=moving_arrows,
     )
 
 

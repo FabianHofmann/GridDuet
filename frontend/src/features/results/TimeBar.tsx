@@ -1,5 +1,8 @@
-import { Pause, Play } from "lucide-react";
+import { ChevronsRight, Pause, Play } from "lucide-react";
 import { useEffect, useState } from "react";
+import { useArea } from "../../core/area";
+import { useIsDrawing } from "../../core/changes";
+import { moveFlows, useMotion } from "../../core/motion";
 import { momentShown, setPlaying, showMoment, usePlaying } from "../../core/moment";
 import { useResultSnapshots } from "../../core/parts";
 import { useRequest } from "../../core/opened";
@@ -17,6 +20,11 @@ export function TimeBar() {
   const count = useResultSnapshots().count;
   const moment = useStore((s) => s.moment);
   const { playing } = usePlaying();
+  const { isMoving } = useMotion();
+  // Only the map has them, and not while its colours compare two cases.
+  const isMap = useArea((s) => s.drawing === "map");
+  const isChange = useIsDrawing();
+  const hasArrows = isMap && !isChange && moment !== null;
   /** Where the slider is, while the server still reads that snapshot. */
   const [wanted, setWanted] = useState<number | null>(null);
   const index = wanted ?? moment?.index ?? 0;
@@ -78,6 +86,18 @@ export function TimeBar() {
         }}
       />
       <span className="time">{moment ? shortTime(moment.snapshot) : "Whole period"}</span>
+      {hasArrows && (
+        <button
+          data-agent="show_overview.moving_arrows"
+          className="quiet icon"
+          aria-label="Moving arrows"
+          aria-pressed={isMoving}
+          title={isMoving ? "Stop the arrows on the map" : "Let the arrows on the map move with the flow"}
+          onClick={() => moveFlows(!isMoving)}
+        >
+          <ChevronsRight />
+        </button>
+      )}
       {moment && (
         <button
           data-agent="show_overview.snapshot"
