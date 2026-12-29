@@ -21,8 +21,8 @@ class ModelServer:
                     "/v1/models": {"data": [{"id": each} for each in outer.models]},
                     "/api/ps": {"models": [name]},
                 }
-                body = json.dumps(answers[self.path]).encode()
-                self.send_response(200)
+                body = json.dumps(answers.get(self.path)).encode()
+                self.send_response(200 if self.path in answers else 404)
                 self.end_headers()
                 self.wfile.write(body)
 

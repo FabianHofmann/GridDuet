@@ -9,11 +9,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from gridduet.core.grid import Json
+from gridduet.transport.local import without_proxy
 
 EXTENSION = Path(__file__).with_name("pi_extension.js")
 PROVIDER = "gridduet-local"
-USUAL_CONTEXT = 32_000
-"""Of a local model, as long as its server does not say it."""
 
 
 @dataclass(frozen=True)
@@ -40,14 +39,20 @@ def read_models(output: str) -> list[str]:
     return [f"{row[0]}/{row[1]}" for row in rows[heads[0] + 1 :] if len(row) > 2]
 
 
-def pi_command(pi: Pi, prompt: str, session: str, model: str) -> list[str]:
+def pi_command(
+    pi: Pi, prompt: str, session: str, model: str, local: bool = False
+) -> list[str]:
     """Pi with only the PyPSA tools, and without files of the workspace.
 
     The message comes through the standard input, where `@path` does not put a file into
     it.
     """
+    # With the provider apart, Pi does not look for the model at another one.
+    provider, _, name = model.partition("/")
     return [
         *pi.command,
+        # Of its own, so that no sign-in of the human can reach a local server.
+        *(["--agent-dir", str(pi.folder)] if local else []),
         "--print",
         *("--mode", "json"),
         "--no-extensions",
@@ -61,7 +66,7 @@ def pi_command(pi: Pi, prompt: str, session: str, model: str) -> list[str]:
         "--offline",
         *("--session-id", session),
         *("--system-prompt", prompt),
-        *(["--model", model] if model else []),
+        *(["--provider", provider, "--model", name] if model else []),
     ]
 
 
@@ -69,14 +74,17 @@ def pi_environment(
     pi: Pi, few_tools: bool, environment: Mapping[str, str]
 ) -> dict[str, str]:
     setup = {"mcp": str(pi.small_config if few_tools else pi.config)}
-    return {**environment, "GRIDDUET_PI": json.dumps(setup)}
+    return {
+        **environment,
+        **without_proxy(environment),
+        "GRIDDUET_PI": json.dumps(setup),
+    }
 
 
 def for_local_model(
-    pi: Pi, address: str, model: str, context: int | None, environment: dict[str, str]
+    pi: Pi, address: str, model: str, window: int, environment: dict[str, str]
 ) -> dict[str, str]:
-    """With a folder of its own, Pi has no sign-ins that could reach the server."""
-    window = context or USUAL_CONTEXT
+    """`window` is how many tokens the model reads at once."""
     setup = json.loads(environment["GRIDDUET_PI"])
     setup["local"] = {
         "name": PROVIDER,
@@ -102,12 +110,9 @@ def for_local_model(
     pi.folder.mkdir(mode=0o700, exist_ok=True)
     # Pi sums up what was said before the model forgets it. Its usual numbers are for
     # models that read much more at once.
-    compaction = {"reserveTokens": window // 4, "keepRecentTokens": window // 4}
+    compaction = {"reserveTokens": window // 8, "keepRecentTokens": window // 8}
     (pi.folder / "settings.json").write_text(json.dumps({"compaction": compaction}))
-    return environment | {
-        "GRIDDUET_PI": json.dumps(setup),
-        "PI_CODING_AGENT_DIR": str(pi.folder),
-    }
+    return environment | {"GRIDDUET_PI": json.dumps(setup)}
 
 
 class Translator:
@@ -116,6 +121,8 @@ class Translator:
     def __init__(self, session: str) -> None:
         self.session = session
         self.problem: str | None = None
+        self.text: tuple[int, str] | None = None
+        """The part of the message that is being written, with its number."""
 
     def read(self, event: Json) -> Iterator[Json]:
         kind = event.get("type")
@@ -123,12 +130,14 @@ class Translator:
             yield from self._read_part(event["assistantMessageEvent"])
         elif kind == "message_end" and event["message"].get("role") == "assistant":
             message = event["message"]
-            has_failed = message.get("stopReason") == "error"
-            self.problem = (
-                message.get("errorMessage") or "The model could not answer."
-                if has_failed
-                else None
-            )
+            reason = message.get("stopReason")
+            self.problem = None
+            if reason == "error":
+                self.problem = message.get("errorMessage") or "The model has failed."
+            elif reason == "length":
+                self.problem = "The answer is cut off, because the model has no room."
+            # Pi may try again, and then this part stands above the whole answer.
+            yield from self._close(" …")
         elif kind == "auto_retry_start":
             yield {"type": "system", "subtype": "api_retry"}
         elif kind == "tool_execution_start":
@@ -152,15 +161,28 @@ class Translator:
             yield {"type": "result", "is_error": failed, "result": self.problem}
 
     def _read_part(self, part: Json) -> Iterator[Json]:
-        kind = part["type"]
-        if kind.endswith("_start"):
-            yield {"type": "stream_event", "event": {"type": "content_block_start"}}
-        elif kind == "text_delta":
+        kind, number = part["type"], part.get("contentIndex", 0)
+        start = {"type": "stream_event", "event": {"type": "content_block_start"}}
+        if kind == "text_start":
+            yield from self._close()
+            self.text = number, ""
+            yield start
+        elif kind.endswith("_start") and self.text is None:
+            yield start
+        elif kind == "text_delta" and self.text and self.text[0] == number:
+            self.text = number, self.text[1] + part["delta"]
             delta = {"type": "text_delta", "text": part["delta"]}
             event = {"type": "content_block_delta", "delta": delta}
             yield {"type": "stream_event", "event": event}
-        elif kind == "text_end":
-            yield self._say({"type": "text", "text": part["content"]})
+        # With some providers, it comes only after the calls that follow the text.
+        elif kind == "text_end" and self.text and self.text[0] == number:
+            self.text = number, part["content"]
+            yield from self._close()
+
+    def _close(self, mark: str = "") -> Iterator[Json]:
+        if self.text is not None and self.text[1]:
+            yield self._say({"type": "text", "text": self.text[1] + mark})
+        self.text = None
 
     def _say(self, block: Json) -> Json:
         return {

@@ -3,14 +3,17 @@ import json
 from pathlib import Path
 from typing import Any
 
+import pytest
 from model_server import ModelServer
 from talk import talking
 
+from gridduet.core.grid import ActionError
 from gridduet.core.registry import ACTIONS
 from gridduet.transport import chat
 from gridduet.transport.chat import Chat
+from gridduet.transport.local import PLENTY, read_context
 from gridduet.transport.mcp import EVERYDAY
-from gridduet.transport.pi import Pi, Translator, pi_command
+from gridduet.transport.pi import Pi, Translator, pi_command, pi_environment
 
 
 def test_pi_answers_with_its_providers(server: Any, call: Any, session: Any) -> None:
@@ -32,7 +35,8 @@ def test_pi_answers_with_its_providers(server: Any, call: Any, session: Any) -> 
         assert json.loads(text)["session"] == first["session"]
         call("set_chat_model", model="xai/grok-9")
         text = talk.ask("Hello")[-1][1]
-        assert json.loads(text)["model"] == "xai/grok-9"
+        assert json.loads(text)["model"] == "grok-9"
+        assert json.loads(text)["provider"] == "xai"
         assert json.loads(text)["session"] != first["session"]
         assert "xai/grok-9 answers from here on" in str(talk.texts())
 
@@ -45,7 +49,7 @@ def test_pi_uses_a_local_model(
     with talking(server) as talk:
         [(_, text)] = talk.ask("Hello")
         found = json.loads(text)
-        assert found["model"] == "gridduet-local/qwen:latest"
+        assert found["model"] == "qwen:latest"
         assert found["tools"] == len(EVERYDAY) + 2
         assert found["local"]["config"]["baseUrl"] == f"{models.address}/v1"
         assert found["local"]["config"]["models"][0]["contextWindow"] == 24_000
@@ -53,7 +57,7 @@ def test_pi_uses_a_local_model(
         folder = Path(found["folder"])
         assert folder.parent == session.workspace.parent
         settings = json.loads((folder / "settings.json").read_text())
-        assert settings["compaction"]["keepRecentTokens"] == 6000
+        assert settings["compaction"]["keepRecentTokens"] == 3000
         # Claude Code cannot go on with what Pi has said.
         call("set_chat_model", agent="claude_code")
         assert "Resumed: None" in talk.ask("Hello")[-1][1]
@@ -63,12 +67,21 @@ def test_steps_and_failures_of_pi(server: Any, call: Any) -> None:
     call("set_chat_model", agent="pi")
     with talking(server) as talk:
         answers = talk.ask("Look at a wrong bus")
-        assert answers[-1] == ("agent", "There is no such bus.")
+        texts = [text for kind, text in answers if kind == "agent"]
+        assert texts == ["I look.", "There is no such bus."]
         assert [e["status"] for e in talk.entries.values() if e["status"]] == ["failed"]
         assert talk.ask("Now crash") == [("error", "The quota is used up.")]
+        known = len(talk.entries)
+        talk.tell(retry=True)
+        talk.until(lambda talk: len(talk.entries) > known and not talk.working)
+        assert talk.texts()[-1] == ("error", "The quota is used up.")
         assert talk.can_retry
-        assert talk.ask("Please retry") == [("agent", "It worked.")]
+        answers = talk.ask("Please retry")
+        assert answers == [("agent", "It wo …"), ("agent", "It worked.")]
         assert not talk.can_retry
+        answers = talk.ask("Tell a long story")
+        assert answers[0] == ("agent", "Once upon a …")
+        assert "cut off" in answers[1][1]
 
 
 def test_the_chat_says_if_pi_is_not_signed_in(
@@ -109,6 +122,11 @@ def test_the_human_confirms_who_gets_the_chat(call: Any, session: Any) -> None:
     waiting = ask(agent="pi")
     assert "the provider that you use in Pi" in waiting["reason"]
     call.confirm(waiting)
+    session.model.available = ["xai/grok-9", "xai/grok-10", "openai/gpt-9"]
+    # Pi would look for these at another provider, and the human would read a lie.
+    for name in ("openai/gpt-oss", "your own computer/gpt-9", "grok-9"):
+        with pytest.raises(ActionError, match="has not listed"):
+            ask(model=name)
     waiting = ask(model="xai/grok-9")
     assert "to xai, through Pi" in waiting["reason"]
     call.confirm(waiting)
@@ -143,3 +161,42 @@ def test_a_failure_that_pi_overcomes_is_none() -> None:
     assert events == []
     [result] = translator.read({"type": "agent_settled"})
     assert not result["is_error"]
+
+
+def test_all_tools_leave_room_for_an_answer(
+    server: Any, call: Any, models: ModelServer
+) -> None:
+    call("set_chat_model", agent="pi", local=True, address=models.address)
+    call("set_chat_model", few_tools=False)
+    with talking(server) as talk:
+        (_, text), (kind, note) = talk.ask("Hello")
+        config = json.loads(text)["local"]["config"]
+        assert config["models"][0]["contextWindow"] == PLENTY
+        assert kind == "note"
+        assert "only 4,096 tokens" in note
+
+
+@pytest.mark.parametrize(
+    ("path", "answer"),
+    [
+        ("/api/ps", {"models": [{"name": "qwen:latest", "context_length": 9000}]}),
+        ("/api/v0/models", {"data": [{"id": "qwen", "loaded_context_length": 9000}]}),
+        ("/props", {"default_generation_settings": {"n_ctx": 9000}}),
+    ],
+)
+def test_servers_say_how_much_a_model_reads(
+    monkeypatch: Any, path: str, answer: Any
+) -> None:
+    async def ask(_: str, asked: str) -> Any:
+        return answer if asked == path else {"error": "unknown"}
+
+    monkeypatch.setattr("gridduet.transport.local.ask", ask)
+    assert asyncio.run(read_context("http://a", "qwen")) == 9000
+    assert path == "/props" or asyncio.run(read_context("http://a", "gemma")) is None
+
+
+def test_pi_reaches_gridduet_without_a_proxy() -> None:
+    pi = Pi(["pi"], Path("all.json"), Path("small.json"), Path("folder"))
+    environment = pi_environment(pi, False, {"HTTP_PROXY": "http://proxy"})
+    assert "127.0.0.1" in environment["NO_PROXY"]
+    assert "127.0.0.1" in environment["no_proxy"]

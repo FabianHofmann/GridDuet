@@ -397,17 +397,20 @@ class Chat:
             if not model:
                 self._fail(self.session.model.problem or "Choose a local model first.")
                 return
+            needed = local.ENOUGH if few_tools else local.PLENTY
             length = await local.read_context(choice.address, model)
+            # With less, Pi would leave no room for an answer. The note below tells it.
+            window = max(needed, length or local.USUAL)
             environment = pi_agent.for_local_model(
-                self.pi, choice.address, model, length, environment
+                self.pi, choice.address, model, window, environment
             )
-            environment |= local.without_proxy(choice.address, environment)
         session = self.claude_session or str(uuid.uuid4())
         command = pi_agent.pi_command(
             self.pi,
             f"{PROMPT}\n{INSTRUCTIONS}{FEW if few_tools else ''}",
             session,
             f"{pi_agent.PROVIDER}/{model}" if choice.local else model,
+            choice.local,
         )
         translator = pi_agent.Translator(session)
         await self._run(command, prompt, environment, translator.read)
@@ -631,7 +634,7 @@ class Chat:
             kind == "result"
             and event.get("is_error")
             and not self.stopping
-            and self.entries[-1]["kind"] != "error"
+            and not self._failed  # It has said why already.
         ):
             text = event.get("result") or "; ".join(event.get("errors") or [])
             self._fail(text or "The agent could not finish.")

@@ -19,12 +19,16 @@ def part(type_: str, **more: Any) -> None:
     emit("message_update", assistantMessageEvent={"type": type_, **more})
 
 
-def say(text: str) -> None:
-    part("text_start")
+def say(text: str, then_calls: bool = False) -> None:
+    part("text_start", contentIndex=0)
     for word in text.split(" "):
-        part("text_delta", delta=word + " ")
-    part("text_end", content=text)
-    end("stop")
+        part("text_delta", contentIndex=0, delta=word + " ")
+    if then_calls:
+        # As with most providers: the text ends only after the calls.
+        part("toolcall_start", contentIndex=1)
+        part("toolcall_end", contentIndex=1)
+    part("text_end", contentIndex=0, content=text)
+    end("toolUse" if then_calls else "stop")
 
 
 def end(reason: str, problem: str | None = None) -> None:
@@ -38,6 +42,7 @@ async def main() -> None:
     emit("agent_start")
     async with Client(json.loads(Path(setup["mcp"]).read_text())) as tools:
         if "wrong" in prompt:
+            say("I look.", then_calls=True)
             call = {"toolCallId": "call_1", "toolName": "mcp__pypsa__select"}
             arguments = {"components": [{"type": "Bus", "name": "Atlantis"}]}
             emit("tool_execution_start", **call, args=arguments)
@@ -47,16 +52,23 @@ async def main() -> None:
         elif "crash" in prompt:
             end("error", "The quota is used up.")
         elif "retry" in prompt:
+            part("text_start", contentIndex=0)
+            part("text_delta", contentIndex=0, delta="It wo")
             end("error", "Overloaded")
             emit("auto_retry_start")
             say("It worked.")
+        elif "long" in prompt:
+            part("text_start", contentIndex=0)
+            part("text_delta", contentIndex=0, delta="Once upon a")
+            end("length")
         else:
             found = {
                 "session": OPTIONS.session_id,
                 "model": OPTIONS.model,
+                "provider": OPTIONS.provider,
                 "tools": len(await tools.list_tools()),
                 "local": setup.get("local"),
-                "folder": os.environ.get("PI_CODING_AGENT_DIR"),
+                "folder": OPTIONS.agent_dir,
                 "selected": "Berlin" in prompt,
             }
             say(json.dumps(found))
@@ -73,5 +85,7 @@ if "--list-models" in sys.argv:
 parser = argparse.ArgumentParser(allow_abbrev=False)
 parser.add_argument("--session-id", required=True)
 parser.add_argument("--model")
+parser.add_argument("--provider")
+parser.add_argument("--agent-dir")
 OPTIONS = parser.parse_known_args()[0]
 asyncio.run(main())

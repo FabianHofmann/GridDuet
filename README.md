@@ -362,7 +362,7 @@ A model on your own computer can answer instead of Claude. What you write and wh
 1. Install [Claude Code](https://code.claude.com/docs) or [Pi](https://pi.dev), and choose it as *Program that runs it*. It runs the chat, but needs no sign-in for this. Pi starts faster, is made for models of any kind, and sums up a long conversation before the model forgets it.
 2. Start [Ollama](https://ollama.com), [LM Studio](https://lmstudio.ai) 0.4.1 or later, or `llama-server` of llama.cpp. The address is that of Ollama at first. For LM Studio it is usually `http://localhost:1234`.
 3. Download a model there that can call tools.
-4. Give it a context length of at least 16,000 tokens, better 32,000 or more, for example with `OLLAMA_CONTEXT_LENGTH=32000`. Ollama often takes only 4,096 by itself, and then leaves out the start of what it was told without a word. GridDuet says so after the first answer. Other servers do not tell.
+4. Give it a context length of at least 16,000 tokens, better 32,000 or more, for example with `OLLAMA_CONTEXT_LENGTH=32000`. Ollama often takes only 4,096 by itself, and then leaves out the start of what it was told without a word. GridDuet says so after the first answer. LM Studio and llama.cpp tell it as well.
 
 - **It starts with few tools.** All tools need about 35,000 tokens before your first question. With *Start with few tools* it is about 7,000: the model gets those for everyday work, and looks up the others when it needs them. It can still do everything. Turn this off for a model with 64,000 tokens or more.
 - **Expect more mistakes than with Claude**, above all in long tasks such as variants, comparisons and reports. Keep *Preview changes first* on.

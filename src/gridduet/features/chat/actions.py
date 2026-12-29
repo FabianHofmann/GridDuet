@@ -5,6 +5,7 @@ from typing import Annotated, Any
 
 from pydantic import Field
 
+from gridduet.core.grid import ActionError
 from gridduet.core.model import Agent, Choice, ModelInfo, clean_address, is_cloud
 from gridduet.core.registry import action
 from gridduet.core.session import Session
@@ -32,7 +33,17 @@ def chosen(
     if model is None:
         return new
     if new.agent == "pi" and not new.local:
-        return replace(new, pi_model=model.strip())
+        name = model.strip()
+        # Pi takes a name that it does not know for one of another provider, and the
+        # human would read the wrong one.
+        listed = old.agent == "pi" and not old.local and name in s.model.available
+        if name and name != old.pi_model and not listed:
+            raise ActionError(
+                f"Pi has not listed a model '{name}'. First choose agent `pi` "
+                "without `local`. A few seconds later, a call without arguments returns the "
+                "`available` models."
+            )
+        return replace(new, pi_model=name)
     return replace(new, model=model.strip())
 
 
