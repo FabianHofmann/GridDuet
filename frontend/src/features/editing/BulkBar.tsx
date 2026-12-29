@@ -27,6 +27,8 @@ export function BulkBar(props: Props) {
   );
   const [change, setChange] = useState<Change>("set");
   const [text, setText] = useState("");
+  /** Ctrl+Z then takes the change back, and not what is typed here. */
+  const [applied, setApplied] = useState<string | null>(null);
   const edited = useEditedScenarios();
   const onlyShown = useOnlyShown();
   const shownScenario = useStore((s) => s.session!.parts.scenario);
@@ -41,8 +43,10 @@ export function BulkBar(props: Props) {
     const value = toValue(text, attribute);
     if (value === undefined) return showError(new Error("Write true or false."));
     const names = targets.map((item) => item.name);
-    if (await act("change_many", { type, names, attribute: name, change: kind, value, scenario: editedScenario() }))
+    if (await act("change_many", { type, names, attribute: name, change: kind, value, scenario: editedScenario() })) {
+      setApplied(text);
       onNote(`Changed ${names.length}${edited ? ` ${edited}` : ""}.`);
+    }
   };
   const importCsv = async () => {
     const csv = await chooseCsv();
@@ -87,7 +91,11 @@ export function BulkBar(props: Props) {
         aria-label="Value"
         required={attribute.kind !== "text"}
         value={text}
-        onChange={(e) => setText(e.target.value)}
+        data-applied={text === applied}
+        onChange={(e) => {
+          setText(e.target.value);
+          setApplied(null);
+        }}
       />
       {shownScenario !== null && (
         <select

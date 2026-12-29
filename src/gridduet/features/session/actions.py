@@ -18,7 +18,7 @@ from gridduet.core.session import Session, SessionState
 def busy_with(s: Session) -> set[str]:
     """The optimization and the presets that are not ready yet."""
     loads = {id_ for id_, each in s.downloads.items() if each["status"] != "failed"}
-    is_running = s.run is not None and s.run.status == "running"
+    is_running = s.run is not None and s.run.status in {"queued", "running"}
     return loads | ({"optimization"} if is_running else set())
 
 

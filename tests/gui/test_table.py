@@ -399,3 +399,65 @@ def test_a_bulk_edit_says_which_scenarios_change(server: Any, page: Page) -> Non
     expect(note).to_have_text("Changed 6 only in low.")
     demand = server.session.network.loads.p_set
     assert set(demand.xs("low")) == {7} and set(demand.xs("high")) == {5}
+
+
+def test_the_table_stays_as_one_left_it(server: Any, page: Page) -> None:
+    page.get_by_role("tab", name="Components").click()
+    page.get_by_label("Component type").select_option("Load")
+    page.get_by_label("Add a column").select_option("sign")
+    page.get_by_role("columnheader", name="p_set").click()
+    # Words in any order, and in different columns.
+    page.get_by_label("Filter").fill("load mun")
+    rows = page.get_by_role("button", name=re.compile("^Select .* load$"))
+    expect(rows).to_have_count(1)
+    page.get_by_role("tab", name="Overview").click()
+    page.get_by_role("tab", name="Components").click()
+    expect(page.get_by_label("Component type")).to_have_value("Load")
+    expect(page.get_by_label("Filter")).to_have_value("load mun")
+    header = page.get_by_role("columnheader", name="p_set")
+    expect(header).to_have_attribute("aria-sort", "ascending")
+    expect(page.get_by_role("columnheader", name="sign")).to_be_visible()
+    page.get_by_label("Filter").fill("load nowhere")
+    expect(page.get_by_text("Nothing fits the filter")).to_be_visible()
+
+
+def test_a_refused_value_stays_to_correct_it(server: Any, page: Page) -> None:
+    page.get_by_role("tab", name="Components").click()
+    page.get_by_label("Component type").select_option("Generator")
+    cell = page.get_by_label("p_nom of Munich gas", exact=True)
+    cell.fill("12o")
+    cell.press("Tab")
+    expect(cell).to_have_attribute("aria-invalid", "true")
+    expect(cell).to_have_value("12o")
+    expect(cell).to_have_attribute("title", re.compile("still has 2500"))
+    # Another edit does not take it away.
+    change = {"type": "Load", "attribute": "p_set", "change": "multiply", "value": 2}
+    in_thread(use_tool, server, "change_many", **change)
+    page.wait_for_timeout(500)
+    expect(cell).to_have_value("12o")
+    cell.fill("120")
+    cell.press("Tab")
+    expect(cell).to_have_attribute("aria-invalid", "false")
+    power = lambda: server.session.network.generators.p_nom["Munich gas"]  # noqa: E731
+    eventually(page, power, 120)
+
+
+def test_keys_work_from_the_fields_of_the_table(server: Any, page: Page) -> None:
+    page.get_by_role("tab", name="Components").click()
+    page.get_by_label("Component type").select_option("Generator")
+    power = lambda: server.session.network.generators.p_nom["Munich gas"]  # noqa: E731
+    before = power()
+    page.get_by_label("Attribute").select_option("p_nom")
+    page.get_by_label("Change", exact=True).select_option("multiply")
+    page.get_by_label("Value", exact=True).fill("2")
+    page.keyboard.press("Enter")
+    eventually(page, power, 2 * before)
+    expect(page.get_by_text("Changed 6")).to_be_visible()
+    page.keyboard.press("Control+z")
+    eventually(page, power, before)
+
+    # Optimize takes what is typed, too.
+    page.get_by_label("p_nom of Munich gas", exact=True).fill("2600")
+    page.keyboard.press("Control+Shift+Enter")
+    eventually(page, lambda: server.session.document.status, "solved")
+    assert server.session.solved.generators.p_nom["Munich gas"] == 2600

@@ -264,8 +264,9 @@ def optimize(
 ) -> Run:
     """Start the cost optimization and return at once.
 
-    It uses the settings of the network, see get_optimization_settings.
-    Call get_state with `wait` until `optimization.status` is no longer 'running', then
+    It uses the settings of the network, see get_optimization_settings. If another
+    network is being optimized, it is `queued` and starts after that one.
+    Call get_state with `wait` until `optimization.status` is 'solved' or 'failed', then
     get_statistics. See get_solver_log if it takes long or fails.
     """
     if s.network.buses.empty:
@@ -292,7 +293,7 @@ def set_solver_settings(
 
 @action(summary=lambda s: "Cancel the optimization")
 def cancel_optimization(s: Session) -> Json:
-    """Stop the running optimization. The results of the run before it stay."""
+    """Stop the running optimization, or the one that waits. Earlier results stay."""
     s.cancel_run()
     return {"status": "cancelled"}
 

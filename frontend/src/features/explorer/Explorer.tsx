@@ -9,6 +9,7 @@ import { LISTS, openLeft, showList, useLeft, type List } from "../../core/left";
 import { openMenu } from "../../core/menu";
 import { goTo, openPanel, useFocusRequest } from "../../core/opened";
 import { showType } from "../../core/edit";
+import { hasWords } from "../../core/search";
 import { chooseListed, select, useStore } from "../../core/store";
 import { useTold } from "../../core/view";
 import { TypeDot } from "../../ui/TypeDot";
@@ -35,9 +36,9 @@ export function Explorer() {
   const editing = useEditing((s) => s.editing);
   useTold("explorer", { find: query, editing });
   const wanted = query.trim().toLowerCase();
-  const matches = (name: string) => name.toLowerCase().includes(wanted);
+  const matches = (name: string) => hasWords(wanted, name);
   const byType = useMemo(() => {
-    const found = items.filter((item) => item.name.toLowerCase().includes(wanted));
+    const found = items.filter((item) => hasWords(wanted, item.name));
     return Map.groupBy(found, (item) => item.type);
   }, [items, wanted]);
 

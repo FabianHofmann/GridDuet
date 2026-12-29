@@ -21,6 +21,8 @@ function openSettings() {
 
 export function OptimizeButtons() {
   const running = useStore((s) => s.session!.optimization?.status === "running");
+  const waits = useStore((s) => s.session!.optimization?.status === "queued");
+  const isBusy = running || waits;
   const solver = useSolver();
   // The drafts of the shown network, also before someone looks at them.
   const network = useStore((s) => s.session!.network.id);
@@ -37,15 +39,19 @@ export function OptimizeButtons() {
       words: "solve run",
       // Without Shift, it adds the entry of a list that has the cursor to the selection.
       keys: ["Mod+Shift+Enter"],
-      notInFields: true,
-      isDisabled: running,
-      run: optimize,
+      isDisabled: isBusy,
+      run: () => {
+        // What is typed in a field belongs to the inputs. The field sends it when the cursor leaves.
+        const field = document.activeElement;
+        if (field instanceof HTMLElement && field.closest("main")) field.blur();
+        return optimize();
+      },
     },
     {
       title: "Cancel the optimization",
       section: "Network",
       words: "stop",
-      isDisabled: !running,
+      isDisabled: !isBusy,
       run: () => act("cancel_optimization"),
     },
     {
@@ -55,7 +61,7 @@ export function OptimizeButtons() {
       run: openSettings,
     },
   ]);
-  const isNew = useFresh((s) => s.isNew) && !running;
+  const isNew = useFresh((s) => s.isNew) && !isBusy;
   return (
     <>
       {isNew && (
@@ -77,7 +83,7 @@ export function OptimizeButtons() {
       >
         <SlidersHorizontal />
       </button>
-      {running ? (
+      {isBusy ? (
         <button data-agent="cancel_optimization" onClick={() => act("cancel_optimization")}>
           <CircleStop /> Cancel
         </button>

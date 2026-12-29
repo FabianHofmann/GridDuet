@@ -825,6 +825,7 @@ class Session:
         }
         document.stop_run()
         document.run = None
+        self._start_next()
         left = [i for i in self.cases.networks if i != document.id]
         is_gone = self.cases.difference == "network" and len(left) < 2
         self.cases = self.cases.model_copy(
@@ -858,26 +859,42 @@ class Session:
         return target
 
     def start_run(self, plan: list[StepPlan]) -> Run:
-        for each in self.documents:
-            if each.is_running:
-                where = (
-                    "" if each is self.document else f" of '{self.names()[each.id]}'"
-                )
-                raise ActionError(f"An optimization{where} is running already.")
+        """Start it now, or when those of the other networks have ended."""
         document = self.document
-        document.process = RunProcess(document.network, plan)
+        if document.is_running or document.is_queued:
+            raise ActionError("An optimization is running already.")
         steps = [Step(planned.name) for planned in plan]
         run = Run(next(self._run_ids), self.actor, document.state_id, now(), steps)
-        document.run, document.step_results = run, {}
+        run.status = "queued"
+        document.run, document.plan = run, plan
+        others = [d for d in self.documents if d.is_running]
+        if others:
+            name = self.names()[others[0].id]
+            run.message = f"Waits until the optimization of '{name}' has ended."
+        self._start_next()
+        return run
+
+    def _start_next(self) -> None:
+        """One at a time, because each may need most of the memory."""
+        queued = [d for d in self.documents if d.is_queued]
+        if not queued or any(d.is_running for d in self.documents):
+            return
+        document = min(queued, key=lambda d: d.run.id if d.run else 0)
+        run = document.run
+        assert run is not None
+        document.process = RunProcess(document.network, document.plan)
+        # Its inputs are those of now.
+        run.state_id, run.started = document.state_id, now()
+        run.status, run.message = "running", "Optimization is running."
+        document.step_results = {}
         threading.Thread(
             target=self._follow_run,
             args=(document, run, document.process),
             daemon=True,
         ).start()
-        return run
 
     def cancel_run(self) -> None:
-        if self.run is None or self.run.status != "running":
+        if self.run is None or self.run.status not in {"queued", "running"}:
             raise ActionError("No optimization is running.")
         for step in self.run.steps:
             if step.status == "running":
@@ -885,6 +902,7 @@ class Session:
         self.run.status, self.run.message = "cancelled", "Optimization cancelled."
         self.run.finished = now()
         self.document.stop_run()
+        self._start_next()
 
     def solver_log(self) -> str:
         """What the solver has printed in the last run, also while it runs."""
@@ -930,6 +948,7 @@ class Session:
                 document.process = None
                 with self.at(document.id):
                     self._end_run(run, problem or process.last_output())
+                self._start_next()
             self.publish()
         finally:
             process.clean_up()

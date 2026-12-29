@@ -161,6 +161,8 @@ def losses(document: Document) -> str | None:
         lost.append("the changes that the agent proposes")
     if document.is_running:
         lost.append("the running optimization")
+    if document.is_queued:
+        lost.append("the optimization that waits")
     if not lost:
         return None
     return f"This loses {', '.join(lost[:-1]) + ' and ' * (len(lost) > 1) + lost[-1]}."

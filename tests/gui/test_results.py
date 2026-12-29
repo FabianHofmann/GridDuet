@@ -1,6 +1,7 @@
 """The overview of the results, and what explains them."""
 
 import re
+from functools import partial
 from typing import Any
 
 import pypsa
@@ -460,3 +461,51 @@ def test_another_network_shows_its_own_results(server: Any, page: Page) -> None:
     page.get_by_role("button", name="By technology").click()
     expect(page.get_by_text("with whole units")).to_be_visible()
     expect(page.get_by_role("row", name="coal Generator")).to_be_visible()
+
+
+def test_the_chosen_hour_stays_after_another_run(server: Any, page: Page) -> None:
+    show = partial(in_thread, use_tool, server)
+    show("optimize")
+    show("get_state", wait=50)
+    show("show_overview", snapshot=7)
+    snapshot = page.get_by_label("Snapshot", exact=True)
+    expect(snapshot).to_have_value("7")
+    show("change_many", type="Load", attribute="p_set", change="multiply", value=0.9)
+    show("optimize")
+    show("get_state", wait=50)
+    page.wait_for_timeout(1000)
+    expect(snapshot).to_have_value("7")
+    eventually(page, lambda: server.session.view["time"]["snapshot"], 7)
+
+
+def test_the_explanation_leaves_room_for_the_chart(server: Any, page: Page) -> None:
+    page.set_viewport_size({"width": 1440, "height": 900})
+    show = partial(in_thread, use_tool, server)
+    show("optimize")
+    show("get_state", wait=50)
+    show("show_overview", explained=True, components=[MUNICH])
+    for part in (
+        page.get_by_role("region", name="Explanation"),
+        page.get_by_role("img", name=re.compile("Supply and demand")),
+    ):
+        expect(part).to_be_in_viewport(ratio=0.95)
+
+    # The bar below the network moves, also with keys and by the agent.
+    drawing = page.locator(".drawing")
+    height = lambda: drawing.bounding_box()["height"]  # noqa: E731
+    before = height()
+    bar = page.get_by_role("separator", name="Height of the network")
+    box = bar.bounding_box()
+    assert box
+    page.mouse.move(box["x"] + 100, box["y"] + 3)
+    page.mouse.down()
+    page.mouse.move(box["x"] + 100, box["y"] + 83)
+    page.mouse.up()
+    assert height() == pytest.approx(before + 80, abs=8)
+    bar.press("ArrowUp")
+    assert height() < before + 75
+    show("open_panel", panel="overview", drawing_share=0.7)
+    eventually(page, lambda: server.session.view["drawing_share"], 0.7)
+    assert height() > before + 80
+    bar.dblclick()
+    assert height() == pytest.approx(before, abs=2)

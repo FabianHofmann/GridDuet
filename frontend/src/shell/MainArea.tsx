@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type CSSProperties } from "react";
 import { chooseDrawing, setUsualDrawing, useArea } from "../core/area";
 import { useCommands, type Command } from "../core/commands";
 import { NEW_COMPONENT } from "../core/draft";
@@ -8,12 +8,14 @@ import { goTo, leaveField, lookAt, openPanel, useOpened, useOpenRequest, useRequ
 import type { Group, Panel } from "../core/panels";
 import { isOffTheMap } from "../core/places";
 import { isOfResults } from "../core/shapes";
+import { useSplit } from "../core/split";
 import { useResultsReady, useStore } from "../core/store";
 import { useTold } from "../core/view";
 import { CarrierChoice } from "./CarrierChoice";
 import { CompositeChoice } from "./CompositeChoice";
 import { ScopeLine } from "./ScopeLine";
 import { ShapeChoice } from "./ShapeChoice";
+import { Splitter } from "./Splitter";
 import { panelsIn } from "./features";
 import { Show, Slot, useTabFocus } from "./Slot";
 
@@ -104,6 +106,8 @@ export function MainArea() {
   );
 
   const isDrawn = open?.hasDrawing && !isMissing;
+  const share = useSplit((s) => s.share);
+  const heights = share === null ? undefined : ({ "--above": share, "--below": 1 - share } as CSSProperties);
   useTold("panel", open?.id);
   const tabs = useRef<HTMLDivElement>(null);
   useTabFocus(open, tabs);
@@ -188,7 +192,7 @@ export function MainArea() {
           <Slot name="no-results" />
         </div>
       ) : (
-        <div className="stack">
+        <div className="stack" data-split={share !== null} style={heights}>
           {(open?.isDrawing || open?.hasDrawing) && drawing && (
             <div className="views drawing">
               <Show
@@ -216,6 +220,7 @@ export function MainArea() {
               </div>
             </div>
           )}
+          {(open?.isDrawing || open?.hasDrawing) && drawing && <Splitter />}
           {open?.isDrawing && (
             <div className="views below of-inputs">
               <Slot name="below-inputs" />
@@ -244,7 +249,7 @@ function ResultsMark({ isOpen }: { isOpen: boolean }) {
   const hasResults = useStore((s) => s.session!.results !== null);
   useEffect(() => {
     // Another network has a run of its own.
-    const wasRunning = before.current.network === network && before.current.status === "running";
+    const wasRunning = before.current.network === network && ["queued", "running"].includes(before.current.status ?? "");
     before.current = { network, status: run?.status };
     if (wasRunning && run?.status === "solved") setFresh(true);
     // The log says why.

@@ -180,3 +180,43 @@ def test_an_empty_network_is_refused_in_plain_words(call: Any) -> None:
     call.wait_for_run()
     assert call.session.run.status == "failed"
     assert "Nothing in the network has a cost yet" in call.session.run.message
+
+
+def test_a_run_waits_for_that_of_another_network(call: Any, session: Session) -> None:
+    first = call("get_state")["network"]["id"]
+    second = call("duplicate_network", name="Second")["id"]
+    third = call("duplicate_network", name="Third")["id"]
+    call("show_cases", networks=[first])
+    assert call("optimize")["status"] == "running"
+    waiting = {}
+    for id_ in (second, third):
+        call("show_cases", networks=[id_])
+        waiting[id_] = call("optimize")
+        with pytest.raises(ActionError, match="running already"):
+            call("optimize")
+    assert waiting[second]["status"] == "queued"
+    assert "Six German cities" in waiting[second]["message"]
+    states = {each["id"]: each["status"] for each in call("get_state")["networks"]}
+    assert [states[id_] for id_ in (second, third)] == ["queued", "queued"]
+    # What is changed until then counts.
+    call("change_many", type="Load", attribute="p_set", change="multiply", value=0.5)
+    call("show_cases", networks=[second])
+    call("cancel_optimization")
+    assert session.run and session.run.status == "cancelled"
+
+    call("show_cases", networks=[third])
+    call.wait_for_run()
+    assert session.run and session.run.status == "solved"
+    assert not call("get_state")["results"]["outdated"]
+    by_id = {document.id: document for document in session.documents}
+    assert by_id[first].status == "solved" and by_id[second].solved is None
+
+
+def test_the_next_run_starts_when_a_network_is_closed(call: Any) -> None:
+    first = call("get_state")["network"]["id"]
+    call("optimize")
+    call("duplicate_network")
+    assert call("optimize")["status"] == "queued"
+    call.confirm(call("close_network", network=first))
+    call.wait_for_run()
+    assert call.session.run.status == "solved"

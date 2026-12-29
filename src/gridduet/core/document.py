@@ -11,7 +11,7 @@ from gridduet.core import groups, parts, settings, shapes
 from gridduet.core import selection as selecting
 from gridduet.core.grid import Json
 from gridduet.core.proposal import Proposal
-from gridduet.core.runs import Run, RunProcess
+from gridduet.core.runs import Run, RunProcess, StepPlan
 
 UNDO_STEPS = 50
 KEPT_CASES = 24
@@ -19,7 +19,7 @@ KEPT_CASES = 24
 
 Shown = tuple[str | None, int | None]
 """A scenario and an investment period."""
-Status = Literal["running", "solved", "outdated", "unsolved"]
+Status = Literal["queued", "running", "solved", "outdated", "unsolved"]
 
 
 @dataclass
@@ -82,6 +82,8 @@ class Document:
     solved_at: str | None = None
     """When the results came, in this session."""
     previous: PreviousRun | None = None
+    plan: list[StepPlan] = field(default_factory=list)
+    """Of its last run."""
     baselines: list[int] = field(default_factory=list)
     """Networks that this one is compared with, the most important one first: runs of it
     that were kept, and the network that it is a copy of."""
@@ -158,9 +160,16 @@ class Document:
         return self.run is not None and self.run.status == "running"
 
     @property
+    def is_queued(self) -> bool:
+        """Its run starts when that of another network has ended."""
+        return self.run is not None and self.run.status == "queued"
+
+    @property
     def status(self) -> Status:
         if self.is_running:
             return "running"
+        if self.is_queued:
+            return "queued"
         if self.solved is None:
             return "unsolved"
         return "outdated" if self.results_outdated else "solved"

@@ -51,7 +51,7 @@ class Caller:
 
     def wait_for_run(self) -> None:
         deadline = time.monotonic() + 60
-        while self.session.run and self.session.run.status == "running":
+        while (run := self.session.run) and run.status in {"queued", "running"}:
             assert time.monotonic() < deadline
             time.sleep(0.05)
 

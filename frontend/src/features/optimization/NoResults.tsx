@@ -10,8 +10,8 @@ export function NoResults() {
   if (status === "failed") return <FailedRun />;
   return (
     <div className="no-results muted">
-      <p>{status === "running" ? "The solver is running …" : "No results yet. Optimize the network, or ask the agent."}</p>
-      {status !== "running" && (
+      <p>{status === "running" ? "The solver is running …" : status === "queued" ? "This network is optimized next." : "No results yet. Optimize the network, or ask the agent."}</p>
+      {status !== "running" && status !== "queued" && (
         <button data-agent="optimize" className="primary" onClick={optimize}>
           <Zap /> Optimize
         </button>
