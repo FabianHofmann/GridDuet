@@ -375,10 +375,12 @@ class Session:
 
     def reference_of(self, ids: Sequence[int], wanted: int | None = None) -> int:
         """Which of these networks the others are compared with."""
-        first = next((d for d in self.documents if d.id == ids[0]), None)
-        usual = [] if first is None else first.baselines
-        choices = usual if wanted is None else [wanted, *usual]
-        return next((i for i in choices if i in ids), ids[0])
+        if wanted is not None and wanted in ids:
+            return wanted
+        # A network without results is no reference for those that have some.
+        known = {d.id: d for d in self.documents}
+        ids = [i for i in ids if known[i].solved is not None] or ids
+        return next((i for i in known[ids[0]].baselines if i in ids), ids[0])
 
     def shown_in(self, n: pypsa.Network) -> Shown:
         """The chosen scenario and period, or the first ones if they do not exist."""
@@ -795,7 +797,7 @@ class Session:
         if len(self.documents) == 1:
             raise ActionError("This is the only open network. Open another one first.")
         at = self.documents.index(document)
-        # The next one that it was compared with, which is the reference from now on.
+        # The next one that it was compared with.
         compared = [i for i in self.cases.networks if i != document.id]
         self.documents.remove(document)
         self._end(document)
@@ -953,7 +955,7 @@ class Session:
                     document.solved, document.run_key, document.solved_at
                 )
             document.run_key = uuid4().hex[:12]
-            document.solved_at = now()
+        document.solved_at = now()
         document.step_results[step.name] = document.solved = result
         document.forget_results()
         document.results_state_id = run.state_id

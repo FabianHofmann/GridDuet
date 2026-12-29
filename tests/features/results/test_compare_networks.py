@@ -378,9 +378,12 @@ def test_no_change_since_a_run_about_something_else(both: Any) -> None:
     solve(call)
     where = [{"type": "Bus", "name": "c"}]
     assert call("get_statistics", components=where)["previous"] is None
-    call("set_optimization_settings", snapshots={"last": "2030-01-01T01:00"})
-    solve(call)
-    assert call("get_statistics")["previous"] is None
+    for hour in ("00", "02"):
+        only = {"first": f"2030-01-01T{hour}:00", "last": f"2030-01-01T{hour}:00"}
+        call("set_optimization_settings", snapshots=only)
+        solve(call)
+        # Also one hour and another one are not the same.
+        assert call("get_statistics")["previous"] is None
 
 
 def test_technologies_have_one_order_in_all_networks(both: Any) -> None:
@@ -423,3 +426,48 @@ def test_the_currency_is_a_name_that_the_file_keeps(both: Any) -> None:
     assert call("get_state")["currency"] == "EUR"
     call("set_currency", currency=None)
     assert call("get_state")["currency"] is None
+
+
+def test_changes_are_told_from_the_reference_on(both: Any) -> None:
+    call, _, exit_ = both
+    change_cost(call, "new", 80)
+    solve(call)
+    kept = call("duplicate_network", previous_run=True)["id"]
+    call("show_cases", networks=[exit_, kept], difference="network")
+    found = call("explain_changes")
+    assert (found["before"]["network"], found["after"]["network"]) == (kept, exit_)
+
+
+def test_a_network_without_results_is_no_reference(both: Any) -> None:
+    call, *_ = both
+    plan = call("new_network", hours=HOURS)["id"]
+    components = [
+        {"type": "Bus", "name": "b"},
+        {"type": "Load", "name": "l", "values": {"bus": "b", "p_set": 1}},
+        {
+            "type": "Generator",
+            "name": "g",
+            "values": {"bus": "b", "p_nom": 2, "marginal_cost": 1},
+        },
+    ]
+    call("create_components", components=components)
+    copies = []
+    for _ in range(2):
+        call("show_cases", networks=[plan])
+        copies.append(call("duplicate_network")["id"])
+        solve(call)
+    compared = {"networks": [*copies, plan], "difference": "network"}
+    assert call("show_cases", **compared)["cases"]["reference"] == copies[0]
+    call("show_cases", **compared, reference=plan)
+    data = call("get_analysis", metric="supply", group_by="network")
+    assert any("is the reference instead" in note for note in data["notes"])
+
+
+def test_the_same_run_again_has_a_new_time(both: Any) -> None:
+    call, *_ = both
+    document = call.session.document
+    before, key = document.solved_at, document.run_key
+    document.solved_at = None
+    solve(call)
+    assert document.solved_at is not None and document.solved_at >= before
+    assert document.run_key == key

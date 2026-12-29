@@ -157,7 +157,9 @@ def both_cases(
     if before is None and after is None:
         if is_comparing:
             has_main = [c for c in known if main and getattr(c, main) is not None]
-            first = (has_main or known)[0]
+            reference = s.compared_in({d.id: source(d) for d in s.documents}).reference
+            wanted = [case for case in known if case.network == reference]
+            first = (wanted or has_main or known)[0]
             return first, other(first), choices
         # What is shown is compared with what comes before it.
         pair = sorted((shown, other(shown)), key=choices.index)

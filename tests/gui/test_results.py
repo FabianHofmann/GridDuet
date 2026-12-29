@@ -237,7 +237,7 @@ def test_a_new_run_says_what_has_changed(server: Any, page: Page) -> None:
     # The view stays, and one click leads to the results.
     page.get_by_role("button", name="Show the results").click(timeout=60_000)
     main = page.get_by_role("main")
-    expect(main.get_by_text("Total cost of 24 h")).to_be_visible()
+    expect(main.get_by_text("Demand in 24 h")).to_be_visible()
     expect(main.get_by_text("Keep that run")).to_have_count(0)
 
     main.get_by_role("button", name="currency not set").click()

@@ -53,7 +53,7 @@ export function Figures({ data, isWhole, folding }: { data: Statistics; isWhole:
   const figures = (
     <dl>
       <Fact
-        label={`Total cost${length ? ` of ${length}` : ""}${isMore ? ", with existing capacity" : ""}`}
+        label={`Total cost${isMore ? ", with existing capacity" : ""}`}
         value={formatShort(cost)}
         unit={<Currency isEditable={folding !== undefined} />}
         change={previous && since(total_cost, previous.total_cost, formatShort)}
@@ -90,7 +90,7 @@ export function Figures({ data, isWhole, folding }: { data: Statistics; isWhole:
         return (
           <Fact
             key={unit}
-            label="Demand"
+            label={length ? `Demand in ${length}` : "Demand"}
             value={formatShort(used / factor)}
             unit={name}
             change={previous && since(used, before, (value) => `${formatShort(value / factor)} ${name}`)}

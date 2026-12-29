@@ -44,7 +44,6 @@ from gridduet.features.results.tables import (
     Head,
     ResultSeries,
     ResultTables,
-    hours_of,
     result_series,
     result_tables,
 )
@@ -124,6 +123,10 @@ def compared(
     wanted = s.compared_in(networks, cases)
     used = [s.require_network(id_) for id_ in wanted.networks]
     difference = (cases or s.cases).difference
+    asked = (cases or s.cases).reference
+    is_missing = asked in chosen and asked not in networks
+    if difference == "network" and is_missing and wanted.reference is not None:
+        notes.append(f"'{names[wanted.reference]}' is the reference instead")
     count = parts.count(wanted)
     if "scenario" in by and count["scenario"] == 1:
         known = [each["name"] for d in used for each in parts.scenarios(networks[d.id])]
@@ -312,7 +315,8 @@ def previous_numbers(
     if s.shown_in(before.solved) != s.shown_in(s.solved):
         return None
     n = s.shown_results(before.solved)
-    if hours_of(n).sum() != hours_of(results).sum():
+    # Another week, or other weights, would say nothing about what was changed.
+    if not n.snapshot_weightings.equals(results.snapshot_weightings):
         return None
     found = statistics.statistics(n, s.inputs, components)
     if found["missing"]:
@@ -341,6 +345,7 @@ def set_currency(
     """Say which currency all costs and prices of the network are in.
 
     It is only a name beside the numbers, and converts nothing. The file keeps it.
+    `undo` does not take it back, so set it again instead.
     """
     name = (currency or "").strip() or None
     s.note("currency", name)

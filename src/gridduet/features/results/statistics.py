@@ -91,7 +91,8 @@ class Statistics(Head):
     carriers: list[CarrierRow]
     demand: list[Demanded]
     hours: Amount
-    """How many hours the costs, energy and so on are for."""
+    """How many hours the energy is for. Costs can have other weights, and include
+    capital costs, which are usually those of a year."""
     missing: list[Missing]
     """The chosen components that these results do not know."""
     previous: PreviousNumbers | None

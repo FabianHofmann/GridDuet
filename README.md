@@ -244,7 +244,7 @@ Several networks can be open at once. *Cases*, at the top left, lists them. **Ne
 The plus of *Cases* makes another network of the shown one:
 
 - **Duplicate this network** copies it with its results. Then change the copy, for example without its coal plants, and optimize it.
-- **Keep these results** keeps the inputs and results of the last run, to compare the next ones with them. After the next run, **Keep that run as a case**, below the numbers of the *Overview*, does the same for the run before.
+- **Keep these results** keeps the inputs and results of the last run, to compare the next ones with them. After the next run, **Keep that run as a case**, below the numbers of the *Overview*, does the same for the run before. Each open network holds the results of its last two runs in memory.
 
 To compare, hold Ctrl or ⌘ and click more networks, or choose **Compare all**. *Statistics* then has a bar, a line or a chart for each of them, see [Compare the cases](#compare-the-cases). Point at a network to rename or close it. Closing leaves its file alone, and asks you first if you would lose something.
 
