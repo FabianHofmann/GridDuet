@@ -225,6 +225,18 @@ def test_what_is_typed_for_a_limit_stays(server: Any, page: Page) -> None:
     expect(page.get_by_role("region", name="Limits")).to_be_visible()
     expect(form).to_have_count(0)
 
+    page.keyboard.press("Control+k")
+    palette(page).get_by_role("combobox").fill("emission")
+    page.keyboard.press("Enter")
+    expect(amount).to_have_value("")
+    amount.fill("80")
+    page.get_by_role("tab", name="Components").click()
+    in_thread(use_tool, server, "new_network")
+    page.keyboard.press("Control+k")
+    palette(page).get_by_role("combobox").fill("emission")
+    page.keyboard.press("Enter")
+    expect(amount).to_have_value("")
+
 
 def test_the_menu_to_add_fits_into_a_low_window(page: Page) -> None:
     page.set_viewport_size({"width": 1280, "height": 600})

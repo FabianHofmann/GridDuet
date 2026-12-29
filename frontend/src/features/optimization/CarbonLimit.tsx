@@ -21,7 +21,8 @@ const close = () => useOpen.setState({ isOpen: false, typed: NOTHING });
 /** Start a limit for CO2, from every view. */
 export function addCarbonLimit() {
   goTo("optimization");
-  useOpen.setState(({ asked }) => ({ isOpen: true, network: useStore.getState().session!.network.id, asked: asked + 1 }));
+  const { id } = useStore.getState().session!.network;
+  useOpen.setState(({ asked, network, typed }) => ({ isOpen: true, network: id, asked: asked + 1, typed: network === id ? typed : NOTHING }));
 }
 
 /** What a limit counts: what goes through generators, and what is taken out of storage. */

@@ -321,7 +321,8 @@ export default function MapView({ withResults = false }: PanelProps) {
       if (originalEvent) moved.current = true;
     });
     view.on("moveend", () => {
-      if (!moved.current) return;
+      // The view of an empty map would hide the first buses, if they are elsewhere.
+      if (!moved.current || drawnNow.current.buses.length === 0) return;
       const { lng, lat } = view.getCenter();
       keep(viewport, fitted.current, { center: [lng, lat], zoom: view.getZoom() });
     });
