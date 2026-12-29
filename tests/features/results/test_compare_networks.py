@@ -429,13 +429,26 @@ def test_the_currency_is_a_name_that_the_file_keeps(both: Any) -> None:
 
 
 def test_changes_are_told_from_the_reference_on(both: Any) -> None:
-    call, _, exit_ = both
+    call, base, exit_ = both
     change_cost(call, "new", 80)
     solve(call)
     kept = call("duplicate_network", previous_run=True)["id"]
     call("show_cases", networks=[exit_, kept], difference="network")
     found = call("explain_changes")
     assert (found["before"]["network"], found["after"]["network"]) == (kept, exit_)
+    call("show_cases", networks=[exit_, base, kept], reference=kept)
+    for id_ in (exit_, base):
+        found = call("explain_changes", after={"network": id_})
+        assert found["before"]["network"] == kept
+
+    # Scenarios of one network are no matter of the reference.
+    call("show_cases", networks=[exit_])
+    call("set_scenarios", weights={"calm": 0.5, "peak": 0.5})
+    solve(call)
+    both_ways = {"scenarios": ["calm", "peak"], "difference": "scenario"}
+    call("show_cases", networks=[base, exit_], reference=base, **both_ways)
+    found = call("explain_changes")
+    assert [found[side]["network"] for side in ("before", "after")] == [exit_, exit_]
 
 
 def test_a_network_without_results_is_no_reference(both: Any) -> None:

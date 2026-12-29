@@ -35,9 +35,7 @@ class OneCase(BaseModel):
 
 Before = Annotated[
     OneCase | None,
-    Field(
-        description="By default the first of those that are compared, see show_cases"
-    ),
+    Field(description="By default the reference of what is compared, see show_cases"),
 ]
 After = Annotated[
     OneCase | None,
@@ -141,6 +139,11 @@ def both_cases(
         )
     known, main = compared(s)
     is_comparing = len(known) > 1
+    if main == "network":
+        # The others are told from the reference on, so it goes first.
+        networks = {d.id: source(d) for d in s.documents}
+        reference = s.compared_in(networks).reference
+        known.sort(key=lambda case: case.network != reference)
     shown = complete(s, OneCase())
 
     def other(given: OneCase) -> OneCase:
@@ -157,9 +160,7 @@ def both_cases(
     if before is None and after is None:
         if is_comparing:
             has_main = [c for c in known if main and getattr(c, main) is not None]
-            reference = s.compared_in({d.id: source(d) for d in s.documents}).reference
-            wanted = [case for case in known if case.network == reference]
-            first = (wanted or has_main or known)[0]
+            first = (has_main or known)[0]
             return first, other(first), choices
         # What is shown is compared with what comes before it.
         pair = sorted((shown, other(shown)), key=choices.index)
