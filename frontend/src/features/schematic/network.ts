@@ -18,6 +18,8 @@ export interface Network {
 /** Below this zoom, text is too small to read and buses are plain blocks. */
 export const FAR = 0.3;
 const MOST_ASSETS = 8;
+/** The size of a handle, as in `schematic.css`. Half of it stands out of the card, and branches end there. */
+export const HANDLE = 11;
 /** Where branches meet a bus, from its middle. Parallel branches use one place each. */
 export const PORTS = [0, -26, 26, -52, 52, -78, 78];
 export const shown = (assets: Element[]) => grouped(assets, MOST_ASSETS);
@@ -72,8 +74,8 @@ export function toNodes({ drawing, kinds }: Network, { positions, sizes }: Arran
         height: bottom,
         measured: { width: WIDTH, height: bottom },
         handles: [
-          { id: "in", type: "target", position: Position.Top, x: middle, y: 0, width: 1, height: 1 },
-          { id: "out", type: "source", position: Position.Bottom, x: middle, y: bottom, width: 1, height: 1 },
+          { id: "in", type: "target", position: Position.Top, x: middle - HANDLE / 2, y: -HANDLE / 2, width: HANDLE, height: HANDLE },
+          { id: "out", type: "source", position: Position.Bottom, x: middle - HANDLE / 2, y: bottom - HANDLE / 2, width: HANDLE, height: HANDLE },
         ],
       };
     });

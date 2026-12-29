@@ -541,11 +541,13 @@ def find_loading(side: Side) -> pd.DataFrame:
         used = np.abs(output(n, type_, info.measure[1])[names].to_numpy(float))
         most = f"{str(info.capacity)[0]}_max_pu"
         near = np.array([tolerance(value) for value in capacity])
-        is_full = used >= static[most].to_numpy(float) * capacity - near
+        with np.errstate(invalid="ignore"):
+            is_full = used >= static[most].to_numpy(float) * capacity - near
         series = c.dynamic[most]
         varying = series.columns.intersection(names)
         at = names.get_indexer(varying)
-        limits = series[varying].to_numpy(float) * capacity[at] - near[at]
+        with np.errstate(invalid="ignore"):
+            limits = series[varying].to_numpy(float) * capacity[at] - near[at]
         is_full[:, at] = used[:, at] >= limits
         is_full &= capacity > near
         hours = side.hours / side.hours.sum()

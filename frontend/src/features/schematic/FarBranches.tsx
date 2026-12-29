@@ -1,8 +1,8 @@
 import { Position, ViewportPortal, getBezierPath } from "@xyflow/react";
-import { memo, useMemo, type CSSProperties, type MouseEvent } from "react";
+import { memo, useMemo, type CSSProperties, type MouseEvent, type PointerEvent } from "react";
 import { CLICKS } from "./clicks";
 import { WIDTH } from "./layout";
-import type { BranchEdge, CardNode } from "./network";
+import { HANDLE, type BranchEdge, type CardNode } from "./network";
 
 /**
  * All branches in one picture, for a view from far away, which can have thousands. The library
@@ -12,13 +12,18 @@ export function FarBranches({ edges, nodes }: { edges: BranchEdge[]; nodes: Card
   const byId = useMemo(() => new Map(edges.map((edge) => [edge.id, edge])), [edges]);
   const paths = useMemo(() => {
     const known = new Map(nodes.map((node) => [node.id, node]));
-    /** The middle of the upper side of a card. Inside a frame, it counts from the corner. */
+    /** The middle of the upper side of a card. The library keeps it inside its frame, too. */
     const middle = (id: string) => {
       const card = known.get(id);
       if (!card) return null;
       const frame = card.parentId === undefined ? undefined : known.get(card.parentId);
-      const { x, y } = card.position;
-      return { x: x + (frame?.position.x ?? 0) + WIDTH / 2, y: y + (frame?.position.y ?? 0), height: card.height ?? 0 };
+      const height = card.height ?? 0;
+      let { x, y } = card.position;
+      if (frame) {
+        x = frame.position.x + Math.min(Math.max(x, 0), (frame.width ?? 0) - WIDTH);
+        y = frame.position.y + Math.min(Math.max(y, 0), (frame.height ?? 0) - height);
+      }
+      return { x: x + WIDTH / 2, y, height };
     };
     return edges.map(({ source, target, data }) => {
       const [from, to] = [middle(source), middle(target)];
@@ -26,10 +31,10 @@ export function FarBranches({ edges, nodes }: { edges: BranchEdge[]; nodes: Card
       const shift = data?.shift ?? 0;
       return getBezierPath({
         sourceX: from.x + shift,
-        sourceY: from.y + from.height,
+        sourceY: from.y + from.height + HANDLE / 2,
         sourcePosition: Position.Bottom,
         targetX: to.x + shift,
-        targetY: to.y,
+        targetY: to.y - HANDLE / 2,
         targetPosition: Position.Top,
       })[0];
     });
@@ -40,11 +45,16 @@ export function FarBranches({ edges, nodes }: { edges: BranchEdge[]; nodes: Card
     const edge = id === undefined ? undefined : byId.get(id);
     if (edge) does(e, edge);
   };
+  /** Shift draws a box, also from here. For React, the pane is not around this picture. */
+  const startBox = ({ shiftKey, currentTarget, nativeEvent }: PointerEvent<SVGElement>) => {
+    if (shiftKey) currentTarget.closest(".react-flow__pane")?.dispatchEvent(new window.PointerEvent("pointerdown", nativeEvent));
+  };
   return (
     <ViewportPortal>
       <svg
         className="far-branches"
         data-agent="select look_at.open_composites"
+        onPointerDown={startBox}
         onClick={on(CLICKS.onEdgeClick)}
         onDoubleClick={on(CLICKS.onEdgeDoubleClick)}
         onContextMenu={on(CLICKS.onEdgeContextMenu)}

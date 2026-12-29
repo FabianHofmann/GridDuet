@@ -114,7 +114,7 @@ function Start({ layout, size, children }: { layout: Layout; size: { width: numb
       initialWidth={size.width}
       initialHeight={size.height}
       initialMinZoom={MIN_ZOOM}
-      fitView
+      fitView={nodes.length > 0}
     >
       {children}
     </ReactFlowProvider>
