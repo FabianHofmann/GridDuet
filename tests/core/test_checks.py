@@ -280,3 +280,48 @@ def test_what_changes_in_another_scenario_is_new(n: pypsa.Network) -> None:
     n.c.generators.static.loc[("high", "Hamburg wind"), "p_max_pu"] = 1.0
     [found] = checks.new_since(old, n)
     assert found.startswith("In high: Hamburg wind has no profile")
+
+
+def test_a_store_that_gives_what_it_charges() -> None:
+    n = lonely(50.0)
+    n.add("Store", "odd", bus="a", e_nom=500, max_hours=5, p_max_pu=0.1, sign=-1)
+    assert texts(n) == []
+
+
+def test_an_inactive_store_is_no_help() -> None:
+    n = lonely(50.0)
+    n.add("Store", "off", bus="a", e_nom=99, e_initial=99, inflow=60, active=False)
+    assert "at most 0" in texts(n)[0]
+
+
+def test_a_shortage_is_told_once_for_all_scenarios() -> None:
+    n = lonely(50.0)
+    n.add("Generator", "plant", bus="a", p_nom=60.0)
+    n.set_scenarios({"x": 0.2, "y": 0.4, "z": 0.4})
+    ok = n.copy()
+    n.c.generators.static.loc[[("y", "plant"), ("z", "plant")], "p_nom"] = 10.0
+    assert len(texts(n)) == 1 and texts(n)[0].startswith("In y: ")
+    short = n.copy()
+    short.c.generators.static["p_nom"] = 10.0
+    assert checks.new_since(short, n) == []
+    assert len(checks.new_since(ok, n)) == 1
+
+
+def test_another_wrong_name_in_a_constraint_is_new(n: pypsa.Network) -> None:
+    new = n.copy()
+    limit(n, "lim", "generator", "generator == 'unit 1'")
+    where = "generator == 'unit 1' or generator == 'unit 2'"
+    limit(new, "lim", "generator", where)
+    [found] = checks.new_since(n, new)
+    assert "unit 2" in found
+
+
+def test_a_known_shortage_is_not_new_with_another_bus() -> None:
+    n = lonely(50.0)
+    n.add("Bus", "b")
+    n.add("Line", "a-b", bus0="a", bus1="b", x=0.1, s_nom=99.0)
+    new = n.copy()
+    new.add("Bus", "c")
+    new.add("Line", "b-c", bus0="b", bus1="c", x=0.1, s_nom=99.0)
+    assert texts(n)
+    assert checks.new_since(n, new) == []

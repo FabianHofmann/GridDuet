@@ -333,7 +333,13 @@ OWN = re.compile(
 )
 """What a component like another one does not share with it: its place, its size and
 what depends on them, and its operation if that is fixed."""
-COSTS = ("capital_cost", "overnight_cost", "fom_cost")
+COSTS = (
+    "capital_cost",
+    "overnight_cost",
+    "fom_cost",
+    "build_cost",
+    "build_cost_overnight",
+)
 
 
 def own(type_: ComponentType, attr: str) -> Own:
@@ -342,8 +348,8 @@ def own(type_: ComponentType, attr: str) -> Own:
         return "never"
     if is_bus(attr) or OWN.fullmatch(attr):
         return "always"
-    # The cost of a line is that of its whole length. A link can have a length, too.
-    if attr in COSTS and type_ in ("Line", "Link"):
+    # The cost of a line is that of its whole length. Others can have a length, too.
+    if attr in COSTS and type_ in ("Line", "Link", "Process"):
         return "always" if type_ == "Line" else "with a length"
     return "never"
 

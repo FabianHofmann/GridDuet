@@ -67,6 +67,9 @@ class Coverage(TypedDict):
     """What each unit of a carrier counts, for a limit such as one for CO2."""
 
 
+Topic = tuple[str, str, str]
+
+
 class Oddity(TypedDict):
     about: Subject
     name: str
@@ -433,7 +436,10 @@ def output_of_stores(n: pypsa.Network, hours: pd.Index) -> np.ndarray:
     slowest = stores.max_hours.replace(0.0, np.inf).to_numpy(float)
     power = times(size / slowest, extreme(n, "Store", "p_max_pu", "max"))
     output = np.where(np.isfinite(slowest), np.minimum(output, power), output)
-    return times(output, stores["sign"].abs())
+    sign = stores["sign"].to_numpy(float)
+    # With a negative sign it gives what it charges, which its losses can increase.
+    output = np.where(sign < 0, np.inf, times(output, sign))
+    return times(output, stores.active.to_numpy(float))
 
 
 def positions(buses: pd.Index, names: Any) -> np.ndarray:
@@ -478,39 +484,48 @@ def first_scenario(n: pypsa.Network) -> pypsa.Network:
     return parts.one_scenario(n, n.scenarios[0]) if n.has_scenarios else n
 
 
-def check(n: pypsa.Network, known: Iterable[str] = ()) -> list[Oddity]:
-    """All that stands out, without the generators that are `known`.
+def check(n: pypsa.Network) -> list[Oddity]:
+    """All that stands out. What is the same in several scenarios is only said once."""
+    return [found for _, found in topics(n)]
 
-    What is the same in several scenarios is only said once.
-    """
-    found: list[Oddity] = []
+
+def topics(n: pypsa.Network, known: Iterable[str] = ()) -> list[tuple[Topic, Oddity]]:
+    """What stands out, and what it is about, without generators that are `known`."""
+    found: list[tuple[Topic, Oddity]] = []
     names = set(known)
     for scenario in n.scenarios if n.has_scenarios else [None]:
         one = parts.one_scenario(n, scenario)
-        told = {topic(each) for each in found}
+        told = {about for about, _ in found}
         new = [
-            each
+            (topic(each), each)
             for look in (check_limits, check_constraints, check_supply)
             for each in look(one)
             if topic(each) not in told
         ]
-        new += check_components(one, known=names)
-        names |= {name for each in new for name in each.get("names", [])}
+        new += [(topic(each), each) for each in check_components(one, known=names)]
+        names |= {name for _, each in new for name in each.get("names", [])}
         if scenario is not None and scenario != n.scenarios[0]:
-            for each in new:
+            for _, each in new:
                 each["text"] = f"In {scenario}: {each['text']}"
         found += new
     return found
 
 
-def topic(found: Oddity) -> tuple[str, str, str]:
-    """What it says, whatever the numbers are."""
-    return found["about"], found["name"], re.sub(r"\d[\d,.:-]*", "", found["text"])
+def topic(found: Oddity) -> Topic:
+    """What stays the same if only the numbers change."""
+    # A constraint can have several problems.
+    detail = found["text"] if found["about"] == "constraint" else ""
+    return found["about"], found["name"], detail
 
 
 def new_since(old: pypsa.Network, new: pypsa.Network) -> list[str]:
     """What stands out in a changed network, but did not before, in words."""
-    before = check(old)
-    told = {topic(each) for each in before}
-    names = {name for each in before for name in each.get("names", [])}
-    return [each["text"] for each in check(new, names) if topic(each) not in told]
+    before = topics(old)
+    told = {about for about, _ in before}
+    names = {name for _, each in before for name in each.get("names", [])}
+    # The names of the generators are compared, because their list can change.
+    return [
+        each["text"]
+        for about, each in topics(new, names)
+        if "names" in each or about not in told
+    ]
