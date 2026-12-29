@@ -18,7 +18,7 @@ const CHANGES: Record<Change, string> = { set: "Set to", multiply: "Multiply by"
 export function SensitivityPage() {
   const network = useStore((s) => s.session!.network.id);
   const sensitivity = useStore((s) => s.session!.sensitivity);
-  const isRunning = useStore((s) => s.session!.optimization?.status === "running");
+  const isRunning = useStore((s) => ["queued", "running"].includes(s.session!.optimization?.status ?? ""));
   const run = useStore((s) => s.session!.optimization);
   const scenario = useStore((s) => s.session!.parts.scenario);
   const items = useStore((s) => s.items);
@@ -240,7 +240,7 @@ export function SensitivityPage() {
               </button>
             )}
             <span className="muted" role="status">
-              {problem ?? (isAgain && sensitivity ? `${inWords(sensitivity)} Uses the same settings and solver as Optimize.` : before(run))}
+              {problem ?? (isOwnRun && run?.status === "queued" ? run.message : isAgain && sensitivity ? `${inWords(sensitivity)} Uses the same settings and solver as Optimize.` : before(run))}
             </span>
           </div>
           {scenario !== null && <p className="muted">The value changes in all scenarios. The agent can change it in one of them.</p>}

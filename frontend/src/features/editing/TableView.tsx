@@ -11,9 +11,11 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { CATALOGUE, COMPONENT_TYPES, GROUP_TYPES, isBusAttribute, TYPES } from "../../core/catalogue";
-import type { Attribute, ComponentType, Item, ShowTableArgs } from "../../core/generated";
+import type { Attribute, ComponentType, Item } from "../../core/generated";
 import { useEdited, useListedType } from "../../core/edit";
 import { selectGroup } from "../../core/groups";
+import { keep, recall, useKept } from "../../core/kept";
+import { hasWords } from "../../core/search";
 import { openMenu } from "../../core/menu";
 import { leaveField, useRequest } from "../../core/opened";
 import { act, choose, inputsVersion, loadSchema, select, useStore } from "../../core/store";
@@ -41,26 +43,47 @@ interface Sorting {
 function matches({ name, composite, values }: Item, query: string) {
   if (!query) return true;
   const buses = Object.entries(values).flatMap(([key, value]) => (isBusAttribute(key) ? value : []));
-  return [name, composite, values.carrier, ...buses].some((text) => String(text ?? "").toLowerCase().includes(query));
+  return hasWords(query, [name, composite, values.carrier, ...buses].map((text) => String(text ?? "")).join("\n"));
 }
 
 /** All components of one type, to edit like a spreadsheet. */
 export default function TableView() {
+  const network = useStore((s) => s.session!.network.id);
+  return <OfNetwork key={network} />;
+}
+
+/** What it shows stays for each network, also while another tab is open. */
+function OfNetwork() {
+  const network = useStore((s) => s.session!.network.id);
   const counts = useStore((s) => s.session!.network.counts);
   const selection = useStore((s) => s.session!.selection);
-  const [type, setType] = useState<ComponentType>(
-    () => selection[0]?.type ?? TYPES.find((t) => counts[t] > 0 && t !== "Bus") ?? "Bus",
+  const selected = JSON.stringify(selection.map(({ type, name }) => [type, name]));
+  const [kept, keepType] = useKept<{ type: ComponentType; selected: string } | null>("table type", null);
+  // A selection from another view since then counts more.
+  const [type, showType] = useState<ComponentType>(
+    () =>
+      (kept?.selected === selected || selection.length === 0 ? kept?.type : null) ??
+      selection[0]?.type ??
+      TYPES.find((t) => counts[t] > 0 && t !== "Bus") ??
+      "Bus",
   );
-  const [typed, setQuery] = useState("");
+  const setType = (next: ComponentType) => {
+    showType(next);
+    keepType({ type: next, selected });
+  };
+  const [typed, setQuery] = useKept("table filter", "");
   const query = typed.trim().toLowerCase();
   // Follow a selection from another view.
   const chosenType = new Set(selection.map((ref) => ref.type)).size === 1 && selection[0]!.type;
-  // Another one of the same type counts, too, because the table can show a different type by now.
-  const chosenNames = JSON.stringify(selection.map((ref) => ref.name));
+  const before = useRef(selected);
   useEffect(() => {
+    // The type at the start is chosen above.
+    if (before.current === selected) return;
+    before.current = selected;
+    keepType({ type, selected });
     // But not while the user types in a cell.
     if (chosenType && !document.activeElement?.closest(".grid-box")) setType(chosenType);
-  }, [chosenType, chosenNames]);
+  }, [selected]);
   // Follow the lists on the left, but not what was used there before the table opened.
   const listed = useListedType();
   const followed = useRef(listed.count);
@@ -69,13 +92,15 @@ export default function TableView() {
     followed.current = listed.count;
     if (listed.type) setType(listed.type);
   }, [listed]);
-  /** How the agent wants to see one type. */
-  const [wanted, setWanted] = useState<{ count: number; request: ShowTableArgs } | null>(null);
+  /** Changes when the agent has set up the table of a type. */
+  const [setups, setSetups] = useState(0);
   useRequest("show_table", (request) => {
     leaveField();
     setType(request.type);
     setQuery(request.filter ?? "");
-    setWanted({ count: (wanted?.count ?? 0) + 1, request });
+    keep(columnsOf(request.type), network, request.columns ?? []);
+    keep(sortingOf(request.type), network, request.sort_by ? { by: request.sort_by, down: request.descending ?? false } : null);
+    setSetups((count) => count + 1);
   });
 
   const items = useStore((s) => s.items);
@@ -86,6 +111,13 @@ export default function TableView() {
     const found = items.filter((item) => item.type === type && names.has(item.name) && matches(item, query));
     return found.map(({ name }) => ({ type, name }));
   }, [selection, items, type, query]);
+  // Another component can have the name later.
+  useEffect(() => {
+    const refused = refusedIn(network);
+    if (refused.size === 0) return;
+    const names = new Set(items.map((item) => `${item.type} ${item.name}`));
+    for (const [place, { of }] of refused) if (!names.has(of)) refused.delete(place);
+  }, [items]);
   const edited = useEdited((s) => s.row);
   useEffect(() => {
     if (!edited) return;
@@ -133,25 +165,24 @@ export default function TableView() {
         )}
       </div>
       <Table
-        key={`${type} ${wanted?.count}`}
+        key={`${type} ${setups}`}
         type={type}
         query={query}
-        wanted={wanted?.request.type === type ? wanted.request : null}
       />
     </section>
   );
 }
 
-function Table(props: { type: ComponentType; query: string; wanted: ShowTableArgs | null }) {
-  const { type, query, wanted } = props;
+const columnsOf = (type: ComponentType) => `table columns ${type}`;
+const sortingOf = (type: ComponentType) => `table sorting ${type}`;
+
+function Table({ type, query }: { type: ComponentType; query: string }) {
   const items = useStore((s) => s.items);
   const version = useStore((s) => inputsVersion(s.session!));
   const schema = useStore((s) => s.schemas[type]);
   const selection = useStore((s) => s.session!.selection);
-  const [added, setAdded] = useState<string[]>(wanted?.columns ?? []);
-  const [sorting, setSorting] = useState<Sorting | null>(
-    wanted?.sort_by ? { by: wanted.sort_by, down: wanted.descending ?? false } : null,
-  );
+  const [added, setAdded] = useKept<string[]>(columnsOf(type), []);
+  const [sorting, setSorting] = useKept<Sorting | null>(sortingOf(type), null);
   const [note, setNote] = useState("");
   useEffect(() => void loadSchema(type), [type, version]);
 
@@ -439,9 +470,27 @@ function Grid({ type, columns, rows, chosen, isFiltered, sorting, onSort, onNote
           );
         })}
       </div>
-      {rows.length === 0 && <p className="muted">Nothing to show.</p>}
+      {rows.length === 0 && (
+        <p className="muted" role="status">
+          {isFiltered ? "Nothing fits the filter. It looks for all words in the name, the carrier, the composite and the buses." : "Nothing to show."}
+        </p>
+      )}
     </div>
   );
+}
+
+/** What was typed, why it was not accepted, and what the network has instead. */
+interface Refused {
+  of: string;
+  typed: string;
+  problem: string;
+  instead: string;
+}
+
+function refusedIn(network: number) {
+  const found = recall<Map<string, Refused>>("refused", network) ?? new Map<string, Refused>();
+  keep("refused", network, found);
+  return found;
 }
 
 function Cell(props: {
@@ -457,6 +506,21 @@ function Cell(props: {
   const value = valueOf(item, attribute);
   const text = value === null ? "" : String(value);
   const shown = useRef(text);
+  /** Why the server has refused what is typed here. It stays, to correct it. */
+  const network = useStore((s) => s.session!.network.id);
+  const place = `${useStore((s) => s.session!.parts.scenario)} ${item.type} ${attribute.name} ${item.name}`;
+  // Also while the row is out of sight, unless something else has changed the value since.
+  const [refused] = useState(() => {
+    const found = refusedIn(network).get(place);
+    return found?.instead === text ? found : null;
+  });
+  const [problem, showProblem] = useState(refused?.problem ?? null);
+  const setProblem = (next: string | null, typed = "") => {
+    showProblem(next);
+    const refused = refusedIn(network);
+    if (next === null) refused.delete(place);
+    else refused.set(place, { of: `${item.type} ${item.name}`, typed, problem: next, instead: text });
+  };
   /** What is on its way, as the cell can be left again before the answer comes. */
   const saving = useRef<string | null>(null);
   const read = useStore((s) => s.itemsRead);
@@ -466,14 +530,19 @@ function Cell(props: {
     const field = input.current;
     // A change by the agent does not replace what the user is typing.
     const isTyping = field === document.activeElement && field?.value !== shown.current;
-    if (field && !isTyping) field.value = text;
+    const isRefused = problem !== null && text === shown.current;
+    if (field && !isTyping && !isRefused) field.value = text;
+    if (!isRefused) setProblem(null);
     shown.current = text;
     // Also for the same text: an undo may come before the page has seen the change.
   }, [text, item, read]);
 
   const onKeyDown = (event: KeyboardEvent) => {
     const field = input.current;
-    if (event.key === "Escape" && field) field.value = text;
+    if (event.key === "Escape" && field) {
+      field.value = text;
+      setProblem(null);
+    }
     if (event.key === "F2") return field?.setSelectionRange(field.value.length, field.value.length);
     // The arrows also choose from a list of suggestions.
     const isArrow = event.key === "ArrowDown" || event.key === "ArrowUp";
@@ -544,21 +613,21 @@ function Cell(props: {
 
   const commit = async () => {
     const field = input.current!;
-    if (field.value === text) return;
+    if (field.value === text) return setProblem(null);
     const next = field.value.trim();
     const isSame =
       attribute.name === "name" ? next === text : toValue(next, attribute) === value;
     if (isSame) {
       field.value = text;
-      return;
+      return setProblem(null);
     }
     if (next === saving.current) return;
     saving.current = next;
     const isDone =
       attribute.name === "name" ? await rename(item, next) : await onWrite([[next]]);
-    if (isDone) return;
+    if (isDone) return setProblem(null);
     saving.current = null;
-    if (input.current) input.current.value = shown.current;
+    setProblem(useStore.getState().error ?? "It was not accepted.", next);
   };
   const onPaste = (event: ClipboardEvent) => {
     const block = parseBlock(event.clipboardData.getData("text"));
@@ -576,7 +645,9 @@ function Cell(props: {
         data-cell={id}
         className={isNumber ? "number" : ""}
         aria-label={label}
-        defaultValue={text}
+        defaultValue={refused?.typed ?? text}
+        aria-invalid={problem !== null}
+        title={problem ? `Not saved, the network still has ${text || "nothing"} here. ${problem} Esc brings it back.` : undefined}
         data-usual={attribute.name !== "name" && value === attribute.default}
         list={
           isBusAttribute(attribute.name)

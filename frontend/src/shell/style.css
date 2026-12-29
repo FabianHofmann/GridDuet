@@ -135,6 +135,12 @@ main > .tabs { flex-wrap: wrap; padding-bottom: 5px; }
 .below { flex: 9; flex-direction: column; min-height: 280px; }
 /* Drawing is easier with more room, and these numbers need less. */
 .below.of-inputs { flex: 6; min-height: 200px; }
+.stack[data-split="true"] > .drawing { flex: var(--above); min-height: 110px; }
+.stack[data-split="true"] > .below { flex: var(--below); min-height: 76px; }
+/* An explanation needs room beside the chart below it. */
+.stack[data-split="false"]:has(.explanation) > .below { flex: 24; }
+.splitter { position: relative; z-index: 6; flex: none; height: 7px; margin: -3px 0; cursor: row-resize; touch-action: none; }
+.splitter:hover, .splitter:focus-visible { background: var(--accent-soft); outline: 2px solid var(--accent); outline-offset: -3px; }
 .corner { position: absolute; top: 10px; right: 10px; z-index: 5; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; max-width: calc(100% - 20px); }
 .corner > button { border-color: transparent; border-radius: 10px; padding: 5px 12px; box-shadow: var(--shadow); white-space: nowrap; }
 .corner > .active { color: var(--accent-hover); font-weight: 600; }

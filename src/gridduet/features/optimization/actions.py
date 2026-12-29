@@ -265,9 +265,11 @@ def optimize(
 ) -> Run:
     """Start the cost optimization and return at once.
 
-    It uses the settings of the network, see get_optimization_settings.
-    Call get_state with `wait` until `optimization.status` is no longer 'running', then
-    get_statistics. See get_solver_log if it takes long or fails.
+    It uses the settings of the network, see get_optimization_settings. If another
+    network is being optimized, it is `queued` and starts after that one.
+    Call get_state with `wait` until `optimization.status` is no longer 'queued' or
+    'running', then get_statistics. The human can cancel it. See
+    get_solver_log if it takes long or fails.
     """
     if s.network.buses.empty:
         raise ActionError(
@@ -320,7 +322,8 @@ def run_sensitivity(
     Use it for questions such as how the cost depends on a CO2 limit, or on the cost of
     a technology. The arguments are those of change_many, with several values. The
     network stays as it is, so nothing has to be applied. A run without a solution does
-    not stop the others. Call get_state with `wait` as after optimize, and then
+    not stop the others. If another network is being optimized, it is `queued`.
+    Call get_state with `wait` as after optimize, and then
     get_sensitivity. Each run is a case: show_cases chooses which `runs` the views show
     and compare, and show_statistics has the chart `runs`. A new sensitivity replaces
     the one before, and a file has no runs: keep one with duplicate_network.
@@ -348,7 +351,7 @@ def set_solver_settings(
 
 @action(summary=lambda s: "Cancel the optimization")
 def cancel_optimization(s: Session) -> Json:
-    """Stop the running optimization. The results of the run before it stay."""
+    """Stop the running optimization, or the one that waits. Earlier results stay."""
     s.cancel_run()
     return {"status": "cancelled"}
 

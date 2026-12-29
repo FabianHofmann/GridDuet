@@ -41,6 +41,8 @@ PANELS: dict[str, str] = {
 RESULTS = {"overview", "statistics"}
 #: Panels at the bottom.
 BOTTOM = {"log", "solver", "terminal"}
+#: They draw the network above the numbers.
+DRAWN = {"map", "schematic", "overview"}
 #: What the panel on the left shows.
 LEFT = {"cases", "groups", "component_lists"}
 

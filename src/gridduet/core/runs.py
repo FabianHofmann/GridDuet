@@ -57,7 +57,7 @@ class Run:
     state_id: int
     started: str
     steps: list[Step]
-    status: Literal["running", "solved", "failed", "cancelled"] = "running"
+    status: Literal["queued", "running", "solved", "failed", "cancelled"] = "running"
     message: str = "Optimization is running."
     finished: str | None = None
     sweep: int | None = None

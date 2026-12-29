@@ -7,7 +7,15 @@ from pydantic import Field
 from gridduet.core import grid, groups
 from gridduet.core.catalogue import CATALOGUE, ComponentType
 from gridduet.core.grid import ActionError
-from gridduet.core.panels import BOTTOM, LEFT, PANELS, RESULTS, Drawing, PanelName
+from gridduet.core.panels import (
+    BOTTOM,
+    DRAWN,
+    LEFT,
+    PANELS,
+    RESULTS,
+    Drawing,
+    PanelName,
+)
 from gridduet.core.refs import Shown, label
 from gridduet.core.registry import action
 from gridduet.core.session import Session, ViewRequest
@@ -25,6 +33,13 @@ def open_panel(
             description="Only for log, solver and terminal, and for the panel on the "
             "left, which cannot be `tall`. `folded` hides them, and any other request "
             "opens them. See `left` and `bottom` in the view"
+        ),
+    ] = None,
+    drawing_share: Annotated[
+        Annotated[float, Field(ge=0.15, le=0.85)] | Literal["usual"] | None,
+        Field(
+            description="Only for map, schematic and overview: how much of the height "
+            "the network gets, above the numbers. `usual` lets the app choose again",
         ),
     ] = None,
 ) -> ViewRequest:
@@ -46,7 +61,9 @@ def open_panel(
         raise ActionError("There are no proposed changes.")
     if panel in RESULTS and s.results is None:
         raise ActionError("There are no results yet. Call optimize first.")
-    return s.show("open_panel", panel=panel, size=size)
+    if drawing_share is not None and panel not in DRAWN:
+        raise ActionError(f"`drawing_share` is only for {', '.join(sorted(DRAWN))}.")
+    return s.show("open_panel", panel=panel, size=size, drawing_share=drawing_share)
 
 
 def require_attributes(s: Session, type: ComponentType, names: list[str]) -> None:

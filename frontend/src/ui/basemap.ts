@@ -133,6 +133,8 @@ export function createMap(container: HTMLElement, onBox?: OnBox) {
 
 export type Padding = Record<"top" | "right" | "bottom" | "left", number>;
 const PADDING: Padding = { top: 60, bottom: 60, left: 90, right: 90 };
+/** A network of this height can be read. */
+const ENOUGH = 120;
 /** The name of a bus is above it. */
 const NAME = 24;
 
@@ -140,8 +142,8 @@ const NAME = 24;
 export function paddingOf(room: { top: string; bottom: string }, height: number): Padding {
   const needed = Math.max(PADDING.top, parseFloat(room.top) + NAME, parseFloat(room.bottom));
   // The same on both sides, so that zooming in on something keeps it in the middle. In a low
-  // map, something has to be left between both, or it would not move at all.
-  const both = Math.min(height * 0.45, needed);
+  // map, the network gets half the height, even if something floats over its edge.
+  const both = Math.min(needed, Math.max(height * 0.25, (height - ENOUGH) / 2));
   return { ...PADDING, top: both, bottom: both };
 }
 

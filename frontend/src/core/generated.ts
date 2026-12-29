@@ -1221,7 +1221,7 @@ export type OpenNetwork = {
   state_id: number;
   results_id: number;
   unsaved_changes: boolean;
-  status: "running" | "solved" | "outdated" | "unsolved";
+  status: "queued" | "running" | "solved" | "outdated" | "unsolved";
   has_proposal: boolean;
   scenarios: Array<string>;
   periods: Array<number>;
@@ -1230,6 +1230,7 @@ export type OpenNetwork = {
 export type OpenPanelArgs = {
   panel: PanelName;
   size?: "folded" | "normal" | "tall" | null;
+  drawing_share?: number | "usual" | null;
 };
 
 export type OpenPresetArgs = {
@@ -1494,7 +1495,7 @@ export type Run = {
   state_id: number;
   started: string;
   steps: Array<Step>;
-  status: "running" | "solved" | "failed" | "cancelled";
+  status: "queued" | "running" | "solved" | "failed" | "cancelled";
   message: string;
   finished: string | null;
   sweep: number | null;

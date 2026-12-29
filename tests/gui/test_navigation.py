@@ -259,9 +259,20 @@ def test_the_menu_to_add_stays_usable_with_many_cases(server: Any, page: Page) -
     button.scroll_into_view_if_needed()
     button.click()
     entries = page.locator(".menu-list button")
-    for entry in (entries.first, entries.last):
+
+    def can_be_seen(entry: Any) -> bool:
+        # The page may still move, so scroll again each time.
         entry.scroll_into_view_if_needed()
-        expect(entry).to_be_in_viewport(ratio=1)
+        inside = """(entry) => {
+            const [one, all] = [entry, entry.closest(".menu-list")]
+                .map((part) => part.getBoundingClientRect());
+            return one.top >= all.top && one.bottom <= all.bottom
+                && all.top >= 0 && all.bottom <= window.innerHeight;
+        }"""
+        return entry.evaluate(inside)
+
+    for entry in (entries.first, entries.last):
+        eventually(page, partial(can_be_seen, entry), True)
     # Something else that scrolls, such as an answer of the agent, does not close it.
     page.evaluate("document.querySelector('footer').dispatchEvent(new Event('scroll'))")
     expect(entries.first).to_be_visible()

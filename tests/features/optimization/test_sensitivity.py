@@ -360,7 +360,7 @@ def test_runs_chosen_before_the_last_one_stay_chosen(
 
 def wait_for(document: Any) -> None:
     deadline = time.monotonic() + 60
-    while document.run.status == "running":
+    while document.run.status in {"queued", "running"}:
         assert time.monotonic() < deadline
         time.sleep(0.05)
 
@@ -433,3 +433,39 @@ def test_names_have_no_exponent() -> None:
     assert sweeping.name_of("set", 1e-5) == "0.00001"
     assert sweeping.name_of("add", -2.5) == "-2.5"
     assert sweeping.name_of("add", 1000) == "+1,000"
+
+
+def test_a_sensitivity_that_waits_has_the_inputs_of_its_start(
+    small: Any, session: Session
+) -> None:
+    limit = {"type": "GlobalConstraint", "name": "CO2 limit"}
+    first = session.document
+    small("duplicate_network", name="Second")
+    second = session.document
+    small("duplicate_network", name="Third")
+    third = session.document
+    small("duplicate_network", name="Fourth")
+    fourth = session.document
+    small("show_cases", networks=[first.id])
+    small("optimize")
+    for document in (second, third, fourth):
+        small("show_cases", networks=[document.id])
+        run = small("run_sensitivity", **LIMIT, values=[15, 10])
+        assert run["status"] == "queued"
+    small("cancel_optimization")
+    small("show_cases", networks=[second.id])
+    small("update_components", components=[{**limit, "values": {"constant": 10}}])
+    info = small("get_state")["sensitivity"]
+    assert not info["outdated"]
+    # What it is about can also be gone by then.
+    small("show_cases", networks=[third.id])
+    session.network.remove("GlobalConstraint", "CO2 limit")
+    for document in (first, second, third, fourth):
+        wait_for(document)
+    assert second.sweep is not None
+    assert (second.sweep.now, second.sweep_outdated) == ("10", False)
+    assert second.solved.objective == pytest.approx(550)
+    assert third.run.status == "failed"
+    assert "There is no GlobalConstraint" in third.run.message
+    for document in (third, fourth):
+        assert {each.step.status for each in document.sweep.runs} == {"cancelled"}

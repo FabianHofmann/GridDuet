@@ -203,8 +203,8 @@ def test_a_run_goes_on_while_another_network_is_shown(call: Any) -> None:
     call("optimize")
     call("show_cases", networks=[first])
     assert call("get_state")["optimization"] is None
-    with pytest.raises(ActionError, match="of 'Copy' is running"):
-        call("optimize")
+    assert "of 'Copy'" in call("optimize")["message"]
+    call("cancel_optimization")
     call("show_cases", networks=[second])
     call.wait_for_run()
     call("show_cases", networks=[first])
