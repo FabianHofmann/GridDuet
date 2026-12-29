@@ -46,10 +46,11 @@ export default function PieMap({ data, withLines, focus, isMarked, onPick, onTip
       : found.map((group) => [group]);
     return together.map((groups) => {
       const values = data.parts.map((_, i) => groups.reduce((sum, group) => sum + extent(group.values[i]), 0));
-      const labels = groups.map(({ label }) => label).sort((a, b) => a.length - b.length || (a < b ? -1 : 1));
+      // The shortest name is that of the place itself.
+      groups.sort(({ label: a }, { label: b }) => a.length - b.length || (a < b ? -1 : 1));
       return {
         keys: groups.map(({ key }) => key),
-        label: labels.length > 1 ? `${labels[0]} and ${labels.length - 1} more at this place` : labels[0]!,
+        label: groups.length > 1 ? `${groups[0]!.label} and ${groups.length - 1} more at this place` : groups[0]!.label,
         place: groups[0]!.place as Position,
         total: number(groups[0]!.total),
         values,
@@ -116,7 +117,9 @@ export default function PieMap({ data, withLines, focus, isMarked, onPick, onTip
     const box = JSON.parse(outline) as [Position, Position] | null;
     if (!box) return;
     const [[west, east], [south, north]] = box;
-    const padding = { top: 60, bottom: 60, left: 60, right: isShared ? 150 : 60 };
+    // The scale is at the bottom.
+    const bottom = Math.min(170, container.current!.clientHeight / 3.5);
+    const padding = { top: 60, bottom, left: 60, right: isShared ? 150 : 60 };
     map.current?.fitBounds([west, south, east, north], { padding, maxZoom: 8, animate: false });
   }, [outline, isShared]);
 

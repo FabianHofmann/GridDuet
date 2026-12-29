@@ -1,6 +1,6 @@
 import { markOf, refKey, type Element } from "../core/catalogue";
 import { css, isLight } from "../core/colors";
-import { useCarrierColors } from "../core/focus";
+import { useTechnologyColors } from "../core/focus";
 import type { Item } from "../core/generated";
 import { useStore } from "../core/store";
 
@@ -27,7 +27,7 @@ interface Props {
 /** The colour of a technology, or else of the type of component or composite, optionally with its symbol. */
 export function TypeDot({ type, symbol = false, of }: Props) {
   const mark = markOf(type);
-  const colorOf = useCarrierColors();
+  const colorOf = useTechnologyColors();
   const carrier = useStore((s) => (of && type !== "Bus" && type !== "Load" ? sharedTechnology(s.items, type, of) : null));
   const color = carrier ? colorOf(carrier) : null;
   return (

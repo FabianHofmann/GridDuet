@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { countCarriers } from "./carriers";
 import { carrierColor, type Rgb } from "./colors";
 import { isOpen, useDrawnCarriers, useOpenComposites } from "./drawn";
+import { CARRIER_STYLES } from "./generated";
 import { useShown } from "./preview";
 import type { Sketch } from "./sketch";
 import { FEW, focusOf, networkOf } from "./standout";
@@ -16,6 +17,22 @@ export function useCarrierColors(): (carrier: string) => Rgb | null {
     );
     return (carrier) => colors.get(carrier) ?? null;
   }, [items]);
+}
+
+const byName = new Map<string, Rgb | null>();
+
+/** Also of technologies without a colour in the network, as the charts have them. */
+export function useTechnologyColors(): (technology: string) => Rgb | null {
+  const colorOf = useCarrierColors();
+  return (technology) => {
+    const own = colorOf(technology);
+    if (own) return own;
+    if (!byName.has(technology)) {
+      const found = CARRIER_STYLES.find(([pattern]) => new RegExp(pattern, "i").test(technology));
+      byName.set(technology, carrierColor(found?.[1]));
+    }
+    return byName.get(technology)!;
+  };
 }
 
 export interface Focus {

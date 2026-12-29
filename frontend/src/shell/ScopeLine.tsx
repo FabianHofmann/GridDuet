@@ -4,7 +4,7 @@ import { useArea } from "../core/area";
 import { caseChoices } from "../core/cases";
 import type { SessionState } from "../core/generated";
 import { listOf } from "../core/chosen";
-import { useMarks } from "../core/marks";
+import { useMarkedNames } from "../core/marks";
 import { goTo, openPanel } from "../core/opened";
 import type { Panel } from "../core/panels";
 import { showSelection, useScope } from "../core/scope";
@@ -40,8 +40,8 @@ export function ScopeLine({ panel }: { panel: Panel | undefined }) {
   // Only the charts stay as they are when one selects in them.
   const { refs, name } = isOfCharts ? shown : (picked ?? shown);
   const cases = isOfCharts ? compared : one;
-  const marks = useMarks();
-  const pickedName = marks.length > 0 ? listOf(marks.map(({ label }) => label)) : picked?.name;
+  const names = useMarkedNames();
+  const pickedName = names ? listOf(names) : picked?.name;
   return (
     <div className="scope-line" role="group" aria-label="What this shows">
       <button
@@ -77,7 +77,7 @@ export function ScopeLine({ panel }: { panel: Panel | undefined }) {
       <span className="spacer" />
       {isOfCharts && picked?.refs ? (
         <>
-          <span className="picked" title={`Selected in the chart: ${pickedName}`}>
+          <span className="in-chart" title={`Selected in the chart: ${pickedName}`}>
             Selected: <strong>{pickedName}</strong>
           </span>
           <button

@@ -941,7 +941,7 @@ def show_statistics(
     show_cases, so choose them first. Map and days show the first of them.
     Metrics of the inputs, see get_analysis, need no results. They open in Input.
     A map of means, such as `price`, shows one energy carrier: that of `bus_carrier` in
-    `where`, or else the one with the most buses.
+    `where`, or else, of those with a value, the one with the most buses.
     To read the numbers yourself, use get_analysis or get_analysis_over_time.
     """
     if save_csv and chart != "table":

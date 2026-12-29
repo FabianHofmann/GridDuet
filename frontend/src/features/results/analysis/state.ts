@@ -159,30 +159,40 @@ export function resolve(setup: Setup, choices: AnalysisChoices, only: Shown[] | 
     splitBy: usual.splitBy === usual.groupBy ? null : usual.splitBy,
     place: grouping(setup.place)?.is_place ? setup.place : "bus",
     where,
-    filters,
+    filters: filters - (where.bus_carrier?.length ?? 0),
     /** Those that a map can choose from, if it shows one at a time. */
     carriers: [] as string[],
   };
 }
 
+/** Means of different energy carriers, such as the prices of power and hydrogen, share no scale. */
+export const isApart = (setup: Resolved) => setup.view === "map" && !setup.metric.is_sum;
+
+/** Other charts show an energy carrier that is selected. A filter for it would be out of sight there. */
+export function onAllCarriers(setup: Resolved): Resolved {
+  const { bus_carrier: _, ...where } = setup.where;
+  return { ...setup, where, carriers: [] };
+}
+
 /**
- * Means of different energy carriers, such as the prices of power and hydrogen, share no scale.
- * So a map shows one at a time, at first that with the most buses.
+ * A map of means shows one energy carrier at a time, at first that with the most buses.
+ * `known` has those with a value, once the server has said so.
  */
-export function onOneCarrier(setup: Resolved, only: Shown[] | null, items: Item[]): Resolved {
-  if (setup.view !== "map" || setup.metric.is_sum) return setup;
+export function onOneCarrier(setup: Resolved, only: Shown[] | null, items: Item[], known: string[]): Resolved {
+  if (!isApart(setup)) return onAllCarriers(setup);
   const buses = only && new Set(busesOf(items, only));
   const counts = new Map<string, number>();
   for (const { type, name, values } of items) {
     const carrier = String(values.carrier ?? "AC");
     if (type === "Bus" && (!buses || buses.has(name))) counts.set(carrier, (counts.get(carrier) ?? 0) + 1);
   }
-  const carriers = [...counts].sort((a, b) => b[1] - a[1]).map(([carrier]) => carrier);
-  if (carriers.length < 2) return setup;
+  const all = [...counts].sort((a, b) => b[1] - a[1]).map(([carrier]) => carrier);
+  const found = all.filter((carrier) => known.includes(carrier));
+  const carriers = found.length > 0 ? found : all;
+  if (carriers.length < 2) return onAllCarriers(setup);
   const wanted = setup.where.bus_carrier ?? [];
   const shown = carriers.find((carrier) => wanted.includes(carrier)) ?? carriers[0]!;
-  const filters = setup.filters - wanted.length;
-  return { ...setup, where: { ...setup.where, bus_carrier: [shown] }, filters, carriers };
+  return { ...setup, where: { ...setup.where, bus_carrier: [shown] }, carriers };
 }
 export type Resolved = ReturnType<typeof resolve>;
 

@@ -97,14 +97,14 @@ header > button:not(.quiet) { margin-left: 8px; padding: 7px 16px; }
 .scope-line > * { flex: none; }
 .scope-line > .spacer { flex: 1; }
 .scope-line > svg { width: 13px; height: 13px; color: var(--muted); }
-.scope-line > .case, .scope-line > .selected, .scope-line > .picked, .scope-line > small { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.scope-line > .case, .scope-line > .selected, .scope-line > .in-chart, .scope-line > small { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .scope-line .case { display: block; padding: 1px 4px; border: 0; background: none; font-weight: 600; }
 .scope-line .selected { display: flex; align-items: center; gap: 2px; height: 22px; padding: 0 2px 0 9px; border-radius: 7px; background: var(--accent-soft); color: var(--accent-hover); }
 .scope-line .selected strong { overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
 .scope-line .selected button { flex: none; padding: 2px; }
 .scope-line .selected svg { width: 14px; height: 14px; }
-.scope-line .picked { padding-right: 4px; color: var(--muted); }
-.scope-line .picked strong { color: var(--ink); font-weight: 600; }
+.scope-line .in-chart { padding-right: 4px; color: var(--muted); }
+.scope-line .in-chart strong { color: var(--ink); font-weight: 600; }
 .scope-line .link { color: var(--accent-hover); }
 .scope-line > small { flex-shrink: 4; font-size: 12px; }
 /* A titled part of the left side. */

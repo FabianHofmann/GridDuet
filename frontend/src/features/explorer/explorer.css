@@ -16,8 +16,10 @@ nav .row { display: flex; align-items: center; border-radius: 6px; }
 nav .row > .toggle, nav .row > .item { flex: 1; min-width: 0; }
 /* Buttons of a line appear when it is in use, so that names have the room. */
 nav .row { position: relative; }
-nav .row > .icon { position: absolute; opacity: 0; pointer-events: none; }
-nav .row:hover > .icon, nav .row:focus-within > .icon, nav .row > .icon[aria-pressed="true"] { position: static; opacity: 1; pointer-events: auto; }
+nav .row > .icon { position: absolute; right: 2px; opacity: 0; pointer-events: none; background: var(--surface); }
+nav .row > .icon:has(+ .icon) { right: 26px; }
+/* Above the number, because a name that wraps anew would move all lines below it. */
+nav .row:hover > .icon, nav .row:focus-within > .icon, nav .row > .icon[aria-pressed="true"] { opacity: 1; pointer-events: auto; }
 @media (hover: none) { nav .row > .icon { position: static; opacity: 1; pointer-events: auto; } }
 nav .toggle, nav .item {
   display: flex;

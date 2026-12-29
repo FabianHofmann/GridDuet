@@ -8,6 +8,8 @@ export interface Mark {
   /** The keys by what they are grouped by. */
   groups: Record<string, string[]>;
   label: string;
+  /** What is behind it. */
+  refs?: string[];
 }
 
 interface Made {
@@ -35,21 +37,36 @@ function current(): Made | null {
 /** To call before a mark is selected. What it returns takes the selection that this has made. */
 export function startMark(mark: Mark, add: boolean) {
   const before = add ? current() : null;
-  return (selection: Ref[]) => {
-    const marks = before?.marks ?? [];
-    const others = marks.filter((one) => !sameMark(one, mark));
-    // All behind it can be selected already, by other marks. Then the click has taken it away.
-    const isLess = before !== null && selection.length < before.selected.length;
-    const left = others.length < marks.length ? others : isLess ? [] : [...marks, mark];
-    const known = useStore.getState().session!;
+  return (found: Ref[], selection: Ref[]) => {
+    const others = (before?.marks ?? []).filter((one) => !sameMark(one, mark));
     const selected = selection.map(refKey).sort();
-    useMade.setState({ marks: left, selected, known, network: known.network.id });
+    // A click can take away what another mark has, too.
+    const left = new Set(selected);
+    const marks = [...others, { ...mark, refs: found.map(refKey) }].filter(({ refs }) => refs!.every((ref) => left.has(ref)));
+    const known = useStore.getState().session!;
+    useMade.setState({ marks, selected, known, network: known.network.id });
   };
 }
 
-/** The marks that were clicked in the charts, if they are what is selected. */
+/** The marks that were clicked in the charts, if they are selected. */
 export function useMarks(): Mark[] {
   useMade();
   useStore((s) => s.session);
   return current()?.marks ?? [];
+}
+
+/** What to call the selection after its marks, or null if they are not all of it. */
+export function useMarkedNames(): string[] | null {
+  const marks = useMarks();
+  const all = new Set(marks.flatMap(({ refs }) => refs ?? []));
+  return marks.length > 0 && current()!.selected.every((ref) => all.has(ref)) ? marks.map(({ label }) => label) : null;
+}
+
+/** Whether one of them has these keys, each by what it is grouped by, and no others. */
+export function isAmong(marks: Mark[], keys: [string | null, string | null][]) {
+  const wanted = keys.filter(([, key]) => key !== null);
+  return marks.some(
+    ({ groups }) =>
+      Object.keys(groups).length === wanted.length && wanted.every(([by, key]) => by && groups[by]?.includes(key!)),
+  );
 }

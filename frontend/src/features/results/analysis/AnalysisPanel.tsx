@@ -5,8 +5,8 @@ import { caseChoices } from "../../../core/cases";
 import { refKey } from "../../../core/catalogue";
 import { setPlaying, showMoment } from "../../../core/moment";
 import { useRequest } from "../../../core/opened";
-import { act, chooseInChart, useResultsReady, useStore } from "../../../core/store";
-import { startMark, useMarks } from "../../../core/marks";
+import { act, chooseInChart, inputsVersion, useResultsReady, useStore } from "../../../core/store";
+import { isAmong, startMark, useMarks } from "../../../core/marks";
 import { chosenOf } from "../../../core/chosen";
 import { SourceContext, useSource, type Source } from "../source";
 import { spans, type Span } from "../spans";
@@ -21,7 +21,7 @@ import { AddedUp, Key, NOTHING, Notes, OtherUnits, RelativeTo, Tooltip, useEmpty
 import { useScope } from "../../../core/scope";
 import { EmptyNote } from "./EmptyNote";
 import { entriesOf, hasSides } from "./sides";
-import { follow, groupingsOf, onOneCarrier, partOf, questionOf, resolve, restart, useChange, useSetup, VIEWS, type Resolved, type View } from "./state";
+import { follow, groupingsOf, isApart, onAllCarriers, onOneCarrier, partOf, questionOf, resolve, restart, useChange, useSetup, VIEWS, type Resolved, type View } from "./state";
 import { useTold } from "../../../core/view";
 import { AddToReport } from "../report/AddToReport";
 import { InputTimeBar } from "./InputTimeBar";
@@ -75,7 +75,7 @@ function Panel() {
     }
     if (!request.save_csv) return;
     const choices = await callAction("get_analysis_choices", { source });
-    const resolved = onOneCarrier(resolve(setup, choices, only), only, useStore.getState().items);
+    const resolved = onAllCarriers(resolve(setup, choices, only));
     const { cases } = caseChoices(useStore.getState().session!, !isInput);
     const question = questionOf(resolved, only, casesOf(cases, "table", resolved.metric).cases);
     const in_groups = groupsIn(useStore.getState().session!, only, cases);
@@ -105,9 +105,13 @@ function Analysis({ choices, only }: { choices: AnalysisChoices; only: Shown[] |
   const isInput = useSource() === "inputs";
   const chosen = useSetup();
   const items = useStore((s) => s.items);
-  const setup = onOneCarrier(resolve(chosen, choices, only), only, items);
   const session = useStore((s) => s.session!);
   const wanted = caseChoices(session, !isInput).cases;
+  const resolved = resolve(chosen, choices, only);
+  const everything = onAllCarriers(resolved);
+  const byCarrier = { ...everything, view: "bars" as const, groupBy: "bus_carrier" as const, splitBy: null };
+  const known = useKnownCarriers(isApart(resolved) ? questionOf(byCarrier, only, casesOf(wanted, "map", resolved.metric).cases) : null);
+  const setup = onOneCarrier(resolved, only, items, known);
   const networks = useStore((s) => s.session!.networks);
   const { cases, note } = casesOf(wanted, setup.view, setup.metric, networks);
   const inGroups = groupsIn(session, only, cases);
@@ -161,6 +165,26 @@ function Analysis({ choices, only }: { choices: AnalysisChoices; only: Shown[] |
   );
 }
 
+/** The energy carriers with a value, from a question grouped by them, or none until the answer comes. */
+function useKnownCarriers(question: ReturnType<typeof questionOf> | null) {
+  const results = useStore((s) => s.results);
+  const version = useStore((s) => inputsVersion(s.session!));
+  const asked = JSON.stringify(question);
+  const [known, setKnown] = useState<{ asked: string; carriers: string[] }>({ asked: "", carriers: [] });
+  useEffect(() => {
+    if (question === null) return;
+    let isCurrent = true;
+    // The chart says if it fails.
+    callAction("get_analysis", question)
+      .then(({ groups }) => isCurrent && setKnown({ asked, carriers: groups.map(({ key }) => key) }))
+      .catch(() => undefined);
+    return () => {
+      isCurrent = false;
+    };
+  }, [asked, results, version]);
+  return known.asked === asked ? known.carriers : [];
+}
+
 const isUnpriced = (setup: Resolved, choices: AnalysisChoices) =>
   NEEDS_PRICES.includes(setup.metric.key) && !choices.has_prices;
 
@@ -202,13 +226,15 @@ export function ChartView(props: {
         return names.length > 1 ? `${names[0]} and ${names.length - 1} more` : names[0];
       });
       let done: ReturnType<typeof startMark>;
+      let refs: Ref[] = [];
       chooseInChart(async () => {
         done = startMark({ groups, label: labels.join(", ") }, add);
         const found = (await callAction("find_result_components", question)) as Ref[];
         // Another network can have components that the shown one has not.
         const known = new Set(useStore.getState().items.map(refKey));
-        return found.filter((ref) => known.has(refKey(ref)));
-      }, add, (selection) => done(selection));
+        refs = found.filter((ref) => known.has(refKey(ref)));
+        return refs;
+      }, add, (selection) => done(refs, selection));
     };
   };
 
@@ -458,14 +484,7 @@ function Comparison(props: {
   const isWaiting = !isCurrent;
   const isSplit = splitBy !== null && data.metric === setup.metric.key;
   const onPick = pickBy(groupBy, splitBy);
-  const isMarked: IsMarked = (group, part) =>
-    marks.some(({ groups }) => {
-      const wanted = [[groupBy, group], [splitBy, part]].filter(([, key]) => key !== null);
-      return (
-        Object.keys(groups).length === wanted.length &&
-        wanted.every(([by, key]) => by && groups[by]?.includes(key!))
-      );
-    });
+  const isMarked: IsMarked = (group, part) => isAmong(marks, [[groupBy, group], [splitBy, part]]);
   const isEmpty = data.groups.length === 0;
   const isComparing = data.cases.length > 1;
   const { factor, unit } = scaleOf(data.totals.map(number), data.unit);
