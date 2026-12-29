@@ -116,6 +116,8 @@ function Form({ draft }: { draft: Draft }) {
             ? { label: "Give it a profile", run: () => openSeries({ type, name: component.name, attribute: "p_max_pu" }) }
             : undefined,
       });
+    // Someone who is quick has already started another one, which has to stay.
+    if (useStore.getState().draft?.type !== type) return;
     endDraft();
     select([{ type, name: component.name }]);
   };

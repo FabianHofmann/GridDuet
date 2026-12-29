@@ -589,6 +589,7 @@ export type CreateAreasArgs = {
 
 export type CreateComponentsArgs = {
   components: Array<New>;
+  updates?: Array<Update> | null;
 };
 
 export type Created = {

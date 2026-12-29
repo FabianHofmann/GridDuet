@@ -573,3 +573,20 @@ def test_a_new_wind_farm_gets_a_profile(server: Any, page: Page) -> None:
     n = server.session.network
     wind = n.generators_t.p_max_pu
     assert (wind["Munich generator"] == wind["Hamburg wind"]).all()
+
+
+def test_the_map_shows_new_buses_after_a_cancelled_draft(
+    server: Any, page: Page
+) -> None:
+    in_thread(use_tool, server, "new_network")
+    steps = page.get_by_role("region", name="First steps")
+    steps.get_by_role("button", name="Add a bus").click()
+    page.get_by_role("button", name="Cancel").click()
+    # Far from where the empty map is.
+    far = [
+        {"type": "Bus", "name": name, "values": {"x": x, "y": -35}}
+        for name, x in [("West", -65), ("East", -60)]
+    ]
+    in_thread(use_tool, server, "create_components", components=far)
+    blue_of_buses = ImageColor.getrgb(CATALOGUE["Bus"].color)
+    eventually(page, lambda: pixels_of(map_view(page), blue_of_buses) > 20, True)

@@ -201,6 +201,25 @@ def test_a_limit_for_co2_is_easy_to_find(server: Any, page: Page) -> None:
     entry.click()
     expect(page.get_by_label("Component type")).to_have_value("GlobalConstraint")
 
+    # The limit and the factors were one step.
+    page.get_by_role("button", name="Undo", exact=True).click()
+    eventually(page, lambda: len(limits()), 0)
+    assert not server.session.network.carriers.co2_emissions.any()
+
+
+def test_what_is_typed_for_a_limit_stays(page: Page) -> None:
+    page.keyboard.press("Control+k")
+    palette(page).get_by_role("combobox").fill("emission")
+    page.keyboard.press("Enter")
+    form = page.get_by_role("form", name="New CO2 limit")
+    amount = form.get_by_label("At most")
+    amount.fill("70")
+    page.get_by_role("tab", name="Components").click()
+    page.get_by_role("tab", name="Optimization").click()
+    expect(amount).to_have_value("70")
+    form.get_by_role("button", name="Cancel").click()
+    expect(form).to_have_count(0)
+
 
 def test_the_menu_to_add_fits_into_a_low_window(page: Page) -> None:
     page.set_viewport_size({"width": 1280, "height": 600})

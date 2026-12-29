@@ -14,7 +14,7 @@ import { keep, recall } from "../../core/kept";
 import { openMenu } from "../../core/menu";
 import { useFlows, type Flow } from "../../core/moment";
 import type { PanelProps } from "../../core/panels";
-import { draftBuses, editDraft, pickDrawn } from "../../core/draft";
+import { draftBuses, needsBuses, editDraft, pickDrawn } from "../../core/draft";
 import { openComposite, useDrawn } from "../../core/drawn";
 import { useCarrierColors, useFocus, useFocusedNetwork } from "../../core/focus";
 import { FEW } from "../../core/standout";
@@ -144,6 +144,8 @@ export default function MapView({ withResults = false }: PanelProps) {
   const card = useSiteCard();
   const fit = useRef(() => {});
   const moved = useRef(false);
+  /** Whether something new is being placed, so that the map must not move by itself. */
+  const held = useRef(false);
   const room = useRoom(container);
   const padding = useRef(() => paddingOf(room, 0));
   padding.current = () => paddingOf(room, container.current?.clientHeight ?? 0);
@@ -319,7 +321,7 @@ export default function MapView({ withResults = false }: PanelProps) {
       keep(viewport, fitted.current, { center: [lng, lat], zoom: view.getZoom() });
     });
     view.on("resize", () => {
-      if (!moved.current) fit.current();
+      if (!moved.current && !held.current) fit.current();
     });
     map.current = view;
     overlay.current = layers;
@@ -774,12 +776,15 @@ export default function MapView({ withResults = false }: PanelProps) {
     });
   }, [drawn, front, lines, isFaded, sizes, loads, paths, behind, focus, colorOf, atlas, items, kinds, changed, moment, marked, visible, radius, zoom, draft, pointer, areas, borders, picked, pickedGroups]);
 
+  // Whoever places something on the map has chosen the part to see. What is placed keeps it.
+  const holds = draft !== null && (draft.type === "Bus" || needsBuses(draft.type));
+  const isPlaced = draft?.type === "Bus" && draft.values.x !== undefined;
   useEffect(() => {
-    // Whoever draws has chosen a place for the next click.
-    if (!draft || (fitted.current !== itemsOf && drawn.buses.length > 0)) return;
+    held.current = holds;
+    if (!isPlaced) return;
     fitted.current = itemsOf;
     moved.current = true;
-  }, [draft !== null, itemsOf]);
+  }, [holds, isPlaced, itemsOf]);
 
   useEffect(() => {
     const points = drawn.buses.map((bus) => bus.position);
@@ -798,16 +803,16 @@ export default function MapView({ withResults = false }: PanelProps) {
         maxZoom: 9,
         animate: false,
       });
-    if (fitted.current === itemsOf) return;
+    if (fitted.current === itemsOf || held.current) return;
     fitted.current = itemsOf;
     const before = recall<{ center: Point; zoom: number }>(viewport, itemsOf);
-    moved.current = before !== undefined || draft !== null;
+    moved.current = before !== undefined;
     if (before) map.current?.jumpTo(before);
     else fit.current();
-  }, [drawn, itemsOf]);
+  }, [drawn, itemsOf, holds]);
 
   useEffect(() => {
-    if (!moved.current) fit.current();
+    if (!moved.current && !held.current) fit.current();
   }, [room]);
 
   useRequest(

@@ -22,11 +22,13 @@ const OTHERS: [string, string][] = [
 /** A short guide, and all keys that work now. */
 export function Help() {
   const dialog = useRef<HTMLDialogElement>(null);
+  const close = useRef<HTMLButtonElement>(null);
   const [commands, setCommands] = useState<Command[]>([]);
   const show = () => {
     if (dialog.current?.open) return;
     setCommands(allCommands().filter(({ keys }) => keys));
     dialog.current?.showModal();
+    close.current?.focus();
   };
   // Whatever else opens would be behind it.
   useOpenRequest(
@@ -102,7 +104,7 @@ export function Help() {
             </tbody>
           </table>
         </div>
-        <button data-agent="page" autoFocus onClick={() => dialog.current?.close()}>
+        <button data-agent="page" ref={close} onClick={() => dialog.current?.close()}>
           Close
         </button>
       </dialog>
