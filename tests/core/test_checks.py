@@ -198,8 +198,8 @@ def test_a_fuel_that_counts_twice_only_in_part(
     assert text == (
         "CO2 counts a part of gas twice: once as a fuel, and once more at air, where "
         "plant brings what comes from it. But other takes gas as well, and brings "
-        "nothing there. If that emits anything, let a link bring it to the store first. "
-        "Then set the value of gas to 0."
+        "nothing there. If that emits anything, let a link bring it to the store "
+        "first. Then set the value of gas to 0."
     )
     twice.c[type_].static.loc["other", "active"] = False
     assert "a part of" not in " ".join(texts(twice))
