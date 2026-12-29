@@ -1,5 +1,8 @@
-import { Moon, Pause, Play, Sun } from "lucide-react";
+import { ChevronsRight, Moon, Pause, Play, Sun } from "lucide-react";
 import { useEffect, useState } from "react";
+import { useArea } from "../../core/area";
+import { useIsDrawing } from "../../core/changes";
+import { moveFlows, useMotion } from "../../core/motion";
 import { momentShown, setPlaying, showMoment, usePlaying } from "../../core/moment";
 import { useResultSnapshots } from "../../core/parts";
 import { useRequest } from "../../core/opened";
@@ -12,12 +15,17 @@ import "./results.css";
 const PACE = 250;
 
 /** Moves the drawing of the network and the charts through time. */
-export function TimeBar() {
+export function TimeBar({ hasMap = false }: { hasMap?: boolean }) {
   const results = useStore((s) => s.results);
   const snapshots = useResultSnapshots();
   const { count } = snapshots;
   const moment = useStore((s) => s.moment);
   const { playing } = usePlaying();
+  const { isMoving } = useMotion();
+  // Only the map has them, and not while its colours compare two cases.
+  const isMap = useArea((s) => s.drawing === "map");
+  const isChange = useIsDrawing();
+  const hasArrows = hasMap && isMap && !isChange && moment !== null;
   /** Where the slider is, while the server still reads that snapshot. */
   const [wanted, setWanted] = useState<number | null>(null);
   const index = wanted ?? moment?.index ?? 0;
@@ -29,11 +37,11 @@ export function TimeBar() {
     "play_results",
     async ({ playing }) => {
       await momentShown();
-      setPlaying(playing);
+      setPlaying(playing ?? false);
     },
     { ready: useResultsReady() },
   );
-  useTold("time", { snapshot: moment?.index ?? null, playing });
+  useTold("time", { snapshot: moment?.index ?? null, playing, moving_arrows: isMoving });
   useEffect(() => {
     if (!playing) return;
     let current = true;
@@ -85,6 +93,18 @@ export function TimeBar() {
         </span>
       )}
       <span className="time">{moment ? shortTime(moment.snapshot) : "Whole period"}</span>
+      {hasArrows && (
+        <button
+          data-agent="play_results.moving_arrows"
+          className="quiet icon"
+          aria-label="Moving arrows"
+          aria-pressed={isMoving}
+          title={isMoving ? "Stop the arrows on the map" : "Let the arrows on the map move with the flow"}
+          onClick={() => moveFlows(!isMoving)}
+        >
+          <ChevronsRight />
+        </button>
+      )}
       {moment && (
         <button
           data-agent="show_overview.snapshot"

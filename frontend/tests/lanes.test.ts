@@ -3,7 +3,7 @@ import test from "node:test";
 import { focusOf, movedCarriers, networkOf } from "../src/core/standout.ts";
 import type { Item } from "../src/core/generated.ts";
 import { arrange } from "../src/features/map/arrange.ts";
-import { beside, bundle, flowWidth, loadsOf, measure } from "../src/features/map/lanes.ts";
+import { GAP_OF_ARROWS, LOOP, along, beside, bundle, flowWidth, loadsOf, measure, paceOf, speedOf } from "../src/features/map/lanes.ts";
 import { byTechnology, pictureOf } from "../src/features/map/technology.ts";
 
 const item = (type: string, name: string, values: Item["values"] = {}) => ({ type, name, values }) as unknown as Item;
@@ -128,4 +128,28 @@ test("a bus shows one picture for each technology, or for each type if there are
   const some = [unit("a", "gas"), unit("b", "gas"), unit("c", "coal")];
   assert.deepEqual(byTechnology(some, 2).map(({ elements }) => elements.length), [2, 1]);
   assert.deepEqual(byTechnology(some, 1).map(({ elements }) => elements.length), [3]);
+});
+
+test("each point of a path knows how far along it is", () => {
+  const ways = along([[0, 0], [36, 0], [36, 0], [108, 0]]);
+  assert.deepEqual(ways.map(([way]) => Number(way.toFixed(9))), [0, 0.1, 0.1, 0.3]);
+  assert.ok(ways.every(([, whole]) => Math.abs(whole - 0.3) < 1e-9));
+});
+
+test("arrows are faster on a full line, and none jumps when the loop starts again", () => {
+  const speeds = [0, 0.13, 0.5, 0.77, 1].map(speedOf);
+  assert.deepEqual(speeds, speeds.toSorted((a, b) => a - b));
+  assert.ok(speeds[0]! > 0 && speedOf(3) === speedOf(1));
+  for (const speed of speeds) assert.equal((speed * LOOP) % GAP_OF_ARROWS, 0);
+});
+
+test("arrows go on from where they are when their speed changes", () => {
+  const at = ({ start, speed }: { start: number; speed: number }, second: number) => (start + speed * second) % GAP_OF_ARROWS;
+  let pace = paceOf(undefined, 12, 5);
+  for (const [speed, second] of [[31.5, 7], [6, 58.3], [20, 3]] as const) {
+    const next = paceOf(pace, speed, second);
+    const jump = Math.abs(at(next, second) - at(pace, second));
+    assert.ok(Math.min(jump, GAP_OF_ARROWS - jump) < 1e-6 && next.start >= 0);
+    pace = next;
+  }
 });

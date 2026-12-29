@@ -36,7 +36,7 @@ export default function OverviewPanel() {
   const network = useStore((s) => s.session?.network.id);
   return (
     <>
-      <TimeBar />
+      <TimeBar hasMap />
       <Overview key={network} />
     </>
   );

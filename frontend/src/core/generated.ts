@@ -1553,7 +1553,8 @@ export type PlaceInSchematicArgs = {
 };
 
 export type PlayResultsArgs = {
-  playing: boolean;
+  playing?: boolean | null;
+  moving_arrows?: boolean | null;
 };
 
 export type PresetInfo = {

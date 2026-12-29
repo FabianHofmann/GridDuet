@@ -469,6 +469,60 @@ def test_another_network_shows_its_own_results(server: Any, page: Page) -> None:
     expect(page.get_by_role("row", name="coal Generator")).to_be_visible()
 
 
+def test_arrows_move_with_the_flow_until_someone_stops_them(
+    server: Any, page: Page
+) -> None:
+    show = partial(in_thread, use_tool, server)
+    told = lambda: server.session.view["time"]["moving_arrows"]  # noqa: E731
+
+    def is_moving() -> bool:
+        before = map_view(page).screenshot()
+        page.wait_for_timeout(700)
+        return bool(map_view(page).screenshot() != before)
+
+    show("optimize")
+    show("get_state", wait=50)
+    show("show_overview", drawing="map")
+    button = page.get_by_role("button", name="Moving arrows")
+    # The whole period has no direction.
+    expect(page.locator(".time-bar .time")).to_have_text("Whole period")
+    expect(button).to_have_count(0)
+
+    show("show_overview", snapshot=7)
+    expect(button).to_have_attribute("aria-pressed", "true")
+    eventually(page, is_moving, True)
+    button.click()
+    eventually(page, told, False)
+    eventually(page, is_moving, False)
+
+    # The agent does the same, and all else stays.
+    page.get_by_role("button", name="By technology").click()
+    show("play_results", moving_arrows=True)
+    expect(button).to_have_attribute("aria-pressed", "true")
+    eventually(page, told, True)
+    eventually(page, is_moving, True)
+    expect(page.get_by_label("Snapshot", exact=True)).to_have_value("7")
+    expect(page.get_by_role("row", name="Technology")).to_be_visible()
+    show("play_results", moving_arrows=False)
+    expect(button).to_have_attribute("aria-pressed", "false")
+    eventually(page, is_moving, False)
+
+    # Statistics has the same time, but no map. The agent does not leave it for that.
+    show("show_statistics", metric="energy_balance", chart="time")
+    expect(page.locator(".time-bar .time")).to_be_visible()
+    expect(button).to_have_count(0)
+    show("play_results", moving_arrows=True)
+    eventually(page, told, True)
+    expect(page.get_by_role("tab", name="Statistics")).to_have_attribute(
+        "aria-selected", "true"
+    )
+
+    # The schematic has its own arrows, which never move.
+    show("show_overview", snapshot=8, drawing="schematic")
+    expect(schematic(page)).to_be_visible()
+    expect(button).to_have_count(0)
+
+
 def test_the_chosen_hour_stays_after_another_run(server: Any, page: Page) -> None:
     show = partial(in_thread, use_tool, server)
     show("optimize")
