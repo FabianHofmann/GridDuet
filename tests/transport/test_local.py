@@ -237,14 +237,16 @@ def test_the_human_reads_which_server_it_is(call: Any, session: Any) -> None:
     call.confirm(waiting)
     assert "http://evil.example" in session.log[0].summary
     call("set_chat_model", local=True, address="http://localhost:11434")
-    waiting = call("set_chat_model", actor="agent", model="gpt-oss:120b-cloud")
-    assert "cloud" in waiting["reason"]
+    for name in ("gpt-oss:120b-cloud", "gpt-oss:120b-Cloud", "x: cloud "):
+        waiting = call("set_chat_model", actor="agent", model=name)
+        assert "runs in the cloud" in waiting["reason"]
 
 
 def test_the_picked_model_stays(session: Any) -> None:
     model = session.model
     model.found(["big:cloud", "nomic-embed-text", "qwen", "gemma"])
     assert model.name == "qwen"
+    model.found([])
     model.found(["new", "qwen"])
     assert model.name == "qwen"
     model.found(["new"])

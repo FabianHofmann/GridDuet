@@ -323,15 +323,8 @@ class Chat:
             await self._find_model()
             if self.stopping:
                 self._add("note", "Stopped.")
-                return
-            # The human can choose another one until here, but not in between.
-            self._meet_model()
-            choice = self.session.model.choice
-            resume = [f"--resume={self.claude_session}"] if self.claude_session else []
-            if choice.local:
-                await self._run_local(choice, resume, prompt)
             else:
-                await self._run([*self.command, *resume], prompt, os.environ)
+                await self._answer(prompt)
         except FileNotFoundError:
             self._not_installed()
         except Exception as error:
@@ -349,6 +342,16 @@ class Chat:
             self._changed()
         self._complete_proposal()
         self.follow_session()
+
+    async def _answer(self, prompt: str) -> None:
+        # The human can choose another model until here, but not in between.
+        self._meet_model()
+        choice = self.session.model.choice
+        resume = [f"--resume={self.claude_session}"] if self.claude_session else []
+        if choice.local:
+            await self._run_local(choice, resume, prompt)
+        else:
+            await self._run([*self.command, *resume], prompt, os.environ)
 
     async def _find_model(self) -> None:
         """Ask the server for a model if nobody has chosen one, also after a new

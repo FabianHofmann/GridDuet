@@ -486,6 +486,23 @@ def test_the_chat_says_early_if_nobody_is_signed_in(
     expect(chat).not_to_contain_text("The agent is not signed in yet", timeout=15_000)
 
 
+def test_a_model_in_the_cloud_is_not_chosen_by_itself(
+    server: Any, page: Page, monkeypatch: Any
+) -> None:
+    async def list_models(address: str) -> tuple[list[str], None]:
+        return ["big:cloud"], None
+
+    monkeypatch.setattr("gridduet.transport.local.list_models", list_models)
+    page.get_by_role("button", name="Model: Claude").click()
+    page.get_by_label("Answers come from").select_option("local")
+    chat = page.get_by_role("log", name="Conversation")
+    expect(chat).to_contain_text("no local model to chat with")
+    model = page.get_by_role("combobox", name="Model", exact=True)
+    expect(model).to_have_value("")
+    model.select_option("big:cloud")
+    eventually(page, lambda: server.session.model.name, "big:cloud")
+
+
 def test_choose_a_local_model(server: Any, page: Page) -> None:
     page.get_by_role("button", name="Model: Claude").click()
     settings = page.get_by_role("region", name="Model")

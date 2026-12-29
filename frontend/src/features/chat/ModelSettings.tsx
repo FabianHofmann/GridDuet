@@ -47,7 +47,11 @@ export function ModelSettings() {
               disabled={names.length === 0}
               onChange={(event) => act("set_chat_model", { model: event.target.value })}
             >
-              {names.length === 0 && <option value="">None found</option>}
+              {!model && (
+                <option value="" disabled>
+                  {names.length === 0 ? "None found" : "Choose a model"}
+                </option>
+              )}
               {names.map((name) => (
                 <option key={name}>{name}</option>
               ))}

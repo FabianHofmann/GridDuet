@@ -66,8 +66,11 @@ class ChatModel:
 
     def found(self, available: list[str]) -> None:
         self.available = available
-        if self.picked not in available:
-            can_chat = (a for a in available if not is_cloud(a) and "embed" not in a)
+        # A server that is down for a moment still has it later.
+        if available and self.picked not in available:
+            can_chat = (
+                a for a in available if not is_cloud(a) and "embed" not in a.lower()
+            )
             self.picked = next(can_chat, "")
 
     def info(self) -> ModelInfo:
@@ -83,7 +86,7 @@ class ChatModel:
 
 def is_cloud(model: str) -> bool:
     """Ollama lists these beside the local ones, but runs them on its own servers."""
-    return re.search(r"[:-]cloud$", model) is not None
+    return re.search(r"[:-]\s*cloud\s*$", model, re.IGNORECASE) is not None
 
 
 def clean_address(text: str) -> str:
