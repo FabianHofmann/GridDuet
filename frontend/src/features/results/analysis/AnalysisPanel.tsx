@@ -110,7 +110,7 @@ function Analysis({ choices, only }: { choices: AnalysisChoices; only: Shown[] |
   const resolved = resolve(chosen, choices, only);
   const everything = onAllCarriers(resolved);
   const byCarrier = { ...everything, view: "bars" as const, groupBy: "bus_carrier" as const, splitBy: null };
-  const known = useKnownCarriers(isApart(resolved) ? questionOf(byCarrier, only, casesOf(wanted, "map", resolved.metric).cases) : null);
+  const known = useKnownCarriers(isApart(resolved) ? questionOf(byCarrier, only, casesOf(wanted, "map", resolved.metric).cases, true) : null);
   const setup = onOneCarrier(resolved, only, items, known);
   const networks = useStore((s) => s.session!.networks);
   const { cases, note } = casesOf(wanted, setup.view, setup.metric, networks);
@@ -304,6 +304,8 @@ function Controls(props: { choices: AnalysisChoices; setup: Resolved; only: Show
   const canSplit = metric.is_sum && ["bars", "table", "map"].includes(view);
   const group = isMap ? setup.place : setup.groupBy;
   const names = spans(snapshots).map(([name]) => name);
+  const carriers = choices.groupings.find(({ key }) => key === "bus_carrier")?.values;
+  const labelOf = (name: string) => carriers?.find(({ key }) => key === name)?.label || name || "No carrier";
 
   return (
     <div className="analysis-controls">
@@ -364,7 +366,9 @@ function Controls(props: { choices: AnalysisChoices; setup: Resolved; only: Show
               onChange={(e) => change({ where: { ...setup.where, bus_carrier: [e.target.value] } })}
             >
               {setup.carriers.map((name) => (
-                <option key={name}>{name}</option>
+                <option key={name} value={name}>
+                  {labelOf(name)}
+                </option>
               ))}
             </select>
           </label>

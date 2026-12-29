@@ -2,19 +2,26 @@ import { useMemo } from "react";
 import { countCarriers } from "./carriers";
 import { carrierColor, type Rgb } from "./colors";
 import { isOpen, useDrawnCarriers, useOpenComposites } from "./drawn";
-import { CARRIER_STYLES } from "./generated";
+import { CARRIER_STYLES, type Item } from "./generated";
 import { useShown } from "./preview";
 import type { Sketch } from "./sketch";
 import { FEW, focusOf, networkOf } from "./standout";
 import { useStore } from "./store";
 
+const colorsOf = new WeakMap<Item[], Map<string, Rgb | null>>();
+
 /** The colours of energy carriers and of technologies, as in the panel on the left. */
 export function useCarrierColors(): (carrier: string) => Rgb | null {
   const items = useStore((s) => s.items);
   return useMemo(() => {
-    const colors = new Map(
-      items.flatMap(({ type, name, values }) => (type === "Carrier" ? [[name, carrierColor(values.color)] as const] : [])),
-    );
+    // Each dot in a long list asks for them.
+    let colors = colorsOf.get(items);
+    if (!colors) {
+      colors = new Map(
+        items.flatMap(({ type, name, values }) => (type === "Carrier" ? [[name, carrierColor(values.color)] as const] : [])),
+      );
+      colorsOf.set(items, colors);
+    }
     return (carrier) => colors.get(carrier) ?? null;
   }, [items]);
 }

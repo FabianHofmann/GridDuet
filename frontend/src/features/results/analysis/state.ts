@@ -187,10 +187,11 @@ export function onOneCarrier(setup: Resolved, only: Shown[] | null, items: Item[
     if (type === "Bus" && (!buses || buses.has(name))) counts.set(carrier, (counts.get(carrier) ?? 0) + 1);
   }
   const all = [...counts].sort((a, b) => b[1] - a[1]).map(([carrier]) => carrier);
-  const found = all.filter((carrier) => known.includes(carrier));
+  const wanted = setup.where.bus_carrier ?? [];
+  // One that was asked for by name stays, also if it has no value.
+  const found = all.filter((carrier) => known.includes(carrier) || wanted.includes(carrier));
   const carriers = found.length > 0 ? found : all;
   if (carriers.length < 2) return onAllCarriers(setup);
-  const wanted = setup.where.bus_carrier ?? [];
   const shown = carriers.find((carrier) => wanted.includes(carrier)) ?? carriers[0]!;
   return { ...setup, where: { ...setup.where, bus_carrier: [shown] }, carriers };
 }
@@ -202,7 +203,7 @@ const MOST_ROWS = 500;
 const ALL = 1_000_000;
 
 /** What bars, a map or a table ask the server for. */
-export function questionOf(setup: Resolved, only: Shown[] | null, cases: ShownCases) {
+export function questionOf(setup: Resolved, only: Shown[] | null, cases: ShownCases, withAll = false) {
   const isMap = setup.view === "map";
   const groupBy = isMap ? setup.place : setup.groupBy;
   const onMap = setup.metric.is_sum ? "carrier" : null;
@@ -210,7 +211,7 @@ export function questionOf(setup: Resolved, only: Shown[] | null, cases: ShownCa
     metric: setup.metric.key,
     group_by: groupBy,
     split_by: isMap ? onMap : setup.splitBy === groupBy ? null : setup.splitBy,
-    limit: isMap ? ALL : setup.view === "table" ? MOST_ROWS : MOST_BARS,
+    limit: isMap || withAll ? ALL : setup.view === "table" ? MOST_ROWS : MOST_BARS,
     where: setup.where,
     components: only,
     cases,

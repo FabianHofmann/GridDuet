@@ -443,3 +443,39 @@ def test_the_map_of_prices_shows_one_energy_carrier(server: Any, page: Page) -> 
     expect(choice).to_have_value("AC")
     where = lambda: server.session.view["statistics"]["where"]  # noqa: E731
     eventually(page, where, {"bus_carrier": ["AC"]})
+
+
+def test_a_map_of_means_offers_every_energy_carrier(server: Any, page: Page) -> None:
+    show = partial(in_thread, use_tool, server)
+    many = [f"c{i:02}" for i in range(30)]
+    carriers = [{"type": "Carrier", "name": name} for name in many]
+    carriers[1]["values"] = {"nice_name": "Second"}
+    buses = [
+        {
+            "type": "Bus",
+            "name": f"Bus {name}",
+            "values": {"carrier": name, "x": 10, "y": 48 + i / 10},
+        }
+        for i, name in enumerate(many)
+    ]
+    # The last has no generator, so it has no cost.
+    generators = [
+        {
+            "type": "Generator",
+            "name": f"Plant {name}",
+            "values": {"bus": f"Bus {name}", "p_nom": 1, "marginal_cost": i + 1},
+        }
+        for i, name in enumerate(many[:-1])
+    ]
+    show("create_components", components=[*carriers, *buses, *generators])
+    asked = {"metric": "marginal_cost", "chart": "map"}
+    show("show_statistics", **asked, where={"bus_carrier": ["c01"]})
+    area = page.get_by_role("region", name="Statistics of the inputs")
+    choice = area.get_by_label("Energy carrier")
+    expect(choice.locator("option")).to_have_count(30)
+    expect(choice).to_have_value("c01")
+    expect(choice.locator("option:checked")).to_have_text("Second")
+    expect(area.locator(".pie-map .spot")).to_have_count(1)
+    show("show_statistics", **asked, where={"bus_carrier": ["c29"]})
+    expect(choice).to_have_value("c29")
+    expect(area.locator(".pie-map .spot")).to_have_count(0)
