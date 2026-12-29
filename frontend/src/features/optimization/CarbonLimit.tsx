@@ -15,13 +15,13 @@ interface Typed {
 
 const NOTHING: Typed = { amount: "", factors: {} };
 /** What is typed stays while one looks something up in another view. `asked` counts how often it was opened. */
-const useOpen = create<{ isOpen: boolean; asked: number; typed: Typed }>(() => ({ isOpen: false, asked: 0, typed: NOTHING }));
+const useOpen = create<{ isOpen: boolean; network: number | null; asked: number; typed: Typed }>(() => ({ isOpen: false, network: null, asked: 0, typed: NOTHING }));
 const close = () => useOpen.setState({ isOpen: false, typed: NOTHING });
 
 /** Start a limit for CO2, from every view. */
 export function addCarbonLimit() {
   goTo("optimization");
-  useOpen.setState(({ asked }) => ({ isOpen: true, asked: asked + 1 }));
+  useOpen.setState(({ asked }) => ({ isOpen: true, network: useStore.getState().session!.network.id, asked: asked + 1 }));
 }
 
 /** What a limit counts: what goes through generators, and what is taken out of storage. */
@@ -41,14 +41,14 @@ function useFuels(): Map<string, Item | null> {
 
 /** One number for the limit, and what each fuel emits, because the limit needs both. */
 export function CarbonLimit() {
-  const isOpen = useOpen((s) => s.isOpen);
+  const { isOpen, network: before } = useOpen();
   const network = useStore((s) => s.session!.network.id);
-  const before = useRef(network);
+  // What is typed is about the fuels of one network.
+  const isOfOther = isOpen && before !== network;
   useEffect(() => {
-    if (before.current !== network) close();
-    before.current = network;
-  }, [network]);
-  return isOpen && <Form />;
+    if (isOfOther) close();
+  }, [isOfOther]);
+  return isOpen && !isOfOther && <Form />;
 }
 
 const named = (items: Item[]) =>
@@ -74,11 +74,15 @@ function Form() {
   const emitsNothing = names.every((name) => !Number(factorOf(name)));
   const typical = names.filter((name) => !Number(factorOf(name)) && typicalFactor(name) !== null);
 
-  /** What burns a fuel without a loss, which a real plant does not. */
-  const lossless = useMemo(
-    () => items.filter(({ type, values, series_attributes }) => type === "Generator" && Number(values.efficiency ?? 1) === 1 && !series_attributes?.includes("efficiency") && Number(factorOf(String(values.carrier)))),
-    [items, typed],
-  );
+  /** Power plants without a loss, which real ones have. What only supplies a bus with fuel burns nothing. */
+  const lossless = useMemo(() => {
+    const carriers = new Map(items.flatMap(({ type, name, values }) => (type === "Bus" ? [[name, String(values.carrier ?? "AC")]] : [])));
+    return items.filter(({ type, values, series_attributes }) => {
+      if (type !== "Generator" || Number(values.efficiency ?? 1) !== 1 || series_attributes?.includes("efficiency")) return false;
+      const [fuel, at] = [String(values.carrier), carriers.get(String(values.bus)) ?? "AC"];
+      return Number(factorOf(fuel)) !== 0 && at !== fuel && !fuels.has(at);
+    });
+  }, [items, fuels, typed]);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();

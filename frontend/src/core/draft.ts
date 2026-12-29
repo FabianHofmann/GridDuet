@@ -6,6 +6,8 @@ import { choose, select, useStore } from "./store";
 
 /** A component that the user has started to create. */
 export interface Draft {
+  /** Tells it from others that were started before. */
+  id?: number;
   type: ComponentType;
   values: Record<string, string | boolean>;
   /** Another one of the type, whose profile and costs it gets. */
@@ -39,6 +41,7 @@ export function suggestName({ type, values }: Draft, taken: Set<string>): string
   return name;
 }
 
+let started = 0;
 const setDraft = (draft: Draft | null) => useStore.setState({ draft });
 /** Where the user fills in a draft. */
 export const NEW_COMPONENT = "new-component";
@@ -47,7 +50,7 @@ export const NEW_COMPONENT = "new-component";
 export function startDraft(type: ComponentType, buses?: string[], values: Draft["values"] = {}) {
   const { selection } = useStore.getState().session!;
   const chosen = buses ?? selection.filter((ref) => ref.type === "Bus").map((ref) => ref.name);
-  setDraft(chosen.reduce(withBus, { type, values }));
+  setDraft(chosen.reduce(withBus, { id: (started += 1), type, values }));
   openPanel(NEW_COMPONENT);
 }
 

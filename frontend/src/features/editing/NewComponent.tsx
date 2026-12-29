@@ -22,7 +22,7 @@ import "./editing.css";
 /** Beside the network and not on top of it, so that a click there can give the new component its bus. */
 export function NewComponent() {
   const draft = useStore((s) => s.draft);
-  return draft && <Form key={draft.type} draft={draft} />;
+  return draft && <Form key={draft.id} draft={draft} />;
 }
 
 function focusField(): boolean {
@@ -117,7 +117,7 @@ function Form({ draft }: { draft: Draft }) {
             : undefined,
       });
     // Someone who is quick has already started another one, which has to stay.
-    if (useStore.getState().draft?.type !== type) return;
+    if (useStore.getState().draft?.id !== draft.id) return;
     endDraft();
     select([{ type, name: component.name }]);
   };

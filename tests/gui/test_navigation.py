@@ -207,7 +207,7 @@ def test_a_limit_for_co2_is_easy_to_find(server: Any, page: Page) -> None:
     assert not server.session.network.carriers.co2_emissions.any()
 
 
-def test_what_is_typed_for_a_limit_stays(page: Page) -> None:
+def test_what_is_typed_for_a_limit_stays(server: Any, page: Page) -> None:
     page.keyboard.press("Control+k")
     palette(page).get_by_role("combobox").fill("emission")
     page.keyboard.press("Enter")
@@ -217,7 +217,12 @@ def test_what_is_typed_for_a_limit_stays(page: Page) -> None:
     page.get_by_role("tab", name="Components").click()
     page.get_by_role("tab", name="Optimization").click()
     expect(amount).to_have_value("70")
-    form.get_by_role("button", name="Cancel").click()
+
+    # It is about the fuels of this network only.
+    page.get_by_role("tab", name="Components").click()
+    in_thread(use_tool, server, "new_network")
+    page.get_by_role("tab", name="Optimization").click()
+    expect(page.get_by_role("region", name="Limits")).to_be_visible()
     expect(form).to_have_count(0)
 
 

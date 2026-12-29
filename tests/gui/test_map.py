@@ -575,18 +575,34 @@ def test_a_new_wind_farm_gets_a_profile(server: Any, page: Page) -> None:
     assert (wind["Munich generator"] == wind["Hamburg wind"]).all()
 
 
-def test_the_map_shows_new_buses_after_a_cancelled_draft(
-    server: Any, page: Page
+@pytest.mark.parametrize("way", ["cancel", "click and cancel", "type", "other view"])
+def test_the_map_shows_buses_that_are_far_away(
+    server: Any, page: Page, way: str
 ) -> None:
     in_thread(use_tool, server, "new_network")
     steps = page.get_by_role("region", name="First steps")
     steps.get_by_role("button", name="Add a bus").click()
-    page.get_by_role("button", name="Cancel").click()
+    form = new(page, "Bus")
     # Far from where the empty map is.
-    far = [
-        {"type": "Bus", "name": name, "values": {"x": x, "y": -35}}
-        for name, x in [("West", -65), ("East", -60)]
-    ]
-    in_thread(use_tool, server, "create_components", components=far)
+    if way == "type":
+        form.get_by_label("x", exact=True).fill("-65")
+        form.get_by_label("y", exact=True).fill("-35")
+        form.get_by_role("button", name="Create").click()
+    else:
+        if way == "click and cancel":
+            map_view(page).click()
+            expect(form.get_by_label("x", exact=True)).not_to_have_value("0")
+        form.get_by_role("button", name="Cancel").click()
+        far = [
+            {"type": "Bus", "name": name, "values": {"x": x, "y": -35}}
+            for name, x in [("West", -65), ("East", -60)]
+        ]
+        if way == "other view":
+            draw_as(page, "Schematic")
+        in_thread(use_tool, server, "create_components", components=far)
+        if way == "other view":
+            steps.get_by_role("button", name="Add a generator").click()
+            new(page, "Generator")
+            switch(page, "Map").click()
     blue_of_buses = ImageColor.getrgb(CATALOGUE["Bus"].color)
     eventually(page, lambda: pixels_of(map_view(page), blue_of_buses) > 20, True)
