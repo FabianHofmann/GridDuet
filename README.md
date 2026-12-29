@@ -165,7 +165,7 @@ The runs stay in memory until the next sensitivity of this network, or until you
 
 Below the settings, the tab adds constraints to the optimization, and changes what PyPSA optimizes by itself.
 
-- **Limits** has the limits that PyPSA knows by itself (`GlobalConstraint`). Its **+** starts one for CO2, and so does *Add CO2 limit* in the command palette. You give one number in tonnes, and what each fuel emits, which is `co2_emissions` of its carrier. It can fill in typical values. Below each limit stands how many components it covers, and after a run how much of it was used.
+- **Limits** has the limits that PyPSA knows by itself (`GlobalConstraint`). Its **+** starts one for CO2, and so does *Add CO2 limit* in the command palette. You give one number in tonnes, and what each fuel emits, which is `co2_emissions` of its carrier. It can fill in typical values, but not where the network brings its CO2 to a store, as PyPSA-Eur does: there the limit counts what is added to the store, and the fuels would count twice. Below each limit stands how many components it covers, and after a run how much of it was used.
 - **What has no effect** is marked: a limit that covers nothing, a carrier or a component that does not exist, a wind farm without a profile, or a bus that needs more than can reach it. The list above the settings has all of them, and after a run, the message at the bottom names the limits without effect. The agent sees the same.
 - **Not saved yet**: what you type stays, also when you load the page again. **Optimize** and **Save** ask what to do with it.
 - **Start with an example**, such as a limit for the energy of a carrier or a minimum share, and change its names and numbers. Or ask the agent: *Lignite may produce at most 20 GWh*.
@@ -528,7 +528,11 @@ Nothing else needs it, and networks hold nothing of it. Delete `transport/voice`
 
 Add an entry to `core/catalogue.py` and update the TypeScript types. The type then appears in the explorer, the table, the schematic, the map and the results, and the agent can edit it. Its attributes decide how: a type with `bus` belongs to a bus, one with `bus0` and `bus1` connects them. With `measure` it gets a result table.
 
-Related types share a colour, because few colours are easy to tell apart. The symbol tells them apart. On the map, a picture shows the technology instead. `features/map/technology.ts` finds it from the name of the carrier, and falls back to one for the type. Its colour is that of the carrier in the network.
+Related types share a colour, because few colours are easy to tell apart. The symbol tells them apart. On the map, a picture shows the technology instead. `core/technology.py` finds it from the name of the carrier, and `features/map/technology.ts` falls back to one for the type. Its colour is that of the carrier in the network.
+
+### Names of carriers
+
+PyPSA has no list of technologies, only the names that the author of a network has chosen. All that the app guesses from them is in `core/technology.py`: colours, pictures, typical emissions, and which generators depend on the weather. The page gets the same list. Add a word there and nowhere else, and let no result depend on it.
 
 ### Add a step to a run
 

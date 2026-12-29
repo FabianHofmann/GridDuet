@@ -1,13 +1,28 @@
-/** t of CO2 per MWh of fuel when it is burnt, from the technology data of PyPSA. */
-const TYPICAL: [RegExp, number][] = [
-  // Not from fossil fuels, or kept out of the air.
-  [/bio|waste|charcoal|\b(ccs?|h2|hydrogen|green|renewable|synthetic|e-?gas)\b/i, 0],
-  [/lignite|brown ?coal/i, 0.407],
-  [/coal/i, 0.336],
-  [/\bgas\b|[oc]cgt/i, 0.198],
-  [/\boil\b|diesel/i, 0.257],
-];
+import type { Item } from "../../core/generated";
 
-/** What a fuel with this name usually emits, or null if the name says nothing, or that it is none. */
-export const typicalFactor = (name: string): number | null =>
-  TYPICAL.find(([pattern]) => pattern.test(name.replaceAll("_", " ")))?.[1] || null;
+const CO2 = /co2|carbon.?dioxide/i;
+
+export interface Stores {
+  carriers: string[];
+  /** Whether a limit counts what is added to them already. If not, only their names say that they are for CO2. */
+  isCounted: boolean;
+}
+
+/** The stores that a network brings its CO2 to, as PyPSA-Eur does. */
+export function storesOfCarbon(items: Item[]): Stores {
+  const factors = new Map(items.flatMap(({ type, name, values }) => (type === "Carrier" ? [[name, Number(values.co2_emissions ?? 0)]] : [])));
+  const buses = new Map(items.flatMap(({ type, name, values }) => (type === "Bus" ? [[name, String(values.carrier ?? "AC")]] : [])));
+  const fed = new Set(
+    items.flatMap(({ type, values }) =>
+      type === "Link" || type === "Process"
+        ? Object.entries(values).flatMap(([key, bus]) => (/^bus[1-9]\d*$/.test(key) && bus ? [String(bus)] : []))
+        : [],
+    ),
+  );
+  const stores = items.filter(({ type, values }) => type === "Store" && values.carrier && fed.has(String(values.bus)));
+  const named = (fits: (carrier: string, bus: string) => boolean) =>
+    [...new Set(stores.flatMap(({ values }) => (fits(String(values.carrier), String(values.bus)) ? [String(values.carrier)] : [])))].sort();
+  const counted = named((carrier) => (factors.get(carrier) ?? 0) < 0);
+  if (counted.length) return { carriers: counted, isCounted: true };
+  return { carriers: named((carrier, bus) => CO2.test(carrier) || CO2.test(buses.get(bus) ?? "")), isCounted: false };
+}

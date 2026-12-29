@@ -10,6 +10,7 @@ from gridduet.core.grid import ActionError
 from gridduet.core.groups import COMPOSITE, KIND
 from gridduet.core.parts import Dimension
 from gridduet.core.refs import Shown
+from gridduet.core.technology import ELECTRICITY
 from gridduet.features.results import carriers, units
 from gridduet.features.results.cases import DIMENSIONS, Comparison
 from gridduet.features.results.facts import (
@@ -188,9 +189,6 @@ class Counted:
     """The energy carriers of the rows, if these are amounts of energy."""
     is_one_energy: bool
     """Whether their prices have a common mean. All kinds of electricity do."""
-
-
-ELECTRICITY = {"ac", "dc", "low voltage", "electricity"}
 
 
 def counted(info: MetricInfo, picked: list[tuple[Rows, pd.DataFrame]]) -> Counted:

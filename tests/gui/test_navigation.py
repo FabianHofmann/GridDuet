@@ -212,6 +212,37 @@ def test_a_limit_for_co2_is_easy_to_find(server: Any, page: Page) -> None:
     assert not server.session.network.carriers.co2_emissions.any()
 
 
+def test_a_store_of_co2_counts_instead_of_the_fuels(server: Any, page: Page) -> None:
+    air = {"bus": "air", "carrier": "co2"}
+    made = [
+        {"type": "Carrier", "name": "co2"},
+        {"type": "Bus", "name": "air", "values": {"carrier": "co2"}},
+        {"type": "Store", "name": "air", "values": {**air, "e_nom": 1e9}},
+        {
+            "type": "Link",
+            "name": "plant",
+            "values": {"bus0": "Munich", "bus1": "Berlin", "bus2": "air"},
+        },
+    ]
+    in_thread(use_tool, server, "set_preview", on=False)
+    in_thread(use_tool, server, "create_components", components=made)
+    page.keyboard.press("Control+k")
+    palette(page).get_by_role("combobox").fill("emission")
+    page.keyboard.press("Enter")
+    form = page.get_by_role("form", name="New CO2 limit")
+    # Only the names say what the store is for, so the fuels are there, too.
+    expect(form).to_contain_text("This network has stores for CO2 (co2)")
+    expect(form.get_by_label("lignite")).to_be_visible()
+    expect(form.get_by_role("button", name="Use typical values")).to_have_count(0)
+    form.get_by_role("button", name="Cancel").click()
+    counted = {"type": "Carrier", "name": "co2", "values": {"co2_emissions": -1.0}}
+    in_thread(use_tool, server, "update_components", components=[counted])
+    page.get_by_role("button", name="New limit").click()
+    expect(form.get_by_label("co2", exact=True)).to_have_value("-1")
+    expect(form).to_contain_text("they would count twice")
+    expect(form.get_by_label("lignite")).to_have_count(0)
+
+
 def test_what_is_typed_for_a_limit_stays(server: Any, page: Page) -> None:
     page.keyboard.press("Control+k")
     palette(page).get_by_role("combobox").fill("emission")

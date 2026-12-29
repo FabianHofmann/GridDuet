@@ -14,8 +14,8 @@ from pydantic.json_schema import JsonSchemaMode
 from gridduet.core.catalogue import CATALOGUE
 from gridduet.core.panels import PANELS
 from gridduet.core.registry import ACTIONS, Waiting
+from gridduet.core.technology import TECHNOLOGIES
 from gridduet.features import load_features
-from gridduet.features.results.carriers import STYLES
 from gridduet.features.results.metrics import INPUT_METRICS
 from gridduet.transport.chat import ChatUpdate
 from gridduet.transport.voice import VoiceUpdate
@@ -101,9 +101,8 @@ def generate() -> str:
         "export type ComponentType = keyof typeof CATALOGUE;",
         f"export type PanelName = {' | '.join(json.dumps(name) for name in PANELS)};",
         f"export const INPUT_METRICS: readonly string[] = {json.dumps(INPUT_METRICS)};",
-        "/** Colours by name, for carriers that have none in the network. */",
-        "export const CARRIER_STYLES: readonly [string, string][] = "
-        f"{json.dumps(STYLES)};",
+        "/** What the names of carriers say, see `technology.py`. */",
+        f"export const TECHNOLOGIES = {json.dumps(technologies(), indent=2)} as const;",
         f"export const READ_ONLY: ReadonlySet<string> = new Set({reading});",
     ]
     parts += [
@@ -119,6 +118,10 @@ def generate() -> str:
         entries.append(f"  {a.name}: {{ arguments: {arguments}; result: {result} }};")
     parts.append("\n".join(["export interface Actions {", *entries, "}"]))
     return "\n\n".join(parts) + "\n"
+
+
+def technologies() -> list[dict[str, Any]]:
+    return [asdict(each) for each in TECHNOLOGIES]
 
 
 def catalogue() -> dict[str, Any]:

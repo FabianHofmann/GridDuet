@@ -93,6 +93,32 @@ def test_storage_that_starts_full_does_not_distort_a_limit(
     assert (found["used"], found["allowed"]) == pytest.approx((40.0, 60.0))
 
 
+def test_the_agent_hears_that_emissions_count_twice(call: Any) -> None:
+    call("new_network", hours=2)
+    store = {"type": "Store", "name": "air", "values": {"bus": "air", "carrier": "co2"}}
+    ends = {"bus0": "gas", "bus1": "town", "bus2": "air", "efficiency2": 0.2}
+    limit = {"sense": "<=", "constant": 10}
+    well = {"bus": "gas", "carrier": "gas", "p_nom": 9}
+    factors = {"gas": 0.2, "co2": -1.0}
+    created = call(
+        "create_components",
+        components=[
+            *(
+                {"type": "Carrier", "name": name, "values": {"co2_emissions": value}}
+                for name, value in factors.items()
+            ),
+            *({"type": "Bus", "name": name} for name in ("gas", "town", "air")),
+            store,
+            {"type": "Generator", "name": "well", "values": well},
+            {"type": "Link", "name": "plant", "values": ends},
+            {"type": "GlobalConstraint", "name": "CO2", "values": limit},
+        ],
+    )
+    [note] = created["notes"]
+    assert note.startswith("CO2 counts gas twice")
+    assert note in [each["text"] for each in call("check_network")["findings"]]
+
+
 def test_a_limit_can_differ_between_scenarios(call: Any, session: Session) -> None:
     n = pypsa.Network(snapshots=range(2))
     n.add("Carrier", "gas", co2_emissions=1.0)

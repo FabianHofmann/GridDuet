@@ -242,6 +242,7 @@ def test_multiply_the_cost_of_a_technology(small: Any, session: Session) -> None
     assert found["technology"]["label"] == "coal"
     # The CO2 limit was not varied, so its use is a result.
     assert found["emissions_of"] == "CO2 limit"
+    assert (found["emissions_label"], found["emissions_unit"]) == ("CO2", "t")
     assert found["results"][0]["emissions"] == pytest.approx(15)
     assert found["results"][0]["shadow_price"] is None
     assert session.log[-1].actor == "agent"
@@ -426,6 +427,22 @@ def test_only_a_limit_of_emissions_counts_tonnes(small: Any, session: Session) -
     session.network.global_constraints["type"] = "transmission_expansion_cost_limit"
     setup = sweeping.Setup("GlobalConstraint", "constant", "set", [1, 2])
     assert sweeping.unit(session.network, setup) == ""
+
+
+def test_other_emissions_than_co2(small: Any, session: Session) -> None:
+    n = session.network
+    n.carriers["nox_emissions"] = [2.0, 0.0]
+    n.global_constraints["carrier_attribute"] = "nox_emissions"
+    n.global_constraints["constant"] = 1000.0
+    setup = sweeping.Setup("GlobalConstraint", "constant", "set", [1, 2])
+    assert sweeping.unit(n, setup) == "", "nobody has said it"
+    cost = {"type": "Generator", "attribute": "marginal_cost", "names": ["cheap"]}
+    small("run_sensitivity", **cost, change="set", values=[20, 60])
+    small.wait_for_run()
+    found = small("get_sensitivity")
+    assert (found["emissions_of"], found["emissions_label"]) == ("CO2 limit", "nox")
+    assert found["emissions_unit"] == ""
+    assert [run["emissions"] for run in found["results"]] == pytest.approx([30, 0])
 
 
 def test_names_have_no_exponent() -> None:

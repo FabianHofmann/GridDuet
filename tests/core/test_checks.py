@@ -7,6 +7,7 @@ import pandas as pd
 import pypsa
 import pytest
 import yaml
+from pypsa.optimization.spec import _global_constraints
 
 from gridduet.core import checks
 from gridduet.core.example import build_example
@@ -76,6 +77,84 @@ def test_a_limit_for_a_carrier_suggests_the_right_name(n: pypsa.Network) -> None
     n.add("GlobalConstraint", "cap", carrier_attribute="lignite", **growth)
     assert "no component that can expand" in texts(n)[0]
     n.c.generators.static.loc["Berlin lignite", "p_nom_extendable"] = True
+    assert texts(n) == []
+
+
+def test_pypsa_leaves_out_limits_that_it_does_not_know(n: pypsa.Network) -> None:
+    n.add("GlobalConstraint", "cap", type="primary_enrgy", sense="<=", constant=1.0)
+    assert checks.coverage(n)[0]["components"] == 0
+    assert "does not know its type 'primary_enrgy'" in texts(n)[0]
+    assert "Did you mean 'primary_energy'?" in texts(n)[0]
+    n.c.global_constraints.static["type"] = "co2_atmosphere"
+    assert "Did you mean" not in texts(n)[0]
+    n.c.carriers.static.loc["gas", "co2_emissions"] = 0.2
+    assert texts(n)[0].endswith("it would count co2_emissions of gas.")
+    # A custom constraint can do what the type says.
+    limit(n, "other", "generator", "generator == 'Cologne lignite'")
+    assert len(texts(n)) == 1
+    text = LIMIT.format(
+        name="own",
+        dim="global_constraint",
+        where="global_constraints_type == 'co2_atmosphere'",
+        total="sum(generators_p, over=[snapshot, generator])",
+    ).replace("500", "global_constraints_constant")
+    n.optimize.overrides.register(yaml.safe_load(text), name="own")
+    assert texts(n) == []
+
+
+def test_the_types_of_limits_are_those_of_pypsa() -> None:
+    known = {kind for kind, _ in _global_constraints._WEIGHTS.values()}
+    assert known | {"flow_based"} == checks.KINDS
+
+
+def test_a_limit_at_a_bus_counts_only_what_is_there(n: pypsa.Network) -> None:
+    n.c.generators.static["p_nom_extendable"] = True
+    growth = {"type": "tech_capacity_expansion_limit", "sense": "<=", "constant": 1.0}
+    n.add(
+        "GlobalConstraint", "cap", carrier_attribute="lignite", bus="Munich", **growth
+    )
+    assert texts(n) == [
+        "cap limits nothing: no component that can expand at Munich has the carrier "
+        "'lignite'."
+    ]
+    n.c.global_constraints.static["bus"] = "Berlin"
+    assert texts(n) == []
+    assert checks.coverage(n)[0]["components"] == 1
+    n.c.generators.static.loc["Berlin lignite", "active"] = False
+    assert checks.coverage(n)[0]["components"] == 0
+
+
+def with_store_of_co2(type_: str = "Link") -> pypsa.Network:
+    """Gas becomes power, and its CO2 comes to a store that the limit counts."""
+    n = pypsa.Network(snapshots=range(2))
+    n.add("Carrier", ["gas", "co2"], co2_emissions=[0.0, -1.0])
+    n.add("Bus", ["gas", "town", "air"])
+    n.add("Generator", "well", bus="gas", carrier="gas", p_nom=100)
+    n.add("Load", "town", bus="town", p_set=10)
+    n.add("Store", "air", bus="air", carrier="co2", e_nom=1e6)
+    rates = (
+        {"efficiency": 0.5, "efficiency2": 0.2}
+        if type_ == "Link"
+        else {"rate0": -1.0, "rate1": 0.5, "rate2": 0.2}
+    )
+    ends = {"bus0": "gas", "bus1": "town", "bus2": "air"}
+    n.add(type_, "plant", p_nom=100, **ends, **rates)
+    n.add("GlobalConstraint", "CO2", sense="<=", constant=100.0)
+    return n
+
+
+@pytest.mark.parametrize("type_", ["Link", "Process"])
+def test_emissions_that_count_twice(type_: str) -> None:
+    n = with_store_of_co2(type_)
+    assert texts(n) == []
+    n.c.carriers.static.loc["gas", "co2_emissions"] = 0.2
+    assert texts(n) == [
+        "CO2 counts gas twice: once as a fuel, and once more at air, where links bring "
+        "what it emits. Set the value of this fuel to 0."
+    ]
+    # A plant that brings no CO2 there leaves it to the fuel.
+    rate = "efficiency2" if type_ == "Link" else "rate2"
+    n.c[type_].static[rate] = 0.0
     assert texts(n) == []
 
 
@@ -221,12 +300,17 @@ def test_many_plants_are_one_finding(n: pypsa.Network) -> None:
     assert checks.check(n) == []
 
 
-@pytest.mark.parametrize("carrier", ["wind_onshore", "Solar_PV", "offwind-ac", "ror"])
+@pytest.mark.parametrize(
+    "carrier",
+    ["wind_onshore", "Solar_PV", "offwind-ac", "ror", "Photovoltaik", "tidal"],
+)
 def test_names_of_variable_carriers(carrier: str) -> None:
     assert checks.is_variable(carrier)
 
 
-@pytest.mark.parametrize("carrier", ["gas", "mirror", "window heating", "error"])
+@pytest.mark.parametrize(
+    "carrier", ["gas", "mirror", "window heating", "error", "driver", "microwave"]
+)
 def test_other_names(carrier: str) -> None:
     assert not checks.is_variable(carrier)
 

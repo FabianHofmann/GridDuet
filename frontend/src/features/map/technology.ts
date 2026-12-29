@@ -1,28 +1,9 @@
 import { grouped, type Element, type Group } from "../../core/catalogue";
+import { find } from "../../core/technology";
 
 /** The pictures that a component can have on the map. */
-export type Picture =
-  | "wind" | "sun" | "atom" | "leaf" | "factory" | "flame" | "mountain" | "water" | "battery" | "tank"
-  | "heat" | "car" | "ship" | "plane" | "cloud" | "oil" | "bolt" | "house" | "swap" | "parts" | "dot";
+export type Picture = NonNullable<ReturnType<typeof find<"picture">>> | "tank" | "bolt" | "house" | "swap" | "parts" | "dot";
 
-/** The first one that fits the name of a technology counts. */
-const BY_NAME: [RegExp, Picture][] = [
-  [/wind/i, "wind"],
-  [/solar|\bpv\b|\bcsp\b/i, "sun"],
-  [/nuclear|uranium/i, "atom"],
-  [/heat|boiler|\bchp\b|resistive/i, "heat"],
-  [/batter/i, "battery"],
-  [/bio|waste/i, "leaf"],
-  [/\bev\b|bev|v2g|transport/i, "car"],
-  [/shipping/i, "ship"],
-  [/aviation|kerosene/i, "plane"],
-  [/co2|\bdac\b|sequest|emission/i, "cloud"],
-  [/pumped|\bphs\b/i, "mountain"],
-  [/hydro(?!gen)|river|\bror\b|reservoir/i, "water"],
-  [/coal|lignite/i, "factory"],
-  [/\boil\b|naphtha|methanol|fischer/i, "oil"],
-  [/gas|[oc]cgt|methan/i, "flame"],
-];
 const BY_TYPE: Partial<Record<Element["type"], Picture>> = {
   Generator: "bolt",
   Load: "house",
@@ -45,7 +26,7 @@ export function technologyOf(elements: Element[]): string | null {
 
 export function pictureOf({ type, elements }: Pick<Group, "type" | "elements">): Picture {
   const technology = type === "Load" ? null : technologyOf(elements);
-  const named = technology ? BY_NAME.find(([name]) => name.test(technology))?.[1] : undefined;
+  const named = technology ? find(technology, "picture") : undefined;
   // A store of gas is no gas turbine.
   const isStore = type === "Store" || type === "StorageUnit";
   if (technology && isStore && !STORES.includes(named ?? "tank")) return "tank";

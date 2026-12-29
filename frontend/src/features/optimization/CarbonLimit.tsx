@@ -5,7 +5,8 @@ import { startDraft, takenNames } from "../../core/draft";
 import type { Item } from "../../core/generated";
 import { goTo, useOpened } from "../../core/opened";
 import { attempt, select, useStore } from "../../core/store";
-import { typicalFactor } from "./emissions";
+import { typicalFactor } from "../../core/technology";
+import { storesOfCarbon, type Stores } from "./emissions";
 
 interface Typed {
   amount: string;
@@ -28,16 +29,21 @@ export function addCarbonLimit() {
 /** What a limit counts: what goes through generators, and what is taken out of storage. */
 const BURN = new Set<string>(["Generator", "Store", "StorageUnit"]);
 
-/** What the network burns, with the emissions of each if they are known. */
-function useFuels(): Map<string, Item | null> {
+/**
+ * What the network burns, with the emissions of each if they are known. If the limit
+ * counts what comes to a store of CO2, the fuels must not count as well.
+ */
+function useFuels({ carriers: stores, isCounted }: Stores): Map<string, Item | null> {
   const items = useStore((s) => s.items);
   return useMemo(() => {
     const carriers = new Map(items.flatMap((item) => (item.type === "Carrier" ? [[item.name, item] as const] : [])));
-    const names = items.flatMap(({ type, values }) => (BURN.has(type) && values.carrier ? [String(values.carrier)] : []));
+    const names = isCounted
+      ? [...stores]
+      : items.flatMap(({ type, values }) => (BURN.has(type) && values.carrier ? [String(values.carrier)] : []));
     // Others count as well, if they have emissions.
     for (const [name, { values }] of carriers) if (Number(values.co2_emissions ?? 0) !== 0) names.push(name);
     return new Map([...new Set(names)].sort().map((name) => [name, carriers.get(name) ?? null]));
-  }, [items]);
+  }, [items, stores, isCounted]);
 }
 
 /** One number for the limit, and what each fuel emits, because the limit needs both. */
@@ -58,8 +64,9 @@ const named = (items: Item[]) =>
 function Form() {
   const id = useId();
   const field = useRef<HTMLInputElement>(null);
-  const fuels = useFuels();
   const items = useStore((s) => s.items);
+  const stores = useMemo(() => storesOfCarbon(items), [items]);
+  const fuels = useFuels(stores);
   const { asked, typed: { amount, factors: typed } } = useOpen();
   const setAmount = (amount: string) => useOpen.setState({ typed: { amount, factors: typed } });
   const setTyped = (factors: Typed["factors"]) => useOpen.setState({ typed: { amount, factors } });
@@ -73,7 +80,8 @@ function Form() {
   const factorOf = (name: string) => typed[name] ?? String(fuels.get(name)?.values.co2_emissions ?? 0);
   const names = [...fuels.keys()];
   const emitsNothing = names.every((name) => !Number(factorOf(name)));
-  const typical = names.filter((name) => !Number(factorOf(name)) && typicalFactor(name) !== null);
+  // They would count twice what already comes to a store.
+  const typical = stores.carriers.length ? [] : names.filter((name) => !Number(factorOf(name)) && typicalFactor(name) !== null);
 
   /** Power plants without a loss, which real ones have. What only supplies a bus with fuel burns nothing. */
   const lossless = useMemo(() => {
@@ -123,7 +131,18 @@ function Form() {
         </span>
       </label>
       <fieldset>
-        <legend>What each fuel emits, in t CO2 per MWh of fuel</legend>
+        <legend>{stores.isCounted ? "What counts, for each tonne" : "What each fuel emits, in t CO2 per MWh of fuel"}</legend>
+        {stores.isCounted && (
+          <p className="muted">
+            This network brings its CO2 to a store. With −1, the limit counts what is added there. So the fuels are not listed: they would count twice.
+          </p>
+        )}
+        {!stores.isCounted && stores.carriers.length > 0 && (
+          <p className="muted">
+            This network has stores for CO2 ({stores.carriers.join(", ")}). If what the fuels emit goes to one of them, set that one to −1 and leave the fuels
+            at 0. Else it would count twice.
+          </p>
+        )}
         {names.length === 0 && <p className="muted">There are no generators with a technology yet.</p>}
         {names.map((name) => (
           <label key={name} htmlFor={`${id}-${name}`}>

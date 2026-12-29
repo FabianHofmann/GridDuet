@@ -360,8 +360,8 @@ function Runs({ sensitivity }: { sensitivity: SweepInfo }) {
             )}
             {emissions_of !== null && (
               <th className="number" title={`What counts for ${emissions_of}`}>
-                CO2
-                <small>t</small>
+                {data.emissions_label}
+                {data.emissions_unit && <small>{data.emissions_unit}</small>}
               </th>
             )}
           </tr>
