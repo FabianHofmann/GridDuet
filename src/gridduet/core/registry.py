@@ -15,7 +15,13 @@ from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError, create
 from gridduet.core.document import UndoStep
 from gridduet.core.grid import ActionError, Json
 from gridduet.core.parts import copy_network
-from gridduet.core.proposal import Proposal, ProposedStep
+from gridduet.core.proposal import (
+    LEAVE_OUT,
+    Proposal,
+    ProposedStep,
+    compare,
+    leave_out,
+)
 from gridduet.core.runs import Actor
 from gridduet.core.selection import reverse
 from gridduet.core.session import Pending, Session, now
@@ -367,11 +373,19 @@ def follow_network(session: Session) -> None:
     )
     kept = session.before_renames()
     same_as: int | None = session.state_id
+    base = session.network
     with session.on_draft(new):
         for step in old.steps:
             before = copy_network(session.network)
             problem, summary, same_before = None, step.summary, same_as
             session.renames = []
+            if step.action == LEAVE_OUT:
+                step = replay_left_out(step, base, session.network, before)
+                new.steps.append(step)
+                same_as = None
+                if step.problem:
+                    session.network = before
+                continue
             act = ACTIONS[step.action]
             try:
                 # It can name values that the human has changed.
@@ -399,6 +413,22 @@ def follow_network(session: Session) -> None:
     new.follow(session.network)
     session.proposal = new
     session.forget_apply()
+
+
+def replay_left_out(
+    step: ProposedStep, base: Any, draft: Any, before: Any
+) -> ProposedStep:
+    """What the human left out stays out, as far as it is still proposed."""
+    changed = {(c["type"], c["name"]) for c in compare(base, draft)}
+    wanted = [
+        ref for ref in step.arguments["components"] if (ref.type, ref.name) in changed
+    ]
+    problem = None
+    try:
+        leave_out(base, draft, wanted)
+    except Exception as error:
+        problem = str(error) or type(error).__name__
+    return replace(step, before=before, problem=problem, same_as=None)
 
 
 def resolve(session: Session, confirmation_id: str, approve: bool) -> Any:

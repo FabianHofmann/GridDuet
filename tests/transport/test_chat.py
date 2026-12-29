@@ -6,6 +6,7 @@ from contextlib import contextmanager
 from typing import Any
 
 from gridduet.core import registry
+from gridduet.transport import chat
 from gridduet.transport.chat import Chat, chat_command
 
 
@@ -15,6 +16,8 @@ class Talk:
         self.entries: dict[int, Any] = {}
         self.working = False
         self.conversation = 0
+        self.can_retry = False
+        self.readiness: str | None = None
 
     def tell(self, **message: Any) -> None:
         self.socket.send(json.dumps(message))
@@ -28,6 +31,8 @@ class Talk:
                 self.entries = {}
             self.conversation = update["conversation"]
             self.working = update["working"]
+            self.can_retry = update["can_retry"]
+            self.readiness = update["readiness"]
             self.entries |= {entry["id"]: entry for entry in update["entries"]}
 
     def ask(self, text: str) -> list[tuple[str, str]]:
@@ -79,7 +84,7 @@ def test_the_agent_goes_on_after_its_changes_are_applied(
         assert "Bremen" not in session.network.buses.index
         call("apply_proposal", version=session.proposal.state_id)
         talk.until(lambda talk: "Solved" in talk.texts()[-1][1] and not talk.working)
-    assert ("note", "Applied. Next: optimize") in talk.texts()
+    assert ("note", "You applied the changes. Next: optimize") in talk.texts()
     assert session.run.status == "solved"
     assert session.selection == [{"type": "Bus", "name": "Bremen"}]
     assert {e["status"] for e in talk.entries.values()} == {None, "done"}
@@ -92,6 +97,8 @@ def test_the_agent_hears_of_discarded_changes(
     with talking(server) as talk:
         talk.ask("Add wind in Bremen")
         call("discard_proposal")
+        talk.until(lambda talk: talk.texts()[-1][0] == "note")
+        assert "You discarded the changes" in talk.texts()[-1][1]
         [(_, text)] = talk.ask("Hello")
         assert "discarded the changes" in text
         [(_, text)] = talk.ask("Hello")
@@ -147,6 +154,9 @@ def test_the_agent_hears_what_was_left_out(
         call("update_components", actor="agent", components=[step])
         call.confirm(call("delete_components", components=[step_ref(step)]))
         call("apply_proposal", version=session.proposal.state_id)
+        talk.until(
+            lambda talk: talk.texts()[-1] == ("note", "You applied the changes.")
+        )
         [(_, text)] = talk.ask("Hello")
     assert "left out" in text
     assert "Hamburg-Berlin" in text
@@ -172,6 +182,33 @@ def test_problems_are_told(server: Any) -> None:
         assert "out of memory" in text
         talk.ask("Look at a wrong bus")
         assert [e["status"] for e in talk.entries.values() if e["status"]] == ["failed"]
+
+
+def test_a_failed_turn_can_start_again(server: Any, call: Any) -> None:
+    with talking(server) as talk:
+        assert not talk.can_retry
+        talk.ask("Now crash")
+        talk.until(lambda talk: talk.can_retry)
+        known = len(talk.entries)
+        talk.tell(retry=True)
+        talk.until(lambda talk: len(talk.entries) > known and not talk.working)
+        # The same message, which is not shown twice.
+        assert [kind for kind, _ in talk.texts()] == ["human", "error", "error"]
+        talk.ask("Hello")
+        assert not talk.can_retry
+
+
+def test_the_chat_says_early_if_nobody_is_signed_in(
+    server: Any, monkeypatch: Any, tmp_path: Any
+) -> None:
+    status = tmp_path / "status.json"
+    status.write_text('{"loggedIn": false}')
+    monkeypatch.setenv("FAKE_CLAUDE_STATUS", str(status))
+    monkeypatch.setattr(chat, "SECONDS_BETWEEN_CHECKS", 0.1)
+    with talking(server) as talk:
+        talk.until(lambda talk: talk.readiness == "signed out")
+        status.write_text('{"loggedIn": true}')
+        talk.until(lambda talk: talk.readiness == "ready")
 
 
 def test_claude_code_may_be_missing(session: Any, monkeypatch: Any) -> None:

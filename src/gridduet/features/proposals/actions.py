@@ -9,7 +9,16 @@ from gridduet.core.catalogue import CATALOGUE
 from gridduet.core.document import UndoStep
 from gridduet.core.grid import ActionError, Item, Json
 from gridduet.core.overrides import ProposedOverride, ProposedValue
-from gridduet.core.proposal import Change, Proposal, ProposalInfo
+from gridduet.core.parts import copy_network
+from gridduet.core.proposal import (
+    LEAVE_OUT,
+    Change,
+    Proposal,
+    ProposalInfo,
+    ProposedStep,
+    leave_out,
+)
+from gridduet.core.refs import Ref, label
 from gridduet.core.registry import action
 from gridduet.core.selection import reverse
 from gridduet.core.session import Session
@@ -166,10 +175,48 @@ def apply_proposal(
     return {"applied": len(proposal.changes)}
 
 
-@action(summary=lambda s: f"Discard: {require(s).headline}")
-def discard_proposal(s: Session) -> Json:
-    """Throw all proposed changes away. To take back only the last one, use undo."""
-    return {"discarded": len(s.decide(False).changes)}
+def name_discarded(s: Session, components: list[Ref] | None = None) -> str:
+    if components:
+        return f"Leave out {label(components)}"
+    return f"Discard: {require(s).headline}"
+
+
+@action(summary=name_discarded)
+def discard_proposal(
+    s: Session,
+    components: Annotated[
+        list[Ref] | None,
+        Field(
+            min_length=1,
+            description="Only what is proposed for these, and for what cannot be "
+            "without them. The rest stays proposed",
+        ),
+    ] = None,
+) -> Json:
+    """Throw the proposed changes away, all or some. To take back the last, use undo."""
+    if components is None:
+        return {"discarded": len(s.decide(False).changes)}
+    proposal = require(s)
+    count = len(proposal.changes)
+    base = s.network
+    with s.on_draft(proposal):
+        before = copy_network(s.network)
+        try:
+            leave_out(base, s.network, components)
+        except Exception:
+            s.network = before
+            raise
+        s.mark_changed()
+    step = ProposedStep(
+        LEAVE_OUT, {"components": components}, name_discarded(s, components), before
+    )
+    proposal.steps.append(step)
+    proposal.follow(s.network)
+    s.forget_apply()
+    if not proposal.changes and not proposal.parts:
+        s.decide(False)
+        return {"discarded": count}
+    return {"discarded": count - len(proposal.changes)}
 
 
 def confirm_preview(s: Session, on: bool) -> str | None:

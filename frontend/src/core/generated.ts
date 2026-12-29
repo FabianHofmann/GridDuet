@@ -507,6 +507,8 @@ export type ChatUpdate = {
   conversation: number;
   working: boolean;
   status: string | null;
+  readiness: "ready" | "not installed" | "signed out" | null;
+  can_retry: boolean;
   entries: Array<Entry>;
 };
 
@@ -656,6 +658,7 @@ export type DiscardDownloadArgs = {
 };
 
 export type DiscardProposalArgs = {
+  components?: Array<Ref> | null;
 };
 
 export type Dispatch = {

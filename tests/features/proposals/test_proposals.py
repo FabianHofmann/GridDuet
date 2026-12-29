@@ -336,3 +336,78 @@ def test_a_proposal_says_what_stands_out(agent: Any, call: Any) -> None:
     [found] = agent("propose_changes", title="A wind farm")["findings"]
     assert found.startswith("new has no profile")
     assert call("get_proposal")["findings"] == [found]
+
+
+def proposed(session: Session) -> dict[str, str]:
+    assert session.proposal is not None
+    return {change["name"]: change["kind"] for change in session.proposal.changes}
+
+
+def test_single_changes_can_be_left_out(
+    agent: Any, call: Any, session: Session
+) -> None:
+    before = session.network.generators.loc["Hamburg wind"].copy()
+    profile = session.network.generators_t.p_max_pu["Hamburg wind"].copy()
+    agent("create_components", components=[BREMEN, WIND])
+    agent("update_components", **edit("Berlin lignite", p_nom=1))
+    agent("update_components", **edit("Hamburg wind", p_nom=2, p_max_pu=0.5))
+    agent("delete_components", components=[{"type": "Bus", "name": "Munich"}])
+    agent("propose_changes", title="Many things")
+
+    def leave_out(type_: str, name: str) -> None:
+        call("discard_proposal", components=[{"type": type_, "name": name}])
+
+    leave_out("Generator", "Hamburg wind")
+    assert session.proposal is not None
+    draft = session.proposal.network
+    assert draft.generators.loc["Hamburg wind"].equals(before)
+    assert draft.generators_t.p_max_pu["Hamburg wind"].equals(profile)
+    # What is at a bus goes with it, and the bus comes back with what is at it.
+    leave_out("Bus", "Bremen")
+    assert not {"Bremen", "Wind"} & set(proposed(session))
+    leave_out("Generator", "Munich gas")
+    assert "Munich" not in proposed(session)
+    assert proposed(session)["Munich solar"] == "removed"
+    with pytest.raises(ActionError, match="does not change"):
+        leave_out("Generator", "Hamburg wind")
+
+    # It stays like that when the human changes the network below.
+    call("update_components", **edit("Cologne lignite", p_nom=3))
+    assert "Hamburg wind" not in proposed(session)
+    assert "Munich" not in proposed(session)
+    assert proposed(session)["Berlin lignite"] == "changed"
+
+    call("apply_proposal", version=session.proposal.state_id)
+    generators = session.network.generators
+    assert generators.p_nom["Berlin lignite"] == 1
+    assert generators.p_nom["Hamburg wind"] == before.p_nom
+    assert "Munich gas" in generators.index
+    assert "Munich solar" not in generators.index
+    assert session.decision is not None
+    assert "Generator 'Hamburg wind'" in session.decision.left_out
+    call("undo")
+    assert "Munich solar" in session.network.generators.index
+
+
+def test_leaving_out_all_ends_the_proposal(
+    agent: Any, call: Any, session: Session
+) -> None:
+    agent("update_components", **edit("Berlin lignite", p_nom=1))
+    ref = {"type": "Generator", "name": "Berlin lignite"}
+    call("discard_proposal", components=[ref])
+    assert session.proposal is None
+
+
+def test_a_change_can_be_left_out_with_scenarios(
+    agent: Any, call: Any, session: Session
+) -> None:
+    call("set_scenarios", weights={"low": 0.5, "high": 0.5})
+    agent("update_components", scenario="high", **edit("Berlin lignite", p_nom=1))
+    agent("create_components", components=[BREMEN, WIND])
+    ref = {"type": "Generator", "name": "Berlin lignite"}
+    call("discard_proposal", components=[ref])
+    assert set(proposed(session)) == {"Bremen", "Wind"}
+    assert session.proposal is not None
+    index = session.proposal.network.generators.index
+    assert index.names == session.network.generators.index.names
+    assert ("high", "Berlin lignite") in index

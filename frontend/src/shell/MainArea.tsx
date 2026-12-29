@@ -235,6 +235,8 @@ export function MainArea() {
       )}
       <Slot name="beside-views" />
       </div>
+      {/* At the end, so that nothing above moves when it comes. */}
+      <Slot name="main-footer" />
     </main>
   );
 }

@@ -1,5 +1,6 @@
 """The table of the components, and their time series."""
 
+import os
 import re
 from functools import partial
 from typing import Any
@@ -498,3 +499,47 @@ def test_keys_work_from_the_fields_of_the_table(server: Any, page: Page) -> None
     page.keyboard.press("Control+Shift+Enter")
     eventually(page, lambda: server.session.document.status, "solved")
     assert server.session.solved.generators.p_nom["Munich gas"] == 2600
+
+
+def test_the_table_shows_what_the_agent_proposes(server: Any, page: Page) -> None:
+    server.session.preview = True
+    page.get_by_role("tab", name="Components").click()
+    page.get_by_label("Component type").select_option("Generator")
+    table = page.get_by_role("table", name="generators")
+    cell = table.get_by_label("p_nom of Berlin lignite")
+    before = cell.bounding_box()
+    lignite = {"type": "Generator", "name": "Berlin lignite", "values": {"p_nom": 9}}
+    gas = {"type": "Generator", "name": "Munich gas"}
+    wind = {"type": "Generator", "name": "Wind", "values": {"bus": "Berlin"}}
+    in_thread(use_tool, server, "update_components", components=[lignite])
+    in_thread(use_tool, server, "delete_components", components=[gas])
+    in_thread(use_tool, server, "create_components", components=[wind])
+
+    row = table.get_by_role("row").filter(
+        has=page.get_by_label("p_nom of Berlin lignite")
+    )
+    expect(row).to_have_attribute("data-proposed", "changed")
+    expect(cell).to_have_value("2500")
+    expect(row).to_contain_text("→ 9")
+    # Nothing jumps when the proposal comes.
+    after = cell.bounding_box()
+    assert before and after and (before["x"], before["y"]) == (after["x"], after["y"])
+    removed = table.get_by_role("row").filter(
+        has=page.get_by_label("p_nom of Munich gas")
+    )
+    expect(removed).to_have_attribute("data-proposed", "removed")
+    expect(table.get_by_role("row").last).to_contain_text("Wind")
+
+    bar = page.get_by_role("region", name="Proposed changes")
+    bar.get_by_role("button", name="Details").click()
+    entry = bar.get_by_role("listitem").filter(has_text="Berlin lignite")
+    expect(entry).to_contain_text("Capacity 2,500 → 9 MW")
+    if folder := os.environ.get("SHOTS"):
+        page.screenshot(path=f"{folder}/proposal.png")
+    bar.get_by_role("button", name="Leave out Munich gas").click()
+    expect(removed).not_to_have_attribute("data-proposed", "removed")
+    expect(bar).to_contain_text("~1 changed")
+    bar.get_by_role("button", name="Apply").click()
+    expect(cell).to_have_value("9")
+    assert "Munich gas" in server.session.network.generators.index
+    assert "Wind" in server.session.network.generators.index

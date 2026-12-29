@@ -1,5 +1,6 @@
 """Changes that the agent proposes, on a copy of the network until the human decides."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal, TypedDict
 
@@ -9,9 +10,13 @@ import pypsa
 
 from gridduet.core import grid, groups, overrides, parts, settings, shapes
 from gridduet.core.catalogue import CATALOGUE, ComponentType
-from gridduet.core.grid import Json, Value
+from gridduet.core.grid import ActionError, Json, Value
+from gridduet.core.refs import Ref
 from gridduet.core.runs import Actor
 from gridduet.core.selection import Rename
+
+LEAVE_OUT = "discard_proposal"
+"""The action of a step that takes some changes out of the proposal."""
 
 
 class ValueChange(TypedDict):
@@ -77,6 +82,8 @@ class Decision:
     applied: bool
     then: str | None
     dropped: list[str]
+    left_out: list[str]
+    """Components that the human did not want, although the agent did."""
     actor: Actor
     """Who asked for it. The human has confirmed what the agent applies."""
 
@@ -108,6 +115,21 @@ class Proposal:
         return [f"{s.summary}: {s.problem}" for s in self.steps if s.problem]
 
     @property
+    def left_out(self) -> list[str]:
+        """Which components keep what they had, in words."""
+        now = {(change["type"], change["name"]) for change in self.changes}
+        found = [
+            (ref.type, ref.name)
+            for step in self.steps
+            if step.action == LEAVE_OUT and step.problem is None
+            for ref in step.arguments["components"]
+        ]
+        # The agent may have proposed it again since then.
+        return [
+            f"{t} '{name}'" for t, name in dict.fromkeys(found) if (t, name) not in now
+        ]
+
+    @property
     def headline(self) -> str:
         steps = self.fitting
         if self.title or not steps:
@@ -133,6 +155,84 @@ class Proposal:
             },
             "parts": self.parts,
         }
+
+
+def leave_out(base: pypsa.Network, draft: pypsa.Network, wanted: list[Ref]) -> None:
+    """Give these components in the draft what they have in the network of the human."""
+    changed = {(c["type"], c["name"]): c["kind"] for c in compare(base, draft)}
+    for ref in wanted:
+        if (ref.type, ref.name) not in changed:
+            raise ActionError(f"The agent does not change {ref.type} '{ref.name}'.")
+    for type_, name in with_dependents(base, draft, wanted, changed):
+        restore(base, draft, type_, name)
+
+
+def with_dependents(
+    base: pypsa.Network,
+    draft: pypsa.Network,
+    wanted: list[Ref],
+    changed: Mapping[tuple[ComponentType, str], str],
+) -> list[tuple[ComponentType, str]]:
+    """Also what cannot be without these: what is at a new bus, the bus of what comes
+    back, and the rest of a composite."""
+    found = dict.fromkeys((ref.type, ref.name) for ref in wanted)
+    together = [
+        [part for part in members if part in changed]
+        for n in (base, draft)
+        for _, members in groups.instances(n).values()
+    ]
+    size = 0
+    while size < len(found):
+        size = len(found)
+        gone = [n for t, n in found if t == "Bus" and changed.get((t, n)) == "added"]
+        more = [ref for ref in grid.attached(draft, gone) if ref in changed]
+        for type_, name in found:
+            if changed.get((type_, name)) == "added" or type_ == "Bus":
+                continue
+            c = grid.components(base, type_)
+            row = c.static.xs(name, level="name") if base.has_scenarios else None
+            table = c.static.loc[[name]] if row is None else row
+            buses = pd.unique(table[grid.bus_columns(c)].to_numpy().ravel())
+            more += [("Bus", b) for b in buses if changed.get(("Bus", b)) == "removed"]
+        for members in together:
+            if not found.keys().isdisjoint(members):
+                more += members
+        found.update(dict.fromkeys(more))
+    return list(found)
+
+
+def restore(
+    base: pypsa.Network, draft: pypsa.Network, type_: ComponentType, name: str
+) -> None:
+    """Exactly as in the other network, or away if it is not there."""
+    old, new = grid.components(base, type_), grid.components(draft, type_)
+
+    def without(index: pd.Index) -> Any:
+        return index.get_level_values("name") != name
+
+    own = old.static[~without(old.static.index)]
+    order = new.static.index
+    static = new.static[without(order)]
+    if own.empty:
+        static.index.name = order.name
+        new.static = static
+    else:
+        both = pd.concat([static, own.reindex(columns=static.columns)])
+        both = both.astype(new.static.dtypes)
+        new.static = both.reindex(order.union(both.index, sort=False))
+    for attr in set(new.dynamic) & set(old.dynamic):
+        table, before = new.dynamic[attr], old.dynamic[attr]
+        kept = table.loc[:, without(table.columns)]
+        series = before.loc[:, ~without(before.columns)]
+        if series.empty and len(kept.columns) == len(table.columns):
+            continue
+        if not series.empty and not table.index.equals(before.index):
+            raise ActionError(
+                f"The snapshots change as well, so {type_} '{name}' cannot be left out."
+            )
+        joined_ = pd.concat([kept, series], axis=1) if not series.empty else kept
+        joined_.columns.names = table.columns.names
+        new.dynamic[attr] = joined_
 
 
 Key = tuple[Literal["added", "changed", "removed"], ComponentType, str]
