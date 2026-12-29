@@ -6,6 +6,7 @@ the cause to its effects: inputs, costs, supply, capacities, prices and the grid
 the first run, there are only the inputs.
 """
 
+import weakref
 from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import cached_property
@@ -508,8 +509,23 @@ def of_setters(before: Side, after: Side) -> list[Finding]:
     ]
 
 
+_known: dict[int, pd.DataFrame] = {}
+
+
 def loading(side: Side) -> pd.DataFrame:
-    """Of each branch the mean share in use, and the share of time it is full."""
+    """Of each branch the mean share in use, and the share of time it is full.
+
+    Kept as long as the network itself, see `facts`.
+    """
+    key = id(side.n)
+    if key not in _known:
+        _known[key] = find_loading(side)
+        weakref.finalize(side.n, _known.pop, key, None)
+    return _known[key]
+
+
+def find_loading(side: Side) -> pd.DataFrame:
+    """In plain arrays, because pandas takes seconds for thousands of branches."""
     found = []
     n = side.n
     for type_, info in CATALOGUE.items():
@@ -521,17 +537,23 @@ def loading(side: Side) -> pd.DataFrame:
         if names.empty:
             continue
         static = c.static.loc[names]
-        capacity = static[f"{info.capacity}_opt"].astype(float)
-        used = output(n, type_, info.measure[1])[names].abs()
+        capacity = static[f"{info.capacity}_opt"].to_numpy(float)
+        used = np.abs(output(n, type_, info.measure[1])[names].to_numpy(float))
         most = f"{str(info.capacity)[0]}_max_pu"
-        share = n.get_switchable_as_dense(type_, most)[names]
-        near = capacity.map(tolerance)
-        is_full = used.to_numpy() >= (share * capacity - near).to_numpy()
-        is_full &= (capacity > near).to_numpy()
+        near = np.array([tolerance(value) for value in capacity])
+        with np.errstate(invalid="ignore"):
+            is_full = used >= static[most].to_numpy(float) * capacity - near
+        series = c.dynamic[most]
+        varying = series.columns.intersection(names)
+        at = names.get_indexer(varying)
+        with np.errstate(invalid="ignore"):
+            limits = series[varying].to_numpy(float) * capacity[at] - near[at]
+        is_full[:, at] = used[:, at] >= limits
+        is_full &= capacity > near
         hours = side.hours / side.hours.sum()
-        built = capacity.where(capacity > near).to_numpy()
+        built = np.where(capacity > near, capacity, np.nan)
         table = pd.DataFrame(
-            {"use": hours @ used.to_numpy() / built, "full": hours @ is_full},
+            {"use": hours @ used / built, "full": hours @ is_full},
             index=pd.MultiIndex.from_product([[type_], static.index]),
         )
         found.append(table)
@@ -559,11 +581,11 @@ def elements(before: Side, after: Side, limit: int) -> list[ElementChange]:
         {
             "type": type_,
             "name": name,
-            "before": to_json(row.before),
-            "after": to_json(row.after),
+            "before": to_json(old),
+            "after": to_json(new),
             "unit": None,
         }
-        for (type_, name), row in use.head(limit).iterrows()
+        for (type_, name), old, new, _ in use.head(limit).itertuples(name=None)
     ]
     if before.known.has_prices and after.known.has_prices:
         prices = both_prices(before, after)
@@ -572,10 +594,10 @@ def elements(before: Side, after: Side, limit: int) -> list[ElementChange]:
             {
                 "type": "Bus",
                 "name": str(name),
-                "before": to_json(row.before),
-                "after": to_json(row.after),
+                "before": to_json(old),
+                "after": to_json(new),
                 "unit": amounts[name],
             }
-            for name, row in prices.head(limit).iterrows()
+            for name, old, new, _ in prices.head(limit).itertuples(name=None)
         ]
     return found

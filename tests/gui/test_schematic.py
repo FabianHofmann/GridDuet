@@ -102,6 +102,125 @@ def test_far_away_only_the_colours_fade(server: Any, page: Page) -> None:
     expect(path).to_have_css("stroke-opacity", "1")
 
 
+def branch_to_click(page: Page) -> tuple[str, float, float]:
+    """One that is on top somewhere, with its name and where that is."""
+    page.wait_for_timeout(
+        500
+    )  # The view moves once more, to make room for the buttons.
+    name, x, y = page.evaluate(
+        """() => {
+          for (const branch of document.querySelectorAll(".far-branches [data-id]")) {
+            const path = branch.querySelector(".react-flow__edge-path");
+            const middle = path.getPointAtLength(path.getTotalLength() / 2);
+            const { x, y } = middle.matrixTransform(path.getScreenCTM());
+            const top = document.elementFromPoint(x, y);
+            if (branch.contains(top)) return [branch.ariaLabel, x, y];
+          }
+          return ["", 0, 0];
+        }"""
+    )
+    assert name, "No branch can be reached."
+    return name.split(" ", 1)[1], x, y
+
+
+def show_large_network(server: Any, page: Page) -> Any:
+    session = server.session
+    with session.lock:
+        session.add_network(large_network(), None)
+    session.publish()
+    draw_as(page, "Schematic")
+    view = schematic(page)
+    expect(view.locator(".react-flow")).to_have_attribute("data-far", "true")
+    count = len(session.network.lines) + len(session.network.links)
+    expect(view.locator(".react-flow__edge")).to_have_count(count)
+    return session
+
+
+def test_a_branch_can_be_clicked_from_far_away(server: Any, page: Page) -> None:
+    show_large_network(server, page)
+    name, *point = branch_to_click(page)
+    page.mouse.click(*point)
+    expect(title(page)).to_have_text(name)
+    page.mouse.click(*point, button="right")
+    menu = page.get_by_role("dialog", name="Selection", exact=True)
+    expect(menu).to_be_visible()
+
+
+def test_a_box_can_start_on_a_branch_from_far_away(server: Any, page: Page) -> None:
+    session = show_large_network(server, page)
+    name, x, y = branch_to_click(page)
+    page.keyboard.down("Shift")
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + 40, y + 40, steps=4)
+    page.mouse.move(x + 120, y + 120, steps=4)
+    page.mouse.up()
+    page.keyboard.up("Shift")
+    eventually(page, lambda: len(session.selection) > 1, True)
+    page.wait_for_timeout(300)  # Nor does the click at its end change that.
+    assert len(session.selection) > 1
+    # Without a box, it is a click like any other.
+    chosen = lambda: [ref["name"] for ref in session.selection]  # noqa: E731
+    page.keyboard.down("Shift")
+    page.mouse.click(x, y)
+    page.keyboard.up("Shift")
+    eventually(page, chosen, [name])
+    pane = schematic(page).locator(".react-flow__pane").bounding_box()
+    page.mouse.click(pane["x"] + 5, pane["y"] + pane["height"] / 2)
+    eventually(page, chosen, [])
+
+
+def test_far_branches_end_at_cards_in_a_frame(server: Any, page: Page) -> None:
+    draw_as(page, "Schematic")
+    show = partial(in_thread, use_tool, server)
+    show("look_at", open_composites="all")
+    show(
+        "place_in_schematic", bus="Hamburg storage h2", side="left of", beside="Berlin"
+    )
+    view = schematic(page)
+
+    def ends(zoom: float, far: str) -> list[list[float]]:
+        """Where the branches begin and end, in the units of the drawing."""
+        show("look_at", zoom=zoom)
+        canvas = view.locator(".react-flow")
+        expect(canvas).to_have_attribute("data-far", far)
+        page.wait_for_timeout(500)  # The library measures the cards once more.
+        return page.evaluate(
+            """() => [...document.querySelectorAll(".react-flow__edge")]
+              .sort((a, b) => (a.ariaLabel < b.ariaLabel ? -1 : 1))
+              .flatMap((edge) => {
+                const path = edge.querySelector(".react-flow__edge-path");
+                return [0, path.getTotalLength()].map((at) => {
+                  const { x, y } = path.getPointAtLength(at);
+                  return [x, y];
+                });
+              })"""
+        )
+
+    far = ends(0.2, "true")
+    near = ends(5, "false")
+    assert len(far) == len(near) > 4
+    for one, other in zip(far, near, strict=True):
+        assert one == pytest.approx(other, abs=1)
+
+
+def test_the_schematic_comes_back_as_it_was(server: Any, page: Page) -> None:
+    show_large_network(server, page)
+    viewport = schematic(page).locator(".react-flow__viewport")
+    canvas = schematic(page).locator(".react-flow")
+    expect(canvas).to_have_attribute("data-far", "true")
+    schematic(page).get_by_role("button", name=re.compile("zoom in", re.I)).click()
+    in_thread(use_tool, server, "look_at", zoom=6)
+    expect(canvas).to_have_attribute("data-far", "false")
+    page.wait_for_timeout(500)
+    before = viewport.get_attribute("style")
+    draw_as(page, "Map")
+    draw_as(page, "Schematic")
+    expect(viewport).to_have_attribute("style", before)
+    expect(canvas).to_have_attribute("data-far", "false")
+    expect(schematic(page).locator(".busbar").first).to_be_visible()
+
+
 def test_a_large_network_fits_into_the_views(server: Any, page: Page) -> None:
     server.session.workspace.mkdir(exist_ok=True)
     large_network().export_to_netcdf(server.session.workspace / "large.nc")
