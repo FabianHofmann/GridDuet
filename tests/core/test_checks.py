@@ -325,3 +325,22 @@ def test_a_known_shortage_is_not_new_with_another_bus() -> None:
     new.add("Line", "b-c", bus0="b", bus1="c", x=0.1, s_nom=99.0)
     assert texts(n)
     assert checks.new_since(n, new) == []
+
+
+def test_another_mistake_or_shortage_is_new(n: pypsa.Network) -> None:
+    kind = {"type": "operational_limit", "sense": "<=", "constant": 1.0}
+    n.add("GlobalConstraint", "cap", carrier_attribute="coal", **kind)
+    new = n.copy()
+    new.c.global_constraints.static["carrier_attribute"] = "gsa"
+    assert "Did you mean 'gas'" in checks.new_since(n, new)[0]
+
+    n = lonely(50.0)
+    n.add("Bus", "b")
+    n.add("Generator", "plant", bus="b", p_nom=100.0)
+    n.add("Line", "a-b", bus0="a", bus1="b", x=0.1, s_nom=5.0)
+    n.add("Store", "nothing", bus="a", sign=-1.0)
+    assert "a needs 50" in texts(n)[0]
+    new = n.copy()
+    new.c.lines.static["s_nom"] = 500.0
+    new.c.generators.static["p_nom"] = 20.0
+    assert "The grid of a, b needs 50" in checks.new_since(n, new)[0]

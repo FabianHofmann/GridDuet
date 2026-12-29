@@ -438,7 +438,7 @@ def output_of_stores(n: pypsa.Network, hours: pd.Index) -> np.ndarray:
     output = np.where(np.isfinite(slowest), np.minimum(output, power), output)
     sign = stores["sign"].to_numpy(float)
     # With a negative sign it gives what it charges, which its losses can increase.
-    output = np.where(sign < 0, np.inf, times(output, sign))
+    output = np.where(sign < 0, times(size, np.inf), times(output, sign))
     return times(output, stores.active.to_numpy(float))
 
 
@@ -513,8 +513,10 @@ def topics(n: pypsa.Network, known: Iterable[str] = ()) -> list[tuple[Topic, Odd
 
 def topic(found: Oddity) -> Topic:
     """What stays the same if only the numbers change."""
-    # A constraint can have several problems.
-    detail = found["text"] if found["about"] == "constraint" else ""
+    detail = found["text"]
+    if found["about"] == "supply":
+        # A place can have too little itself, or its whole grid.
+        detail = "grid" if detail.startswith("The grid of") else ""
     return found["about"], found["name"], detail
 
 
