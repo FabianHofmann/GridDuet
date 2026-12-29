@@ -467,5 +467,49 @@ def test_a_sensitivity_that_waits_has_the_inputs_of_its_start(
     assert second.solved.objective == pytest.approx(550)
     assert third.run.status == "failed"
     assert "There is no GlobalConstraint" in third.run.message
-    for document in (third, fourth):
-        assert {each.step.status for each in document.sweep.runs} == {"cancelled"}
+    assert third.sweep is None and fourth.sweep is None
+
+
+def test_a_sensitivity_that_waits_follows_names_and_keeps_the_one_before(
+    small: Any, session: Session
+) -> None:
+    limit = {"type": "GlobalConstraint", "name": "CO2 limit"}
+    first = session.document
+    small("duplicate_network")
+    small("run_sensitivity", **LIMIT, values=[12, 10])
+    small.wait_for_run()
+    earlier = session.document.sweep
+    small("show_cases", networks=[first.id])
+    small("optimize")
+    second_id = session.documents[1].id
+    small("show_cases", networks=[second_id])
+    small("run_sensitivity", **LIMIT, values=[15, 11], names=["CO2 limit"])
+    assert small("get_state")["results"] is None
+    small("cancel_optimization")
+    assert session.document.sweep is earlier
+    assert small("get_sensitivity")["results"][0]["status"] == "solved"
+
+    small("run_sensitivity", **LIMIT, values=[15, 11], names=["CO2 limit"])
+    small("update_components", components=[{**limit, "new_name": "Cap"}])
+    cap = {"type": "GlobalConstraint", "name": "Cap", "values": {"constant": 11}}
+    small("update_components", components=[cap])
+    info = small("get_state")["sensitivity"]
+    assert (info["title"], info["now"]) == ("Cap", "11")
+    small.wait_for_run()
+    assert session.run is not None and session.run.status == "solved"
+    assert session.document.sweep is not None
+    assert session.document.sweep.before is None
+    assert session.document.solved.global_constraints.constant["Cap"] == 11
+
+
+def test_a_scenario_that_is_gone_when_it_starts(small: Any, session: Session) -> None:
+    small("optimize")
+    small("duplicate_network")
+    small("set_scenarios", weights={"calm": 0.5, "peak": 0.5})
+    load = {"type": "Load", "attribute": "p_set", "change": "set", "scenario": "peak"}
+    small("run_sensitivity", **load, values=[4, 5])
+    small("undo")
+    small.wait_for_run()
+    assert session.run is not None
+    assert session.run.status == "failed"
+    assert "There is no scenario 'peak'" in session.run.message

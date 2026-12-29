@@ -7,7 +7,7 @@ from collections import deque
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from copy import deepcopy
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
 from itertools import count
 from operator import itemgetter
@@ -665,6 +665,10 @@ class Session:
     def follow_renames(self, renames: list[selecting.Rename]) -> None:
         """Keep selected what an action has renamed, and mentioned in the notes."""
         self.renames = [*self.renames, *renames]
+        if self.document.is_queued and self.document.run_is_sweep:
+            assert self.document.sweep is not None
+            for change in renames:
+                self.document.sweep.rename(*change)
         for change in renames:
             for chosen in (self.chosen, self.charted):
                 if chosen is not None:
@@ -929,9 +933,12 @@ class Session:
             for value in setup.values
         ]
         run = self.start_run(plan)
-        before = self.shown_run(document)
+        run.sweep = next(self._sweep_ids)
+        if run.status == "failed":
+            return run
+        shown, before = self.shown_run(document), document.sweep
         document.sweep = Sweep(
-            next(self._sweep_ids),
+            run.sweep,
             setup,
             sweeping.title(document.network, setup),
             sweeping.unit(document.network, setup),
@@ -941,14 +948,12 @@ class Session:
                 OneRun(step.name, value, step)
                 for step, value in zip(run.steps, setup.values, strict=True)
             ],
+            before=before if run.status == "queued" else None,
         )
-        run.sweep = document.sweep.id
         # What was chosen are runs of the sensitivity before.
         self._show_no_runs()
-        if run.status == "failed":
-            self._finish_sweep(document, document.sweep, is_shown=False)
-        if before is not None:
-            # The results of the sensitivity before are gone.
+        if shown is not None:
+            # The results of the sensitivity before are gone, or wait with it.
             document.results_id = next(self._results_ids)
         return run
 
@@ -979,8 +984,7 @@ class Session:
                 run.status, run.finished = "failed", now()
                 why = "" if isinstance(error, ActionError) else type(error).__name__
                 run.message = f"It could not start. {why and f'{why}: '}{error}"
-                if (sweep := self._sweep_of(document, run)) is not None:
-                    self._finish_sweep(document, sweep, is_shown=False)
+                self._forget_waiting_sweep(document, run)
         # Each one that still waits says for how long.
         running = [d for d in self.documents if d.is_running]
         waiting = [run for _, _, run in queued if run.status == "queued"]
@@ -994,11 +998,17 @@ class Session:
     def _start(self, document: Document, run: Run) -> None:
         if (sweep := self._sweep_of(document, run)) is not None:
             # The network can have changed while it waited.
-            n, setup = document.network, sweep.setup
-            sweeping.check(n, setup)
-            sweep.title, sweep.unit = sweeping.title(n, setup), sweeping.unit(n, setup)
-            sweep.now, sweep.state_id = sweeping.run_now(n, setup), document.state_id
+            sweeping.check(document.network, sweep.setup)
+            sweep.follow(document.network)
+            sweep.state_id = document.state_id
+            names = {"names": sweep.setup.names}
+            document.plan = [
+                replace(step, options={**step.options, **names})
+                for step in document.plan
+            ]
         document.process = RunProcess(document.network, document.plan)
+        if sweep is not None:
+            sweep.before = None
         # Its inputs are those of now.
         run.state_id, run.started = document.state_id, now()
         run.status, run.message = "running", "Optimization is running."
@@ -1012,6 +1022,8 @@ class Session:
     def cancel_run(self) -> None:
         if self.run is None or self.run.status not in {"queued", "running"}:
             raise ActionError("No optimization is running.")
+        if self.run.status == "queued":
+            self._forget_waiting_sweep(self.document, self.run)
         for step in self.run.steps:
             if step.status == "running":
                 step.status, step.message = "cancelled", "Cancelled."
@@ -1027,6 +1039,12 @@ class Session:
         """The sensitivity that this run is for."""
         sweep = document.sweep
         return sweep if sweep is not None and sweep.id == run.sweep else None
+
+    def _forget_waiting_sweep(self, document: Document, run: Run) -> None:
+        """It never started, so the sensitivity before comes back."""
+        if (sweep := self._sweep_of(document, run)) is not None:
+            document.sweep = sweep.before
+            document.results_id = next(self._results_ids)
 
     def _show_no_runs(self) -> None:
         self.cases = self.cases.model_copy(

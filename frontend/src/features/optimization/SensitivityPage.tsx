@@ -39,7 +39,7 @@ export function SensitivityPage() {
   // What was run last, also by the agent, is what one changes next.
   const last = sensitivity?.id ?? null;
   useEffect(() => {
-    if (!sensitivity || useTaken.getState()[network] === last || !isLoaded) return;
+    if (!sensitivity || (useTaken.getState()[network] ?? 0) >= sensitivity.id || !isLoaded) return;
     useTaken.setState({ [network]: last! });
     const form = formOf(sensitivity, subjects, items);
     if (form && (!kept || !isSameRun(kept, form))) setForm(network, form);
@@ -89,6 +89,8 @@ export function SensitivityPage() {
   const lastForm = sensitivity && formOf(sensitivity, subjects, items);
   const isAgain = Boolean(form && lastForm && isSameRun(form, lastForm));
   const isOwnRun = isRunning && run?.sweep === sensitivity?.id && sensitivity !== null;
+  /** One that could not start has left no runs to say so. */
+  const isRefused = run?.status === "failed" && run.sweep !== null && run.sweep !== sensitivity?.id;
   const count = form?.values.length ?? 0;
   const problem = count < 2 ? "Give at least two values." : count > MOST_VALUES ? `At most ${MOST_VALUES} values.` : null;
 
@@ -243,6 +245,7 @@ export function SensitivityPage() {
               {problem ?? (isOwnRun && run?.status === "queued" ? run.message : isAgain && sensitivity ? `${inWords(sensitivity)} Uses the same settings and solver as Optimize.` : before(run))}
             </span>
           </div>
+          {isRefused && <p className="failed">{run.message}</p>}
           {scenario !== null && <p className="muted">The value changes in all scenarios. The agent can change it in one of them.</p>}
         </>
       )}

@@ -81,6 +81,21 @@ class Sweep:
     runs: list[OneRun]
     run_key: str | None = None
     """Of the run `now`, whose results the network got, too."""
+    before: "Sweep | None" = None
+    """Only while it waits: the one to go back to if it never starts."""
+
+    def follow(self, n: pypsa.Network) -> None:
+        """Say what is varied as the network is now, unless a part of that is gone."""
+        setup, known = self.setup, set(grid.names(n, self.setup.type))
+        is_known = setup.scenario is None or setup.scenario in n.scenarios
+        if is_known and known and known.issuperset(names_in(n, setup)):
+            self.title, self.unit = title(n, setup), unit(n, setup)
+            self.now = run_now(n, setup)
+
+    def rename(self, type_: str, old: str, new: str) -> None:
+        if self.setup.type == type_ and self.setup.names is not None:
+            names = [new if name == old else name for name in self.setup.names]
+            self.setup.names = names
 
     @property
     def solved(self) -> dict[str, pypsa.Network]:
@@ -115,6 +130,8 @@ def apply(n: pypsa.Network, setup: Setup, value: float) -> None:
 
 def check(n: pypsa.Network, setup: Setup) -> None:
     """Say what is wrong before anything runs."""
+    if setup.scenario is not None and setup.scenario not in n.scenarios:
+        raise ActionError(f"There is no scenario '{setup.scenario}'.")
     chosen = names_in(n, setup)
     if not chosen:
         raise ActionError(f"There is no {setup.type}.")

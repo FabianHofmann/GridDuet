@@ -171,6 +171,8 @@ class Document:
         sweep = self.sweep
         if sweep is None:
             return None
+        if self.is_queued and self.run_is_sweep:
+            sweep.follow(self.network)
         return {
             "id": sweep.id,
             "title": sweep.title,
