@@ -279,14 +279,20 @@ def test_the_time_slider_moves_the_dispatch(server: Any, page: Page) -> None:
     ).click()
     slider = page.get_by_role("slider", name="Snapshot")
     expect(slider).to_have_attribute("aria-valuetext", "Whole period", timeout=60_000)
+    light = page.locator(".time-bar .light")
+    expect(light).to_have_count(0)
+    expect(page.locator("header .logo")).to_have_attribute("data-mood", "glad")
     # Lines get their direction from the flow, so they have none before.
     line = schematic(page).get_by_role("group", name="Line Berlin-Munich")
     ends = line.locator("[marker-start], [marker-end]")
     expect(ends).to_have_count(0)
 
+    slider.fill("3")
+    expect(light).to_have_attribute("data-light", "night")
     slider.fill("14")
     expect(slider).to_have_attribute("aria-valuetext", re.compile("14:00"))
     expect(ends).to_have_count(1)
+    expect(light).to_have_attribute("data-light", "day")
     chart = page.get_by_role("img", name="Supply and demand")
     box = chart.bounding_box()
     assert box

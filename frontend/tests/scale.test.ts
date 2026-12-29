@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { amountOf, rateOf } from "../src/core/units.ts";
-import { readable, shortEnds, shortTime, ticks } from "../src/ui/scale.ts";
+import { dayOrNight, readable, shortEnds, shortTime, ticks } from "../src/ui/scale.ts";
 
 test("ticks are round and enclose the range", () => {
   assert.deepEqual(ticks(-480, 9270), [-5000, 0, 5000, 10000]);
@@ -17,6 +17,20 @@ test("large energies get a larger unit", () => {
 test("a snapshot without a date keeps its name", () => {
   assert.equal(shortTime("2030-06-01T14:00:00"), "06-01 14:00");
   assert.equal(shortTime("17"), "17");
+});
+
+test("a snapshot is by day or by night if the steps are short enough to tell", () => {
+  const day = { count: 24, first: "2030-06-01T00:00:00", last: "2030-06-01T23:00:00" };
+  assert.equal(dayOrNight("2030-06-01T14:00:00", day), "day");
+  assert.equal(dayOrNight("2030-06-01T05:00:00", day), "night");
+  assert.equal(dayOrNight("2030-06-01T20:00:00", day), "night");
+  const periods = { count: 48, first: "2030 2013-06-01T00:00:00", last: "2040 2013-06-01T23:00:00" };
+  assert.equal(dayOrNight("2030 2013-06-01T14:00:00", periods), "day");
+  const daily = { count: 365, first: "2030-01-01T00:00:00", last: "2030-12-31T00:00:00" };
+  assert.equal(dayOrNight("2030-06-01T00:00:00", daily), null);
+  const halfDays = { count: 361, first: "2030-01-01T00:00:00", last: "2030-06-30T00:00:00" };
+  assert.equal(dayOrNight("2030-06-01T12:00:00", halfDays), null);
+  assert.equal(dayOrNight("17", { count: 24, first: "0", last: "23" }), null);
 });
 
 test("tonnes have larger units, too", () => {
