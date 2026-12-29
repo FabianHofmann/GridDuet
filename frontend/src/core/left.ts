@@ -13,8 +13,13 @@ export const useLeft = create<{ isFolded: boolean; list: List }>(() => ({
   list: "groups",
 }));
 
+/** In windows that are narrower than this, the panel leaves too little room. See also style.css. */
+export const LEFT_IS_NARROW = window.matchMedia("(max-width: 739px)");
+export const isLeftFolded = () => localStorage.getItem(KEY) === "folded";
+
 export function foldLeft(isFolded: boolean) {
-  localStorage.setItem(KEY, isFolded ? "folded" : "open");
+  // What one does in a narrow window says nothing about a wide one.
+  if (!LEFT_IS_NARROW.matches) localStorage.setItem(KEY, isFolded ? "folded" : "open");
   useLeft.setState({ isFolded });
 }
 

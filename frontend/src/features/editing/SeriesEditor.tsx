@@ -1,3 +1,4 @@
+import { isOther } from "./AttributeName";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { callAction } from "../../core/api";
 import type { Attribute } from "../../core/generated";
@@ -111,7 +112,7 @@ function Series({ of }: { of: SeriesRef }) {
   return (
     <>
       <h2>
-        {attribute} of {name}
+        {schema?.label ?? attribute} of {name} {isOther(schema) && <small className="muted">{attribute}</small>}
         {schema.unit && <small>, {schema.unit}</small>}
       </h2>
       <p className="muted">{schema.description}</p>

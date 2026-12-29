@@ -26,6 +26,7 @@ export function toValue(text: string, attribute: Attribute): Value | undefined {
 /** The column with the composite of each part. It says what is there, and cannot be edited. */
 export const COMPOSITE: Attribute = {
   name: "composite",
+  label: "Composite",
   kind: "text",
   unit: null,
   default: "",

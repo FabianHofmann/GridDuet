@@ -2,12 +2,12 @@ import { Boxes, Pencil, Plus, Search, Table2, Tag } from "lucide-react";
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { CATALOGUE, COMPONENT_TYPES } from "../../core/catalogue";
 import { useCommands } from "../../core/commands";
-import { NEW_COMPONENT, startDraft } from "../../core/draft";
+import { startDraft } from "../../core/draft";
 import type { ComponentType, CompositeTypeInfo, Item } from "../../core/generated";
 import { withKeys } from "../../core/keys";
 import { LISTS, openLeft, showList, useLeft, type List } from "../../core/left";
 import { openMenu } from "../../core/menu";
-import { goTo, openPanel, useFocusRequest } from "../../core/opened";
+import { openPanel, useFocusRequest } from "../../core/opened";
 import { showType } from "../../core/edit";
 import { hasWords } from "../../core/search";
 import { chooseListed, select, useStore } from "../../core/store";
@@ -63,10 +63,7 @@ export function Explorer() {
       title: `Add ${type}`,
       section: "Add" as const,
       words: "new create",
-      run: () => {
-        startDraft(type);
-        goTo(NEW_COMPONENT);
-      },
+      run: () => startDraft(type),
     })),
     { title: "Add group …", section: "Add", words: "new create", run: () => edit({ kind: "group" }) },
     ...composites.map(({ name }) => ({

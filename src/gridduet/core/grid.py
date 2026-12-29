@@ -10,7 +10,7 @@ import pypsa
 from pypsa.constants import RE_INVARIANT_ATTRS
 from pypsa.descriptors import _update_ports_component_attrs
 
-from gridduet.core import parts
+from gridduet.core import labels, parts
 from gridduet.core.catalogue import CATALOGUE, ComponentType
 
 pypsa.options.future.string_dtype = True
@@ -30,6 +30,8 @@ Own = Literal["always", "with a length", "never"]
 
 class Attribute(TypedDict):
     name: str
+    label: str | None
+    """In plain words, if there are some. The human sees it beside the name."""
     kind: Kind
     unit: str | None
     default: Value
@@ -96,6 +98,7 @@ def describe(n: pypsa.Network, type_: ComponentType) -> list[Attribute]:
     return [
         {
             "name": str(attr),
+            "label": labels.of(type_, str(attr)),
             "kind": value_kind(row["dtype"]),
             "unit": None if pd.isna(row.unit) else row.unit,
             "default": to_json(row.default),

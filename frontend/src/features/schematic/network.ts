@@ -16,7 +16,7 @@ export interface Network {
 }
 
 /** Below this zoom, text is too small to read and buses are plain blocks. */
-export const FAR = 0.3;
+export const FAR = 0.35;
 const MOST_ASSETS = 8;
 /** The size of a handle, as in `schematic.css`. Half of it stands out of the card, and branches end there. */
 export const HANDLE = 11;
@@ -44,6 +44,7 @@ export function toNodes({ drawing, kinds }: Network, { positions, sizes }: Arran
     return {
       id: frame.id,
       type: "frame",
+      ariaLabel: `${frame.element.kind ?? "Composite"} ${frame.element.name}`,
       position: placed[frame.id] ?? positions[frame.id]!,
       data: { frame, kinds },
       // Its title is above the branches, and what is around its cards lets clicks through.
@@ -66,6 +67,7 @@ export function toNodes({ drawing, kinds }: Network, { positions, sizes }: Arran
       return {
         id,
         type: "bus",
+        ariaLabel: `${spot.element.kind ?? spot.element.type} ${spot.element.name}`,
         ...(frame === undefined ? {} : { parentId: frame, extent: "parent" as const }),
         position: placed[keyOf(id)] ?? { x: x - corner.x, y: y - corner.y },
         data: { spot, assets: own, kinds },

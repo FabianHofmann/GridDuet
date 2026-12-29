@@ -4,6 +4,9 @@ import { CLICKS } from "./clicks";
 import { WIDTH } from "./layout";
 import { HANDLE, type BranchEdge, type CardNode } from "./network";
 
+/** With more branches than this, nobody goes through them with the keys, and each stop takes time. */
+const FEW = 200;
+
 /**
  * All branches in one picture, for a view from far away, which can have thousands. The library
  * makes a picture and a component of its own for each one, which takes seconds.
@@ -68,7 +71,7 @@ export function FarBranches({ edges, nodes, pressed }: {
         onContextMenu={on(CLICKS.onEdgeContextMenu)}
       >
         {edges.map(({ id, ariaLabel, className, style }, index) =>
-          paths[index] && <FarBranch key={id} id={id} label={ariaLabel} className={className} style={style} path={paths[index]} />,
+          paths[index] && <FarBranch key={id} id={id} label={ariaLabel} className={className} style={style} path={paths[index]} canFocus={edges.length <= FEW} />,
         )}
       </svg>
     </ViewportPortal>
@@ -81,11 +84,12 @@ interface FarBranchProps {
   className?: string;
   style?: CSSProperties;
   path: string;
+  canFocus: boolean;
 }
 
 /** With the names that the library uses, for the same looks. */
-const FarBranch = memo(({ id, label, className, style, path }: FarBranchProps) => (
-  <g data-id={id} className={`react-flow__edge selectable nopan ${className}`} role="group" aria-label={label}>
+const FarBranch = memo(({ id, label, className, style, path, canFocus }: FarBranchProps) => (
+  <g data-id={id} className={`react-flow__edge selectable nopan ${className}`} role="group" aria-label={label} tabIndex={canFocus ? 0 : undefined}>
     <path className="react-flow__edge-path" d={path} style={style} />
     <path className="react-flow__edge-interaction" d={path} />
   </g>

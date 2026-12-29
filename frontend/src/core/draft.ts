@@ -1,6 +1,7 @@
 import { CATALOGUE, isAttached, isBranch, isBusAttribute, type Element } from "./catalogue";
 import type { ComponentType, Item, Ref } from "./generated";
-import { openPanel } from "./opened";
+import { goTo } from "./opened";
+import { opener } from "./opener";
 import { isOnlyProposed } from "./preview";
 import { choose, select, useStore } from "./store";
 
@@ -46,12 +47,23 @@ const setDraft = (draft: Draft | null) => useStore.setState({ draft });
 /** Where the user fills in a draft. */
 export const NEW_COMPONENT = "new-component";
 
+/** What started it, which gets the cursor back at the end. */
+let before: HTMLElement | null = null;
+
+/** Give the cursor back, unless it is elsewhere already. */
+export function leaveDraft(form: HTMLElement) {
+  if (useStore.getState().draft) return;
+  if (form.contains(document.activeElement)) before?.focus({ preventScroll: true });
+  before = null;
+}
+
 /** Start a new component, at the selected buses if there are any. */
 export function startDraft(type: ComponentType, buses?: string[], values: Draft["values"] = {}) {
   const { selection } = useStore.getState().session!;
   const chosen = buses ?? selection.filter((ref) => ref.type === "Bus").map((ref) => ref.name);
+  if (!useStore.getState().draft) before = opener();
   setDraft(chosen.reduce(withBus, { id: (started += 1), type, values }));
-  openPanel(NEW_COMPONENT);
+  goTo(NEW_COMPONENT);
 }
 
 export function editDraft(values: Draft["values"]) {

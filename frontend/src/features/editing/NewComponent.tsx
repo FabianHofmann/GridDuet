@@ -1,10 +1,11 @@
-import { useEffect, useMemo, type FormEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, type FormEvent } from "react";
 import { CATALOGUE, isBranch, isBusAttribute } from "../../core/catalogue";
 import {
   NEW_COMPONENT,
   editDraft,
   likeAnother,
   endDraft,
+  leaveDraft,
   needsBuses,
   suggestName,
   takenNames,
@@ -16,6 +17,7 @@ import { notify } from "../../core/notice";
 import { attempt, inputsVersion, loadSchema, select, useStore } from "../../core/store";
 import { callAction } from "../../core/api";
 import { openSeries } from "./series";
+import { AttributeName } from "./AttributeName";
 import { toValue } from "./cells";
 import "./editing.css";
 
@@ -48,6 +50,15 @@ function Form({ draft }: { draft: Draft }) {
   const suggestion = useMemo(() => suggestName(draft, takenNames(items)), [draft, items]);
   useEffect(() => void loadSchema(type), [type, version]);
   useFocusRequest(NEW_COMPONENT, focusField, schema !== undefined);
+  const form = useRef<HTMLFormElement>(null);
+  // The end of a layout effect comes while the form is still in the page.
+  const isLoaded = schema !== undefined;
+  useLayoutEffect(() => {
+    const { current } = form;
+    return () => {
+      if (current) leaveDraft(current);
+    };
+  }, [isLoaded]);
   if (!schema) return null;
 
   const like = items.find((item) => item.type === type && item.name === draft.like);
@@ -67,8 +78,7 @@ function Form({ draft }: { draft: Draft }) {
     return (
       <div className="field" key={attribute.name} title={attribute.description}>
         <label htmlFor={id}>
-          {attribute.name}
-          {attribute.unit && <small> {attribute.unit}</small>}
+          <AttributeName of={attribute} />
         </label>
         {attribute.kind === "boolean" ? (
           <input data-agent="step" id={id} type="checkbox" checked={value === true} onChange={(e) => edit(e.target.checked)} />
@@ -125,7 +135,14 @@ function Form({ draft }: { draft: Draft }) {
   const main = ["name", ...CATALOGUE[type].main_attributes];
   const others = schema.filter((a) => !main.includes(a.name));
   return (
-    <form className="new-component" aria-label={`New ${type}`} data-agent="create_components" onSubmit={create}>
+    <form
+      ref={form}
+      onKeyDown={(e) => {
+        if (e.key !== "Escape" || e.nativeEvent.isComposing) return;
+        e.stopPropagation();
+        endDraft();
+      }}
+      className="new-component" aria-label={`New ${type}`} data-agent="create_components" onSubmit={create}>
       <h2>New {type}</h2>
       {hintFor(type) && <p className="hint">{hintFor(type)}</p>}
       <datalist id="known-carriers">
@@ -137,7 +154,7 @@ function Form({ draft }: { draft: Draft }) {
         {main.flatMap((key) => schema.filter((a) => a.name === key).map(field))}
         {needsBuses(type) && siblings.length > 0 && (
           <div className="field" title={`Copies the carrier, the efficiency, the profile over time and the costs, unless they depend on a length, but not the size. What you fill in counts more`}>
-            <label htmlFor="field-like">like</label>
+            <label htmlFor="field-like">Like</label>
             <select
               data-agent="create_components.components"
               id="field-like"

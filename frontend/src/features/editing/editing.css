@@ -1,6 +1,7 @@
 .field { display: grid; grid-template-columns: minmax(0, 1fr) 132px; gap: 10px; align-items: center; min-height: 32px; margin-bottom: 6px; }
 .field > div, .field label { overflow-wrap: anywhere; line-height: 1.25; }
 .field small { font-size: 12px; }
+.field label small { display: block; }
 button.series { display: inline; padding: 0 5px; }
 .series { color: var(--accent); }
 .hint { margin: -4px 0 14px; padding: 8px 12px; border-radius: var(--radius-small); background: var(--accent-soft); color: var(--accent-hover); }

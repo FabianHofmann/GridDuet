@@ -102,6 +102,8 @@ Press **Ctrl+K** for the command palette, a small window that finds all commands
 | Ctrl+E | Edit the selection in the table |
 | Ctrl+I | Agent |
 | Ctrl+B | Open or fold the panel on the left |
+| Ctrl+Shift+B | Open or fold the agent on the right |
+| Enter, Delete | In the schematic: select or delete what has the cursor (Tab moves it) |
 | Ctrl+J | Open or fold the panel at the bottom |
 | F | Zoom to the selection, or to the whole network |
 | Ctrl+Shift+Enter | Optimize |
@@ -112,7 +114,7 @@ The terminal keeps its own keys. On Linux, leave it with Ctrl+Shift+P. In the br
 
 ## Groups and composites
 
-The panel on the left has the cases at the top, and below them either the **Groups** or the **Components**. A line opens to show what is in it, and **+** adds something. The field above the lists looks in both. A dot at the other list says that something in it is selected. **«** folds the panel to a narrow strip, for more room. Or ask the agent: *Fold the panel on the left*.
+The panel on the left has the cases at the top, and below them either the **Groups** or the **Components**. A line opens to show what is in it, and **+** adds something. The field above the lists looks in both. A dot at the other list says that something in it is selected. **«** folds the panel to a narrow strip, for more room. The agent on the right folds the same way, and goes on working. In a narrow window, both start folded. Or ask the agent: *Fold the panel on the left*.
 
 **Groups** divide the network. Click a label to select all that belongs to it, or hold Ctrl or ⌘ to add it to the selection or take it out. The arrow beside it opens the next level, and the pencil edits it.
 
