@@ -6,6 +6,7 @@ import { drawChanges } from "./changes";
 import { drawCarriers, openAround, openComposites, reveal } from "./drawn";
 import { INPUT_METRICS, type Actions, type LookAtArgs, type OpenPanelArgs, type PanelName, type PlaceInSchematicArgs, type Ref, type ShowChangesArgs, type ShowShapesArgs, type Shown, type ViewRequest } from "./generated";
 import { drawShapes, isOfResults } from "./shapes";
+import { widenLeft } from "./left";
 import { setSplit } from "./split";
 import { inputsVersion, showError, useStore } from "./store";
 
@@ -125,8 +126,9 @@ function follow({ action, arguments: asked }: Omit<ViewRequest, "id">) {
   let given = asked;
   const name = action as ViewAction;
   if (name === "open_panel") {
-    const { panel, size, drawing_share } = given as unknown as OpenPanelArgs;
+    const { panel, size, drawing_share, left_width } = given as unknown as OpenPanelArgs;
     if (drawing_share != null) setSplit(drawing_share === "usual" ? null : drawing_share);
+    if (left_width != null) widenLeft(left_width === "usual" ? null : left_width);
     return openPanel(panel, size);
   }
   if (name === "show_overview" && given.drawing) chooseDrawing(String(given.drawing));

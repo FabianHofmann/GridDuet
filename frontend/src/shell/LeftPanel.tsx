@@ -1,9 +1,9 @@
 import { ChevronsLeft, ChevronsRight, Library, ListTree } from "lucide-react";
-import { useRef } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
 import { flushSync } from "react-dom";
 import { useCommands } from "../core/commands";
 import { withKeys } from "../core/keys";
-import { foldLeft, LISTS, showList, useLeft, type List } from "../core/left";
+import { foldLeft, LISTS, NARROWEST, showList, useLeft, WIDEST, widenLeft, type List } from "../core/left";
 import { goTo, useFocusRequest, useOpenRequest } from "../core/opened";
 import { useTold } from "../core/view";
 import { Slot } from "./Slot";
@@ -20,7 +20,7 @@ function focusCases() {
 
 /** What to look at: the cases, and below them the groups or the components. It folds to a narrow strip. */
 export function LeftPanel() {
-  const { isFolded, list } = useLeft();
+  const { isFolded, width, list } = useLeft();
   const panel = useRef<HTMLDivElement>(null);
   /** The button that was pressed goes away, so the cursor moves to the one that undoes it. */
   const fold = (isFolded: boolean) => {
@@ -36,7 +36,7 @@ export function LeftPanel() {
     },
   );
   useFocusRequest(isFolded ? undefined : CASES, focusCases);
-  useTold("left", { list, size: isFolded ? "folded" : "normal" });
+  useTold("left", { list, size: isFolded ? "folded" : "normal", width: width ?? "usual" });
   // data-agent: open_panel.panel open_panel.size
   useCommands([
     { title: "Cases", section: "Go to", words: "networks scenarios periods left", run: () => goTo(CASES) },
@@ -49,7 +49,7 @@ export function LeftPanel() {
     },
   ]);
   return (
-    <div className="left" ref={panel} data-folded={isFolded}>
+    <div className="left" ref={panel} data-folded={isFolded} style={width === null ? undefined : ({ "--left": `${width}px` } as CSSProperties)}>
       {isFolded ? (
         <div className="strip" role="toolbar" aria-label="Panel on the left" aria-orientation="vertical">
           <button
@@ -81,6 +81,54 @@ export function LeftPanel() {
       <div className="left-lists" hidden={isFolded}>
         <Slot name="left" />
       </div>
+      {!isFolded && <WidthBar />}
     </div>
+  );
+}
+
+const STEP = 24;
+
+/** The edge of the panel, to make it wider or narrower. */
+function WidthBar() {
+  const bar = useRef<HTMLDivElement>(null);
+  const start = useRef({ x: 0, width: 0 });
+  const [now, setNow] = useState(NARROWEST);
+  const widthOf = () => bar.current!.parentElement!.offsetWidth;
+  useEffect(() => {
+    const observer = new ResizeObserver(() => bar.current && setNow(widthOf()));
+    observer.observe(bar.current!.parentElement!);
+    return () => observer.disconnect();
+  }, []);
+  const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
+    const by = event.clientX - start.current.x;
+    if (event.currentTarget.hasPointerCapture(event.pointerId) && by !== 0) widenLeft(start.current.width + by);
+  };
+  const onKeyDown = (event: KeyboardEvent) => {
+    const by = { ArrowLeft: -STEP, ArrowRight: STEP }[event.key];
+    if (by === undefined && event.key !== "Enter") return;
+    event.preventDefault();
+    widenLeft(by === undefined ? null : widthOf() + by);
+  };
+  return (
+    <div
+      ref={bar}
+      data-agent="open_panel.left_width"
+      className="widen"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Width of the panel on the left"
+      aria-valuemin={NARROWEST}
+      aria-valuemax={WIDEST}
+      aria-valuenow={now}
+      tabIndex={0}
+      title="Drag to make the panel wider. A double-click or Enter brings the usual width back"
+      onPointerDown={(event) => {
+        event.currentTarget.setPointerCapture(event.pointerId);
+        start.current = { x: event.clientX, width: widthOf() };
+      }}
+      onPointerMove={onPointerMove}
+      onDoubleClick={() => widenLeft(null)}
+      onKeyDown={onKeyDown}
+    />
   );
 }

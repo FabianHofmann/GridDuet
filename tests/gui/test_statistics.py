@@ -317,3 +317,75 @@ def test_the_statistics_answer_with_charts(server: Any, page: Page) -> None:
     circles = area.locator(".pie-map .spot circle:not(.target)")
     fills = circles.evaluate_all("all => all.map(e => getComputedStyle(e).fill)")
     assert {lowest, highest} <= set(fills)
+
+
+def test_a_clicked_bar_stays_marked(server: Any, page: Page) -> None:
+    show = partial(in_thread, use_tool, server)
+    show("show_statistics", metric="installed_capacity")
+    area = page.get_by_role("region", name="Statistics of the inputs")
+    chart = area.get_by_role("figure")
+    line = scope(page)
+    lignite = chart.get_by_role("button", name="lignite")
+    gas = chart.get_by_role("button", name="gas")
+    lignite.locator(".bars-name").click()
+    expect(lignite).to_have_attribute("aria-pressed", "true")
+    expect(gas).to_have_attribute("aria-pressed", "false")
+    expect(line).to_contain_text("Selected: lignite")
+    gas.locator(".bars-name").click(modifiers=["Control"])
+    expect(gas).to_have_attribute("aria-pressed", "true")
+    expect(line).to_contain_text("Selected: lignite and gas")
+    lignite.locator(".bars-name").click(modifiers=["Control"])
+    expect(lignite).to_have_attribute("aria-pressed", "false")
+    expect(line).to_contain_text("Selected: gas")
+
+    # It is also marked in another chart, but not once something else is selected.
+    area.get_by_label("Chart", exact=True).select_option("Table")
+    row = area.get_by_role("table").get_by_role("button", name="gas")
+    expect(row).to_have_attribute("aria-pressed", "true")
+    munich = {"components": [MUNICH]}
+    show("select", **munich)
+    expect(line).to_contain_text("Munich")
+    show("select", components=[])
+    expect(row).to_have_attribute("aria-pressed", "false")
+
+
+def test_a_place_has_one_pie(server: Any, page: Page) -> None:
+    show = partial(in_thread, use_tool, server)
+    network = server.session.network
+    x, y = network.buses.loc["Hamburg", ["x", "y"]]
+    place = {"carrier": "hydrogen", "x": x, "y": y}
+    names = ["Hamburg gas grid", "Hamburg H2"]
+    buses = [{"type": "Bus", "name": name, "values": place} for name in names]
+    unit = {"bus": names[0], "carrier": "gas", "p_nom": 500}
+    plant = {"type": "Generator", "name": "Reformer", "values": unit}
+    show("create_components", components=[*buses, plant])
+    show("show_statistics", metric="installed_capacity", chart="map")
+    area = page.get_by_role("region", name="Statistics of the inputs")
+    spots = area.locator(".pie-map .spot")
+    pie = area.get_by_role("button", name="Hamburg and 1 more at this place")
+    expect(pie).to_have_count(1)
+    expect(spots).to_have_count(5)
+    expect(pie.locator("path")).to_have_count(2)
+    pie.click()
+    names = lambda: {ref["name"] for ref in server.session.selection}  # noqa: E731
+    at_hamburg = {"Hamburg wind", "Hamburg storage electrolyser", "Reformer"}
+    eventually(page, names, at_hamburg)
+    expect(pie).to_have_attribute("aria-pressed", "true")
+
+
+def test_the_map_of_prices_shows_one_energy_carrier(server: Any, page: Page) -> None:
+    show = partial(in_thread, use_tool, server)
+    show("optimize")
+    show("get_state", wait=50)
+    show("show_statistics", metric="price", chart="map")
+    area = page.get_by_role("region", name="Statistics", exact=True)
+    spots = area.locator(".pie-map .spot")
+    choice = area.get_by_label("Energy carrier")
+    expect(choice).to_have_value("AC")
+    expect(spots).to_have_count(6)
+    choice.select_option("hydrogen")
+    expect(spots).to_have_count(1)
+    show("show_statistics", metric="price", chart="map", where={"bus_carrier": ["AC"]})
+    expect(choice).to_have_value("AC")
+    where = lambda: server.session.view["statistics"]["where"]  # noqa: E731
+    eventually(page, where, {"bus_carrier": ["AC"]})

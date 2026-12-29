@@ -1,6 +1,7 @@
 import { createContext, useContext } from "react";
 import { create, useStore } from "zustand";
-import type { Actions, AnalysisChoices, Shown, ShownCases, ShowStatisticsArgs } from "../../../core/generated";
+import type { Actions, AnalysisChoices, Item, Shown, ShownCases, ShowStatisticsArgs } from "../../../core/generated";
+import { busesOf } from "../../../core/look";
 import { useSource, type Source } from "../source";
 import type { Span } from "../spans";
 import { usualGroups } from "./usual";
@@ -159,7 +160,29 @@ export function resolve(setup: Setup, choices: AnalysisChoices, only: Shown[] | 
     place: grouping(setup.place)?.is_place ? setup.place : "bus",
     where,
     filters,
+    /** Those that a map can choose from, if it shows one at a time. */
+    carriers: [] as string[],
   };
+}
+
+/**
+ * Means of different energy carriers, such as the prices of power and hydrogen, share no scale.
+ * So a map shows one at a time, at first that with the most buses.
+ */
+export function onOneCarrier(setup: Resolved, only: Shown[] | null, items: Item[]): Resolved {
+  if (setup.view !== "map" || setup.metric.is_sum) return setup;
+  const buses = only && new Set(busesOf(items, only));
+  const counts = new Map<string, number>();
+  for (const { type, name, values } of items) {
+    const carrier = String(values.carrier ?? "AC");
+    if (type === "Bus" && (!buses || buses.has(name))) counts.set(carrier, (counts.get(carrier) ?? 0) + 1);
+  }
+  const carriers = [...counts].sort((a, b) => b[1] - a[1]).map(([carrier]) => carrier);
+  if (carriers.length < 2) return setup;
+  const wanted = setup.where.bus_carrier ?? [];
+  const shown = carriers.find((carrier) => wanted.includes(carrier)) ?? carriers[0]!;
+  const filters = setup.filters - wanted.length;
+  return { ...setup, where: { ...setup.where, bus_carrier: [shown] }, filters, carriers };
 }
 export type Resolved = ReturnType<typeof resolve>;
 

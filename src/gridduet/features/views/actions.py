@@ -11,6 +11,7 @@ from gridduet.core.panels import (
     BOTTOM,
     DRAWN,
     FOLDED,
+    LEFT,
     PANELS,
     RESULTS,
     Drawing,
@@ -43,6 +44,10 @@ def open_panel(
             "the network gets, above the numbers. `usual` lets the app choose again",
         ),
     ] = None,
+    left_width: Annotated[
+        Annotated[int, Field(ge=200, le=480)] | Literal["usual"] | None,
+        Field(description="Only for the panel on the left: its width in pixels"),
+    ] = None,
 ) -> ViewRequest:
     """Open a panel in the GUI of the human.
 
@@ -64,7 +69,15 @@ def open_panel(
         raise ActionError("There are no results yet. Call optimize first.")
     if drawing_share is not None and panel not in DRAWN:
         raise ActionError(f"`drawing_share` is only for {', '.join(sorted(DRAWN))}.")
-    return s.show("open_panel", panel=panel, size=size, drawing_share=drawing_share)
+    if left_width is not None and (panel not in LEFT or size == "folded"):
+        raise ActionError(f"`left_width` is only for {', '.join(sorted(LEFT))}, open.")
+    return s.show(
+        "open_panel",
+        panel=panel,
+        size=size,
+        drawing_share=drawing_share,
+        left_width=left_width,
+    )
 
 
 def require_attributes(s: Session, type: ComponentType, names: list[str]) -> None:

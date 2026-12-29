@@ -2,7 +2,10 @@ import { useEffect, type PointerEvent } from "react";
 import { Tip as Frame } from "../../../ui/Tip";
 
 /** Select the components of a group, and of one part of it. */
-export type OnPick = (group: string | null, part: string | null, add: boolean) => void;
+export type OnPick = (group: string | string[] | null, part: string | null, add: boolean) => void;
+
+/** Whether a group, one part of it or that part in all groups was clicked. */
+export type IsMarked = (group: string | null, part: string | null) => boolean;
 
 export interface Tip {
   title: string;
@@ -87,10 +90,12 @@ export function Key(props: {
   entries: Entry[];
   hint: string;
   chosen?: string | null;
+  /** The entries that were clicked. */
+  marked?: string[];
   onFocus: (key: string | null) => void;
   onPick: (key: string, add: boolean) => void;
 }) {
-  const { title, unit, entries, hint, chosen, onFocus, onPick } = props;
+  const { title, unit, entries, hint, chosen, marked, onFocus, onPick } = props;
   const isSided = entries.some(({ withdrawn }) => withdrawn !== undefined);
   return (
     <table className="analysis-key" data-sided={isSided}>
@@ -109,7 +114,7 @@ export function Key(props: {
                 data-agent="find_result_components select show_statistics.part edit_report.change"
                 className="link"
                 title={hint}
-                aria-pressed={chosen === undefined ? undefined : chosen === key}
+                aria-pressed={marked ? marked.includes(key) : chosen === undefined ? undefined : chosen === key}
                 onClick={(e) => onPick(key, e.ctrlKey || e.metaKey)}
               >
                 <i className="dot" style={{ background: color }} /> {label}

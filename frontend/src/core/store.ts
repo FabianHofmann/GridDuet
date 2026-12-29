@@ -158,7 +158,10 @@ export function chooseListed(
 }
 
 /** One after the other, because each click builds on the one before. */
-function enqueue(find: () => Promise<Actions["select"]["arguments"] | null>) {
+function enqueue(
+  find: () => Promise<Actions["select"]["arguments"] | null>,
+  onDone?: (selection: Ref[]) => void,
+) {
   const isFirst = waiting === 0;
   const before = errors;
   waiting += 1;
@@ -169,6 +172,7 @@ function enqueue(find: () => Promise<Actions["select"]["arguments"] | null>) {
       const { selection } = answer;
       answered = { selection, known: get().session };
       if (errors === before) set({ error: null });
+      onDone?.(selection);
       return selection;
     })
     .catch((error) => {
@@ -182,13 +186,13 @@ function enqueue(find: () => Promise<Actions["select"]["arguments"] | null>) {
  * Select what is behind a mark of a chart, which stays as it is. Nothing is behind it if
  * the chart still catches up with another selection, which such a click must not clear.
  */
-export function chooseInChart(find: () => Promise<Ref[]>, add: boolean) {
+export function chooseInChart(find: () => Promise<Ref[]>, add: boolean, onDone: (selection: Ref[]) => void) {
   set({ draft: null });
   enqueue(async () => {
     const components = await find();
     if (components.length === 0) return null;
     return { components, mode: add ? "toggle" : "replace", keep_charts: true };
-  });
+  }, onDone);
 }
 
 /** Whether a click still waits for the server, so that the selection is about to change. */

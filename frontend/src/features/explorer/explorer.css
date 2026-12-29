@@ -38,7 +38,8 @@ nav .open:disabled { visibility: hidden; }
 nav .unit { flex: none; color: var(--muted); font-size: 11px; }
 nav .toggle small, nav .item small { margin-left: auto; padding-left: 6px; font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
 nav .toggle small b { color: var(--accent); }
-nav .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Names that begin the same must not be cut to the same text. */
+nav .name { min-width: 0; overflow-wrap: anywhere; line-height: 17px; }
 nav .chevron { width: 13px; height: 13px; color: var(--muted); transition: transform 0.12s; }
 nav [aria-expanded="true"] > .chevron { transform: rotate(90deg); }
 nav .mark { width: 12px; height: 12px; margin: 0 -1.5px; color: var(--accent); }
