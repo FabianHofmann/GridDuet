@@ -1,5 +1,5 @@
 import { Position, ViewportPortal, getBezierPath } from "@xyflow/react";
-import { memo, useMemo, type CSSProperties, type MouseEvent, type PointerEvent } from "react";
+import { memo, useMemo, type CSSProperties, type MouseEvent, type PointerEvent, type RefObject } from "react";
 import { CLICKS } from "./clicks";
 import { WIDTH } from "./layout";
 import { HANDLE, type BranchEdge, type CardNode } from "./network";
@@ -8,7 +8,12 @@ import { HANDLE, type BranchEdge, type CardNode } from "./network";
  * All branches in one picture, for a view from far away, which can have thousands. The library
  * makes a picture and a component of its own for each one, which takes seconds.
  */
-export function FarBranches({ edges, nodes }: { edges: BranchEdge[]; nodes: CardNode[] }) {
+export function FarBranches({ edges, nodes, pressed }: {
+  edges: BranchEdge[];
+  nodes: CardNode[];
+  /** Where Shift was held and the button went down. */
+  pressed: RefObject<BranchEdge | null>;
+}) {
   const byId = useMemo(() => new Map(edges.map((edge) => [edge.id, edge])), [edges]);
   const paths = useMemo(() => {
     const known = new Map(nodes.map((node) => [node.id, node]));
@@ -40,14 +45,17 @@ export function FarBranches({ edges, nodes }: { edges: BranchEdge[]; nodes: Card
     });
   }, [edges, nodes]);
 
+  const edgeAt = (e: MouseEvent) => byId.get((e.target as Element).closest<SVGElement>("[data-id]")?.dataset.id ?? "");
   const on = (does: (e: MouseEvent, edge: BranchEdge) => void) => (e: MouseEvent) => {
-    const id = (e.target as Element).closest<SVGElement>("[data-id]")?.dataset.id;
-    const edge = id === undefined ? undefined : byId.get(id);
+    const edge = edgeAt(e);
     if (edge) does(e, edge);
   };
   /** Shift draws a box, also from here. For React, the pane is not around this picture. */
-  const startBox = ({ shiftKey, currentTarget, nativeEvent }: PointerEvent<SVGElement>) => {
-    if (shiftKey) currentTarget.closest(".react-flow__pane")?.dispatchEvent(new window.PointerEvent("pointerdown", nativeEvent));
+  const startBox = (e: PointerEvent<SVGElement>) => {
+    if (!e.shiftKey) return;
+    e.currentTarget.closest(".react-flow__pane")?.dispatchEvent(new window.PointerEvent("pointerdown", e.nativeEvent));
+    // Without a box, the pane gets the click.
+    pressed.current = edgeAt(e) ?? null;
   };
   return (
     <ViewportPortal>

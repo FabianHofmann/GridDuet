@@ -157,9 +157,17 @@ def test_a_box_can_start_on_a_branch_from_far_away(server: Any, page: Page) -> N
     page.mouse.up()
     page.keyboard.up("Shift")
     eventually(page, lambda: len(session.selection) > 1, True)
+    page.wait_for_timeout(300)  # Nor does the click at its end change that.
+    assert len(session.selection) > 1
     # Without a box, it is a click like any other.
+    chosen = lambda: [ref["name"] for ref in session.selection]  # noqa: E731
+    page.keyboard.down("Shift")
     page.mouse.click(x, y)
-    eventually(page, lambda: [ref["name"] for ref in session.selection], [name])
+    page.keyboard.up("Shift")
+    eventually(page, chosen, [name])
+    pane = schematic(page).locator(".react-flow__pane").bounding_box()
+    page.mouse.click(pane["x"] + 5, pane["y"] + pane["height"] / 2)
+    eventually(page, chosen, [])
 
 
 def test_far_branches_end_at_cards_in_a_frame(server: Any, page: Page) -> None:

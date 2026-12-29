@@ -197,6 +197,7 @@ function Canvas({ of, choice, isArranged, network, arranged, withResults }: Canv
   const [begin] = useState(() => before ?? getViewport());
   const moved = useRef(before !== undefined);
   const start = useRef<string>(null);
+  const pressed = useRef<BranchEdge>(null);
   /** The buses and composites inside the box that the user draws. */
   const boxed = useRef<Element[]>([]);
   const canvas = useRef<HTMLDivElement>(null);
@@ -225,7 +226,13 @@ function Canvas({ of, choice, isArranged, network, arranged, withResults }: Canv
           remember(node.id, node.position);
         }}
         {...CLICKS}
-        onPaneClick={(e) => pick([], e.ctrlKey || e.metaKey)}
+        onPointerDownCapture={() => {
+          pressed.current = null;
+        }}
+        onPaneClick={(e) => {
+          if (pressed.current) CLICKS.onEdgeClick(e, pressed.current);
+          else pick([], e.ctrlKey || e.metaKey);
+        }}
         onMoveStart={(event) => {
           if (event) moved.current = true;
         }}
@@ -269,7 +276,7 @@ function Canvas({ of, choice, isArranged, network, arranged, withResults }: Canv
         minZoom={MIN_ZOOM}
       >
         <Background />
-        {far && <FarBranches edges={edges} nodes={nodes} />}
+        {far && <FarBranches edges={edges} nodes={nodes} pressed={pressed} />}
         <Controls data-agent="look_at.zoom" showInteractive={false} fitViewOptions={fit} />
         <KeepFitted moved={moved} fit={fit} />
         <FollowSelection network={network} />
