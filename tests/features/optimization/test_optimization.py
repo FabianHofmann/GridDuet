@@ -163,3 +163,9 @@ def test_cancel_ends_programs_that_a_solver_started(
         assert time.monotonic() < deadline, "The program still runs."
         time.sleep(0.02)
     process.clean_up()
+
+
+def test_an_empty_network_is_refused_in_plain_words(call: Any) -> None:
+    call("new_network")
+    with pytest.raises(ActionError, match="no buses yet"):
+        call("optimize")

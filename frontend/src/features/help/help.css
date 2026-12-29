@@ -1,0 +1,10 @@
+dialog.help { width: min(640px, 92vw); }
+.help h2 { margin-top: 0; }
+.help-text { max-height: 66vh; margin-bottom: 14px; overflow: auto; scrollbar-width: thin; }
+.help-text ol { padding-left: 20px; }
+.help-text li { margin-bottom: 6px; }
+.help-text a { color: inherit; }
+.help-text a svg { width: 12px; height: 12px; vertical-align: -1px; }
+.help-text td { padding: 3px 14px 3px 0; vertical-align: top; }
+.help-text kbd { white-space: nowrap; }
+.help-text strong { margin: 0; font-size: inherit; }

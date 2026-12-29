@@ -174,6 +174,7 @@ def test_the_agent_opens_panels(server: Any, page: Page) -> None:
     titles = {name: name.capitalize() for name in PANELS}
     titles["input_statistics"] = "Statistics"
     del titles["agent"]  # It is always visible.
+    del titles["help"]  # It is a window.
     del titles["proposal"]  # It has no tab, and there is none now.
     for name in LEFT:  # Tested below.
         del titles[name]

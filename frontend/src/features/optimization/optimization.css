@@ -29,3 +29,13 @@
 .failed-run p { margin: 0 0 10px; max-width: 75ch; }
 .failed-run .findings { margin-bottom: 12px; }
 .failed-run .buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.carbon-limit { margin: 0 0 14px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; }
+.carbon-limit label { display: grid; grid-template-columns: 1fr 84px; gap: 10px; align-items: center; margin-bottom: 6px; }
+.carbon-limit label:first-child { grid-template-columns: 1fr; gap: 4px; margin-bottom: 12px; }
+.carbon-limit label small { display: block; }
+.carbon-limit input { width: 100%; min-width: 0; box-sizing: border-box; }
+.carbon-limit .with-unit { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.carbon-limit .with-unit input { flex: 1; min-width: 0; }
+.carbon-limit fieldset { margin: 6px 0 12px; padding: 0; border: 0; }
+.carbon-limit legend { padding: 0; margin-bottom: 8px; color: var(--muted); }
+.carbon-limit .actions { display: flex; flex-wrap: wrap; gap: 8px; }

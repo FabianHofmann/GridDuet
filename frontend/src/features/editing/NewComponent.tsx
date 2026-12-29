@@ -58,6 +58,7 @@ function Form({ draft }: { draft: Draft }) {
     if (like.series_attributes?.includes(name)) return `as ${like.name}`;
     return name in like.values ? (like.values[name] ?? usual) : usual;
   };
+  const carriers = items.filter((item) => item.type === "Carrier");
   const field = (attribute: Attribute) => {
     const id = `field-${attribute.name}`;
     const other = taken(attribute);
@@ -79,7 +80,7 @@ function Form({ draft }: { draft: Draft }) {
             ))}
           </select>
         ) : (
-          <input data-agent="step" id={id} required={attribute.required && other === undefined} placeholder={other === undefined ? undefined : String(other)} value={String(value)} onChange={(e) => edit(e.target.value)} />
+          <input data-agent="step" id={id} list={attribute.name === "carrier" ? "known-carriers" : undefined} required={attribute.required && other === undefined} placeholder={other === undefined ? undefined : String(other)} value={String(value)} onChange={(e) => edit(e.target.value)} />
         )}
       </div>
     );
@@ -125,6 +126,11 @@ function Form({ draft }: { draft: Draft }) {
     <form className="new-component" aria-label={`New ${type}`} data-agent="create_components" onSubmit={create}>
       <h2>New {type}</h2>
       {hintFor(type) && <p className="hint">{hintFor(type)}</p>}
+      <datalist id="known-carriers">
+        {carriers.map(({ name }) => (
+          <option key={name}>{name}</option>
+        ))}
+      </datalist>
       <div className="fields">
         {main.flatMap((key) => schema.filter((a) => a.name === key).map(field))}
         {needsBuses(type) && siblings.length > 0 && (

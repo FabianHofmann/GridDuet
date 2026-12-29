@@ -268,6 +268,11 @@ def optimize(
     Call get_state with `wait` until `optimization.status` is no longer 'running', then
     get_statistics. See get_solver_log if it takes long or fails.
     """
+    if s.network.buses.empty:
+        raise ActionError(
+            "The network has no buses yet, so there is nothing to optimize. Add a bus "
+            "with a load and a generator first."
+        )
     settings.window(s.network)
     return s.start_run([StepPlan("optimize", "Optimization", chosen(solver, options))])
 

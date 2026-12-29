@@ -775,8 +775,16 @@ export default function MapView({ withResults = false }: PanelProps) {
   }, [drawn, front, lines, isFaded, sizes, loads, paths, behind, focus, colorOf, atlas, items, kinds, changed, moment, marked, visible, radius, zoom, draft, pointer, areas, borders, picked, pickedGroups]);
 
   useEffect(() => {
+    // Whoever draws has chosen a place for the next click.
+    if (!draft || (fitted.current !== itemsOf && drawn.buses.length > 0)) return;
+    fitted.current = itemsOf;
+    moved.current = true;
+  }, [draft !== null, itemsOf]);
+
+  useEffect(() => {
     const points = drawn.buses.map((bus) => bus.position);
-    if (points.length === 0) fitted.current = null;
+    // The first bus that someone draws does not move the map.
+    if (points.length === 0 && !(moved.current && fitted.current === itemsOf)) fitted.current = null;
     if (points.length === 0) return;
     const range = (values: number[], low: number, high: number) => [
       Math.max(low, values.reduce((a, b) => Math.min(a, b))),
@@ -793,7 +801,7 @@ export default function MapView({ withResults = false }: PanelProps) {
     if (fitted.current === itemsOf) return;
     fitted.current = itemsOf;
     const before = recall<{ center: Point; zoom: number }>(viewport, itemsOf);
-    moved.current = before !== undefined;
+    moved.current = before !== undefined || draft !== null;
     if (before) map.current?.jumpTo(before);
     else fit.current();
   }, [drawn, itemsOf]);
