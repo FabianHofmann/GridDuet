@@ -271,6 +271,7 @@ export type PanelName = "schematic" | "map" | "components" | "composites" | "opt
 export const INPUT_METRICS: readonly string[] = ["demand", "available_energy", "installed_capacity", "installed_storage", "expansion_limit", "availability", "marginal_cost", "investment_cost", "installed_cost"];
 
 export const READ_ONLY: ReadonlySet<string> = new Set([
+  "check_network",
   "describe_type",
   "explain_changes",
   "explain_result",
@@ -356,6 +357,9 @@ export type AnalysisOverTime = {
   notes: Array<string>;
   positions: Array<number>;
   snapshots: Array<string>;
+  mean_of: number;
+  hours_each: number | "inf" | "-inf" | null;
+  left_out: number;
   shares: Array<number>;
   parts: Array<TimePart>;
 };
@@ -503,6 +507,9 @@ export type ChatUpdate = {
   entries: Array<Entry>;
 };
 
+export type CheckNetworkArgs = {
+};
+
 export type Choice = {
   key: string;
   label: string;
@@ -519,12 +526,6 @@ export type ColorChoice = {
   label: string;
   theme: "Energy" | "Capacity" | "Money";
   source: "results" | "inputs";
-};
-
-export type Component = {
-  type: ComponentType;
-  name: string;
-  values?: Record<string, unknown>;
 };
 
 export type CompositeInfo = {
@@ -571,6 +572,12 @@ export type Counts = {
   removed: number;
 };
 
+export type Coverage = {
+  name: string;
+  components: number;
+  factors: Array<Factor>;
+};
+
 export type CreateAreasArgs = {
   layer: string;
   refers_to?: string;
@@ -579,7 +586,12 @@ export type CreateAreasArgs = {
 };
 
 export type CreateComponentsArgs = {
-  components: Array<Component>;
+  components: Array<New>;
+};
+
+export type Created = {
+  created: Array<string>;
+  notes: Array<string>;
 };
 
 export type CreatedAreas = {
@@ -648,6 +660,8 @@ export type Dispatch = {
   start: number;
   positions: Array<number>;
   snapshots: Array<string>;
+  mean_of: number;
+  hours_each: number | "inf" | "-inf" | null;
   supply: Array<Area>;
   demand: Array<number | "inf" | "-inf" | null>;
   mean_demand: number | "inf" | "-inf" | null;
@@ -765,6 +779,11 @@ export type Explanation = {
 
 export type ExportReportArgs = {
   format?: "html" | "pdf";
+};
+
+export type Factor = {
+  carrier: string;
+  value: number;
 };
 
 export type FindResultComponentsArgs = {
@@ -1117,6 +1136,13 @@ export type Missing = {
   name: string;
 };
 
+export type NetworkCheck = {
+  findings: Array<Oddity>;
+  limits: Array<Coverage>;
+  outcomes: Array<Outcome>;
+  outdated: boolean;
+};
+
 export type NetworkInfo = {
   id: number;
   name: string;
@@ -1126,6 +1152,13 @@ export type NetworkInfo = {
   counts: Record<ComponentType, number>;
   other_components: Record<string, number>;
   snapshots: Snapshots;
+};
+
+export type New = {
+  type: ComponentType;
+  name: string;
+  values?: Record<string, unknown>;
+  like?: string | null;
 };
 
 export type NewBlock = {
@@ -1149,6 +1182,13 @@ export type NewNetworkArgs = {
   template?: "empty" | "example";
   start?: string;
   hours?: number;
+};
+
+export type Oddity = {
+  about: "limit" | "constraint" | "component" | "supply";
+  name: string;
+  type?: ComponentType;
+  text: string;
 };
 
 export type OneCase = {
@@ -1193,11 +1233,23 @@ export type OptimizeArgs = {
   options?: Record<string, string | number | boolean> | null;
 };
 
+export type Outcome = {
+  name: string;
+  key: string | null;
+  places: number;
+  binding: number;
+  sense: string;
+  used: number | null;
+  allowed: number | null;
+  at: string;
+};
+
 export type OverrideInfo = {
   name: string;
   definition: string;
   effects: Array<Effect>;
   parameters: Array<OwnParameter>;
+  findings: Array<string>;
 };
 
 export type Overrides = {
@@ -1281,6 +1333,7 @@ export type Preview = {
   items: Array<Item>;
   overrides: Array<ProposedOverride>;
   override_values: Array<ProposedValue>;
+  findings: Array<string>;
 };
 
 export type Price = {
@@ -1321,6 +1374,19 @@ export type ProposalInfo = {
 export type ProposeChangesArgs = {
   title: string;
   then?: string | null;
+};
+
+export type Proposed = {
+  id: number;
+  version: number;
+  title: string;
+  then: string | null;
+  is_complete: boolean;
+  steps: Array<string>;
+  dropped: Array<string>;
+  counts: Counts;
+  parts: Array<string>;
+  findings: Array<string>;
 };
 
 export type ProposedOverride = {
@@ -1862,9 +1928,10 @@ export interface Actions {
   assign_group: { arguments: AssignGroupArgs; result: Record<string, unknown> };
   cancel_optimization: { arguments: CancelOptimizationArgs; result: Record<string, unknown> };
   change_many: { arguments: ChangeManyArgs; result: Record<string, unknown> };
+  check_network: { arguments: CheckNetworkArgs; result: NetworkCheck };
   close_network: { arguments: CloseNetworkArgs; result: Array<OpenNetwork> | Waiting };
   create_areas: { arguments: CreateAreasArgs; result: CreatedAreas | Waiting };
-  create_components: { arguments: CreateComponentsArgs; result: Record<string, unknown> };
+  create_components: { arguments: CreateComponentsArgs; result: Created };
   define_composite: { arguments: DefineCompositeArgs; result: Record<string, unknown> };
   delete_components: { arguments: DeleteComponentsArgs; result: Record<string, unknown> | Waiting };
   delete_shapes: { arguments: DeleteShapesArgs; result: Record<string, unknown> | Waiting };
@@ -1910,7 +1977,7 @@ export interface Actions {
   optimize: { arguments: OptimizeArgs; result: Run };
   place_in_schematic: { arguments: PlaceInSchematicArgs; result: ViewRequest };
   play_results: { arguments: PlayResultsArgs; result: ViewRequest };
-  propose_changes: { arguments: ProposeChangesArgs; result: ProposalInfo };
+  propose_changes: { arguments: ProposeChangesArgs; result: Proposed };
   read_geojson: { arguments: ReadGeojsonArgs; result: ShapeFile };
   redo: { arguments: RedoArgs; result: Record<string, unknown> | Waiting };
   remove_group: { arguments: RemoveGroupArgs; result: Record<string, unknown> };

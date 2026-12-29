@@ -468,6 +468,16 @@ export default function MapView({ withResults = false }: PanelProps) {
       return (technology && colorOf(technology)) || TYPE_COLORS[type];
     };
     const inkOf = (badge: Badge) => (isLight(colorOfBadge(badge)) ? INK : WHITE);
+    /** Says how much is at a bus whose badges do not fit. It works like them. */
+    const marks = buses.flatMap((bus) => {
+      const offset = visible.hidden.get(bus.name);
+      if (!offset) return [];
+      const elements = badges.filter((badge) => badge.bus === bus).flatMap((badge) => badge.elements);
+      const [first] = elements;
+      if (!first) return [];
+      const items = elements.flatMap((element) => element.items);
+      return [{ bus, type: first.type, elements, items, offset, shift: 0, text: `+${elements.length}` }];
+    });
     /** Pictures of what is at the buses. */
     const badgeLayers = () => {
       const { image, cells } = atlas!;
@@ -742,6 +752,24 @@ export default function MapView({ withResults = false }: PanelProps) {
           },
         }),
         ...(atlas ? badgeLayers() : []),
+        new TextLayer<Badge & { offset: [number, number] }>({
+          id: "hidden-assets",
+          data: marks,
+          pickable: true,
+          getPosition: (b) => b.bus.position,
+          getPixelOffset: (b) => b.offset,
+          getText: (b) => b.text,
+          getSize: 11,
+          getColor: (b) => faded(!draft && b.items.some(selected) ? ACCENT : INK, isFaded(b.items)),
+          fontFamily: FONT,
+          fontWeight: 700,
+          background: true,
+          getBackgroundColor: (b) => faded(WHITE, isFaded(b.items)),
+          getBorderColor: (b) => faded(INK, isFaded(b.items), 150),
+          getBorderWidth: 1,
+          backgroundPadding: [3, 1],
+          updateTriggers: { getPixelOffset: visible, getColor: stands, getBackgroundColor: stands, getBorderColor: stands },
+        }),
       ],
     });
   }, [drawn, front, lines, isFaded, sizes, loads, paths, behind, focus, colorOf, atlas, items, kinds, changed, moment, marked, visible, radius, zoom, draft, pointer, areas, borders, picked, pickedGroups]);
@@ -810,6 +838,7 @@ export default function MapView({ withResults = false }: PanelProps) {
     const facts = value === null ? [] : [`${label}: ${amount(value)} ${unit}`.trim()];
     return [`${refersTo} ${shape.label}`, ...buses, ...facts].join(", ");
   };
+  const unmarked = [...visible.hidden.values()].filter((mark) => mark === null).length;
   const most = scale && (scale.isBalance ? Math.max(-scale.low, scale.high) : scale.high);
 
   return (
@@ -837,6 +866,11 @@ export default function MapView({ withResults = false }: PanelProps) {
         <p className="area-scale" data-floats>
           {label}: {amount(scale.isBalance ? -most : scale.low)}{" "}
           <Ramp gradient={scale.isBalance ? BALANCE_GRADIENT : AREA_GRADIENT} /> {amount(most)} {unit}
+        </p>
+      )}
+      {unmarked > 0 && (
+        <p className="symbols-hidden" data-floats>
+          Symbols do not fit at {unmarked} {unmarked === 1 ? "place" : "places"}. Zoom in to see them.
         </p>
       )}
       {drawn.unplaced > 0 && (

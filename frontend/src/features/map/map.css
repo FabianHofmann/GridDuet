@@ -16,6 +16,7 @@
 .site-card .name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .site-card small { flex: 0 1 auto; max-width: 55%; overflow: hidden; color: var(--muted); font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
 .site-card p { margin: 4px 8px; color: var(--muted); font-size: 12px; }
+.symbols-hidden { position: absolute; left: 12px; bottom: calc(10px + var(--credit)); z-index: 4; margin: 0; padding: 3px 10px; border-radius: var(--radius-small); background: var(--surface); box-shadow: var(--shadow); color: var(--muted); font-size: 12px; pointer-events: none; }
 .area-scale { position: absolute; right: 10px; bottom: calc(10px + var(--credit)); z-index: 5; margin: 0; padding: 4px 10px; border-radius: var(--radius-small); background: var(--surface); box-shadow: var(--shadow); color: var(--muted); font-size: 12px; white-space: nowrap; pointer-events: none; }
 /* Above the legend of the results, which is there as well. */
 @container (max-width: 660px) { .area-scale { bottom: calc(44px + var(--credit)); } }

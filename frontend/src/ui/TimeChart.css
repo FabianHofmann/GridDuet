@@ -3,6 +3,7 @@
 .time-chart .grid { stroke: var(--line); }
 .time-chart .zero { stroke: var(--muted); }
 .time-chart .area { stroke: var(--surface); stroke-width: 0.75; }
+.time-chart .area[data-dense="true"] { stroke: none; }
 .time-chart .area[data-dimmed="true"] { opacity: 0.25; }
 .time-chart .line { fill: none; stroke: var(--ink); stroke-width: 2; stroke-linejoin: round; }
 .time-chart .hover { stroke: var(--muted); }

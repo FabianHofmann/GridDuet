@@ -73,11 +73,11 @@ export const Notes = ({ notes }: { notes: string[] }) =>
 const APART: (string | null)[] = ["bus_carrier", "bus"];
 
 /** Says that a mark can add up different energies, such as power and heat. */
-export function AddedUp({ data, by }: { data: { energy_carriers: string[] }; by: (string | null)[] }) {
+export function AddedUp({ data, by }: { data: { energy_carriers: string[]; is_sum?: boolean }; by: (string | null)[] }) {
   const { energy_carriers: kinds } = data;
   if (kinds.length < 2 || by.some((key) => APART.includes(key))) return null;
   const names = kinds.length === 2 ? kinds.join(" and ") : `${kinds.length} energy carriers`;
-  return <span className="muted">Adds up {names}. Group by energy carrier to tell them apart</span>;
+  return <span className="muted">{data.is_sum === false ? "Mixes" : "Adds up"} {names}. Group by energy carrier to tell them apart</span>;
 }
 
 /** The parts of a chart with their numbers. */

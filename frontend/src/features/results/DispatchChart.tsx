@@ -3,7 +3,7 @@ import type { Dispatch } from "../../core/generated";
 import { showMoment } from "../../core/moment";
 import { useResultSnapshots } from "../../core/parts";
 import { useStore } from "../../core/store";
-import { formatShort, readable, shortTime } from "../../ui/scale";
+import { formatShort, meanOf, readable, shortTime } from "../../ui/scale";
 import { TimeChart } from "../../ui/TimeChart";
 import type { Chosen } from "../../core/chosen";
 import { spans, type Span } from "./spans";
@@ -128,6 +128,7 @@ function Charts({ data }: { data: Dispatch }) {
   const at = hover ?? cursor;
   const read = (values: number[], mean: number) =>
     formatShort(at === null ? mean : (values[at] ?? 0));
+  const each = meanOf(data);
   const shared = {
     labels: data.snapshots,
     hover,
@@ -145,6 +146,7 @@ function Charts({ data }: { data: Dispatch }) {
         <h3>
           Supply and demand, {unit}
           {data.other_units.length > 0 && <small> without what is counted in {data.other_units.join(" or ")}</small>}
+          {each && <small> each point is the {each}</small>}
         </h3>
         <TimeChart
           title={`Supply and demand, ${unit}`}
@@ -171,7 +173,7 @@ function Charts({ data }: { data: Dispatch }) {
       <table className="key">
         <thead>
           <tr>
-            <th>{at === null ? "Mean" : shortTime(data.snapshots[at] ?? "")}</th>
+            <th>{at === null ? "Mean" : [shortTime(data.snapshots[at] ?? ""), each].filter(Boolean).join(", ")}</th>
             <th className="number">{unit}</th>
           </tr>
         </thead>

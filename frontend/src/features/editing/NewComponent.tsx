@@ -3,6 +3,7 @@ import { CATALOGUE, isBranch, isBusAttribute } from "../../core/catalogue";
 import {
   NEW_COMPONENT,
   editDraft,
+  likeAnother,
   endDraft,
   needsBuses,
   suggestName,
@@ -11,7 +12,10 @@ import {
 } from "../../core/draft";
 import type { Attribute, ComponentType } from "../../core/generated";
 import { useFocusRequest } from "../../core/opened";
-import { act, inputsVersion, loadSchema, select, useStore } from "../../core/store";
+import { notify } from "../../core/notice";
+import { attempt, inputsVersion, loadSchema, select, useStore } from "../../core/store";
+import { callAction } from "../../core/api";
+import { openSeries } from "./series";
 import { toValue } from "./cells";
 import "./editing.css";
 
@@ -72,6 +76,12 @@ function Form({ draft }: { draft: Draft }) {
     );
   };
 
+  const siblings = items.filter((item) => item.type === type);
+  /** The one that says most about it: of the same carrier, with a profile. */
+  const usual = siblings.find(
+    (item) => item.series_attributes?.includes("p_max_pu") && String(item.values.carrier ?? "").toLowerCase() === String(values.carrier ?? "").trim().toLowerCase(),
+  );
+
   const create = async (event: FormEvent) => {
     event.preventDefault();
     const { name, ...rest } = values;
@@ -81,8 +91,21 @@ function Form({ draft }: { draft: Draft }) {
       values: Object.fromEntries(
         Object.entries(rest).map(([key, value]) => [key, parse(value, schema.find((a) => a.name === key)!)]),
       ),
+      ...(draft.like ? { like: draft.like } : {}),
     };
-    if (!(await act("create_components", { components: [component] }))) return;
+    let notes: string[] = [];
+    const isDone = await attempt(async () => {
+      ({ notes } = await callAction("create_components", { components: [component] }));
+    });
+    if (!isDone) return;
+    if (notes.length > 0)
+      notify({
+        text: notes.join(" "),
+        next:
+          type === "Generator"
+            ? { label: "Give it a profile", run: () => openSeries({ type, name: component.name, attribute: "p_max_pu" }) }
+            : undefined,
+      });
     endDraft();
     select([{ type, name: component.name }]);
   };
@@ -95,6 +118,31 @@ function Form({ draft }: { draft: Draft }) {
       {hintFor(type) && <p className="hint">{hintFor(type)}</p>}
       <div className="fields">
         {main.flatMap((key) => schema.filter((a) => a.name === key).map(field))}
+        {needsBuses(type) && siblings.length > 0 && (
+          <div className="field" title={`Copies the carrier, the costs, the efficiency and the profile over time, but not the size. What you fill in counts more`}>
+            <label htmlFor="field-like">like</label>
+            <select
+              data-agent="create_components.components"
+              id="field-like"
+              value={draft.like ?? ""}
+              onChange={(e) => likeAnother(e.target.value || undefined)}
+            >
+              <option value="">No other one</option>
+              {siblings.map(({ name }) => (
+                <option key={name}>{name}</option>
+              ))}
+            </select>
+          </div>
+        )}
+        {usual && !draft.like && !values.p_max_pu && (
+          <p className="like-hint">
+            {usual.name} has a profile over time.{" "}
+            <button data-agent="create_components.components" type="button" className="link" onClick={() => likeAnother(usual.name)}>
+              Use its profile and costs
+            </button>
+          </p>
+        )}
+        {draft.like && <p className="like-hint">Gets the carrier, the costs and the profile of {draft.like}, where you fill in nothing else.</p>}
         <details>
           <summary>{others.length} more attributes</summary>
           {others.map(field)}

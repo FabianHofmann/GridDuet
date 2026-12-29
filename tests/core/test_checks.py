@@ -1,0 +1,154 @@
+import re
+from collections.abc import Iterator
+from typing import Any
+
+import numpy as np
+import pandas as pd
+import pypsa
+import pytest
+import yaml
+
+from gridduet.core import checks
+from gridduet.core.example import build_example
+
+LIMIT = """
+constraints:
+  {name}:
+    description: at most this
+    dims: [scenario, {dim}]
+    where: {where}
+    expression: {total} <= 500
+"""
+
+
+TOTAL = {
+    "generator": "sum(generators_p, over=snapshot)",
+    "carrier": "sum(sum(generators_p, over=snapshot), over=generator, "
+    "by=generator[carrier])",
+}
+
+
+def limit(n: Any, name: str, dim: str, where: str) -> None:
+    text = LIMIT.format(dim=dim, where=where, total=TOTAL[dim], name=name)
+    n.optimize.overrides.register(yaml.safe_load(text), name=name)
+
+
+@pytest.fixture
+def n() -> Iterator[pypsa.Network]:
+    network = build_example()
+    assert checks.check(network) == [], "nothing stands out in the example"
+    yield network
+
+
+def texts(n: pypsa.Network) -> list[str]:
+    return [found["text"] for found in checks.check(n)]
+
+
+def test_a_limit_says_what_it_covers(n: pypsa.Network) -> None:
+    n.add("GlobalConstraint", "CO2", sense="<=", constant=100.0)
+    assert texts(n) == ["CO2 limits nothing: no carrier has a value for co2_emissions."]
+    n.c.carriers.static.loc["hydrogen", "co2_emissions"] = 1.0
+    n.c.stores.static["carrier"] = "battery"
+    assert "no generator or storage" in texts(n)[0]
+    n.c.carriers.static.loc["lignite", "co2_emissions"] = 0.4
+    assert texts(n) == []
+    assert checks.coverage(n) == [
+        {
+            "name": "CO2",
+            "components": 2,
+            "factors": [
+                {"carrier": "lignite", "value": 0.4},
+                {"carrier": "hydrogen", "value": 1.0},
+            ],
+        }
+    ]
+
+
+def test_a_limit_for_a_carrier_suggests_the_right_name(n: pypsa.Network) -> None:
+    energy = {"type": "operational_limit", "sense": "<=", "constant": 1.0}
+    n.add("GlobalConstraint", "cap", carrier_attribute="Lignit", **energy)
+    assert texts(n) == [
+        "cap limits nothing: no component has the carrier 'Lignit'. "
+        "Did you mean 'lignite'?"
+    ]
+    growth = {"type": "tech_capacity_expansion_limit", "sense": "<=", "constant": 1.0}
+    n.remove("GlobalConstraint", "cap")
+    n.add("GlobalConstraint", "cap", carrier_attribute="lignite", **growth)
+    assert "no component that can expand" in texts(n)[0]
+    n.c.generators.static.loc["Berlin lignite", "p_nom_extendable"] = True
+    assert texts(n) == []
+
+
+def test_a_constraint_names_what_is_there(n: pypsa.Network) -> None:
+    limit(n, "a", "carrier", "carrier == 'Lignite'")
+    limit(n, "b", "generator", "generator == 'Cologne lignit'")
+    assert texts(n) == [
+        "a may have no effect: no generators have the carrier 'Lignite'. "
+        "Did you mean 'lignite'?",
+        "b may have no effect: there is no generator 'Cologne lignit'. "
+        "Did you mean 'Cologne lignite'?",
+    ]
+    limit(n, "c", "generator", "generator == 'Cologne lignite'")
+    limit(n, "d", "carrier", "carrier != 'gas'")
+    assert len(texts(n)) == 2
+
+
+def test_wind_needs_a_profile(n: pypsa.Network) -> None:
+    n.add("Generator", "new", bus="Berlin", carrier="Offshore wind", p_nom=100)
+    assert re.search("new has no profile.*without wind", texts(n)[0])
+    n.c.generators.static.loc["new", "carrier"] = "gas"
+    assert texts(n) == []
+    n.c.generators.static.loc["new", "carrier"] = "wind"
+    n.c.generators.static.loc["new", "p_nom_extendable"] = True
+    assert "without a cost or a limit" in texts(n)[0]
+    # One number below 1 is a decision, such as a mean over the year.
+    n.c.generators.static.loc["new", "p_max_pu"] = 0.3
+    assert texts(n) == []
+
+
+def test_demand_that_nothing_can_reach() -> None:
+    n = pypsa.Network(snapshots=pd.date_range("2030-01-01", periods=3, freq="h"))
+    n.add("Bus", ["a", "b", "c", "d"])
+    n.add("Load", "town", bus="b", p_set=[10.0, 90.0, 20.0])
+    n.add("Generator", "plant", bus="a", p_nom=50.0)
+    n.add("Line", "a-b", bus0="a", bus1="b", x=0.1, s_nom=60.0)
+    found = checks.check(n)
+    assert [(f["about"], f["name"]) for f in found] == [("supply", "b")]
+    assert "b needs 90 at 2030-01-01T01:00:00, but at most 60" in found[0]["text"]
+    # The line is wide enough now, but there is not that much power in the whole grid.
+    n.c.lines.static["s_nom"] = 100.0
+    assert "The grid of a, b needs 90" in checks.check(n)[0]["text"]
+    n.c.generators.static["p_nom_extendable"] = True
+    assert checks.check(n) == []
+    n.c.generators.static["p_nom_max"] = 80.0
+    assert len(checks.check(n)) == 1
+    # A store helps, and so may a link to elsewhere.
+    m = n.copy()
+    m.add("Store", "tank", bus="b", e_nom=10.0)
+    assert checks.check(m) == []
+    n.add("Link", "c-b", bus0="c", bus1="b", p_nom=1.0)
+    assert checks.check(n) == []
+
+
+def test_a_year_is_checked_in_its_worst_hours() -> None:
+    hours = pd.date_range("2030-01-01", periods=8760, freq="h")
+    n = pypsa.Network(snapshots=hours)
+    n.add("Bus", "a")
+    demand = pd.Series(50.0, index=hours)
+    demand.iloc[5001] = 200.0
+    n.add("Load", "town", bus="a", p_set=demand)
+    n.add("Generator", "plant", bus="a", p_nom=100.0)
+    assert len(checks.chosen_hours(n)) <= checks.MOST_HOURS
+    assert "a needs 200" in checks.check(n)[0]["text"]
+
+
+def test_scenarios_and_an_empty_network(n: pypsa.Network) -> None:
+    here = checks.available(n, n.c.buses.names, n.snapshots)
+    assert here[0].tolist() == pytest.approx(
+        # At midnight, without the sun. The hydrogen tank can have any size.
+        [4800, 2500, 0, 3000, 2500, 2500 + 1000, np.inf]
+    )
+    n.add("Generator", "new", bus="Berlin", carrier="wind", p_nom=100)
+    n.set_scenarios({"low": 0.4, "high": 0.6})
+    assert len(texts(n)) == 1
+    assert checks.check(pypsa.Network()) == []

@@ -15,11 +15,16 @@ export interface Visible {
   /** How far each visible label is below its bus. */
   labels: Map<string, number>;
   badges: Set<string>;
+  /** Buses whose badges do not fit, and where a small mark says so. Null if not even that fits. */
+  hidden: Map<string, [right: number, down: number] | null>;
 }
 
 const LINE_HEIGHT = 20;
 const BADGE_HEIGHT = 26;
 const CELL = 64;
+const MARK = { width: 24, height: 16 };
+/** With more of them, the marks would hide the network. A line of text says it then. */
+const MOST_MARKS = 60;
 
 type Box = [left: number, top: number, right: number, bottom: number];
 
@@ -120,6 +125,12 @@ export function covered(place: Place, visible: Visible, radius: number): Covered
   return boxes;
 }
 
+/** Where the mark for hidden badges can go: beside the bus, or at one of its corners. */
+const markOffsets = (radius: number): [number, number][] => {
+  const [right, down] = [radius + MARK.width / 2 + 2, radius + MARK.height / 2 + 2];
+  return [[right, 0], [-right, 0], [right, down], [-right, down], [right, -down], [-right, -down], [0, down], [0, -down]];
+};
+
 /**
  * Show the label and the badges of a bus only where they cover nothing else.
  * The first places win.
@@ -154,7 +165,7 @@ export function declutter(places: Place[], zoom: number, radius: number): Visibl
     take([x - radius, y - radius, x + radius, y + radius]);
   }
 
-  const visible: Visible = { labels: new Map(), badges: new Set() };
+  const visible: Visible = { labels: new Map(), badges: new Set(), hidden: new Map() };
   const half = LINE_HEIGHT / 2 - 1;
   const isPlaced = (box: Box) => {
     const free = isFree(box);
@@ -179,7 +190,24 @@ export function declutter(places: Place[], zoom: number, radius: number): Visibl
       left + right + badgesWidth,
       top + down + BADGE_HEIGHT / 2,
     ];
-    if (badgesWidth > 0 && isPlaced(badges)) visible.badges.add(name);
+    if (badgesWidth > 0) {
+      if (isPlaced(badges)) visible.badges.add(name);
+      else visible.hidden.set(name, null);
+    }
+  }
+  // Last, so that the marks take no space from what they stand for.
+  if (visible.hidden.size > MOST_MARKS) return visible;
+  for (const { name, x, y } of places.filter(({ name }) => visible.hidden.has(name))) {
+    const [left, top] = [x * scale, y * scale];
+    const free = markOffsets(radius).find(([right, down]) =>
+      isPlaced([
+        left + right - MARK.width / 2,
+        top + down - MARK.height / 2,
+        left + right + MARK.width / 2,
+        top + down + MARK.height / 2,
+      ]),
+    );
+    visible.hidden.set(name, free ?? null);
   }
   return visible;
 }

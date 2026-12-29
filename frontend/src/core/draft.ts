@@ -8,6 +8,8 @@ import { choose, select, useStore } from "./store";
 export interface Draft {
   type: ComponentType;
   values: Record<string, string | boolean>;
+  /** Another one of the type, whose profile and costs it gets. */
+  like?: string;
 }
 
 const busFields = (type: ComponentType) => CATALOGUE[type].main_attributes.filter(isBusAttribute);
@@ -52,6 +54,11 @@ export function startDraft(type: ComponentType, buses?: string[], values: Draft[
 export function editDraft(values: Draft["values"]) {
   const { draft } = useStore.getState();
   if (draft) setDraft({ ...draft, values: { ...draft.values, ...values } });
+}
+
+export function likeAnother(like: string | undefined) {
+  const { draft } = useStore.getState();
+  if (draft) setDraft({ ...draft, like });
 }
 
 export const endDraft = () => setDraft(null);

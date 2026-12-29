@@ -6,6 +6,9 @@ import { callAction } from "../../../core/api";
 import { askAgent } from "../../../core/ask";
 import { caseChoices } from "../../../core/cases";
 import { comparable, networksOf } from "../../../core/changes";
+import { useCommands } from "../../../core/commands";
+import { withKeys } from "../../../core/keys";
+import { notify } from "../../../core/notice";
 import type { Block, KeptChanges, NewBlock, Report } from "../../../core/generated";
 import { useRequest } from "../../../core/opened";
 import { act, showError, useResultsReady, useStore } from "../../../core/store";
@@ -184,6 +187,24 @@ function Page({ report }: { report: Report }) {
     drafted.current = drafts.length;
   }, [drafts.length]);
 
+  const undo = async () => {
+    if (!report.can_undo) return notify({ text: "There is nothing to undo in the report." });
+    if (await act("undo_report")) notify({ text: "Undone: the last change of the report" });
+  };
+  // data-agent: undo_report
+  useCommands([
+    {
+      title: "Undo in the report",
+      section: "View",
+      keys: ["Mod+Z"],
+      notInFields: true,
+      repeats: true,
+      // Undo is about what the user looks at. The button in the bar above undoes in the network.
+      isFirst: true,
+      run: undo,
+    },
+  ]);
+
   const add = (block: NewBlock) => act("edit_report", { add: [block] });
   const move = (index: number, by: number) => {
     const order = blocks.map(({ id }) => id);
@@ -243,7 +264,7 @@ function Page({ report }: { report: Report }) {
           <SlidersHorizontal /> Setup
         </button>
         <span className="space" />
-        <button data-agent="undo_report" className="quiet icon" aria-label="Undo in the report" title="Undo the last change of the report" disabled={!report.can_undo} onClick={() => act("undo_report")}>
+        <button data-agent="undo_report" className="quiet icon" aria-label="Undo in the report" title={withKeys("Undo the last change of the report", "Mod+Z")} disabled={!report.can_undo} onClick={undo}>
           <Undo2 />
         </button>
         <button data-agent="conversation" aria-expanded={isBriefing} onClick={() => setBriefing(!isBriefing)}>

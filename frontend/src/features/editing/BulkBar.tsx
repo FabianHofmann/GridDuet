@@ -1,8 +1,8 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { callAction } from "../../core/api";
 import type { Actions, Attribute, ComponentType, Item } from "../../core/generated";
-import { act, showError } from "../../core/store";
-import { editedScenario } from "../../core/parts";
+import { act, showError, useStore } from "../../core/store";
+import { editedScenario, setOnlyShown, useEditedScenarios, useOnlyShown } from "../../core/parts";
 import { toValue } from "./cells";
 import { chooseCsv } from "./series";
 
@@ -27,6 +27,9 @@ export function BulkBar(props: Props) {
   );
   const [change, setChange] = useState<Change>("set");
   const [text, setText] = useState("");
+  const edited = useEditedScenarios();
+  const onlyShown = useOnlyShown();
+  const shownScenario = useStore((s) => s.session!.parts.scenario);
   const attribute = columns.find((a) => a.name === name);
   if (!attribute || rows.length === 0) return <div className="table-bar">{children}</div>;
 
@@ -39,7 +42,7 @@ export function BulkBar(props: Props) {
     if (value === undefined) return showError(new Error("Write true or false."));
     const names = targets.map((item) => item.name);
     if (await act("change_many", { type, names, attribute: name, change: kind, value, scenario: editedScenario() }))
-      onNote(`Changed ${names.length}.`);
+      onNote(`Changed ${names.length}${edited ? ` ${edited}` : ""}.`);
   };
   const importCsv = async () => {
     const csv = await chooseCsv();
@@ -54,7 +57,7 @@ export function BulkBar(props: Props) {
       const rest = ignored.length ? ` Not in the network: ${ignored.slice(0, 5).join(", ")}` : "";
       const more = ignored.length > 5 ? ` and ${ignored.length - 5} more` : "";
       const how = matched_by === "order" ? ", row by row" : "";
-      onNote(`Imported ${imported.length} series${how}.${rest}${more}`);
+      onNote(`Imported ${imported.length} series${how}${edited ? `, ${edited}` : ""}.${rest}${more}`);
     } catch (error) {
       showError(error);
     }
@@ -86,6 +89,17 @@ export function BulkBar(props: Props) {
         value={text}
         onChange={(e) => setText(e.target.value)}
       />
+      {shownScenario !== null && (
+        <select
+          data-agent="change_many.scenario"
+          aria-label="Scenarios that change"
+          value={String(onlyShown)}
+          onChange={(e) => setOnlyShown(e.target.value === "true")}
+        >
+          <option value="false">in all scenarios</option>
+          <option value="true">only in {shownScenario}</option>
+        </select>
+      )}
       <button>Apply</button>
       <span className="muted note" role="status">
         {note}

@@ -281,3 +281,60 @@ def test_drafts_of_constraints_are_not_lost(server: Any, page: Page) -> None:
     page.get_by_role("button", name="Undo").click()
     expect(panel.get_by_role("button", name="Add", exact=True)).to_be_visible()
     expect(text).to_have_value("changed: 1")
+
+
+def test_a_run_asks_about_a_draft(server: Any, page: Page) -> None:
+    page.get_by_role("tab", name="Optimization").click()
+    page.get_by_role("button", name="New constraint").click()
+    page.get_by_role("button", name="Limit the energy of a carrier").click()
+    page.get_by_role("tab", name="Overview").click()
+    # It is still there after the page was loaded again.
+    page.reload()
+    optimize = page.get_by_role("button", name="Optimize", exact=True)
+    optimize.click()
+    question = page.get_by_role("dialog", name="Not saved yet")
+    expect(question).to_contain_text("energy_limit")
+    page.keyboard.press("Escape")
+    expect(question).to_be_hidden()
+    expect(optimize).to_be_focused()
+    assert server.session.run is None
+    optimize.click()
+    question.get_by_role("button", name="Optimize without it").click()
+    status = page.locator(".run")
+    expect(status).to_contain_text("Solved", timeout=60_000)
+    assert list(server.session.network.optimize.overrides) == []
+
+    # A file would not have it either. This time it is saved.
+    page.get_by_role("tab", name="Optimization").click()
+    page.get_by_role("button", name="energy_limit").click()
+    page.get_by_label("Definition").press("End")
+    page.get_by_label("Definition").type(" ")
+    optimize.click()
+    question.get_by_role("button", name="Save it and optimize").click()
+    outcome = page.locator(".outcome")
+    expect(outcome).to_contain_text("used, ", timeout=60_000)
+    assert list(server.session.network.optimize.overrides) == ["energy_limit"]
+    optimize.click()
+    expect(question).to_be_hidden()
+
+
+def test_a_limit_without_effect_is_seen(server: Any, page: Page) -> None:
+    page.get_by_role("tab", name="Optimization").click()
+    limit = {"type": "GlobalConstraint", "name": "CO2", "values": {"sense": "<="}}
+    in_thread(use_tool, server, "set_preview", on=False)
+    call = partial(registry.call, server.session, actor="human")
+    call("create_components", {"components": [limit]})
+    limits = page.get_by_role("region", name="Limits")
+    expect(limits).to_contain_text("no carrier has a value for co2_emissions")
+    lookout = page.get_by_role("region", name="Worth a look before you optimize")
+    expect(lookout).to_contain_text("CO2 limits nothing")
+    gas = {"type": "Carrier", "name": "gas", "values": {"co2_emissions": 0.2}}
+    call("update_components", {"components": [gas]})
+    call(
+        "update_components",
+        {"components": [{**limit, "values": {"constant": 1e6}}]},
+    )
+    expect(limits).to_contain_text("Covers 2 components: gas 0.2")
+    expect(lookout).to_be_hidden()
+    page.get_by_role("button", name="Optimize", exact=True).click()
+    expect(limits).to_contain_text("of 1,000,000 used", timeout=60_000)

@@ -206,7 +206,8 @@ def counted(info: MetricInfo, picked: list[tuple[Rows, pd.DataFrame]]) -> Counte
     amount = units.preferred(everything if len(everything) else pd.concat(amounts))
     others = sorted(set(everything) - {amount})
     kinds: list[str] = []
-    if info.theme == "Energy":
+    # Prices of power and heat have the same unit, but their mean says nothing.
+    if info.theme == "Energy" or info.types == ("Bus",):
         shown = {
             kind
             for rows, each in zip(tables, used, strict=True)

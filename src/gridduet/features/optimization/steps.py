@@ -8,6 +8,11 @@ import pypsa
 from gridduet.core import settings
 from gridduet.core.overrides import readable
 from gridduet.core.runs import StepFailed, step
+from gridduet.features.optimization.outcomes import (
+    OUTCOMES,
+    outcomes,
+    without_effect,
+)
 
 
 @step("optimize")
@@ -45,6 +50,15 @@ def optimize(
     if status != "ok":
         hint = f" The network has custom constraints: {names}." if custom else ""
         raise StepFailed(f"No solution: {condition}.{hint}")
+    try:
+        found = outcomes(n)
+    except Exception:
+        # The results count more than what is said about them.
+        traceback.print_exc()
+        found = []
+    n.meta = {**n.meta, OUTCOMES: found}
+    idle = without_effect(found)
+    note = f". No effect: {', '.join(idle)}" if idle else ""
     if condition != "optimal":
-        return f"Stopped early ({condition}). Objective: {n.objective:,.2f}"
-    return f"Solved. Objective: {n.objective:,.2f}"
+        return f"Stopped early ({condition}). Objective: {n.objective:,.2f}{note}"
+    return f"Solved. Objective: {n.objective:,.2f}{note}"

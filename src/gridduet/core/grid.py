@@ -1,6 +1,7 @@
 """Read and change a PyPSA network in plain JSON values."""
 
 import math
+import re
 from typing import Any, Literal, NotRequired, TypedDict
 
 import numpy as np
@@ -320,7 +321,36 @@ def check_buses(n: pypsa.Network, type_: ComponentType, names: list[str]) -> Non
             raise ActionError(f"{type_} '{name}' needs two different buses.")
 
 
-def create(n: pypsa.Network, type_: ComponentType, name: str, values: Json) -> None:
+def is_own(type_: ComponentType, attr: str) -> bool:
+    """What a component like another one does not share with it: its place and size."""
+    is_size = re.fullmatch(r"[pse]_nom(_min|_max|_set|_mod)?", attr) is not None
+    is_fixed = attr in {"p_set", "q_set", "e_set"} and type_ != "Load"
+    return (
+        is_size or is_fixed or is_bus(attr) or attr in {"name", "length", "e_initial"}
+    )
+
+
+def copy_values(n: pypsa.Network, type_: ComponentType, source: str, to: str) -> None:
+    """Give a component the carrier, the costs, the profile and so on of another one."""
+    require(n, type_, source)
+    c = components(n, type_)
+    attrs = [attr for attr in inputs(n, type_).index if not is_own(type_, str(attr))]
+    for scenario in n.scenarios if n.has_scenarios else [None]:
+        old, new = ((scenario, x) if scenario is not None else x for x in (source, to))
+        for attr in attrs:
+            if attr in c.static:
+                c.static.at[new, attr] = c.static.at[old, attr]
+            if attr in c.dynamic and old in c.dynamic[attr]:
+                c.dynamic[attr][new] = c.dynamic[attr][old]
+
+
+def create(
+    n: pypsa.Network,
+    type_: ComponentType,
+    name: str,
+    values: Json,
+    like: str | None = None,
+) -> None:
     if not name.strip():
         raise ActionError("A component needs a name.")
     if name in names(n, type_):
@@ -332,6 +362,8 @@ def create(n: pypsa.Network, type_: ComponentType, name: str, values: Json) -> N
     if unknown:
         raise ActionError(f"{type_} '{name}': bus {unknown[0]!r} does not exist.")
     n.add(type_, name, **buses)
+    if like is not None:
+        copy_values(n, type_, like, name)
     set_values(n, type_, {name: values})
 
 

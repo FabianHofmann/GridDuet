@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerE
 import type { AnalysisChoices, AnalysisOverTime, ShownCases } from "../../../core/generated";
 import { showMoment } from "../../../core/moment";
 import { useStore } from "../../../core/store";
-import { shortTime } from "../../../ui/scale";
+import { meanOf, shortTime } from "../../../ui/scale";
 import { rangeOf, TimeChart } from "../../../ui/TimeChart";
 import { useSource } from "../source";
 import { spans } from "../spans";
@@ -127,10 +127,11 @@ function Chart(props: Picking & {
     !isSorted && moment && moment.index >= start && moment.index < data.positions[last]! + step;
   const cursor = isShown ? Math.floor((moment.index - start) / step) : null;
   const at = hover ?? cursor;
+  const each = meanOf(data);
   const nameOf = (index: number) =>
     isSorted
       ? `${Math.round(data.shares[index]! * 100)} % of the time`
-      : shortTime(data.snapshots[index] ?? "");
+      : [shortTime(data.snapshots[index] ?? ""), each].filter(Boolean).join(", ");
   const columns = panes.length > 3 ? 2 : 1;
   const rows = Math.ceil(panes.length / columns);
   const point = (at: number, index: number | null, event: PointerEvent | null) => {
@@ -167,6 +168,14 @@ function Chart(props: Picking & {
               : <>{unit}<span data-screen>. {hint}</span></>}
         </span>
         {note && <span className="muted">({note})</span>}
+        {each && <span className="muted">Each point is the {each}, so peaks can be higher. Show a shorter time to see them</span>}
+        {data.left_out > 0 && (
+          <span className="muted">
+            {data.is_sum
+              ? `“Other” sums up the ${data.left_out} smallest groups`
+              : `Shows ${active.parts.length} of ${active.parts.length + data.left_out}, those with the ${data.metric === "price" ? "most energy" : "highest values"}`}
+          </span>
+        )}
         <Notes notes={data.notes} />
         <OtherUnits units={data.other_units} />
         <AddedUp data={data} by={[splitBy]} />
@@ -204,7 +213,7 @@ function Chart(props: Picking & {
                         lines={parts}
                         range={range}
                         ends={
-                          isSorted ? ["0 %", "100 %"] : [nameOf(0), nameOf(data.snapshots.length - 1)]
+                          isSorted ? ["0 %", "100 %"] : [shortTime(data.snapshots[0] ?? ""), shortTime(data.snapshots.at(-1) ?? "")]
                         }
                         focus={focus}
                         hover={hover}

@@ -217,3 +217,59 @@ def test_many_components_change_at_once(call: Any, session: Session) -> None:
             change="set",
             value=2,
         )
+
+
+def test_a_new_component_like_another_one(call: Any, session: Session) -> None:
+    call(
+        "set_scenarios",
+        weights={"low": 0.5, "high": 0.5},
+    )
+    values = {"p_max_pu": 0.1, "marginal_cost": 2.0}
+    wind = {"type": "Generator", "name": "Hamburg wind"}
+    call(
+        "update_components",
+        components=[{**wind, "values": {"marginal_cost": 7.0}}],
+        scenario="high",
+    )
+    new = {"type": "Generator", "name": "Berlin wind", "like": "Hamburg wind"}
+    made = call(
+        "create_components",
+        components=[{**new, "values": {"bus": "Berlin", "p_nom": 500}}],
+    )
+    assert made == {"created": ["Berlin wind"], "notes": []}
+    n = session.network
+    for scenario, cost in (("low", 0.5), ("high", 7.0)):
+        row = n.generators.loc[(scenario, "Berlin wind")]
+        assert (row.bus, row.carrier, row.p_nom, row.marginal_cost) == (
+            "Berlin",
+            "wind",
+            500,
+            cost,
+        )
+        profile = n.generators_t.p_max_pu
+        assert (
+            profile[scenario, "Berlin wind"] == profile[scenario, "Hamburg wind"]
+        ).all()
+    # What is given counts more, and the size is never copied.
+    other = {**new, "name": "Munich wind", "values": {"bus": "Munich", **values}}
+    assert call("create_components", components=[other])["notes"] == []
+    assert ("low", "Munich wind") not in n.generators_t.p_max_pu
+    assert n.generators.loc[("low", "Munich wind"), ["p_nom", "p_max_pu"]].tolist() == [
+        0,
+        0.1,
+    ]
+    with pytest.raises(ActionError, match="'Hamburg' does not exist"):
+        call(
+            "create_components", components=[{**other, "name": "x", "like": "Hamburg"}]
+        )
+    assert "x" not in call.names("Generator")
+
+
+def test_a_wind_farm_without_a_profile_is_noted(call: Any) -> None:
+    farm = {
+        "type": "Generator",
+        "name": "farm",
+        "values": {"bus": "Berlin", "carrier": "wind"},
+    }
+    [note] = call("create_components", components=[farm])["notes"]
+    assert "farm has no profile" in note

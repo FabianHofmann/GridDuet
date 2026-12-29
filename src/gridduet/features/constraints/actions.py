@@ -11,7 +11,7 @@ from pypsa import composites
 from pypsa.optimization.spec import spec as standard
 from pypsa.optimization.spec.layers import flatten_patch
 
-from gridduet.core import grid, overrides
+from gridduet.core import checks, grid, overrides
 from gridduet.core.catalogue import CATALOGUE, ComponentType
 from gridduet.core.grid import ActionError, Json, Kind, Value
 from gridduet.core.registry import action
@@ -62,6 +62,8 @@ class OverrideInfo(TypedDict):
     """As YAML."""
     effects: list[Effect]
     parameters: list[OwnParameter]
+    findings: list[str]
+    """Why it may have no effect, such as a carrier that no component has."""
 
 
 class Overrides(TypedDict):
@@ -125,6 +127,11 @@ def info(n: Any, name: str) -> OverrideInfo:
             parameter(n, key, entry, *own[key])
             for key, entry in (patch.get("parameters") or {}).items()
             if key in own and type_of(own[key][0]) and is_static(entry)
+        ],
+        "findings": [
+            found["text"]
+            for found in checks.check_constraints(n)
+            if found["name"] == name
         ],
     }
 
