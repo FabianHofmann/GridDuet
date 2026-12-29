@@ -35,3 +35,7 @@
 .cases .what-changes { margin: 2px 8px 4px; }
 .reference { display: grid; gap: 3px; margin-top: 8px; padding: 0 2px; font-size: 12px; }
 .reference select { width: 100%; min-width: 0; }
+.case-title h4 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.case-title .icon { margin-left: auto; align-self: center; }
+.case-title .link { flex: none; }
+.chips .without { padding: 3px 10px; color: var(--muted); }

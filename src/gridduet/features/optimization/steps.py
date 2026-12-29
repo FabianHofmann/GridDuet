@@ -5,11 +5,10 @@ from typing import Any
 
 import pypsa
 
-from gridduet.core import settings
+from gridduet.core import settings, sweep
 from gridduet.core.overrides import readable
-from gridduet.core.runs import StepFailed, step
+from gridduet.core.runs import OUTCOMES, StepFailed, step
 from gridduet.features.optimization.outcomes import (
-    OUTCOMES,
     outcomes,
     without_effect,
 )
@@ -73,3 +72,16 @@ def optimize(
     if condition != "optimal":
         return f"Stopped early ({condition}). Objective: {n.objective:,.2f}{note}"
     return f"Solved. Objective: {n.objective:,.2f}{note}"
+
+
+@step("sensitivity")
+def sensitivity(
+    n: pypsa.Network,
+    solver: str = "highs",
+    options: dict[str, Any] | None = None,
+    **setup: Any,
+) -> str:
+    """Optimize with another value of one input."""
+    what = sweep.Setup(**setup)
+    sweep.apply(n, what, what.values[0])
+    return optimize(n, solver, options)

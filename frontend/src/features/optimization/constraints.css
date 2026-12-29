@@ -3,7 +3,7 @@
 .constraints pre, .constraints textarea, .constraints code { font: 12.5px/1.55 ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
 .constraints pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .constraints-list { flex: none; width: 220px; overflow: auto; padding: 12px 10px; border-right: 1px solid var(--line); }
-.constraints-list .entry + h3 { margin-top: 14px; }
+.constraints-list .entry + section, .constraints-list .entry + h3 { margin-top: 14px; }
 .constraints-list h3 { display: flex; align-items: center; justify-content: space-between; padding: 0 0 6px 8px; }
 .constraints-list > p { margin: 4px 8px; }
 .constraints-list .entry { display: block; width: 100%; padding: 6px 8px; border-color: transparent; background: none; text-align: left; }

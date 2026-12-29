@@ -354,7 +354,8 @@ def test_a_comparison_within_the_network(call: Any, session: Session) -> None:
     call("set_scenarios", weights=dict.fromkeys(names, 0.25))
     block = comparison(call)
     assert block["kept"] is None
-    assert block["before"] == {"network": None, "scenario": "calm", "period": None}
+    calm = {"network": None, "run": None, "scenario": "calm", "period": None}
+    assert block["before"] == calm
     assert block["after"]["scenario"] == "windy"
     change = {"id": block["id"], "before": block["after"], "after": block["before"]}
     block = call("edit_report", change=[change])["blocks"][-1]

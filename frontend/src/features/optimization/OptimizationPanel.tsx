@@ -1,4 +1,4 @@
-import { BookOpen, Plus, SlidersHorizontal } from "lucide-react";
+import { BookOpen, Plus, Repeat, SlidersHorizontal } from "lucide-react";
 import { useEffect, useState } from "react";
 import { callAction } from "../../core/api";
 import type { OverrideInfo, Overrides } from "../../core/generated";
@@ -12,6 +12,7 @@ import { Findings } from "./Findings";
 import { Limits } from "./Limits";
 import { inWords } from "./Outcome";
 import { useCheck } from "./check";
+import { SensitivityPage } from "./SensitivityPage";
 import { SettingsPage } from "./SettingsPage";
 import { useNetworkSettings } from "./network";
 import { enter, show, startNew, useConstraints } from "./drafts";
@@ -25,6 +26,7 @@ export default function OptimizationPanel() {
   const proposed = useStore((s) => s.preview?.overrides) ?? [];
   const { open, drafts, search, kind } = useConstraints();
   const check = useCheck();
+  const sensitivity = useStore((s) => s.session!.sensitivity);
   useEffect(() => enter(network), [network]);
   useEffect(() => {
     let isCurrent = true;
@@ -37,7 +39,7 @@ export default function OptimizationPanel() {
     enter(network);
     if (override) show({ override });
     else if (part === "formulation") useConstraints.setState({ open: "formulation", search, kind });
-    else show("settings");
+    else show(part === "sensitivity" ? "sensitivity" : "settings");
   });
   const changed = useNetworkSettings((s) => s.found?.changed.length ?? 0);
 
@@ -52,7 +54,7 @@ export default function OptimizationPanel() {
   const isNew = open === "new";
   const isSettings = open === null || open === "settings";
   useTold("optimization", {
-    part: isSettings || open === "formulation" ? (open ?? "settings") : null,
+    part: isSettings || open === "formulation" || open === "sensitivity" ? (open ?? "settings") : null,
     override: name,
     ...(open === "formulation" ? { search, kind } : {}),
     is_editing: Object.keys(drafts).length > 0,
@@ -72,6 +74,17 @@ export default function OptimizationPanel() {
             <SlidersHorizontal /> Settings
           </span>
           <small>{changed > 0 ? `${changed} changed` : "arguments and solver"}</small>
+        </button>
+        <button
+          data-agent="show_optimization.part"
+          className="entry"
+          aria-pressed={open === "sensitivity"}
+          onClick={() => show("sensitivity")}
+        >
+          <span>
+            <Repeat /> Sensitivity
+          </span>
+          <small>{sensitivity ? `${sensitivity.title}, ${sensitivity.runs.length} runs` : "one value, several runs"}</small>
         </button>
         <Limits check={check} />
         <h3>
@@ -177,6 +190,8 @@ export default function OptimizationPanel() {
         {isSettings && check && <Findings findings={check.findings} />}
         {isSettings ? (
           <SettingsPage key={network} />
+        ) : open === "sensitivity" ? (
+          <SensitivityPage key={network} />
         ) : open === "formulation" ? (
           <Formulation version={version} />
         ) : chosen && !proposal ? (

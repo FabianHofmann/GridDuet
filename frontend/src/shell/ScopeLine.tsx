@@ -12,19 +12,22 @@ import { select, useStore } from "../core/store";
 
 /** The cases that the statistics show, and the one that all other views show. */
 function casesOf(session: SessionState, isOutput: boolean) {
-  const { scenarios, periods, scenario, period, cases } = caseChoices(session, isOutput);
+  const { scenarios, periods, scenario, period, run, cases } = caseChoices(session, isOutput);
   const nameOf = (id: number) => session.networks.find((network) => network.id === id)?.name || "Unnamed network";
   const { id } = session.network;
   const networks = (cases.networks.length > 0 ? cases.networks : [id]).map(nameOf);
   const chosen = [
     networks,
+    cases.runs.length > 1 && session.sensitivity
+      ? [`${session.sensitivity.title}, ${cases.runs.length} runs`]
+      : run === null ? [] : [run],
     [...(scenarios.length > 0 ? cases.scenarios : []), ...(cases.expected ? ["Expected"] : [])],
     [...(periods.length > 0 ? cases.periods.map(String) : []), ...(cases.total ? ["All periods"] : [])],
   ];
   return {
-    one: [nameOf(id), scenario, period].filter((part) => part !== null).join(" · "),
+    one: [nameOf(id), run, scenario, period].filter((part) => part !== null).join(" · "),
     compared: chosen.filter((part) => part.length > 0).map((part) => part.join(", ")).join(" · "),
-    isComparing: chosen.some((part) => part.length > 1),
+    isComparing: cases.runs.length > 1 || chosen.some((part) => part.length > 1),
   };
 }
 

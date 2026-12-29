@@ -110,7 +110,7 @@ function Compared({ before, after }: Pick<Content, "before" | "after">) {
 }
 
 /** Nothing in particular, so the scenario and the period that all views show. */
-const SHOWN: ShownCases = { networks: [], scenarios: [], expected: false, periods: [], total: false, difference: null, reference: null };
+const SHOWN: ShownCases = { networks: [], runs: [], scenarios: [], expected: false, periods: [], total: false, difference: null, reference: null };
 
 function Chart({ block, onPart }: { block: Content; onPart: (part: string) => void }) {
   const { metric, chart, group_by, split_by, where, part } = block;

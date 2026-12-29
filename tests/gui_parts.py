@@ -3,6 +3,7 @@
 import asyncio
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
 from typing import Any
 
 import pypsa
@@ -118,8 +119,10 @@ def use_tool(server: Any, tool: str, /, **arguments: Any) -> None:
 def eventually(page: Page, read: Callable[[], Any], wanted: Any) -> None:
     """Wait for the server, which saves what is typed after the page shows it."""
     for _ in range(100):
-        if read() == wanted:
-            return
+        # What the page tells can be missing at first, such as a view that just opened.
+        with suppress(KeyError):
+            if read() == wanted:
+                return
         page.wait_for_timeout(100)
     assert read() == wanted
 

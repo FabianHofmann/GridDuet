@@ -48,7 +48,8 @@ def test_what_changes_between_two_scenarios(server: Any, page: Page) -> None:
     eventually(page, is_clear, True)
     price = schematic(page).locator('.busbar[title^="mean price"]')
     expect(price.first).to_be_visible()
-    calm = {"network": server.session.document.id, "scenario": "calm", "period": None}
+    own = server.session.document.id
+    calm = {"network": own, "run": None, "scenario": "calm", "period": None}
     told = lambda: server.session.view.get("changes", {}).get("before")  # noqa: E731
     eventually(page, told, calm)
     page.get_by_role("tab", name="Statistics").click()

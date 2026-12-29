@@ -207,6 +207,7 @@ def test_the_human_sees_what_the_agent_compares(small: Any, session: Session) ->
     assert state["parts"]["scenario"] == "peak"
     assert state["results"]["cases"] == {
         "networks": [session.document.id],
+        "runs": [],
         "scenarios": ["peak", "calm"],
         "expected": True,
         "periods": [2030],

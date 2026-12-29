@@ -441,7 +441,7 @@ def test_the_map_of_prices_shows_one_energy_carrier(server: Any, page: Page) -> 
     show("undo")
     show("show_statistics", metric="price", chart="map", where={"bus_carrier": ["AC"]})
     expect(choice).to_have_value("AC")
-    where = lambda: server.session.view.get("statistics", {}).get("where")  # noqa: E731
+    where = lambda: server.session.view["statistics"]["where"]  # noqa: E731
     eventually(page, where, {"bus_carrier": ["AC"]})
 
 
@@ -501,8 +501,7 @@ def test_the_energy_carrier_stays_while_the_map_loads(server: Any, page: Page) -
     eventually(page, lambda: len(held) > 0, True)
     expect(area.locator(".pie-map .spot")).to_have_count(1)
     expect(area.get_by_label("Energy carrier")).to_have_value("hydrogen")
-    told = lambda: server.session.view.get("statistics", {}).get("where")  # noqa: E731
-    eventually(page, told, where)
+    eventually(page, lambda: server.session.view["statistics"]["where"], where)
     for route in held:
         route.continue_()
     page.unroute("**/get_analysis")

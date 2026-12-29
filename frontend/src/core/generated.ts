@@ -293,6 +293,7 @@ export const READ_ONLY: ReadonlySet<string> = new Set([
   "get_proposal",
   "get_report",
   "get_results",
+  "get_sensitivity",
   "get_setup_summary",
   "get_shapes",
   "get_snapshot",
@@ -483,11 +484,12 @@ export type CarrierRow = {
 
 export type Cases = {
   networks?: Array<number>;
+  runs?: Array<string>;
   scenarios?: Array<string>;
   expected?: boolean;
   periods?: Array<number>;
   total?: boolean;
-  difference?: "network" | "scenario" | "period" | null;
+  difference?: "network" | "run" | "scenario" | "period" | null;
   reference?: number | null;
 };
 
@@ -697,6 +699,7 @@ export type DuplicateNetworkArgs = {
   name?: string | null;
   last_run?: boolean;
   previous_run?: boolean;
+  run?: string | null;
 };
 
 export type EditCompositeArgs = {
@@ -923,6 +926,9 @@ export type GetResultsArgs = {
   name?: string | null;
   limit?: number;
   step?: string | null;
+};
+
+export type GetSensitivityArgs = {
 };
 
 export type GetSetupSummaryArgs = {
@@ -1211,6 +1217,7 @@ export type Oddity = {
 
 export type OneCase = {
   network?: number | null;
+  run?: string | null;
   scenario?: string | null;
   period?: number | null;
 };
@@ -1485,6 +1492,7 @@ export type ResultsInfo = {
   snapshots: Snapshots;
   scenarios: Array<string>;
   periods: Array<number>;
+  run: string | null;
   scenario: string | null;
   period: number | null;
   cases: ShownCases;
@@ -1499,6 +1507,30 @@ export type Run = {
   status: "queued" | "running" | "solved" | "failed" | "cancelled";
   message: string;
   finished: string | null;
+  sweep: number | null;
+};
+
+export type RunNumbers = {
+  name: string;
+  value: number;
+  status: "waiting" | "running" | "solved" | "failed" | "cancelled";
+  message: string;
+  total_cost: number | "inf" | "-inf" | null;
+  price: number | "inf" | "-inf" | null;
+  shadow_price: number | "inf" | "-inf" | null;
+  capacity: number | "inf" | "-inf" | null;
+  emissions: number | "inf" | "-inf" | null;
+};
+
+export type RunSensitivityArgs = {
+  type: ComponentType;
+  attribute: string;
+  change: "set" | "multiply" | "add";
+  values: Array<number>;
+  names?: Array<string> | null;
+  scenario?: string | null;
+  solver?: string;
+  options?: Record<string, string | number | boolean> | null;
 };
 
 export type SaveNetworkArgs = {
@@ -1546,6 +1578,27 @@ export type Selection = {
   selected_components: Array<Selected>;
 };
 
+export type Sensitivity = {
+  id: number;
+  title: string;
+  unit: string;
+  type: ComponentType;
+  attribute: string;
+  change: "set" | "multiply" | "add";
+  names: Array<string> | null;
+  scenario: string | null;
+  runs: Array<SweepRun>;
+  now: string | null;
+  is_apart: boolean;
+  outdated: boolean;
+  results: Array<RunNumbers>;
+  price_of: string | null;
+  price_unit: string;
+  tighter: "less" | "more" | null;
+  technology: Technology | null;
+  emissions_of: string | null;
+};
+
 export type Series = {
   unit: string | null;
   values: Array<number | null>;
@@ -1564,6 +1617,7 @@ export type SessionState = {
   selected_components: Array<Selected>;
   charted: Selection | null;
   optimization: Run | null;
+  sensitivity: SweepInfo | null;
   results: ResultsInfo | null;
   waiting_for_confirmation: Array<Pending>;
   preview: boolean;
@@ -1724,11 +1778,12 @@ export type Shapes = {
 
 export type ShowCasesArgs = {
   networks?: Array<number> | null;
+  runs?: Array<string> | null;
   scenarios?: Array<string> | null;
   expected?: boolean;
   periods?: Array<number> | null;
   total?: boolean;
-  difference?: "network" | "scenario" | "period" | null;
+  difference?: "network" | "run" | "scenario" | "period" | null;
   reference?: number | null;
 };
 
@@ -1739,7 +1794,7 @@ export type ShowChangesArgs = {
 };
 
 export type ShowOptimizationArgs = {
-  part?: "settings" | "formulation" | null;
+  part?: "settings" | "sensitivity" | "formulation" | null;
   override?: string | null;
   search?: string;
   kind?: "constraints" | "objective" | "variables" | "expressions" | "parameters" | "conditions" | "mappings" | "dimensions" | "piecewise" | "assumptions" | "macros" | null;
@@ -1763,7 +1818,7 @@ export type ShowShapesArgs = {
 
 export type ShowStatisticsArgs = {
   metric: "energy_balance" | "net_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "total_cost" | "capital_cost" | "fixed_cost" | "operating_cost" | "revenue" | "market_value" | "price" | "demand" | "available_energy" | "installed_capacity" | "installed_storage" | "expansion_limit" | "availability" | "marginal_cost" | "investment_cost" | "installed_cost";
-  chart?: "bars" | "time" | "duration" | "days" | "map" | "table";
+  chart?: "bars" | "runs" | "time" | "duration" | "days" | "map" | "table";
   group_by?: string | null;
   split_by?: string | null;
   where?: Record<string, Array<string>> | null;
@@ -1795,11 +1850,12 @@ export type Shown = {
 
 export type ShownCases = {
   networks: Array<number>;
+  runs: Array<string>;
   scenarios: Array<string>;
   expected: boolean;
   periods: Array<number>;
   total: boolean;
-  difference: "network" | "scenario" | "period" | null;
+  difference: "network" | "run" | "scenario" | "period" | null;
   reference: number | null;
 };
 
@@ -1857,10 +1913,39 @@ export type Suggestion = {
   refers_to: string;
 };
 
+export type SweepInfo = {
+  id: number;
+  title: string;
+  unit: string;
+  type: ComponentType;
+  attribute: string;
+  change: "set" | "multiply" | "add";
+  names: Array<string> | null;
+  scenario: string | null;
+  runs: Array<SweepRun>;
+  now: string | null;
+  is_apart: boolean;
+  outdated: boolean;
+};
+
+export type SweepRun = {
+  name: string;
+  value: number;
+  status: "waiting" | "running" | "solved" | "failed" | "cancelled";
+  message: string;
+};
+
 export type Table = {
   type: ComponentType;
   columns: Array<gridduet__features__results__tables__Column>;
   rows: Array<Record<string, string | number | "inf" | "-inf" | null>>;
+};
+
+export type Technology = {
+  type: ComponentType;
+  carrier: string;
+  label: string;
+  unit: string;
 };
 
 export type TimePart = {
@@ -1998,6 +2083,7 @@ export interface Actions {
   get_proposal: { arguments: GetProposalArgs; result: Preview | null };
   get_report: { arguments: GetReportArgs; result: Report | null };
   get_results: { arguments: GetResultsArgs; result: ResultTables | ResultSeries };
+  get_sensitivity: { arguments: GetSensitivityArgs; result: Sensitivity | null };
   get_setup_summary: { arguments: GetSetupSummaryArgs; result: SetupSummary };
   get_shapes: { arguments: GetShapesArgs; result: Shapes };
   get_snapshot: { arguments: GetSnapshotArgs; result: SnapshotState };
@@ -2022,6 +2108,7 @@ export interface Actions {
   remove_group: { arguments: RemoveGroupArgs; result: Record<string, unknown> };
   remove_override: { arguments: RemoveOverrideArgs; result: Record<string, unknown> };
   rename_network: { arguments: RenameNetworkArgs; result: OpenNetwork };
+  run_sensitivity: { arguments: RunSensitivityArgs; result: Run };
   save_network: { arguments: SaveNetworkArgs; result: Record<string, unknown> | Waiting };
   select: { arguments: SelectArgs; result: SelectResult };
   set_currency: { arguments: SetCurrencyArgs; result: Record<string, string | null> };

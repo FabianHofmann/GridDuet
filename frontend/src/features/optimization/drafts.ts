@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { callAction, storageKey } from "../../core/api";
 import { openPanel } from "../../core/opened";
-import { showError } from "../../core/store";
+import { showError, useStore } from "../../core/store";
 import { useUnsaved } from "../../core/unsaved";
 import type { FormulationEntry, ShowOptimizationArgs } from "../../core/generated";
 
@@ -13,8 +13,8 @@ export interface Draft {
   base: string | null;
 }
 
-/** The part that is open: the settings, which come first, a constraint, a draft of a new one, the examples, or all of PyPSA. */
-export type Open = { override: string } | { draft: string } | "new" | "settings" | "formulation" | null;
+/** The part that is open: the settings, which come first, the sensitivity, a constraint, a draft of a new one, the examples, or all of PyPSA. */
+export type Open = { override: string } | { draft: string } | "new" | "settings" | "sensitivity" | "formulation" | null;
 export type Kind = NonNullable<ShowOptimizationArgs["kind"]>;
 
 interface Constraints {
@@ -97,6 +97,12 @@ export const enter = (network: number) => {
 };
 
 export const show = (open: Open) => useConstraints.setState({ open });
+
+export function openPage(page: "settings" | "sensitivity") {
+  enter(useStore.getState().session!.network.id);
+  show(page);
+  openPanel("optimization");
+}
 
 /** Keep a draft, or drop it if it says nothing new. */
 export function keep(key: string, draft: Draft | null) {
