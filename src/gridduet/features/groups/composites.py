@@ -329,6 +329,7 @@ def name_composites(
     names = [name]
     if for_each_bus is not None:
         names = [repeat(name, b) for b in buses_for(s.network, name, for_each_bus)]
+    names += [one.name for one in more or []]
     known = groups.instances(s.network)
     is_new = [one not in known for one in names]
     verb = "Add" if all(is_new) else "Add or edit" if any(is_new) else "Edit"

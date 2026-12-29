@@ -152,6 +152,8 @@ def values(
     def one(data: Any) -> Any:
         if not n.has_scenarios:
             return data
+        if len(data) == 0:
+            return data.droplevel("scenario")
         return data.xs(scenario or n.scenarios[0], level="scenario")
 
     if key == NAME:
@@ -198,7 +200,16 @@ def values(
         end.map(lambda bus: known.get(bus, "") if bus else ...).astype(object)
         for end in ends
     ]
-    return found, is_any
+    if is_any:
+        return found, True
+
+    def shared(cells: tuple[Any, ...]) -> Any:
+        """What all ends have, or nothing, as in the groups."""
+        given = {"" if pd.isna(cell) else cell for cell in cells if cell is not ...}
+        return given.pop() if len(given) == 1 else ""
+
+    labels = [shared(cells) for cells in zip(*found, strict=True)]
+    return [pd.Series(labels, index=index, dtype=object)], False
 
 
 def is_added(n: pypsa.Network, column: str) -> bool:

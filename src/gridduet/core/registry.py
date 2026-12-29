@@ -122,7 +122,7 @@ def action(
     With `any_network`, its arguments say which network it is about. With
     `shows_network`, its result says which one is shown from then on. The agent cannot
     use any other action on a network that it does not know of.
-    `settle` puts what a rule stands for into the arguments before the human confirms.
+    `settle` puts what a rule stands for into the arguments before the human sees it.
     `about` finds the network that a confirmation is about, if not the shown one.
     `uses_web` tells agents that it reaches beyond this computer.
     `keeps_results` says if an edit changes nothing that is optimized, so that the
@@ -340,6 +340,8 @@ def propose(session: Session, act: Action, kwargs: Json) -> Any:
     try:
         with session.on_draft(proposal):
             before, state_before = copy_network(session.network), session.state_id
+            if act.settle:
+                kwargs = act.settle(session, **kwargs)
             same_as = state_kept(session, act, kwargs)
             result, summary = attempt(session, act, kwargs, before)
             session.mark_changed(same_as)

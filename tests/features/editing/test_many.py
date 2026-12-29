@@ -286,11 +286,12 @@ def test_the_agent_proposes_it_in_one_step(call: Any, session: Session) -> None:
     call("delete_components", actor="agent", all_of=[wind])
     assert session.proposal is not None
     assert session.proposal.info()["counts"]["removed"] == len(names)
-    # It follows what the human does meanwhile.
+    # Values follow what the human does meanwhile, but only what was shown goes away.
     new = {"type": "Generator", "name": "x", "like": "Hamburg wind"}
     call("create_components", components=[new | {"values": {"bus": "Berlin"}}])
     assert session.proposal.info()["dropped"] == []
-    assert session.proposal.info()["counts"]["removed"] == len(names) + 1
+    assert session.proposal.info()["counts"]["removed"] == len(names)
+    assert session.proposal.info()["counts"]["changed"] == 1
 
 
 def test_results_are_no_rule(call: Any) -> None:
@@ -318,8 +319,24 @@ def test_scenarios_that_differ(call: Any, session: Session) -> None:
     assert call("change_many", **about, scenario="windy") == {"changed": 1}
     wind = {"where": {"carrier": "wind"}, "value": 1}
     assert call("change_many", **about | wind)["changed"] > 0
+    with pytest.raises(ActionError, match="no StorageUnit with carrier"):
+        call("get_components", type="StorageUnit", where={"carrier": "battery"})
     with pytest.raises(ActionError, match="carrier 'wnd'"):
         call("change_many", **about | {"where": {"carrier": "wnd"}})
+
+
+@pytest.mark.parametrize("as_group", [False, True])
+def test_a_line_between_countries_is_in_none(
+    call: Any, session: Session, countries: Any, as_group: bool
+) -> None:
+    if as_group:
+        call("edit_group", name="country")
+    lines = session.network.lines
+    ends = zip(lines.index, lines.bus0, lines.bus1, strict=True)
+    between = {x for x, a, b in ends if countries[a] != countries[b]}
+    assert between
+    assert find(session, "Line", country=None) == between
+    assert find(session, "Line", country="*") == set(lines.index) - between
 
 
 def test_blanks_and_ends(session: Session, countries: Any) -> None:

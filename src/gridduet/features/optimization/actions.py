@@ -337,6 +337,8 @@ def run_sensitivity(
     the one before, and a file has no runs: keep one with duplicate_network.
     """
     settings.window(s.network)
+    if scenario is not None and scenario not in s.network.scenarios:
+        raise ActionError(f"There is no scenario '{scenario}'.")
     names = named(s.network, type, names, where, scenario)
     setup = sweep.Setup(type, attribute, change, values, names, scenario)
     sweep.check(s.network, setup)
