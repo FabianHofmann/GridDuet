@@ -191,8 +191,13 @@ def test_a_limit_for_co2_is_easy_to_find(server: Any, page: Page) -> None:
         5000,
         "co2_emissions",
     )
-    factors = server.session.network.carriers.co2_emissions
-    assert factors[factors > 0].to_dict() == {"gas": 0.2, "lignite": 0.407}
+
+    def factors() -> dict[str, float]:
+        found = server.session.network.carriers.co2_emissions
+        return dict(found[found > 0])
+
+    # The same action adds the limit first, and then changes the fuels.
+    eventually(page, factors, {"gas": 0.2, "lignite": 0.407})
 
     entry = page.get_by_role("region", name="Limits").get_by_role(
         "button", name="CO2 limit"
