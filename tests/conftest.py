@@ -12,6 +12,7 @@ import pytest
 import uvicorn
 from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
+from model_server import ModelServer
 from preset_site import cache, site  # noqa: F401
 from websockets.sync.client import connect
 
@@ -22,11 +23,13 @@ from gridduet.core.runs import Actor
 from gridduet.core.session import Session
 from gridduet.features import load_features
 from gridduet.transport.chat import chat_command
+from gridduet.transport.pi import Pi
 from gridduet.transport.security import Access
 from gridduet.transport.server import build_app
 
 load_features()
 FAKE_CLAUDE = Path(__file__).with_name("fake_claude.py")
+FAKE_PI = Path(__file__).with_name("fake_pi.py")
 
 
 class Caller:
@@ -82,7 +85,13 @@ class Server:
         small_file = session.workspace.parent / "small-mcp.json"
         small_file.write_text(mcp_config(self.access, "/mcp/small/"))
         small = chat_command([sys.executable, str(FAKE_CLAUDE)], str(small_file), True)
-        app = build_app(session, self.access, command, chat, small)
+        pi = Pi(
+            [sys.executable, str(FAKE_PI)],
+            self.mcp_file,
+            small_file,
+            session.workspace.parent / "pi",
+        )
+        app = build_app(session, self.access, command, chat, small, pi)
         config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning")
         self.uvicorn = uvicorn.Server(config)
         self.thread = threading.Thread(target=self.uvicorn.run, daemon=True)
@@ -114,3 +123,11 @@ def server(session: Session) -> Iterator[Server]:
     yield server
     server.uvicorn.should_exit = True
     server.thread.join(10)
+
+
+@pytest.fixture
+def models() -> Iterator[ModelServer]:
+    server = ModelServer()
+    yield server
+    server.http.shutdown()
+    server.http.server_close()

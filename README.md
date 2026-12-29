@@ -8,7 +8,7 @@ This is a prototype. It uses the `v2` branch of PyPSA, pinned to one commit.
 
 ## Start
 
-You need Python 3.12 or later, [uv](https://docs.astral.sh/uv/), Node.js 22 or later, and Linux. macOS should work too, but is not tested. The agent needs [Claude Code](https://code.claude.com/docs).
+You need Python 3.12 or later, [uv](https://docs.astral.sh/uv/), Node.js 22 or later, and Linux. macOS should work too, but is not tested. The agent needs [Claude Code](https://code.claude.com/docs) or [Pi](https://pi.dev).
 
 ```bash
 uv sync
@@ -26,6 +26,7 @@ The browser opens with an example network of six German cities. The GUI can open
 | `--port` | Port, by default 8765; 0 picks a free one |
 | `--terminal` | Command that the terminal runs |
 | `--claude` | Claude Code for the chat, by default `claude`; for example `'claude --model sonnet'` |
+| `--pi` | Pi for the chat, by default `pi` |
 | `--no-browser` | Do not open the browser |
 | `--stop-with-stdin` | Stop when the standard input closes; the desktop app uses it |
 
@@ -358,7 +359,7 @@ The chat runs the [Claude Code](https://code.claude.com/docs) on your computer w
 
 A model on your own computer can answer instead of Claude. What you write and what it reads of your network then go only to that model. Press the button with the name of the model below the chat, choose *A local model*, and pick one. Or ask the agent: *Let a local model answer from now on*. You confirm it, because it decides who gets the conversation.
 
-1. Install [Claude Code](https://code.claude.com/docs). It still runs the chat, but needs no sign-in for this.
+1. Install [Claude Code](https://code.claude.com/docs) or [Pi](https://pi.dev), and choose it as *Program that runs it*. It runs the chat, but needs no sign-in for this. Pi starts faster, is made for models of any kind, and sums up a long conversation before the model forgets it.
 2. Start [Ollama](https://ollama.com), [LM Studio](https://lmstudio.ai) 0.4.1 or later, or `llama-server` of llama.cpp. The address is that of Ollama at first. For LM Studio it is usually `http://localhost:1234`.
 3. Download a model there that can call tools.
 4. Give it a context length of at least 16,000 tokens, better 32,000 or more, for example with `OLLAMA_CONTEXT_LENGTH=32000`. Ollama often takes only 4,096 by itself, and then leaves out the start of what it was told without a word. GridDuet says so after the first answer. Other servers do not tell.
@@ -367,9 +368,15 @@ A model on your own computer can answer instead of Claude. What you write and wh
 - **Expect more mistakes than with Claude**, above all in long tasks such as variants, comparisons and reports. Keep *Preview changes first* on.
 - Another model does not know what was said before in the chat.
 - **Models with `cloud` in their name are not local.** Ollama lists them beside the others, but runs them on its own servers. GridDuet never picks one by itself, and the agent has to ask you.
-- Your sign-in and keys for Claude are not sent to that server, and your own Claude Code settings do not count for a local model. The choice is kept in `~/.config/gridduet/model.json`.
+- Your sign-ins and keys are not sent to that server, and your own settings of Claude Code or Pi do not count for a local model. The choice is kept in `~/.config/gridduet/model.json`.
 
-Anthropic does not support other models in Claude Code, so an update can break this. The path has been tested with a scripted server, not yet with a real local model.
+Anthropic does not support other models in Claude Code, so an update can break this. Both programs have been tested with a scripted server, not yet with a real local model.
+
+### Use ChatGPT or another provider
+
+[Pi](https://pi.dev) is another program for the chat. It can use a ChatGPT plan, GitHub Copilot and the keys of many providers. Install it with `npm install -g @earendil-works/pi-coding-agent`, run `pi` in a terminal and type `/login`. Then choose *Another provider, through Pi* with the button below the chat, and one of its models.
+
+Pi gets all PyPSA tools and nothing else: no files, no shell, and none of your own extensions, MCP servers and skills for Pi. The provider that you choose gets what you write and what the agent reads of your networks, so you confirm it if the agent wants to change it. It was tested with Pi 1.12, but not yet with a real provider.
 
 ### Talk by voice
 
@@ -475,6 +482,8 @@ The code has three layers in the backend and four in the frontend. Each may use 
 ### Few tools for local models
 
 `build_small_mcp` in `transport/mcp.py` offers the same actions at `/mcp/small/`. Those in `EVERYDAY` are tools of their own, with shorter schemas. `find_tools` lists all others and describes them, and `use_tool` calls them. So a new action is there without any other change, and confirmations and the preview work as usual. Add one to `EVERYDAY` only if most conversations need it. `transport/local.py` has what Claude Code needs to use another model, and `core/model.py` the choice.
+
+For Pi, `transport/pi.py` starts it and translates its events into those of Claude Code, which `chat.py` reads. `pi_extension.js` runs inside Pi and gives it the tools.
 
 ### Open networks
 

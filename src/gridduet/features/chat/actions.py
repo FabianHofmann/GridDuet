@@ -1,17 +1,18 @@
 """Choose the model that answers in the chat."""
 
 from dataclasses import replace
-from typing import Annotated
+from typing import Annotated, Any
 
 from pydantic import Field
 
-from gridduet.core.model import Choice, ModelInfo, clean_address, is_cloud
+from gridduet.core.model import Agent, Choice, ModelInfo, clean_address, is_cloud
 from gridduet.core.registry import action
 from gridduet.core.session import Session
 
 
 def chosen(
     s: Session,
+    agent: Agent | None = None,
     local: bool | None = None,
     address: str | None = None,
     model: str | None = None,
@@ -21,58 +22,80 @@ def chosen(
     old = s.model.choice
     new = replace(
         old,
+        agent=old.agent if agent is None else agent,
         local=old.local if local is None else local,
         address=old.address if address is None else clean_address(address),
         few_tools=old.few_tools if few_tools is None else few_tools,
     )
-    if model is not None:
-        return replace(new, model=model.strip())
-    return new if new.address == old.address else replace(new, model="")
+    if new.address != old.address:
+        new = replace(new, model="")
+    if model is None:
+        return new
+    if new.agent == "pi" and not new.local:
+        return replace(new, pi_model=model.strip())
+    return replace(new, model=model.strip())
 
 
-def name_choice(
-    s: Session,
-    local: bool | None = None,
-    address: str | None = None,
-    model: str | None = None,
-    few_tools: bool | None = None,
-) -> str:
-    new = chosen(s, local, address, model, few_tools)
-    if not new.local:
-        later = f", and local models from {new.address} later" if address else ""
-        return f"Let Claude answer in the chat{later}"
-    name = f"'{new.model}'" if new.model else "a local model"
-    return f"Let {name} at {new.address} answer in the chat"
+def name_answering(choice: Choice) -> str:
+    if choice.local:
+        name = f"'{choice.model}'" if choice.model else "a local model"
+        return f"{name} at {choice.address}"
+    if choice.agent == "pi":
+        return f"'{choice.pi_model}' through Pi" if choice.pi_model else "Pi"
+    return "Claude"
 
 
-def ask_for_server(
-    s: Session,
-    local: bool | None = None,
-    address: str | None = None,
-    model: str | None = None,
-    few_tools: bool | None = None,
-) -> str | None:
+def name_receiver(choice: Choice) -> str:
+    """Who gets the conversation."""
+    if choice.local and is_cloud(choice.model):
+        return f"'{choice.model}' through {choice.address}, which runs in the cloud"
+    if choice.local:
+        return f"the model server at {choice.address}"
+    if choice.agent == "pi":
+        provider = choice.pi_model.partition("/")[0]
+        return f"{provider or 'the provider that you use in Pi'}, through Pi"
+    return "Claude"
+
+
+def name_choice(s: Session, **arguments: Any) -> str:
+    old, new = s.model.choice, chosen(s, **arguments)
+    summary = f"Let {name_answering(new)} answer in the chat"
+    if new.address != old.address and not new.local:
+        summary += f", and local models from {new.address} later"
+    return summary
+
+
+def ask_for_receiver(s: Session, **arguments: Any) -> str | None:
     """Who gets the conversation and the network is for the human to decide."""
-    old, new = s.model.choice, chosen(s, local, address, model, few_tools)
+    old, new = s.model.choice, chosen(s, **arguments)
     if s.actor != "agent":
         return None
-    sent = "Send the chat, and what the agent reads of your networks, to"
-    if is_cloud(new.model) and (new.local, new.model) != (old.local, old.model):
-        return f"{sent} '{new.model}' through {new.address}. It runs in the cloud."
-    if new.address != old.address and not new.local:
-        return f"{sent} Claude now, and to {new.address} once you choose a local model."
-    if (new.local, new.address) == (old.local, old.address):
+    receiver, later = name_receiver(new), name_receiver(replace(new, local=True))
+    hidden = not new.local and (
+        new.address != old.address or (is_cloud(new.model) and new.model != old.model)
+    )
+    if receiver == name_receiver(old) and not hidden:
         return None
-    receiver = f"the model server at {new.address}" if new.local else "Claude"
-    return f"{sent} {receiver}."
+    sent = f"Send the chat, and what the agent reads of your networks, to {receiver}"
+    return (
+        f"{sent}. Once you choose a local model: to {later}." if hidden else f"{sent}."
+    )
 
 
-@action(summary=name_choice, confirm=ask_for_server, any_network=True)
+@action(summary=name_choice, confirm=ask_for_receiver, any_network=True)
 def set_chat_model(
     s: Session,
+    agent: Annotated[
+        Agent | None,
+        Field(
+            description="The program that runs the chat. Without `local`, claude_code "
+            "stands for Claude, and pi for the providers that the human uses in Pi, "
+            "such as ChatGPT"
+        ),
+    ] = None,
     local: Annotated[
         bool | None,
-        Field(description="true for a local model, false for Claude"),
+        Field(description="true for a local model, which both programs can use"),
     ] = None,
     address: Annotated[
         str | None,
@@ -87,7 +110,8 @@ def set_chat_model(
         Field(
             max_length=200,
             pattern=r"^\s*([^\s\x00-\x1f-][^\x00-\x1f]*)?$",
-            description="Name of a local model, one of `available`",
+            description="One of `available`: a local model, or `provider/model` of Pi. "
+            "Empty for the usual one",
         ),
     ] = None,
     few_tools: Annotated[
@@ -98,12 +122,13 @@ def set_chat_model(
         ),
     ] = None,
 ) -> ModelInfo:
-    """Choose who answers in the chat: Claude or a local model. It counts from the next
-    message on, and the new model does not know what was said before.
+    """Choose who answers in the chat: Claude, a local model, or another provider
+    through Pi. It counts from the next message on, and the new model does not know
+    what was said before.
 
-    What you leave out stays. `chat_model` in get_state is how it is now, with the
-    models that the server has. The human confirms another server
-    and a model in the cloud.
+    What you leave out stays. `chat_model` in get_state is how it is now. A few seconds
+    after a choice, a call without arguments returns the `available` models.
+    The human confirms each choice that sends the conversation to someone else.
     """
-    s.model.choose(chosen(s, local, address, model, few_tools))
+    s.model.choose(chosen(s, agent, local, address, model, few_tools))
     return s.model.info()

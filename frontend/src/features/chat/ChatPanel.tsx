@@ -175,7 +175,7 @@ export default function ChatPanel(props: { visible: boolean }) {
           </button>
         )}
       </form>
-      {isChoosing && <ModelSettings />}
+      {isChoosing && <ModelSettings available={conversation?.models ?? []} />}
       <div className="chat-options">
         <label title="Changes of the agent wait until you apply them. Without this, they happen at once, and you can undo them.">
           <input
@@ -212,13 +212,23 @@ function Readiness({ is }: { is: ChatUpdate["readiness"] }) {
         <p>{chat_model.problem ?? "The local model does not answer."}</p>
       </div>
     );
+  const isPi = chat_model.agent === "pi";
   if (is === "not installed")
     return (
       <div className="error" role="status">
-        <p>The agent is Claude Code, which is not installed on this computer.</p>
-        <a data-agent="page" href="https://claude.com/claude-code" target="_blank" rel="noreferrer">
-          Get Claude Code
+        <p>The agent is {isPi ? "Pi" : "Claude Code"}, which is not installed on this computer.</p>
+        <a data-agent="page" href={isPi ? "https://pi.dev" : "https://claude.com/claude-code"} target="_blank" rel="noreferrer">
+          Get {isPi ? "Pi" : "Claude Code"}
         </a>
+      </div>
+    );
+  if (isPi)
+    return (
+      <div className="error" role="status">
+        <p>
+          Pi is not signed in to a provider yet. Run <code>pi</code> in a terminal of your computer and type{" "}
+          <code>/login</code>.
+        </p>
       </div>
     );
   return (

@@ -79,6 +79,16 @@ async def read_context(address: str, model: str) -> int | None:
     return None
 
 
+def without_proxy(address: str, environment: Mapping[str, str]) -> dict[str, str]:
+    """What to add to an environment, because a proxy cannot reach this computer."""
+    if not is_here(address):
+        return {}
+    names = ("NO_PROXY", "no_proxy")
+    old = next((environment[name] for name in names if environment.get(name)), "")
+    here = ",".join(filter(None, [old, "localhost,127.0.0.1,::1"]))
+    return dict.fromkeys(names, here)
+
+
 def local_command(
     address: str, model: str, environment: Mapping[str, str]
 ) -> tuple[list[str], dict[str, str]]:
@@ -105,11 +115,7 @@ def local_command(
         "CLAUDE_CODE_USE_ANTHROPIC_AWS": "",
         "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
     }
-    if is_here(address):
-        names = ("NO_PROXY", "no_proxy")
-        old = next((kept[name] for name in names if kept.get(name)), "")
-        here = ",".join(filter(None, [old, "localhost,127.0.0.1,::1"]))
-        changes |= dict.fromkeys(names, here)
+    changes |= without_proxy(address, kept)
     options = [
         f"--model={model}",
         # The settings of the human can name another provider, or a program for keys.

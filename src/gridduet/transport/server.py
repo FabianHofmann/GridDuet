@@ -19,6 +19,7 @@ from gridduet.core.grid import ActionError, Json
 from gridduet.core.session import Session
 from gridduet.transport.chat import Chat, serve_chat
 from gridduet.transport.mcp import build_mcp, build_small_mcp
+from gridduet.transport.pi import Pi
 from gridduet.transport.security import WEBSOCKET_PROTOCOL, Access, Guard
 from gridduet.transport.terminal import serve_terminal
 from gridduet.transport.voice import Speech, serve_voice
@@ -37,8 +38,9 @@ def build_app(
     terminal_command: Sequence[str],
     chat_command: Sequence[str],
     small_chat_command: Sequence[str],
+    pi: Pi,
 ) -> FastAPI:
-    chat = Chat(session, chat_command, small_chat_command)
+    chat = Chat(session, chat_command, small_chat_command, pi)
     speech = Speech()
     mcp_app = build_mcp(session).http_app(path="/", stateless_http=True)
     small_mcp_app = build_small_mcp(session).http_app(path="/", stateless_http=True)
