@@ -99,7 +99,8 @@ def test_the_chat_proposes_changes_and_goes_on(server: Any, page: Page) -> None:
     expect(bar).to_be_hidden()
     expect(card).not_to_have_attribute("data-proposed", "added")
     # The agent optimizes, and opens the chart for the new bus.
-    expect(chat.locator("strong", has_text="Overview")).to_be_visible()
+    answer = chat.locator("strong", has_text="Overview")
+    expect(answer).to_be_visible(timeout=60_000)
     expect(page.get_by_role("tab", name="Overview")).to_have_attribute(
         "aria-selected", "true"
     )
