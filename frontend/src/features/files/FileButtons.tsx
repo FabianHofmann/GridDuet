@@ -75,7 +75,7 @@ export function FileButtons() {
 
   return (
     <>
-      <button data-agent="step" className="quiet" onClick={() => show("new")}>
+      <button data-agent="step" className="quiet" title="New network" onClick={() => show("new")}>
         <FilePlus2 /> New
       </button>
       {incoming && (

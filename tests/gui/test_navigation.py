@@ -337,7 +337,6 @@ def test_the_agent_folds(server: Any, page: Page) -> None:
     def right() -> Any:
         return server.session.view.get("right")
 
-    agent = page.get_by_role("region", name="Agent", exact=True)
     strip = page.get_by_role("toolbar", name="Panel on the right")
     message = page.get_by_role("textbox", name="Message")
     page.get_by_role("button", name="Fold the agent").click()
@@ -365,9 +364,20 @@ def test_the_agent_folds(server: Any, page: Page) -> None:
     in_thread(use_tool, server, "open_panel", panel="agent")
     expect(message).to_be_visible()
     assert main.bounding_box() == box
+    expect(page.get_by_role("button", name="Optimize", exact=True)).to_be_in_viewport(
+        ratio=1
+    )
+    # A wide window is as it was before, whatever one did in the narrow one.
+    in_thread(use_tool, server, "open_panel", panel="agent", size="folded")
+    page.reload()
+    expect(strip).to_be_visible()
     page.set_viewport_size({"width": 1280, "height": 720})
     expect(explorer(page)).to_be_visible()
-    expect(agent).to_be_visible()
+    expect(message).to_be_visible()
+    # The cursor does not get lost.
+    message.focus()
+    page.set_viewport_size({"width": 720, "height": 450})
+    expect(opens).to_be_focused()
 
 
 def test_the_cursor_comes_back(page: Page) -> None:

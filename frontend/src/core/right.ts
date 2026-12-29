@@ -1,44 +1,41 @@
 import { useEffect } from "react";
+import { flushSync } from "react-dom";
 import { create } from "zustand";
-import { useLeft } from "./left";
+import { isLeftFolded, LEFT_IS_NARROW, useLeft } from "./left";
 
 const KEY = "gridduet right";
+const isRightFolded = () => localStorage.getItem(KEY) === "folded";
+/** In windows that are narrower than this, the agent leaves too little room. See also style.css. */
+const RIGHT_IS_NARROW = window.matchMedia("(max-width: 979px)");
 
 /** Whether the agent is folded to a narrow strip. That stays in this browser. */
-export const useRight = create<{ isFolded: boolean }>(() => ({ isFolded: localStorage.getItem(KEY) === "folded" }));
+export const useRight = create<{ isFolded: boolean }>(() => ({ isFolded: isRightFolded() }));
 
 export function foldRight(isFolded: boolean) {
-  localStorage.setItem(KEY, isFolded ? "folded" : "open");
+  // What one does in a narrow window says nothing about a wide one.
+  if (!RIGHT_IS_NARROW.matches) localStorage.setItem(KEY, isFolded ? "folded" : "open");
   useRight.setState({ isFolded });
 }
 
-interface Side {
-  getState: () => { isFolded: boolean };
-  setState: (state: { isFolded: boolean }) => void;
-}
-
-/** In windows that are narrower than this, a side leaves too little room for the main area. See also style.css. */
-const SIDES: [string, Side][] = [
-  ["(max-width: 979px)", useRight],
-  ["(max-width: 739px)", useLeft],
+const SIDES = [
+  { narrow: RIGHT_IS_NARROW, side: useRight, isFolded: isRightFolded, area: ".app > .right" },
+  { narrow: LEFT_IS_NARROW, side: useLeft, isFolded: isLeftFolded, area: ".app > .left" },
 ];
 
 /** Fold a side while the window is narrow. That is no choice of the user, so it is not kept. */
 export function useFoldWhenNarrow() {
   useEffect(() => {
     const stop = new AbortController();
-    for (const [narrow, side] of SIDES) {
-      const query = window.matchMedia(narrow);
-      let wasOpen = false;
+    for (const { narrow, side, isFolded, area } of SIDES) {
       const change = () => {
-        if (query.matches) {
-          wasOpen = !side.getState().isFolded;
-          side.setState({ isFolded: true });
-        } else if (wasOpen) side.setState({ isFolded: false });
+        const panel = document.querySelector(area);
+        const hadCursor = panel?.contains(document.activeElement);
+        flushSync(() => side.setState({ isFolded: narrow.matches || isFolded() }));
+        if (hadCursor && narrow.matches) panel!.querySelector<HTMLElement>("[data-agent='open_panel.size']")?.focus();
       };
-      change();
+      if (narrow.matches) side.setState({ isFolded: true });
       // data-agent: page
-      query.addEventListener("change", change, { signal: stop.signal });
+      narrow.addEventListener("change", change, { signal: stop.signal });
     }
     return () => stop.abort();
   }, []);

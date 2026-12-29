@@ -519,6 +519,18 @@ def test_keys_work_on_what_has_the_cursor(server: Any, page: Page) -> None:
     session = server.session
     eventually(page, lambda: "Berlin load" in session.network.loads.index, False)
     assert "Munich" in session.network.buses.index
+
+    # A click that takes something out of the selection does not make Delete take it.
+    view.get_by_text("Hamburg", exact=True).click()
+    munich = view.get_by_text("Munich", exact=True)
+    munich.click(modifiers=["Control"])
+    eventually(page, lambda: sorted(selected()), ["Hamburg", "Munich"])
+    munich.click(modifiers=["Control"])
+    eventually(page, selected, ["Hamburg"])
+    page.keyboard.press("Delete")
+    expect(question).to_contain_text("Bus 'Hamburg'")
+    question.get_by_role("button", name="Deny").click()
+
     view.get_by_role("group", name="Line Berlin-Munich").focus()
     page.keyboard.press(" ")
     eventually(page, selected, ["Berlin-Munich"])
