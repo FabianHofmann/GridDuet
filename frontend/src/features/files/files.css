@@ -20,7 +20,7 @@ dialog.new-network { width: min(680px, 92vw); }
 .presets progress { display: block; width: 100%; margin-top: 6px; }
 .presets a { color: inherit; }
 
-.first-steps { padding: 16px 18px; border-bottom: 1px solid var(--line); }
+.first-steps { container-type: inline-size; padding: 16px 18px; border-bottom: 1px solid var(--line); }
 .first-steps .bird-on-line { float: right; margin: 0 6px 0 16px; }
 .first-steps h2 { margin: 0 0 10px; font-size: 16px; }
 .first-steps ol { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
@@ -30,4 +30,4 @@ dialog.new-network { width: min(680px, 92vw); }
 .first-steps p { margin: 12px 0 0; }
 .first-steps .link { text-decoration: underline; }
 /* The steps need the room. */
-@media (max-width: 979px) { .first-steps .bird-on-line { display: none; } }
+@container (max-width: 640px) { .first-steps .bird-on-line { display: none; } }

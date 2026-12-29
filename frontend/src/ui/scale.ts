@@ -17,11 +17,11 @@ export function shortTime(snapshot: string): string {
 }
 
 const HOUR = 3_600_000;
-/** Whether the clock of a snapshot says day or night, or null if there is no clock, or one step
-    is as long as half a day. The hours are those of the network, without its place or season. */
+/** Whether the clock of a snapshot says day or night, or null if there is no clock, or the steps
+    are half a day long on average. The hours are those of the network, without its place or season. */
 export function dayOrNight(snapshot: string, { count, first, last }: { count: number; first: string; last: string }) {
   const [, hour] = /^(?:\d+ )?\d{4}-\d\d-\d\dT(\d\d):/.exec(snapshot) ?? [];
-  const [from, to] = [first, last].map((name) => Date.parse(name.replace(/^\d+ /, "")));
+  const [from, to] = [first, last].map((name) => Date.parse(`${name.replace(/^\d+ /, "")}Z`));
   // Written this way, a time that cannot be read counts as too long, too.
   if (!hour || !((to! - from!) / (count - 1) < 12 * HOUR)) return null;
   return Number(hour) >= 6 && Number(hour) < 20 ? "day" : "night";

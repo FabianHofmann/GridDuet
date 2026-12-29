@@ -28,6 +28,8 @@ test("a snapshot is by day or by night if the steps are short enough to tell", (
   assert.equal(dayOrNight("2030 2013-06-01T14:00:00", periods), "day");
   const daily = { count: 365, first: "2030-01-01T00:00:00", last: "2030-12-31T00:00:00" };
   assert.equal(dayOrNight("2030-06-01T00:00:00", daily), null);
+  const halfDays = { count: 361, first: "2030-01-01T00:00:00", last: "2030-06-30T00:00:00" };
+  assert.equal(dayOrNight("2030-06-01T12:00:00", halfDays), null);
   assert.equal(dayOrNight("17", { count: 24, first: "0", last: "23" }), null);
 });
 
