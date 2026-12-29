@@ -39,3 +39,4 @@
 .grid-row [data-attribute="name"] { position: sticky; }
 .grid-row .start { position: absolute; left: 2px; display: none; padding: 0 7px; }
 .grid-row:hover .start, .grid-row :focus-within > .start, .grid-row > :focus-within > .start { display: inline; }
+.grid-row input[aria-invalid="true"], .grid-row input[aria-invalid="true"]:hover { border-color: var(--danger); background: #fdeceb; color: var(--danger); }

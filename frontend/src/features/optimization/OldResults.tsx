@@ -21,7 +21,7 @@ export function OldResults() {
   return (
     <p className="old-results" role="note">
       <TriangleAlert /> These results are from before your last changes.
-      {status === "running" ? (
+      {status === "running" || status === "queued" ? (
         " New ones are on their way."
       ) : (
         <button data-agent="optimize" className="link" onClick={optimize}>

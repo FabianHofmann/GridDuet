@@ -236,6 +236,18 @@ const resultsKey = (s: SessionState | null) =>
 export const inputsVersion = (session: SessionState) =>
   `${session.state_id}/${session.parts.scenario}`;
 
+/** The chosen moment in other results, or null if they have none at this time. */
+async function sameMoment(moment: SnapshotState | null, { results }: SessionState) {
+  if (!moment || !results || moment.index >= results.snapshots.count) return null;
+  try {
+    const found = await callAction("get_snapshot", { index: moment.index, limit: EVERYTHING });
+    return "branches" in found && found.snapshot === moment.snapshot ? found : null;
+  } catch {
+    // The results may have changed again meanwhile.
+    return null;
+  }
+}
+
 async function receive(session: SessionState) {
   const previous = get().session;
   set({ session });
@@ -266,13 +278,16 @@ async function receive(session: SessionState) {
       const results = session.results
         ? await callAction("get_results", { limit: EVERYTHING })
         : null;
-      if (!isCurrent()) return;
       const id = session.results?.id ?? null;
+      const { moment, resultsId } = get();
+      const kept = id === resultsId ? moment : await sameMoment(moment, session);
+      if (!isCurrent()) return;
       set({
         results: results && "tables" in results ? results : null,
         resultsId: id,
-        // An edit makes results outdated, but the chosen moment stays. A new run ends it.
-        moment: id === get().resultsId ? get().moment : null,
+        // An edit makes results outdated, but the chosen moment stays. After a new run or in
+        // another network, it does if there is one at the same time.
+        moment: id === resultsId ? get().moment : kept,
       });
     }
   } catch (error) {

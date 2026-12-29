@@ -25,6 +25,12 @@ export function fit(query: string, text: string): number {
   return least + covered;
 }
 
+/** Whether a text has all of the words that were typed, in any order and in any part of it. */
+export function hasWords(query: string, text: string): boolean {
+  const found = text.toLowerCase();
+  return query.trim().toLowerCase().split(/\s+/).every((word) => found.includes(word));
+}
+
 /** The entries that fit, the best ones first, and at most `limit`. */
 export function search<T>(query: string, entries: T[], textOf: (entry: T) => string, limit: number) {
   const fits = entries

@@ -7,6 +7,7 @@ import { act, useStore } from "../../core/store";
 import { Menu } from "../../ui/Menu";
 
 const STATUS: Record<OpenNetwork["status"], { text: string; title: string }> = {
+  queued: { text: "waiting", title: "Its optimization starts when that of another network has ended" },
   running: { text: "running", title: "An optimization is running" },
   solved: { text: "solved", title: "It has results" },
   outdated: { text: "outdated", title: "It changed since its results were calculated" },
