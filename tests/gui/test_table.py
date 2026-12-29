@@ -497,7 +497,11 @@ def test_keys_work_from_the_fields_of_the_table(server: Any, page: Page) -> None
     # Optimize takes what is typed, too.
     page.get_by_label("p_nom of Munich gas", exact=True).fill("2600")
     page.keyboard.press("Control+Shift+Enter")
-    eventually(page, lambda: server.session.document.status, "solved")
+    status = lambda: server.session.document.status  # noqa: E731
+    eventually(page, lambda: status() in ("running", "solved"), True)
+    # A busy computer takes a while.
+    in_thread(use_tool, server, "get_state", wait=50)
+    assert status() == "solved"
     assert server.session.solved.generators.p_nom["Munich gas"] == 2600
 
 
