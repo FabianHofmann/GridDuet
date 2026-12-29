@@ -712,7 +712,7 @@ export type ChatUpdate = {
   conversation: number;
   working: boolean;
   status: string | null;
-  readiness: "ready" | "not installed" | "signed out" | null;
+  readiness: "ready" | "not installed" | "signed out" | "no model" | null;
   can_retry: boolean;
   entries: Array<Entry>;
 };
@@ -1367,6 +1367,15 @@ export type Missing = {
   name: string;
 };
 
+export type ModelInfo = {
+  local: boolean;
+  address: string;
+  model: string;
+  few_tools: boolean;
+  available: Array<string>;
+  problem: string | null;
+};
+
 export type NetworkCheck = {
   findings: Array<Oddity>;
   limits: Array<Coverage>;
@@ -1843,6 +1852,7 @@ export type SessionState = {
   sensitivity: SweepInfo | null;
   results: ResultsInfo | null;
   waiting_for_confirmation: Array<Pending>;
+  chat_model: ModelInfo;
   preview: boolean;
   proposal: ProposalInfo | null;
   notes_id: number;
@@ -1852,6 +1862,13 @@ export type SessionState = {
   next_undo: string | null;
   next_redo: string | null;
   log: Array<LogEntry>;
+};
+
+export type SetChatModelArgs = {
+  local?: boolean | null;
+  address?: string | null;
+  model?: string | null;
+  few_tools?: boolean | null;
 };
 
 export type SetCurrencyArgs = {
@@ -2334,6 +2351,7 @@ export interface Actions {
   run_sensitivity: { arguments: RunSensitivityArgs; result: Run };
   save_network: { arguments: SaveNetworkArgs; result: Record<string, unknown> | Waiting };
   select: { arguments: SelectArgs; result: SelectResult };
+  set_chat_model: { arguments: SetChatModelArgs; result: ModelInfo | Waiting };
   set_currency: { arguments: SetCurrencyArgs; result: Record<string, string | null> };
   set_investment_periods: { arguments: SetInvestmentPeriodsArgs; result: Parts };
   set_optimization_settings: { arguments: SetOptimizationSettingsArgs; result: OptimizationSettings };

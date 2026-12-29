@@ -15,6 +15,8 @@ from pathlib import Path
 
 import uvicorn
 
+from gridduet.core.model import default_file
+from gridduet.core.model import load as load_model
 from gridduet.core.registry import call
 from gridduet.core.session import Session
 from gridduet.features import load_features
@@ -63,10 +65,10 @@ def parse_arguments() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def mcp_config(access: Access) -> str:
+def mcp_config(access: Access, path: str = "/mcp/") -> str:
     server = {
         "type": "http",
-        "url": f"http://{HOST}:{access.port}/mcp/",
+        "url": f"http://{HOST}:{access.port}{path}",
         "headers": {"Authorization": f"Bearer {access.agent_token}"},
     }
     return json.dumps({"mcpServers": {"pypsa": server}}, indent=2)
@@ -106,6 +108,7 @@ def main() -> None:
         raise SystemExit(f"The workspace '{args.workspace}' is not a folder.")
     load_features()
     session = Session(args.workspace, preview=True)
+    session.model = load_model(default_file())
     if args.file:
         call(session, "load_network", {"path": args.file}, "human")
     listener = listen(args.port)
@@ -116,11 +119,15 @@ def main() -> None:
         config = Path(folder) / "mcp.json"
         config.touch(mode=0o600)
         config.write_text(mcp_config(access))
+        small_config = Path(folder) / "small-mcp.json"
+        small_config.touch(mode=0o600)
+        small_config.write_text(mcp_config(access, "/mcp/small/"))
         app = build_app(
             session,
             access,
             terminal_command(args.terminal, config),
             chat_command(shlex.split(args.claude), str(config)),
+            chat_command(shlex.split(args.claude), str(small_config), small=True),
         )
         server = uvicorn.Server(
             uvicorn.Config(app, log_level="warning", timeout_graceful_shutdown=3)

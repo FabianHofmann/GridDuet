@@ -79,14 +79,17 @@ class Server:
         self.mcp_file = session.workspace.parent / "mcp.json"
         self.mcp_file.write_text(mcp_config(self.access))
         chat = chat_command([sys.executable, str(FAKE_CLAUDE)], str(self.mcp_file))
-        app = build_app(session, self.access, command, chat)
+        small_file = session.workspace.parent / "small-mcp.json"
+        small_file.write_text(mcp_config(self.access, "/mcp/small/"))
+        small = chat_command([sys.executable, str(FAKE_CLAUDE)], str(small_file), True)
+        app = build_app(session, self.access, command, chat, small)
         config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning")
         self.uvicorn = uvicorn.Server(config)
         self.thread = threading.Thread(target=self.uvicorn.run, daemon=True)
 
-    def agent(self, token: str | None = None) -> Client:
+    def agent(self, token: str | None = None, path: str = "/mcp/") -> Client:
         token = token or self.access.agent_token
-        return Client(StreamableHttpTransport(f"{self.url}/mcp/", auth=token))
+        return Client(StreamableHttpTransport(f"{self.url}{path}", auth=token))
 
     def websocket(self, path: str, **changes: Any) -> Any:
         options: dict[str, Any] = {

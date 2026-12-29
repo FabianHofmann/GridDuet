@@ -42,7 +42,7 @@ def say(text: str, **more: Any) -> None:
     emit(type="assistant", message={"content": content}, **more)
 
 
-async def use(tools: Any, name: str, **arguments: Any) -> None:
+async def use(tools: Any, name: str, /, **arguments: Any) -> None:
     call = f"toolu_{uuid.uuid4().hex}"
     block = {"type": "tool_use", "id": call, "name": f"mcp__pypsa__{name}"}
     emit(type="assistant", message={"content": [block | {"input": arguments}]})
@@ -82,7 +82,15 @@ async def answer(prompt: str, tools: Any) -> None:
         await use(tools, "select", components=[{"type": "Bus", "name": "Atlantis"}])
         say("There is no such bus.")
     elif "environment" in prompt:
-        say(f"attachments: {os.environ.get('CLAUDE_CODE_DISABLE_ATTACHMENTS')}")
+        names = ["CLAUDE_CODE_DISABLE_ATTACHMENTS", "ANTHROPIC_API_KEY"]
+        names += ["ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN"]
+        found = {name: os.environ.get(name) for name in names}
+        say(json.dumps(found | {"model": OPTIONS.model}))
+    elif "rare" in prompt:
+        await use(tools, "find_tools", names=["show_table"])
+        wanted = {"name": "show_table", "arguments": '{"type": "Line"}'}
+        await use(tools, "use_tool", **wanted)
+        say("There it is.")
     else:
         say(f"Resumed: {OPTIONS.resume}. Prompt: {prompt}")
 
@@ -109,6 +117,7 @@ if sys.argv[1:] == ["auth", "status"]:
 parser = argparse.ArgumentParser(allow_abbrev=False)
 parser.add_argument("--mcp-config", required=True)
 parser.add_argument("--resume")
+parser.add_argument("--model")
 OPTIONS = parser.parse_known_args()[0]
 SESSION = OPTIONS.resume or str(uuid.uuid4())
 print("Welcome to this computer!")  # A login shell may do this.

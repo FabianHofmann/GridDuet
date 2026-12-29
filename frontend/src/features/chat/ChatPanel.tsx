@@ -8,6 +8,7 @@ import { openPanel, useFocusRequest } from "../../core/opened";
 import { useRight } from "../../core/right";
 import { act, useStore } from "../../core/store";
 import { inBlocks } from "./conversation";
+import { ModelButton, ModelSettings } from "./ModelSettings";
 import { useConversation } from "./useConversation";
 import "./chat.css";
 
@@ -27,6 +28,7 @@ export default function ChatPanel(props: { visible: boolean }) {
   const visible = props.visible && !isFolded;
   const { conversation, tell } = useConversation();
   const [text, setText] = useState("");
+  const [isChoosing, setIsChoosing] = useState(false);
   const session = useStore((s) => s.session!);
   const list = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
@@ -173,6 +175,7 @@ export default function ChatPanel(props: { visible: boolean }) {
           </button>
         )}
       </form>
+      {isChoosing && <ModelSettings />}
       <div className="chat-options">
         <label title="Changes of the agent wait until you apply them. Without this, they happen at once, and you can undo them.">
           <input
@@ -183,6 +186,7 @@ export default function ChatPanel(props: { visible: boolean }) {
           />{" "}
           Preview changes first
         </label>
+        <ModelButton isOpen={isChoosing} onClick={() => setIsChoosing(!isChoosing)} />
         <button
           data-agent="conversation"
           className="quiet icon"
@@ -200,7 +204,14 @@ export default function ChatPanel(props: { visible: boolean }) {
 
 /** Says before the first message if nobody would answer. It goes away by itself. */
 function Readiness({ is }: { is: ChatUpdate["readiness"] }) {
+  const { chat_model } = useStore((s) => s.session!);
   if (is === null || is === "ready") return null;
+  if (is === "no model")
+    return (
+      <div className="error" role="status">
+        <p>{chat_model.problem ?? "The local model does not answer."}</p>
+      </div>
+    );
   if (is === "not installed")
     return (
       <div className="error" role="status">
