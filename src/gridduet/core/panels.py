@@ -28,6 +28,8 @@ PANELS: dict[str, str] = {
     "component_lists": "the same panel, with the components by type and the composites "
     "below the cases. For their values, see components",
     "agent": "the chat with you, which is always visible",
+    "help": "a window with a short guide for the human and all keys. For what you can "
+    "do yourself, see your tools",
     "log": "what the human and the agent did",
     "solver": "log of the solver",
     "terminal": "Claude Code in a terminal, for the human only",

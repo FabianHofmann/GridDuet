@@ -1,28 +1,19 @@
 import { Plus } from "lucide-react";
 import { useCommands } from "../../core/commands";
-import { NEW_COMPONENT, startDraft, takenNames } from "../../core/draft";
 import { editInTable } from "../../core/edit";
 import type { Item } from "../../core/generated";
-import { goTo } from "../../core/opened";
 import type { NetworkCheck } from "../../core/generated";
 import { select, useStore } from "../../core/store";
+import { CarbonLimit, addCarbonLimit } from "./CarbonLimit";
 import { inWords } from "./Outcome";
 
 const TYPE = "GlobalConstraint";
-
-/** Start a limit for the emissions. PyPSA fills in the rest for one. */
-function addLimit() {
-  const name = "CO2 limit";
-  const isTaken = takenNames(useStore.getState().items).has(name);
-  startDraft(TYPE, [], { sense: "<=", ...(isTaken ? {} : { name }) });
-  goTo(NEW_COMPONENT);
-}
 
 /** Commands to add a limit, from every view. */
 export function LimitCommands() {
   // data-agent: create_components
   useCommands([
-    { title: "Add CO2 limit", section: "Add", words: `new create emissions carbon cap budget ${TYPE}`, run: addLimit },
+    { title: "Add CO2 limit", section: "Add", words: `new create emissions carbon cap budget ${TYPE}`, run: addCarbonLimit },
   ]);
   return null;
 }
@@ -40,10 +31,11 @@ export function Limits({ check }: { check: NetworkCheck | null }) {
     <section aria-label="Limits">
       <h3>
         Limits
-        <button data-agent="create_components" className="quiet icon" aria-label="New limit" title="New limit, such as for CO2" onClick={addLimit}>
+        <button data-agent="create_components" className="quiet icon" aria-label="New limit" title="New limit, such as for CO2" onClick={addCarbonLimit}>
           <Plus />
         </button>
       </h3>
+      <CarbonLimit />
       {limits.map((limit) => (
         <button
           data-agent="show_table select"

@@ -1,5 +1,6 @@
 """The panel on the left, and the line that says what each view shows."""
 
+import re
 from functools import partial
 from typing import Any
 
@@ -11,6 +12,7 @@ from gui_parts import (
     fold_of,
     in_thread,
     listed,
+    map_view,
     new,
     palette,
     scope,
@@ -171,10 +173,16 @@ def test_a_limit_for_co2_is_easy_to_find(server: Any, page: Page) -> None:
     page.keyboard.press("Control+k")
     palette(page).get_by_role("combobox").fill("emission")
     page.keyboard.press("Enter")
-    form = new(page, "GlobalConstraint")
-    expect(form.get_by_label("name")).to_have_value("CO2 limit")
-    form.get_by_label("constant").fill("5000")
-    form.get_by_role("button", name="Create").click()
+    form = page.get_by_role("form", name="New CO2 limit")
+    amount = form.get_by_label("At most")
+    expect(amount).to_be_focused()
+    page.keyboard.type("5000")
+    # A limit counts nothing as long as no fuel has emissions.
+    expect(form).to_contain_text("Nothing emits CO2 yet")
+    form.get_by_role("button", name="Use typical values for gas, lignite").click()
+    expect(form.get_by_label("lignite")).to_have_value("0.407")
+    form.get_by_label("gas").fill("0.2")
+    form.get_by_role("button", name="Add the limit").click()
     limits = lambda: server.session.network.global_constraints  # noqa: E731
     eventually(page, lambda: list(limits().index), ["CO2 limit"])
     row = limits().loc["CO2 limit"]
@@ -183,14 +191,51 @@ def test_a_limit_for_co2_is_easy_to_find(server: Any, page: Page) -> None:
         5000,
         "co2_emissions",
     )
+    factors = server.session.network.carriers.co2_emissions
+    assert factors[factors > 0].to_dict() == {"gas": 0.2, "lignite": 0.407}
 
-    page.get_by_role("tab", name="Optimization").click()
     entry = page.get_by_role("region", name="Limits").get_by_role(
         "button", name="CO2 limit"
     )
     expect(entry).to_contain_text("5,000")
     entry.click()
     expect(page.get_by_label("Component type")).to_have_value("GlobalConstraint")
+
+    # The limit and the factors were one step.
+    page.get_by_role("button", name="Undo", exact=True).click()
+    eventually(page, lambda: len(limits()), 0)
+    assert not server.session.network.carriers.co2_emissions.any()
+
+
+def test_what_is_typed_for_a_limit_stays(server: Any, page: Page) -> None:
+    page.keyboard.press("Control+k")
+    palette(page).get_by_role("combobox").fill("emission")
+    page.keyboard.press("Enter")
+    form = page.get_by_role("form", name="New CO2 limit")
+    amount = form.get_by_label("At most")
+    amount.fill("70")
+    page.get_by_role("tab", name="Components").click()
+    page.get_by_role("tab", name="Optimization").click()
+    expect(amount).to_have_value("70")
+
+    # It is about the fuels of this network only.
+    page.get_by_role("tab", name="Components").click()
+    in_thread(use_tool, server, "new_network")
+    page.get_by_role("tab", name="Optimization").click()
+    expect(page.get_by_role("region", name="Limits")).to_be_visible()
+    expect(form).to_have_count(0)
+
+    page.keyboard.press("Control+k")
+    palette(page).get_by_role("combobox").fill("emission")
+    page.keyboard.press("Enter")
+    expect(amount).to_have_value("")
+    amount.fill("80")
+    page.get_by_role("tab", name="Components").click()
+    in_thread(use_tool, server, "new_network")
+    page.keyboard.press("Control+k")
+    palette(page).get_by_role("combobox").fill("emission")
+    page.keyboard.press("Enter")
+    expect(amount).to_have_value("")
 
 
 def test_the_menu_to_add_fits_into_a_low_window(page: Page) -> None:
@@ -222,3 +267,56 @@ def test_the_menu_to_add_stays_usable_with_many_cases(server: Any, page: Page) -
     expect(entries.first).to_be_visible()
     entries.last.click()
     expect(page.get_by_role("dialog")).to_be_visible()
+
+
+def test_help_has_the_keys_that_work_now(server: Any, page: Page) -> None:
+    page.keyboard.press("F1")
+    window = page.get_by_role("dialog", name="Help")
+    expect(window.get_by_role("row", name="Optimize")).to_contain_text("Ctrl+Shift")
+    expect(window.get_by_role("link")).to_have_attribute("href", re.compile("github"))
+    window.get_by_role("button", name="Close").click()
+    in_thread(use_tool, server, "open_panel", panel="help")
+    expect(window).to_be_visible()
+    # What the agent opens then is not hidden behind it.
+    in_thread(use_tool, server, "open_panel", panel="components")
+    expect(window).to_be_hidden()
+    expect(page.get_by_label("Component type")).to_be_visible()
+
+
+def test_an_empty_network_says_what_to_do_first(server: Any, page: Page) -> None:
+    in_thread(use_tool, server, "new_network")
+    steps = page.get_by_role("region", name="First steps")
+    expect(steps).to_contain_text("This network is empty")
+    expect(steps.get_by_role("button", name="Add a load")).to_be_disabled()
+    page.get_by_role("button", name="Optimize", exact=True).click()
+    problem = page.get_by_role("alert")
+    expect(problem).to_contain_text("has no buses yet")
+    problem.get_by_role("button", name="Close").click()
+
+    steps.get_by_role("button", name="Add a bus").click()
+    form = new(page, "Bus")
+    form.get_by_label("name").fill("Here")
+    page.wait_for_timeout(500)
+    box = map_view(page).bounding_box()
+    assert box
+    # Far from the middle, where a map that fits itself to the bus would put it.
+    x, y = box["x"] + box["width"] / 4, box["y"] + box["height"] / 2
+    page.mouse.click(x, y)
+    expect(form.get_by_label("x", exact=True)).not_to_have_value("0")
+    form.get_by_role("button", name="Create").click()
+    expect(listed(page, "Bus", "Here")).to_be_visible()
+
+    # The next form is as wide, so the bus is where the click was.
+    steps.get_by_role("button", name="Add a load").click()
+    load = new(page, "Load")
+    page.wait_for_timeout(800)
+    load.get_by_label("bus").select_option("")
+    page.mouse.click(x, y)
+    expect(load.get_by_label("bus")).to_have_value("Here")
+    load.get_by_role("button", name="Create").click()
+
+    steps.get_by_role("button", name="Add a generator").click()
+    generator = new(page, "Generator")
+    expect(generator.get_by_label("carrier")).to_have_attribute("list", re.compile("."))
+    generator.get_by_role("button", name="Create").click()
+    expect(steps).to_be_hidden()

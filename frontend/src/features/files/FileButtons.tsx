@@ -3,10 +3,14 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { callAction } from "../../core/api";
 import { useCommands } from "../../core/commands";
 import { withKeys } from "../../core/keys";
+import { useOpenRequest } from "../../core/opened";
 import { withUnsaved } from "../../core/unsaved";
 import { act, settled, showError, useStore } from "../../core/store";
 import { NewNetwork } from "./NewNetwork";
 import "./files.css";
+
+/** Other parts of the page open the windows with `goTo`. */
+export const FILES = { new: "new-network", open: "open-network" };
 
 export function FileButtons() {
   const { network, workspace, downloads, save_problem } = useStore((s) => s.session)!;
@@ -30,6 +34,8 @@ export function FileButtons() {
       showError(error);
     }
   };
+  useOpenRequest((id) => id === FILES.new, () => show("new"));
+  useOpenRequest((id) => id === FILES.open, () => show("open"));
   const run: typeof act = (name, ...args) => {
     dialog.current?.close();
     return act(name, ...args);

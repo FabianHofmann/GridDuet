@@ -46,6 +46,11 @@ def optimize(
             "The solver stopped without a solution. See its log."
         ) from None
     except Exception as error:
+        if "assigned costs" in str(error):
+            raise StepFailed(
+                "Nothing in the network has a cost yet, so there is nothing to "
+                "minimize. Give a generator a marginal cost."
+            ) from None
         if not custom:
             raise
         # Its data is only read here, such as a parameter that has no values.

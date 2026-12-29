@@ -573,3 +573,36 @@ def test_a_new_wind_farm_gets_a_profile(server: Any, page: Page) -> None:
     n = server.session.network
     wind = n.generators_t.p_max_pu
     assert (wind["Munich generator"] == wind["Hamburg wind"]).all()
+
+
+@pytest.mark.parametrize("way", ["cancel", "click", "type", "view", "click, view"])
+def test_the_map_shows_buses_that_are_far_away(
+    server: Any, page: Page, way: str
+) -> None:
+    in_thread(use_tool, server, "new_network")
+    steps = page.get_by_role("region", name="First steps")
+    steps.get_by_role("button", name="Add a bus").click()
+    form = new(page, "Bus")
+    # Far from where the empty map is.
+    if way == "type":
+        form.get_by_label("x", exact=True).fill("-65")
+        form.get_by_label("y", exact=True).fill("-35")
+        form.get_by_role("button", name="Create").click()
+    else:
+        if "click" in way:
+            map_view(page).click()
+            expect(form.get_by_label("x", exact=True)).not_to_have_value("0")
+        form.get_by_role("button", name="Cancel").click()
+        far = [
+            {"type": "Bus", "name": name, "values": {"x": x, "y": -35}}
+            for name, x in [("West", -65), ("East", -60)]
+        ]
+        if "view" in way:
+            draw_as(page, "Schematic")
+        in_thread(use_tool, server, "create_components", components=far)
+        if "view" in way:
+            steps.get_by_role("button", name="Add a generator").click()
+            new(page, "Generator")
+            switch(page, "Map").click()
+    blue_of_buses = ImageColor.getrgb(CATALOGUE["Bus"].color)
+    eventually(page, lambda: pixels_of(map_view(page), blue_of_buses) > 20, True)
