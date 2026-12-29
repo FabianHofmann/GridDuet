@@ -138,7 +138,8 @@ class Proposal:
     @property
     def headline(self) -> str:
         steps = self.fitting
-        if self.title or not steps:
+        is_less = any(s.action == LEAVE_OUT and not s.problem for s in self.steps)
+        if self.title or not steps or is_less:
             return self.title or "Changes of the agent"
         others = len(steps) - 1
         more = f" and {others} more step{'s' * (others > 1)}" if others else ""
@@ -171,7 +172,7 @@ def leave_out(
     base: pypsa.Network,
     draft: pypsa.Network,
     wanted: list[Ref],
-    renames: list[Rename],
+    steps: list[ProposedStep],
 ) -> list[Ref]:
     """Give these components in the draft what they have in the network of the human.
 
@@ -182,11 +183,13 @@ def leave_out(
             "The agent changes the scenarios as well, so single changes cannot be left "
             "out. Apply or discard all of them."
         )
+    renames = renames_of(steps)
     changed = {(c["type"], c["name"]): c["kind"] for c in compare(base, draft)}
     for ref in wanted:
         if (ref.type, ref.name) not in changed:
             raise ActionError(f"The agent does not change {ref.type} '{ref.name}'.")
-    found = with_dependents(base, draft, wanted, changed)
+    renamed = {old for type_, old, _ in renames if type_ == "Carrier"}
+    found = with_dependents(base, draft, wanted, changed, renamed)
     # Much can refer to a name, such as shapes, selections and what is at a bus.
     for type_, old, new in renames:
         if (type_, old) in found or (type_, new) in found:
@@ -195,7 +198,8 @@ def leave_out(
                 "be left out alone. Discard all, or ask the agent to take it back."
             )
     for type_, name in found:
-        restore(base, draft, type_, name, renames)
+        restore(base, draft, type_, name)
+    follow_names(draft, found, [step.renames for step in steps if not step.problem])
     return [Ref(type=type_, name=name) for type_, name in found]
 
 
@@ -204,9 +208,13 @@ def with_dependents(
     draft: pypsa.Network,
     wanted: list[Ref],
     changed: Mapping[tuple[ComponentType, str], str],
+    renamed: set[str],
 ) -> list[tuple[ComponentType, str]]:
-    """Also what cannot be without these: what is at a new bus, the bus of what comes
-    back, and the rest of a composite."""
+    """Also what cannot be without these: what is at a new bus or has a new carrier, the
+    bus and the carrier of what comes back, and the rest of a composite.
+
+    A carrier in `renamed` is still there with another name.
+    """
     found = dict.fromkeys((ref.type, ref.name) for ref in wanted)
     together = [
         [part for part in members if part in changed]
@@ -218,14 +226,25 @@ def with_dependents(
         size = len(found)
         gone = [n for t, n in found if t == "Bus" and changed.get((t, n)) == "added"]
         more = [ref for ref in grid.attached(draft, gone) if ref in changed]
+        gone = [
+            n for t, n in found if t == "Carrier" and changed.get((t, n)) == "added"
+        ]
+        more += [ref for ref in grid.users(draft, gone) if ref in changed]
         for type_, name in found:
-            if changed.get((type_, name)) == "added" or type_ == "Bus":
+            if changed.get((type_, name)) == "added" or type_ == "Carrier":
                 continue
             c = grid.components(base, type_)
             row = c.static.xs(name, level="name") if base.has_scenarios else None
             table = c.static.loc[[name]] if row is None else row
             buses = pd.unique(table[grid.bus_columns(c)].to_numpy().ravel())
             more += [("Bus", b) for b in buses if changed.get(("Bus", b)) == "removed"]
+            if "carrier" in table:
+                more += [
+                    ("Carrier", carrier)
+                    for carrier in table.carrier.unique()
+                    if changed.get(("Carrier", carrier)) == "removed"
+                    and carrier not in renamed
+                ]
         for members in together:
             if not found.keys().isdisjoint(members):
                 more += members
@@ -233,12 +252,36 @@ def with_dependents(
     return list(found)
 
 
-def restore(
-    base: pypsa.Network,
+def follow_names(
     draft: pypsa.Network,
-    type_: ComponentType,
-    name: str,
-    renames: list[Rename],
+    restored: list[tuple[ComponentType, str]],
+    renames: list[list[Rename]],
+) -> None:
+    """Give what was restored the present names of its labels and its carrier.
+
+    `renames` has those of each step, which can swap two names.
+    """
+    labels = groups.custom(draft)
+    for type_ in dict.fromkeys(type_ for type_, _ in restored):
+        static = grid.components(draft, type_).static
+        names = [name for t, name in restored if t == type_]
+        rows = static.index.get_level_values("name").isin(names)
+        followed = [group for group in labels if group in static]
+        if type_ != "Carrier" and "carrier" in static:
+            followed.append("carrier")
+        for column in followed:
+            kind = "Carrier" if column == "carrier" else column
+            values = static.loc[rows, column]
+            for step in renames:
+                new = {before: after for k, before, after in step if k == kind}
+                values = values.map(lambda value, new=new: new.get(value, value))
+            if column != "carrier":
+                values = values.where(values.isin(groups.labels_of(draft, column)), "")
+            static.loc[rows, column] = values
+
+
+def restore(
+    base: pypsa.Network, draft: pypsa.Network, type_: ComponentType, name: str
 ) -> None:
     """Exactly as in the other network, or away if it is not there."""
     old, new = grid.components(base, type_), grid.components(draft, type_)
@@ -247,12 +290,12 @@ def restore(
         return index.get_level_values("name") != name
 
     own = old.static[~without(old.static.index)]
+    # Such as the third bus of a link that the agent has added.
+    missing = new.static.columns.difference(old.static.columns)
     own = own.reindex(columns=new.static.columns)
-    labels = [group for group in groups.custom(draft) if group in own]
-    own[labels] = own[labels].fillna("")
-    for group, before, after in renames:
-        if group in labels:
-            own[group] = own[group].replace(before, after)
+    for column in missing:
+        known = column in new.defaults.index
+        own[column] = new.defaults.at[column, "default"] if known else ""
     order = new.static.index
     static = new.static[without(order)]
     if own.empty:

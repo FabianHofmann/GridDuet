@@ -473,3 +473,55 @@ def test_a_restored_component_has_labels_that_exist(agent: Any, call: Any) -> No
     bus = call.session.network.buses.loc["Munich"]
     assert (bus.country, bus.zone) == ("GER", "")
     assert bus.v_nom != 1
+
+
+def test_a_swapped_or_removed_label_is_not_restored(agent: Any, call: Any) -> None:
+    buses = [{"type": "Bus", "name": name} for name in ("Munich", "Berlin")]
+    call("edit_group", name="country", labels={"DE": {}, "FR": {}, "CH": {}})
+    call("assign_group", group="country", label="DE", components=buses[:1])
+    call("assign_group", group="country", label="CH", components=buses[1:])
+    agent("edit_group", name="country", rename={"DE": "FR", "FR": "DE"})
+    agent("edit_group", name="country", remove=["CH"])
+    changed = [bus | {"values": {"v_nom": 1.0}} for bus in buses]
+    agent("update_components", components=changed)
+    call("discard_proposal", components=buses)
+    draft = call.session.proposal.network
+    assert list(draft.buses.country[["Munich", "Berlin"]]) == ["FR", ""]
+
+
+def test_changes_are_left_out_after_a_link_with_a_third_bus(
+    agent: Any, call: Any
+) -> None:
+    ends = {"bus0": "Munich", "bus1": "Berlin"}
+    links = [{"type": "Link", "name": name} for name in ("L1", "L2", "L3")]
+    call(
+        "create_components",
+        components=[link | {"values": ends | {"p_nom": 5}} for link in links[:2]],
+    )
+    agent("update_components", components=[links[0] | {"values": {"p_nom": 1}}])
+    agent("delete_components", components=[links[1]])
+    three = ends | {"bus2": "Cologne", "efficiency2": 0.4}
+    agent("create_components", components=[links[2] | {"values": three}])
+    call("discard_proposal", components=links[:2])
+    table = call.session.proposal.network.links
+    for name in ("L1", "L2"):
+        row = table.loc[name]
+        assert (row.p_nom, row.bus2, row.efficiency2, row.delay2) == (5, "", 1, 0)
+    assert proposed(call.session) == {"L3": "added"}
+
+
+def test_a_carrier_goes_with_what_is_left_out(agent: Any, call: Any) -> None:
+    gas = {"type": "Generator", "name": "Munich gas"}
+    solar = {"type": "Generator", "name": "Munich solar"}
+    fusion = {"type": "Carrier", "name": "fusion"}
+    renamed = {"type": "Carrier", "name": "gas", "new_name": "methane"}
+    agent("update_components", components=[renamed])
+    agent("update_components", components=[gas | {"values": {"p_nom": 1}}])
+    agent("create_components", components=[fusion])
+    agent("update_components", components=[solar | {"values": {"carrier": "fusion"}}])
+    call("discard_proposal", components=[gas])
+    draft = call.session.proposal.network
+    assert draft.generators.carrier["Munich gas"] == "methane"
+    call("discard_proposal", components=[fusion])
+    assert draft.generators.carrier["Munich solar"] == "solar"
+    assert "fusion" not in draft.carriers.index

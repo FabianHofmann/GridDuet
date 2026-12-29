@@ -202,7 +202,7 @@ def discard_proposal(
     with s.on_draft(proposal):
         before = copy_network(s.network)
         try:
-            found = leave_out(base, s.network, components, proposal.renames)
+            found = leave_out(base, s.network, components, proposal.steps)
         except Exception:
             s.network = before
             raise
