@@ -77,7 +77,7 @@ function Form() {
 
   const factorOf = (name: string) => typed[name] ?? String(fuels.get(name)?.values.co2_emissions ?? 0);
   const names = [...fuels.keys()];
-  const partly = stores.partly.filter((name) => typicalFactor(name) !== null || Number(factorOf(name)) !== 0);
+  const partly = stores.partly.filter((name) => typicalFactor(name) !== null || Number(factorOf(name)) > 0);
   const hidden = stores.tracked.filter((name) => !fuels.has(name));
   const emitsNothing = names.every((name) => !Number(factorOf(name)));
   // They would count twice what already comes to a store.

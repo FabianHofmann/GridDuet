@@ -74,7 +74,7 @@ export function storesOfCarbon(items: Item[], periods: Pick<Period, "years">[] =
 
   // It ends as it began, so what is added to it is zero in sum, unless the periods have different weights.
   const isEqual = new Set(periods.map(({ years }) => years)).size <= 1;
-  const isCyclic = ({ values }: Item) => (isEqual && values.e_cyclic === true) || (periods.length > 0 && values.e_cyclic_per_period === true);
+  const isCyclic = ({ values }: Item) => (isEqual && values.e_cyclic === true && !(periods.length > 0 && values.e_initial_per_period === true)) || (periods.length > 0 && values.e_cyclic_per_period === true);
   const counted = stores.filter((store) => !isCyclic(store)).filter(({ values }) => (factors.get(String(values.carrier)) ?? 0) < 0);
   if (counted.length === 0) {
     const isForAir = ({ values }: Item) => {

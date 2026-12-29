@@ -332,10 +332,17 @@ def counted(
     for type_ in types:
         table = grid.components(n, type_).static
         is_in = table.carrier.isin(carriers) & is_there(n, type_, period)
-        for attr in ("e_cyclic", "cyclic_state_of_charge"):
+        for attr, start in (
+            ("e_cyclic", "e_initial_per_period"),
+            ("cyclic_state_of_charge", "state_of_charge_initial_per_period"),
+        ):
             # It ends as it began, so all that it gives and takes is zero in sum.
             if attr in table and is_all:
-                is_in &= ~table[attr].astype(bool)
+                is_cyclic = table[attr].astype(bool)
+                if len(n.investment_periods):
+                    # PyPSA then starts each period anew.
+                    is_cyclic &= ~table[start].astype(bool)
+                is_in &= ~is_cyclic
             if attr in table and len(n.investment_periods):
                 is_in &= ~table[f"{attr}_per_period"].astype(bool)
         tables.append(table.loc[is_in, ["bus", "carrier"]])

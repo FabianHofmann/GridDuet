@@ -247,6 +247,9 @@ def test_a_cyclic_store_counts_if_periods_have_weights(twice: pypsa.Network) -> 
     assert "twice" not in " ".join(texts(twice))
     stores["e_cyclic_per_period"], stores["e_cyclic"] = False, True
     assert "twice" not in " ".join(texts(twice))
+    stores["e_initial_per_period"] = True
+    assert "twice" in " ".join(texts(twice))
+    stores["e_initial_per_period"] = False
     twice.investment_period_weightings["years"] = [10, 20]
     assert "twice" in " ".join(texts(twice))
     twice.investment_period_weightings["years"] = 10
