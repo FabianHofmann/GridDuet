@@ -479,3 +479,30 @@ def test_a_map_of_means_offers_every_energy_carrier(server: Any, page: Page) -> 
     show("show_statistics", **asked, where={"bus_carrier": ["c29"]})
     expect(choice).to_have_value("c29")
     expect(area.locator(".pie-map .spot")).to_have_count(0)
+
+
+def test_the_energy_carrier_stays_while_the_map_loads(server: Any, page: Page) -> None:
+    show = partial(in_thread, use_tool, server)
+    values = {"bus": "Hamburg storage h2", "marginal_cost": 5, "capital_cost": 7}
+    plant = {"type": "Generator", "name": "Plant", "values": values}
+    show("create_components", components=[plant])
+    held = []
+
+    def hold(route: Any) -> None:
+        if (route.request.post_data_json or {}).get("group_by") == "bus_carrier":
+            held.append(route)
+        else:
+            route.continue_()
+
+    page.route("**/get_analysis", hold)
+    where = {"bus_carrier": ["hydrogen"]}
+    show("show_statistics", metric="investment_cost", chart="map", where=where)
+    area = page.get_by_role("region", name="Statistics of the inputs")
+    eventually(page, lambda: len(held) > 0, True)
+    expect(area.locator(".pie-map .spot")).to_have_count(1)
+    expect(area.get_by_label("Energy carrier")).to_have_value("hydrogen")
+    assert server.session.view["statistics"]["where"] == where
+    for route in held:
+        route.continue_()
+    page.unroute("**/get_analysis")
+    expect(area.get_by_label("Energy carrier")).to_have_value("hydrogen")

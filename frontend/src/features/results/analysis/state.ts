@@ -189,7 +189,7 @@ export function onOneCarrier(setup: Resolved, only: Shown[] | null, items: Item[
   const all = [...counts].sort((a, b) => b[1] - a[1]).map(([carrier]) => carrier);
   const wanted = setup.where.bus_carrier ?? [];
   // One that was asked for by name stays, also if it has no value.
-  const found = all.filter((carrier) => known.includes(carrier) || wanted.includes(carrier));
+  const found = known.length > 0 ? all.filter((carrier) => known.includes(carrier) || wanted.includes(carrier)) : [];
   const carriers = found.length > 0 ? found : all;
   if (carriers.length < 2) return onAllCarriers(setup);
   const shown = carriers.find((carrier) => wanted.includes(carrier)) ?? carriers[0]!;
