@@ -12,7 +12,6 @@ import { named } from "./named";
 import "./explain.css";
 
 const number = (value: unknown) => (typeof value === "number" ? value : 0);
-const TOPICS = { price: "Price", operation: "Why it runs like this", capacity: "Why this capacity" };
 
 /** What drives the results of the selection, now or in the whole period, and its own numbers. */
 export function Explain() {
@@ -39,7 +38,7 @@ export function Explain() {
             drives it.
           </p>
         )}
-        <Answer data={data} />
+        <Answer data={data} heading={chosen.name} />
       </div>
       {only && (
         <div>
@@ -55,17 +54,21 @@ export function Explain() {
   );
 }
 
-/** What drives a result, without anything to change or ask. */
-export function Answer({ data }: { data: Explanation }) {
+/** What drives a result, without anything to change or ask. `heading` is what the title above it names. */
+export function Answer({ data, heading }: { data: Explanation; heading: string }) {
+  const components = [...Map.groupBy(data.components, ({ type, name }) => `${type}/${name}`)];
   return (
     <>
       {data.note && <p className="muted">{data.note}</p>}
-      {data.components.map(({ type, name, topic, findings }) => (
-        <section key={`${type}/${name}/${topic}`}>
-          <h3>{data.components.some((other) => other.name !== name) ? `${name}: ${TOPICS[topic].toLowerCase()}` : TOPICS[topic]}</h3>
-          <Findings findings={findings} />
-        </section>
-      ))}
+      {components.map(([key, topics]) => {
+        const { name } = topics[0]!;
+        return (
+          <section key={key}>
+            {(components.length > 1 || name !== heading) && <h3>{name}</h3>}
+            <Findings findings={topics.flatMap(({ findings }) => findings)} />
+          </section>
+        );
+      })}
       {data.left_out > 0 && (
         <p className="muted">
           These are the largest. {data.left_out.toLocaleString()} more {data.left_out === 1 ? "is" : "are"} selected.
