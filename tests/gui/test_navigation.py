@@ -254,6 +254,10 @@ def test_the_menu_to_add_stays_usable_with_many_cases(server: Any, page: Page) -
     weights = {f"scenario {i}": 0.1 for i in range(10)}
     in_thread(use_tool, server, "set_scenarios", weights=weights)
     in_thread(use_tool, server, "duplicate_network", name="Copy")
+    # The lists start anew with another network, which closes the menu.
+    cases = page.get_by_role("region", name="Cases")
+    copy = cases.get_by_role("button", name="Copy", exact=True)
+    expect(copy).to_have_attribute("aria-pressed", "true")
     show_list(page, "Components")
     button = explorer(page).get_by_role("button", name="Add to the components")
     button.scroll_into_view_if_needed()
@@ -266,7 +270,8 @@ def test_the_menu_to_add_stays_usable_with_many_cases(server: Any, page: Page) -
         inside = """(entry) => {
             const [one, all] = [entry, entry.closest(".menu-list")]
                 .map((part) => part.getBoundingClientRect());
-            return one.top >= all.top && one.bottom <= all.bottom
+            // The browser scrolls by whole pixels.
+            return one.top >= all.top - 1 && one.bottom <= all.bottom + 1
                 && all.top >= 0 && all.bottom <= window.innerHeight;
         }"""
         return entry.evaluate(inside)
