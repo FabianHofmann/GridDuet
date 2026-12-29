@@ -52,8 +52,9 @@ function Form({ draft }: { draft: Draft }) {
 
   const like = items.find((item) => item.type === type && item.name === draft.like);
   /** What it gets from the other one, unless something is filled in. */
-  const taken = ({ name, default: usual }: Attribute) => {
-    if (!like || isOwn(name) || values[name] !== undefined) return undefined;
+  const taken = ({ name, own, default: usual }: Attribute) => {
+    if (!like || name === "name" || values[name] !== undefined) return undefined;
+    if (own === "always" || (own === "with a length" && Number(like.values.length ?? 0) > 0)) return undefined;
     if (like.series_attributes?.includes(name)) return `as ${like.name}`;
     return name in like.values ? (like.values[name] ?? usual) : usual;
   };
@@ -127,7 +128,7 @@ function Form({ draft }: { draft: Draft }) {
       <div className="fields">
         {main.flatMap((key) => schema.filter((a) => a.name === key).map(field))}
         {needsBuses(type) && siblings.length > 0 && (
-          <div className="field" title={`Copies the carrier, the costs, the efficiency and the profile over time, but not the size. What you fill in counts more`}>
+          <div className="field" title={`Copies the carrier, the efficiency, the profile over time and the costs, unless they depend on a length, but not the size. What you fill in counts more`}>
             <label htmlFor="field-like">like</label>
             <select
               data-agent="create_components.components"
@@ -150,7 +151,7 @@ function Form({ draft }: { draft: Draft }) {
             </button>
           </p>
         )}
-        {draft.like && <p className="like-hint">Gets the carrier, the costs and the profile of {draft.like}, where you fill in nothing else.</p>}
+        {draft.like && <p className="like-hint">Gets the grey values of {draft.like}, where you fill in nothing else.</p>}
         <details>
           <summary>{others.length} more attributes</summary>
           {others.map(field)}
@@ -165,9 +166,6 @@ function Form({ draft }: { draft: Draft }) {
     </form>
   );
 }
-
-/** What the other one does not hand on, as in `is_own` of the server, among the main attributes. */
-const isOwn = (name: string) => name === "name" || isBusAttribute(name) || /^([pse]_nom(_min)?|length|[xyr])$/.test(name);
 
 const parse = (value: string | boolean, attribute: Attribute): Attribute["default"] =>
   typeof value === "boolean" ? value : (toValue(value, attribute) ?? null);

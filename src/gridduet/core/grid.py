@@ -24,6 +24,9 @@ Amount = float | Literal["inf", "-inf"] | None
 Kind = Literal["number", "integer", "boolean", "text"]
 
 
+Own = Literal["always", "with a length", "never"]
+
+
 class Attribute(TypedDict):
     name: str
     kind: Kind
@@ -31,6 +34,8 @@ class Attribute(TypedDict):
     default: Value
     required: bool
     time_series: bool
+    own: Own
+    """Whether a new component `like` another one does not get its value."""
     description: str
 
 
@@ -95,6 +100,7 @@ def describe(n: pypsa.Network, type_: ComponentType) -> list[Attribute]:
             "default": to_json(row.default),
             "required": "required" in row.status,
             "time_series": bool(row.varying),
+            "own": own(type_, str(attr)),
             "description": row.description,
         }
         for attr, row in inputs(n, type_).iterrows()
@@ -323,25 +329,37 @@ def check_buses(n: pypsa.Network, type_: ComponentType, names: list[str]) -> Non
 
 OWN = re.compile(
     r"name|length|[xyrgb]|inflow|p_init|[pse]_nom(_min)?|e_sum_(min|max)"
-    r"|(e|state_of_charge)_initial.*|\w+_set|build_year|lifetime"
+    r"|(e|state_of_charge)_initial.*|\w+_set"
 )
 """What a component like another one does not share with it: its place, its size and
 what depends on them, and its operation if that is fixed."""
+COSTS = ("capital_cost", "overnight_cost", "fom_cost")
 
 
-def is_own(type_: ComponentType, attr: str) -> bool:
+def own(type_: ComponentType, attr: str) -> Own:
+    """Whether a new component like another one keeps its own value."""
     if type_ == "Load" and attr == "p_set":
-        return False
-    # The cost of a line is that of its whole length.
-    is_cost = attr == "capital_cost" and type_ == "Line"
-    return is_cost or is_bus(attr) or OWN.fullmatch(attr) is not None
+        return "never"
+    if is_bus(attr) or OWN.fullmatch(attr):
+        return "always"
+    # The cost of a line is that of its whole length. A link can have a length, too.
+    if attr in COSTS and type_ in ("Line", "Link"):
+        return "always" if type_ == "Line" else "with a length"
+    return "never"
 
 
 def copy_values(n: pypsa.Network, type_: ComponentType, source: str, to: str) -> None:
     """Give a component the carrier, the costs, the profile and so on of another one."""
     require(n, type_, source)
     c = components(n, type_)
-    attrs = [attr for attr in inputs(n, type_).index if not is_own(type_, str(attr))]
+    has_length = (
+        "length" in c.static
+        and (
+            c.static.length[c.static.index.get_level_values("name") == source] > 0
+        ).any()
+    )
+    kept = {"always", "with a length"} if has_length else {"always"}
+    attrs = [a for a in inputs(n, type_).index if own(type_, str(a)) not in kept]
     for scenario in n.scenarios if n.has_scenarios else [None]:
         old, new = ((scenario, x) if scenario is not None else x for x in (source, to))
         for attr in attrs:

@@ -186,6 +186,11 @@ class Counted:
     """What the rows that were left out count."""
     kinds: list[str]
     """The energy carriers of the rows, if these are amounts of energy."""
+    is_one_energy: bool
+    """Whether their prices have a common mean. All kinds of electricity do."""
+
+
+ELECTRICITY = {"ac", "dc", "low voltage", "electricity"}
 
 
 def counted(info: MetricInfo, picked: list[tuple[Rows, pd.DataFrame]]) -> Counted:
@@ -196,7 +201,7 @@ def counted(info: MetricInfo, picked: list[tuple[Rows, pd.DataFrame]]) -> Counte
     """
     tables = [rows for _, rows in picked]
     if units.adapt(info.unit, "") == info.unit:
-        return Counted(tables, units.ENERGY, [], [])
+        return Counted(tables, units.ENERGY, [], [], True)
     amounts, used = [], []
     for known, rows in picked:
         values = getattr(known, info.values).reindex(rows.index)
@@ -206,6 +211,7 @@ def counted(info: MetricInfo, picked: list[tuple[Rows, pd.DataFrame]]) -> Counte
     amount = units.preferred(everything if len(everything) else pd.concat(amounts))
     others = sorted(set(everything) - {amount})
     kinds: list[str] = []
+    energies = set()
     # Prices of power and heat have the same unit, but their mean says nothing.
     if info.theme == "Energy" or info.types == ("Bus",):
         shown = {
@@ -215,8 +221,9 @@ def counted(info: MetricInfo, picked: list[tuple[Rows, pd.DataFrame]]) -> Counte
         }
         n = picked[0][0].n
         kinds = [carriers.label(n, "", kind) for kind in sorted(shown)]
+        energies = {"ac" if x.lower() in ELECTRICITY else x for x in shown}
     kept = [rows[a == amount] for rows, a in zip(tables, amounts, strict=True)]
-    return Counted(kept, amount, others, kinds)
+    return Counted(kept, amount, others, kinds, len(energies) < 2)
 
 
 def require_cases(

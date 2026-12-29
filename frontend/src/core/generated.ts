@@ -390,6 +390,7 @@ export type Attribute = {
   default: string | number | boolean | null;
   required: boolean;
   time_series: boolean;
+  own: "always" | "with a length" | "never";
   description: string;
 };
 

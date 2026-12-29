@@ -229,3 +229,54 @@ def test_names_of_variable_carriers(carrier: str) -> None:
 @pytest.mark.parametrize("carrier", ["gas", "mirror", "window heating", "error"])
 def test_other_names(carrier: str) -> None:
     assert not checks.is_variable(carrier)
+
+
+def lonely(demand: float, snapshots: int = 3) -> pypsa.Network:
+    n = pypsa.Network(snapshots=range(snapshots))
+    n.add("Bus", "a")
+    n.add("Load", "town", bus="a", p_set=demand)
+    return n
+
+
+@pytest.mark.parametrize(
+    ("type_", "values"),
+    [
+        ("Store", {"e_nom": 10.0, "inflow": 60.0}),
+        ("Store", {"e_nom": 30.0, "e_min_pu": -1.0, "e_initial": 30.0}),
+        ("Store", {"e_nom": 40.0, "sign": 2.0}),
+        ("Store", {"e_nom": 99.0, "max_hours": 3.0, "p_max_pu": 2.0}),
+        ("StorageUnit", {"p_nom": 30.0, "sign": 2.0}),
+        ("Generator", {"p_nom": 50.0, "sign": -1.0, "p_min_pu": -1.0, "p_max_pu": 0}),
+    ],
+)
+def test_all_that_can_give_power_counts(type_: str, values: Any) -> None:
+    n = lonely(50.0)
+    assert texts(n)
+    n.add(type_, "source", bus="a", **values)
+    assert texts(n) == []
+
+
+def test_loads_without_a_bus() -> None:
+    n = lonely(50.0)
+    n.remove("Bus", "a")
+    assert texts(n) == []
+
+
+def test_two_problems_of_one_constraint_are_two_findings(n: pypsa.Network) -> None:
+    where = "generator[carrier] == 'gsa' or generator[carrier] == 'cola'"
+    limit(n, "lim", "generator", where)
+    alone = list(checks.check_constraints(n))
+    assert len(alone) == 2
+    assert checks.check(n) == alone
+
+
+def test_what_changes_in_another_scenario_is_new(n: pypsa.Network) -> None:
+    n.set_scenarios({"low": 0.4, "high": 0.6})
+    old = n.copy()
+    profiles = n.c.generators.dynamic["p_max_pu"]
+    n.c.generators.dynamic["p_max_pu"] = profiles.drop(
+        columns=[("high", "Hamburg wind")]
+    )
+    n.c.generators.static.loc[("high", "Hamburg wind"), "p_max_pu"] = 1.0
+    [found] = checks.new_since(old, n)
+    assert found.startswith("In high: Hamburg wind has no profile")

@@ -296,7 +296,9 @@ def test_like_leaves_out_what_belongs_to_one_place(call: Any, session: Session) 
         7,
     )
     n.generators.loc["Hamburg wind", "p_nom_extendable"] = True
+    n.generators.loc["Hamburg wind", ["overnight_cost", "lifetime"]] = 1e6, 25.0
     n.lines["capital_cost"] = 1000.0
+    n.lines["overnight_cost"] = 5e5
     ends = {"bus0": "Hamburg", "bus1": "Munich"}
     call(
         "create_components",
@@ -329,7 +331,9 @@ def test_like_leaves_out_what_belongs_to_one_place(call: Any, session: Session) 
     assert "pond" not in n.storage_units_t.state_of_charge_set
     farm = n.generators.loc["farm"]
     assert farm.p_nom_extendable and farm.p_nom_max == 300
+    assert (farm.overnight_cost, farm.lifetime) == (1e6, 25)
     assert farm.p_nom_min == 0 and farm.e_sum_max == np.inf
     line = n.lines.loc["new"]
     assert line.carrier == "AC" and line.x == line.r == line.capital_cost == 0
+    assert line.overnight_cost != 5e5
     assert tuple(n.buses.loc["Bonn", ["x", "y", "v_nom"]]) == (0, 0, 380)

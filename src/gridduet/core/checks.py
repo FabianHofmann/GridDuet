@@ -6,7 +6,7 @@ the results look right. Nothing here changes the network.
 
 import difflib
 import re
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Iterable, Iterator
 from typing import Any, Literal, NotRequired, TypedDict, cast
 
 import numpy as np
@@ -241,15 +241,19 @@ def is_variable(carrier: str) -> bool:
 
 
 def check_components(
-    n: pypsa.Network, only: set[str] | None = None
+    n: pypsa.Network, only: set[str] | None = None, known: Iterable[str] = ()
 ) -> Iterator[Oddity]:
-    """Generators that depend on the weather, but do not follow it."""
+    """Generators that depend on the weather, but do not follow it.
+
+    Without those that are `known` already.
+    """
     # One snapshot can stand for anything.
     if n.c.generators.static.empty or len(n.snapshots) < 2:
         return
     table = without_profile(n)
     if only is not None:
         table = table[table.index.isin(only)]
+    table = table[~table.index.isin(list(known))]
     for carrier, rows in table.groupby("carrier", sort=False):
         names = [str(name) for name in rows.index]
         one = len(names) == 1
@@ -285,11 +289,12 @@ def check_supply(n: pypsa.Network) -> Iterator[Oddity]:
     This only finds what is impossible for sure. A link can bring all it can carry.
     """
     loads = n.c.loads.static
-    if loads.empty:
-        return
     buses = n.c.buses.static.index
+    if loads.empty or buses.empty:
+        return
     hours = chosen_hours(n)
-    needed = -at_buses(n, "Load", "p_set", loads.sign * loads.active, buses, hours)
+    taken = times(-loads["sign"] * loads.active, over_time(n, "Load", "p_set", hours))
+    needed = at_buses(n, "Load", taken, buses, hours)
     here = available(n, buses, hours)
     links = [
         (type_, end)
@@ -350,57 +355,85 @@ def largest(n: pypsa.Network, type_: ComponentType, attr: str) -> np.ndarray:
     return size.where(table.active.astype(bool), 0.0).to_numpy(float)
 
 
+def extreme(n: pypsa.Network, type_: ComponentType, attr: str, how: str) -> np.ndarray:
+    """The highest ("max") or lowest ("min") value of each at any time."""
+    c = grid.components(n, type_)
+    found = c.static[attr].copy()
+    series = c.dynamic[attr]
+    if len(series.columns):
+        found.loc[series.columns] = series.agg(how)
+    return found.to_numpy(float)
+
+
 def capacity_of_lines(n: pypsa.Network, type_: ComponentType) -> np.ndarray:
     """The most that each can carry at any time. It can be rated above its capacity."""
-    c = grid.components(n, type_)
-    rating = c.static["s_max_pu"].copy()
-    series = c.dynamic["s_max_pu"]
-    if len(series.columns):
-        rating.loc[series.columns] = series.max()
-    size = largest(n, type_, "s_nom")
-    return np.where(size > 0, size * rating.to_numpy(float), 0.0)
+    return times(largest(n, type_, "s_nom"), extreme(n, type_, "s_max_pu", "max"))
+
+
+def times(size: Any, share: Any) -> np.ndarray:
+    """Nothing is available of what could be endless, too."""
+    with np.errstate(invalid="ignore"):
+        return np.nan_to_num(
+            np.asarray(size) * np.asarray(share), posinf=np.inf, neginf=-np.inf
+        )
 
 
 def at_buses(
     n: pypsa.Network,
     type_: ComponentType,
-    attr: str,
-    size: Any,
+    values: np.ndarray,
     buses: pd.Index,
     hours: pd.Index,
 ) -> np.ndarray:
-    """A series of each component times its size, summed up at each bus."""
-    table = grid.components(n, type_).static
-    if table.empty:
-        return np.zeros((len(hours), len(buses)))
-    each: Any = n.get_switchable_as_dense(type_, attr, cast(Any, hours))
-    with np.errstate(invalid="ignore"):
-        # Nothing is available of what could be endless, too.
-        values = np.nan_to_num(each.to_numpy(float) * np.asarray(size), posinf=np.inf)
+    """The values of each component over time, summed up at each bus."""
+    c = grid.components(n, type_)
     if n.has_periods:
         # What is built later or gone already is no help.
-        values = values * grid.components(n, type_).get_activity_mask(hours).to_numpy()
-        values = np.nan_to_num(values, posinf=np.inf)
-    return total(values, positions(buses, table.bus), len(buses))
+        values = times(values, c.get_activity_mask(hours).to_numpy())
+    return total(values, positions(buses, c.static.bus), len(buses))
+
+
+def over_time(
+    n: pypsa.Network, type_: ComponentType, attr: str, hours: pd.Index
+) -> np.ndarray:
+    each: Any = n.get_switchable_as_dense(type_, attr, cast(Any, hours))
+    return np.asarray(each.to_numpy(float))
 
 
 def available(n: pypsa.Network, buses: pd.Index, hours: pd.Index) -> np.ndarray:
     """The most power that can be produced or taken out of storage at each bus."""
-    generators = n.c.generators.static
-    size = largest(n, "Generator", "p_nom")
-    # Those that take power, with a negative sign, may also stand still.
-    gives = np.where(generators.sign > 0, size * generators.sign, 0.0)
-    found = at_buses(n, "Generator", "p_max_pu", gives, buses, hours)
-    size = largest(n, "StorageUnit", "p_nom")
-    found = found + at_buses(n, "StorageUnit", "p_max_pu", size, buses, hours)
-    stores = n.c.stores.static
-    if len(stores):
-        length = n.snapshot_weightings.stores.loc[hours].to_numpy(float)[:, None]
-        # A full store can empty itself within one snapshot, unless it is slower.
-        slowest = stores.max_hours.replace(np.inf, 0.0).to_numpy(float)
-        output = largest(n, "Store", "e_nom") / np.maximum(length, slowest)
-        found = found + total(output, positions(buses, stores.bus), len(buses))
+    found = np.zeros((len(hours), len(buses)))
+    for type_ in ("Generator", "StorageUnit"):
+        table = grid.components(n, type_).static  # type: ignore[arg-type]
+        if table.empty:
+            continue
+        size = largest(n, type_, "p_nom") * table["sign"].to_numpy(float)  # type: ignore[arg-type]
+        # With a negative sign, the lower limit is the most that it gives.
+        limits = [
+            times(size, over_time(n, type_, attr, hours))  # type: ignore[arg-type]
+            for attr in ("p_max_pu", "p_min_pu")
+        ]
+        gives = np.maximum(0.0, np.maximum(*limits))
+        found += at_buses(n, type_, gives, buses, hours)  # type: ignore[arg-type]
+    if len(n.c.stores.static):
+        found += at_buses(n, "Store", output_of_stores(n, hours), buses, hours)
     return found
+
+
+def output_of_stores(n: pypsa.Network, hours: pd.Index) -> np.ndarray:
+    """A full store can empty itself within one snapshot, unless it is slower."""
+    stores = n.c.stores.static
+    size = largest(n, "Store", "e_nom")
+    length = n.snapshot_weightings.stores.loc[hours].to_numpy(float)[:, None]
+    highest = times(size, extreme(n, "Store", "e_max_pu", "max"))
+    full = np.fmax(highest, stores.e_initial.to_numpy(float))
+    # Some can owe energy.
+    empty = np.minimum(0.0, times(size, extreme(n, "Store", "e_min_pu", "min")))
+    output = (full - empty) / length + over_time(n, "Store", "inflow", hours)
+    slowest = stores.max_hours.replace(0.0, np.inf).to_numpy(float)
+    power = times(size / slowest, extreme(n, "Store", "p_max_pu", "max"))
+    output = np.where(np.isfinite(slowest), np.minimum(output, power), output)
+    return times(output, stores["sign"].abs())
 
 
 def positions(buses: pd.Index, names: Any) -> np.ndarray:
@@ -431,14 +464,6 @@ def grids_of(n: pypsa.Network, buses: pd.Index) -> np.ndarray:
     return np.asarray(connected_components(pairs, directed=False)[1])
 
 
-CHECKS: tuple[Callable[[pypsa.Network], Iterator[Oddity]], ...] = (
-    check_limits,
-    check_constraints,
-    check_components,
-    check_supply,
-)
-
-
 def about(n: pypsa.Network, names: Iterable[str]) -> list[str]:
     """What stands out of these components and custom constraints, in words."""
     wanted = set(names)
@@ -453,33 +478,39 @@ def first_scenario(n: pypsa.Network) -> pypsa.Network:
     return parts.one_scenario(n, n.scenarios[0]) if n.has_scenarios else n
 
 
-def check(n: pypsa.Network) -> list[Oddity]:
-    """All that stands out. What is the same in several scenarios is only said once."""
-    found: dict[tuple[str, str], Oddity] = {}
+def check(n: pypsa.Network, known: Iterable[str] = ()) -> list[Oddity]:
+    """All that stands out, without the generators that are `known`.
+
+    What is the same in several scenarios is only said once.
+    """
+    found: list[Oddity] = []
+    names = set(known)
     for scenario in n.scenarios if n.has_scenarios else [None]:
         one = parts.one_scenario(n, scenario)
-        for look in CHECKS:
-            for each in look(one):
-                if (each["about"], each["name"]) in found:
-                    continue
-                if scenario is not None and scenario != n.scenarios[0]:
-                    each["text"] = f"In {scenario}: {each['text']}"
-                found[each["about"], each["name"]] = each
-    return list(found.values())
+        told = {topic(each) for each in found}
+        new = [
+            each
+            for look in (check_limits, check_constraints, check_supply)
+            for each in look(one)
+            if topic(each) not in told
+        ]
+        new += check_components(one, known=names)
+        names |= {name for each in new for name in each.get("names", [])}
+        if scenario is not None and scenario != n.scenarios[0]:
+            for each in new:
+                each["text"] = f"In {scenario}: {each['text']}"
+        found += new
+    return found
+
+
+def topic(found: Oddity) -> tuple[str, str, str]:
+    """What it says, whatever the numbers are."""
+    return found["about"], found["name"], re.sub(r"\d[\d,.:-]*", "", found["text"])
 
 
 def new_since(old: pypsa.Network, new: pypsa.Network) -> list[str]:
     """What stands out in a changed network, but did not before, in words."""
-    before, after = check(old), check(new)
-    known = {(each["about"], each["name"]) for each in before}
-    named_before = {name for each in before for name in each.get("names", [])}
-    named_now = {name for each in after for name in each.get("names", [])}
-    others = [
-        each["text"]
-        for each in after
-        if "names" not in each and (each["about"], each["name"]) not in known
-    ]
-    return others + [
-        each["text"]
-        for each in check_components(first_scenario(new), named_now - named_before)
-    ]
+    before = check(old)
+    told = {topic(each) for each in before}
+    names = {name for each in before for name in each.get("names", [])}
+    return [each["text"] for each in check(new, names) if topic(each) not in told]

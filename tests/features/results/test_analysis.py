@@ -682,11 +682,12 @@ def test_of_many_prices_those_of_the_most_energy_are_shown(
 
 def test_alternating_and_direct_current_have_a_common_mean(small: Any) -> None:
     def add_direct(n: pypsa.Network) -> None:
+        n.add("Carrier", ["AC", "DC"], nice_name=["Alternating", "Direct"])
         n.add("Bus", "c", carrier="DC")
         n.add("Link", "converter", bus0="a", bus1="c", p_nom=50)
         n.add("Load", "port", bus="c", p_set=10)
         shed(n)
 
     found = small(add_direct)("get_analysis", metric="price", group_by="bus")
-    assert found["energy_carriers"] == ["AC", "DC"]
+    assert found["energy_carriers"] == ["Alternating", "Direct"]
     assert found["total"] > 0

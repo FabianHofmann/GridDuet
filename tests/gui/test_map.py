@@ -405,7 +405,7 @@ def test_no_bus_of_the_map_is_behind_the_buttons(
 ) -> None:
     page.set_viewport_size({"width": size[0], "height": size[1]})
     in_thread(use_tool, server, "optimize")
-    expect(page.get_by_role("status")).to_contain_text("Solved", timeout=60_000)
+    expect(page.locator(".run")).to_contain_text("Solved", timeout=60_000)
     draw_as(page, "Map")
     blue_of_buses = ImageColor.getrgb(CATALOGUE["Bus"].color)
     hamburg = {"type": "Bus", "name": "Hamburg"}
