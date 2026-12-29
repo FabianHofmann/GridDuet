@@ -10,6 +10,7 @@ from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from itertools import count
+from operator import itemgetter
 from pathlib import Path
 from typing import Any, Literal, TypedDict, cast, overload
 from uuid import uuid4
@@ -289,6 +290,7 @@ class Session:
     known_to_agent: int | None = None
     """The network that was shown when the agent looked last."""
     downloads: dict[str, Download] = field(default_factory=dict)
+    is_stopping: bool = False
     download_stops: dict[str, threading.Event] = field(default_factory=dict)
     """Set one to end that download."""
     writing: dict[Path, Saving] = field(default_factory=dict)
@@ -867,21 +869,33 @@ class Session:
         run = Run(next(self._run_ids), self.actor, document.state_id, now(), steps)
         run.status = "queued"
         document.run, document.plan = run, plan
-        others = [d for d in self.documents if d.is_running]
-        if others:
-            name = self.names()[others[0].id]
-            run.message = f"Waits until the optimization of '{name}' has ended."
         self._start_next()
         return run
 
     def _start_next(self) -> None:
         """One at a time, because each may need most of the memory."""
-        queued = [d for d in self.documents if d.is_queued]
-        if not queued or any(d.is_running for d in self.documents):
-            return
-        document = min(queued, key=lambda d: d.run.id if d.run else 0)
-        run = document.run
-        assert run is not None
+        queued = [(d.run.id, d, d.run) for d in self.documents if d.run and d.is_queued]
+        queued.sort(key=itemgetter(0))
+        for _, document, run in queued:
+            if self.is_stopping or any(d.is_running for d in self.documents):
+                break
+            try:
+                self._start(document, run)
+            except Exception as error:
+                # The next one may need less memory.
+                run.status, run.finished = "failed", now()
+                run.message = f"It could not start. {type(error).__name__}: {error}"
+        # Each one that still waits says for how long.
+        running = [d for d in self.documents if d.is_running]
+        waiting = [run for _, _, run in queued if run.status == "queued"]
+        for before, run in enumerate(waiting):
+            if running:
+                name = self.names()[running[0].id]
+                run.message = f"Waits until the optimization of '{name}' has ended."
+            if before:
+                run.message += f" {before} more before it."
+
+    def _start(self, document: Document, run: Run) -> None:
         document.process = RunProcess(document.network, document.plan)
         # Its inputs are those of now.
         run.state_id, run.started = document.state_id, now()
@@ -914,6 +928,8 @@ class Session:
             stop.set()
 
     def stop_runs(self) -> None:
+        # Nothing that waits may start any more.
+        self.is_stopping = True
         for document in self.documents:
             document.stop_run()
 

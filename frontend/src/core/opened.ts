@@ -126,7 +126,7 @@ function follow({ action, arguments: asked }: Omit<ViewRequest, "id">) {
   const name = action as ViewAction;
   if (name === "open_panel") {
     const { panel, size, drawing_share } = given as unknown as OpenPanelArgs;
-    if (drawing_share != null) setSplit(drawing_share);
+    if (drawing_share != null) setSplit(drawing_share === "usual" ? null : drawing_share);
     return openPanel(panel, size);
   }
   if (name === "show_overview" && given.drawing) chooseDrawing(String(given.drawing));

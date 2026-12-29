@@ -1223,7 +1223,7 @@ export type OpenNetwork = {
 export type OpenPanelArgs = {
   panel: PanelName;
   size?: "folded" | "normal" | "tall" | null;
-  drawing_share?: number | null;
+  drawing_share?: number | "usual" | null;
 };
 
 export type OpenPresetArgs = {

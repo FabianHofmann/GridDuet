@@ -266,8 +266,9 @@ def optimize(
 
     It uses the settings of the network, see get_optimization_settings. If another
     network is being optimized, it is `queued` and starts after that one.
-    Call get_state with `wait` until `optimization.status` is 'solved' or 'failed', then
-    get_statistics. See get_solver_log if it takes long or fails.
+    Call get_state with `wait` until `optimization.status` is no longer 'queued' or
+    'running', then get_statistics. The human can cancel it. See
+    get_solver_log if it takes long or fails.
     """
     if s.network.buses.empty:
         raise ActionError(

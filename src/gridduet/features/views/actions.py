@@ -36,12 +36,10 @@ def open_panel(
         ),
     ] = None,
     drawing_share: Annotated[
-        float | None,
+        Annotated[float, Field(ge=0.15, le=0.85)] | Literal["usual"] | None,
         Field(
-            ge=0.15,
-            le=0.85,
             description="Only for map, schematic and overview: how much of the height "
-            "the network gets, above the numbers",
+            "the network gets, above the numbers. `usual` lets the app choose again",
         ),
     ] = None,
 ) -> ViewRequest:

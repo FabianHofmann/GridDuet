@@ -208,11 +208,13 @@ def test_the_table_edits_like_a_spreadsheet(server: Any, page: Page) -> None:
     page.keyboard.press("Control+Shift+z")
     expect(table.get_by_label("p_nom of Munich gas")).to_have_value("120")
 
-    # What the server refuses goes back to the old value.
+    # What the server refuses stays to correct it, and Escape brings the old value back.
     cell = table.get_by_label("bus of Munich gas")
     cell.fill("Atlantis")
     cell.press("Enter")
     expect(page.get_by_role("alert")).to_contain_text("Atlantis")
+    expect(cell).to_have_value("Atlantis")
+    cell.press("Escape")
     expect(cell).to_have_value("Munich")
 
 
@@ -421,6 +423,28 @@ def test_the_table_stays_as_one_left_it(server: Any, page: Page) -> None:
     expect(page.get_by_text("Nothing fits the filter")).to_be_visible()
 
 
+def test_the_table_stays_with_a_selection(server: Any, page: Page) -> None:
+    components = [{"type": "Bus", "name": "Munich"}]
+    in_thread(use_tool, server, "select", components=components)
+    page.get_by_role("tab", name="Components").click()
+    kind = page.get_by_label("Component type")
+    expect(kind).to_have_value("Bus")
+    kind.select_option("Load")
+    page.get_by_role("tab", name="Overview").click()
+    page.get_by_role("tab", name="Components").click()
+    expect(kind).to_have_value("Load")
+
+    # What the user changes after the agent stays, too.
+    in_thread(use_tool, server, "show_table", type="Generator", sort_by="p_nom")
+    cost = page.get_by_role("columnheader", name="marginal_cost")
+    cost.click()
+    page.get_by_label("Add a column").select_option("sign")
+    kind.select_option("Load")
+    kind.select_option("Generator")
+    expect(cost).to_have_attribute("aria-sort", "ascending")
+    expect(page.get_by_role("columnheader", name="sign")).to_be_visible()
+
+
 def test_a_refused_value_stays_to_correct_it(server: Any, page: Page) -> None:
     page.get_by_role("tab", name="Components").click()
     page.get_by_label("Component type").select_option("Generator")
@@ -435,6 +459,12 @@ def test_a_refused_value_stays_to_correct_it(server: Any, page: Page) -> None:
     in_thread(use_tool, server, "change_many", **change)
     page.wait_for_timeout(500)
     expect(cell).to_have_value("12o")
+    # It also comes back with its row.
+    page.get_by_label("Filter").fill("berlin")
+    expect(cell).to_have_count(0)
+    page.get_by_label("Filter").fill("")
+    expect(cell).to_have_value("12o")
+    expect(cell).to_have_attribute("aria-invalid", "true")
     cell.fill("120")
     cell.press("Tab")
     expect(cell).to_have_attribute("aria-invalid", "false")

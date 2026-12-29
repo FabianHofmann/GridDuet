@@ -11,10 +11,10 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { CATALOGUE, COMPONENT_TYPES, GROUP_TYPES, isBusAttribute, TYPES } from "../../core/catalogue";
-import type { Attribute, ComponentType, Item, ShowTableArgs } from "../../core/generated";
+import type { Attribute, ComponentType, Item } from "../../core/generated";
 import { useEdited, useListedType } from "../../core/edit";
 import { selectGroup } from "../../core/groups";
-import { useKept } from "../../core/kept";
+import { keep, recall, useKept } from "../../core/kept";
 import { hasWords } from "../../core/search";
 import { openMenu } from "../../core/menu";
 import { leaveField, useRequest } from "../../core/opened";
@@ -54,6 +54,7 @@ export default function TableView() {
 
 /** What it shows stays for each network, also while another tab is open. */
 function OfNetwork() {
+  const network = useStore((s) => s.session!.network.id);
   const counts = useStore((s) => s.session!.network.counts);
   const selection = useStore((s) => s.session!.selection);
   const selected = JSON.stringify(selection.map(({ type, name }) => [type, name]));
@@ -76,7 +77,11 @@ function OfNetwork() {
   const chosenType = new Set(selection.map((ref) => ref.type)).size === 1 && selection[0]!.type;
   // Another one of the same type counts, too, because the table can show a different type by now.
   const chosenNames = JSON.stringify(selection.map((ref) => ref.name));
+  const before = useRef(selected);
   useEffect(() => {
+    // The type at the start is chosen above.
+    if (before.current === selected) return;
+    before.current = selected;
     // But not while the user types in a cell.
     if (chosenType && !document.activeElement?.closest(".grid-box")) setType(chosenType);
   }, [chosenType, chosenNames]);
@@ -88,13 +93,15 @@ function OfNetwork() {
     followed.current = listed.count;
     if (listed.type) setType(listed.type);
   }, [listed]);
-  /** How the agent wants to see one type. */
-  const [wanted, setWanted] = useState<{ count: number; request: ShowTableArgs } | null>(null);
+  /** Changes when the agent has set up the table of a type. */
+  const [setups, setSetups] = useState(0);
   useRequest("show_table", (request) => {
     leaveField();
     setType(request.type);
     setQuery(request.filter ?? "");
-    setWanted({ count: (wanted?.count ?? 0) + 1, request });
+    keep(columnsOf(request.type), network, request.columns ?? []);
+    keep(sortingOf(request.type), network, request.sort_by ? { by: request.sort_by, down: request.descending ?? false } : null);
+    setSetups((count) => count + 1);
   });
 
   const items = useStore((s) => s.items);
@@ -152,27 +159,24 @@ function OfNetwork() {
         )}
       </div>
       <Table
-        key={`${type} ${wanted?.count}`}
+        key={`${type} ${setups}`}
         type={type}
         query={query}
-        wanted={wanted?.request.type === type ? wanted.request : null}
       />
     </section>
   );
 }
 
-function Table(props: { type: ComponentType; query: string; wanted: ShowTableArgs | null }) {
-  const { type, query, wanted } = props;
+const columnsOf = (type: ComponentType) => `table columns ${type}`;
+const sortingOf = (type: ComponentType) => `table sorting ${type}`;
+
+function Table({ type, query }: { type: ComponentType; query: string }) {
   const items = useStore((s) => s.items);
   const version = useStore((s) => inputsVersion(s.session!));
   const schema = useStore((s) => s.schemas[type]);
   const selection = useStore((s) => s.session!.selection);
-  const [added, setAdded] = useKept<string[]>(`table columns ${type}`, [], wanted ? (wanted.columns ?? []) : undefined);
-  const [sorting, setSorting] = useKept<Sorting | null>(
-    `table sorting ${type}`,
-    null,
-    wanted ? (wanted.sort_by ? { by: wanted.sort_by, down: wanted.descending ?? false } : null) : undefined,
-  );
+  const [added, setAdded] = useKept<string[]>(columnsOf(type), []);
+  const [sorting, setSorting] = useKept<Sorting | null>(sortingOf(type), null);
   const [note, setNote] = useState("");
   useEffect(() => void loadSchema(type), [type, version]);
 
@@ -469,6 +473,13 @@ function Grid({ type, columns, rows, chosen, isFiltered, sorting, onSort, onNote
   );
 }
 
+/** What was typed, why it was not accepted, and what the network has instead. */
+interface Refused {
+  typed: string;
+  problem: string;
+  instead: string;
+}
+
 function Cell(props: {
   id: string;
   item: Item;
@@ -483,7 +494,19 @@ function Cell(props: {
   const text = value === null ? "" : String(value);
   const shown = useRef(text);
   /** Why the server has refused what is typed here. It stays, to correct it. */
-  const [problem, setProblem] = useState<string | null>(null);
+  const network = useStore((s) => s.session!.network.id);
+  const place = `refused ${useStore((s) => s.session!.parts.scenario)} ${item.type} ${attribute.name} ${item.name}`;
+  // Also while the row is out of sight, unless something else has changed the value since.
+  const [refused] = useState(() => {
+    const found = recall<Refused | null>(place, network);
+    return found?.instead === text ? found : null;
+  });
+  const [problem, showProblem] = useState(refused?.problem ?? null);
+  const setProblem = (next: string | null, typed = "") => {
+    showProblem(next);
+    if (next !== null) keep(place, network, { typed, problem: next, instead: text });
+    else if (recall(place, network)) keep(place, network, null);
+  };
   /** What is on its way, as the cell can be left again before the answer comes. */
   const saving = useRef<string | null>(null);
   const read = useStore((s) => s.itemsRead);
@@ -590,7 +613,7 @@ function Cell(props: {
       attribute.name === "name" ? await rename(item, next) : await onWrite([[next]]);
     if (isDone) return setProblem(null);
     saving.current = null;
-    setProblem(useStore.getState().error ?? "It was not accepted.");
+    setProblem(useStore.getState().error ?? "It was not accepted.", next);
   };
   const onPaste = (event: ClipboardEvent) => {
     const block = parseBlock(event.clipboardData.getData("text"));
@@ -608,7 +631,7 @@ function Cell(props: {
         data-cell={id}
         className={isNumber ? "number" : ""}
         aria-label={label}
-        defaultValue={text}
+        defaultValue={refused?.typed ?? text}
         aria-invalid={problem !== null}
         title={problem ? `Not saved, the network still has ${text || "nothing"} here. ${problem} Esc brings it back.` : undefined}
         data-usual={attribute.name !== "name" && value === attribute.default}
