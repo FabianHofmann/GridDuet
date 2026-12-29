@@ -144,6 +144,8 @@ export default function MapView({ withResults = false }: PanelProps) {
   const card = useSiteCard();
   const fit = useRef(() => {});
   const moved = useRef(false);
+  /** Whether someone has clicked the empty map to say where the first bus goes. */
+  const placed = useRef(false);
   const room = useRoom(container);
   const padding = useRef(() => paddingOf(room, 0));
   padding.current = () => paddingOf(room, container.current?.clientHeight ?? 0);
@@ -255,6 +257,11 @@ export default function MapView({ withResults = false }: PanelProps) {
         // Also on top of something else, because buses can be close together or share a place.
         if (coordinate && useStore.getState().draft?.type === "Bus") {
           const [x, y] = coordinate.map((value) => value.toFixed(4)) as [string, string];
+          // Whoever clicks has chosen the part to see, so the map does not fit itself to the new bus.
+          const { itemsOf } = useStore.getState();
+          if (fitted.current !== itemsOf) placed.current = true;
+          fitted.current = itemsOf;
+          moved.current = true;
           return editDraft({ x, y });
         }
         const area = coordinate && !object && !useStore.getState().draft && areaAt(areasNow.current, coordinate as Point);
@@ -314,7 +321,8 @@ export default function MapView({ withResults = false }: PanelProps) {
       if (originalEvent) moved.current = true;
     });
     view.on("moveend", () => {
-      if (!moved.current) return;
+      // The view of an empty map would hide the first buses, if they are elsewhere.
+      if (!moved.current || drawnNow.current.buses.length === 0) return;
       const { lng, lat } = view.getCenter();
       keep(viewport, fitted.current, { center: [lng, lat], zoom: view.getZoom() });
     });
@@ -776,8 +784,12 @@ export default function MapView({ withResults = false }: PanelProps) {
 
   useEffect(() => {
     const points = drawn.buses.map((bus) => bus.position);
-    if (points.length === 0) fitted.current = null;
+    if (points.length === 0 && !placed.current) fitted.current = null;
     if (points.length === 0) return;
+    // The first bus is where the click was, so the map stays. Others may be far away.
+    const isElsewhere = placed.current && !points.some((point) => map.current?.getBounds().contains(point));
+    if (isElsewhere) fitted.current = null;
+    placed.current = false;
     const range = (values: number[], low: number, high: number) => [
       Math.max(low, values.reduce((a, b) => Math.min(a, b))),
       Math.min(high, values.reduce((a, b) => Math.max(a, b))),
@@ -792,7 +804,7 @@ export default function MapView({ withResults = false }: PanelProps) {
       });
     if (fitted.current === itemsOf) return;
     fitted.current = itemsOf;
-    const before = recall<{ center: Point; zoom: number }>(viewport, itemsOf);
+    const before = isElsewhere ? undefined : recall<{ center: Point; zoom: number }>(viewport, itemsOf);
     moved.current = before !== undefined;
     if (before) map.current?.jumpTo(before);
     else fit.current();

@@ -139,11 +139,22 @@ def get_components(
 
 
 @action(
-    summary=lambda s, components: f"Create {label(components)}",
+    summary=lambda s, components, updates=(): (
+        f"Create {label(components)}"
+        + (f" and edit {label(updates)}" if updates else "")
+    ),
     edits_network=True,
 )
 def create_components(
-    s: Session, components: Annotated[list[New], Field(min_length=1)]
+    s: Session,
+    components: Annotated[list[New], Field(min_length=1)],
+    updates: Annotated[
+        list[Update] | None,
+        Field(
+            description="What changes in others in the same step, such as "
+            "`co2_emissions` of the carriers for a limit"
+        ),
+    ] = None,
 ) -> Created:
     """Create components. All are created, or none if one is invalid.
 
@@ -157,6 +168,8 @@ def create_components(
     with groups.following_buses(s.network):
         for c in components:
             grid.create(s.network, c.type, c.name, c.values, c.like)
+    if updates:
+        apply(s, updates)
     names = [c.name for c in components]
     return {"created": names, "notes": checks.about(s.network, names)}
 
@@ -174,6 +187,11 @@ def update_components(
 ) -> Json:
     """Change values of components, or rename them. All change, or none."""
     require_scenario(s, scenario)
+    apply(s, components, scenario)
+    return {"updated": [c.new_name or c.name for c in components]}
+
+
+def apply(s: Session, components: list[Update], scenario: str | None = None) -> None:
     changes: dict[str, dict[str, Json]] = {}
     for c in components:
         grid.require(s.network, c.type, c.name)
@@ -189,7 +207,6 @@ def update_components(
             shapes.follow_renames(s.network, c.type, {c.name: c.new_name})
             grid.rename(s.network, c.type, c.name, c.new_name)
             s.follow_renames([(c.type, c.name, c.new_name)])
-    return {"updated": [c.new_name or c.name for c in components]}
 
 
 @action(

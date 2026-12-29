@@ -337,3 +337,19 @@ def test_like_leaves_out_what_belongs_to_one_place(call: Any, session: Session) 
     assert line.carrier == "AC" and line.x == line.r == line.capital_cost == 0
     assert line.overnight_cost != 5e5
     assert tuple(n.buses.loc["Bonn", ["x", "y", "v_nom"]]) == (0, 0, 380)
+
+
+def test_a_limit_and_its_factors_are_one_step(call: Any, session: Session) -> None:
+    values = {"type": "primary_energy", "sense": "<=", "constant": 5}
+    limit = {"type": "GlobalConstraint", "name": "limit", "values": values}
+    factor = {"type": "Carrier", "name": "gas", "values": {"co2_emissions": 0.2}}
+    unknown = factor | {"name": "none"}
+    with pytest.raises(ActionError):
+        call("create_components", components=[limit], updates=[unknown])
+    assert session.network.global_constraints.empty
+
+    call("create_components", components=[limit], updates=[factor])
+    assert session.network.carriers.co2_emissions["gas"] == 0.2
+    call("undo")
+    assert session.network.carriers.co2_emissions["gas"] == 0
+    assert session.network.global_constraints.empty

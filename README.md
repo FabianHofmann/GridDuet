@@ -94,6 +94,7 @@ Press **Ctrl+K** for the command palette, a small window that finds all commands
 
 | Keys | |
 | --- | --- |
+| F1 | Help, with all keys |
 | Ctrl+K, Ctrl+P or Ctrl+Shift+P | Command palette |
 | Ctrl+1 to Ctrl+5 | *Input*: Overview, Statistics, Components, Composites, Optimization |
 | Ctrl+6 to Ctrl+8 | *Output*: Overview, Statistics, Report |
@@ -162,7 +163,7 @@ The runs stay in memory until the next sensitivity of this network, or until you
 
 Below the settings, the tab adds constraints to the optimization, and changes what PyPSA optimizes by itself.
 
-- **Limits** has the limits that PyPSA knows by itself (`GlobalConstraint`). Its **+** starts one for CO2, and so does *Add CO2 limit* in the command palette. It counts the `co2_emissions` of the carriers. Below each limit stands how many components it covers, and after a run how much of it was used.
+- **Limits** has the limits that PyPSA knows by itself (`GlobalConstraint`). Its **+** starts one for CO2, and so does *Add CO2 limit* in the command palette. You give one number in tonnes, and what each fuel emits, which is `co2_emissions` of its carrier. It can fill in typical values. Below each limit stands how many components it covers, and after a run how much of it was used.
 - **What has no effect** is marked: a limit that covers nothing, a carrier or a component that does not exist, a wind farm without a profile, or a bus that needs more than can reach it. The list above the settings has all of them, and after a run, the message at the bottom names the limits without effect. The agent sees the same.
 - **Not saved yet**: what you type stays, also when you load the page again. **Optimize** and **Save** ask what to do with it.
 - **Start with an example**, such as a limit for the energy of a carrier or a minimum share, and change its names and numbers. Or ask the agent: *Lignite may produce at most 20 GWh*.
