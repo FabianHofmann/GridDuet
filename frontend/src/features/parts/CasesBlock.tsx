@@ -6,6 +6,7 @@ import { setOnlyShown, useOnlyShown } from "../../core/parts";
 import { act, useStore } from "../../core/store";
 import { NetworkList, NetworkMenu } from "./NetworkList";
 import { PartsDialog } from "./PartsDialog";
+import { RunChoice } from "./RunChoice";
 import { GitCompareArrows } from "lucide-react";
 import "./parts.css";
 
@@ -15,14 +16,14 @@ const HINT = "Click to show it, or with Ctrl to compare it with the others in th
 export function CasesBlock() {
   const session = useStore((s) => s.session!);
   const isOutput = useArea(({ group }) => group === "output");
-  const { scenarios, periods, scenario, period, cases } = caseChoices(session, isOutput);
+  const { scenarios, periods, scenario, period, run, cases } = caseChoices(session, isOutput);
   const editable = session.parts.scenario;
   const onlyShown = useOnlyShown();
   const { difference } = cases;
   const count = countOf(cases);
   const isComparing = Object.values(count).some((number) => number > 1);
   const name = session.networks.find(({ id }) => id === session.network.id)!.name;
-  const shown = [session.networks.length > 1 ? name : null, scenario, period].filter((one) => one !== null).join(", ");
+  const shown = [session.networks.length > 1 ? name : null, run, scenario, period].filter((one) => one !== null).join(", ");
   // What all views show has to be one of them, so the sums alone say what it is, too.
   const isApart = isComparing || (cases.expected && count.scenario === 1) || (cases.total && count.period === 1);
 
@@ -51,6 +52,7 @@ export function CasesBlock() {
         </span>
       </header>
       <NetworkList cases={cases} />
+      <RunChoice />
       {scenarios.length > 0 && (
         <Choice
           label="Scenario"

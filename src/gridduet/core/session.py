@@ -7,7 +7,7 @@ from collections import deque
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from copy import deepcopy
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from itertools import count
 from pathlib import Path
@@ -18,6 +18,7 @@ import pypsa
 
 from gridduet.core import grid, groups, parts
 from gridduet.core import selection as selecting
+from gridduet.core import sweep as sweeping
 from gridduet.core.catalogue import CATALOGUE, ComponentType
 from gridduet.core.document import (
     UNDO_STEPS,
@@ -35,6 +36,7 @@ from gridduet.core.parts import Cases, Parts, ShownCases
 from gridduet.core.proposal import Decision, Proposal, ProposalInfo
 from gridduet.core.runs import Actor, Event, Run, RunProcess, Step, StepPlan
 from gridduet.core.selection import Selected, SelectedGroup, Selection
+from gridduet.core.sweep import OneRun, Setup, Sweep, SweepInfo
 
 REQUESTS = 10
 NOTES = "pypsa_gui"  # The old name of the app. Saved networks have it.
@@ -120,6 +122,9 @@ class ResultsInfo(TypedDict):
     snapshots: Snapshots
     scenarios: list[str]
     periods: list[int]
+    run: str | None
+    """The run of the sensitivity that all results show. None for those of the network
+    itself."""
     scenario: str | None
     """The one that all results show, like the period."""
     period: int | None
@@ -175,6 +180,7 @@ class SessionState(TypedDict):
     """What the statistics keep showing after a click on a chart has selected something.
     By default they show the selection."""
     optimization: Run | None
+    sensitivity: SweepInfo | None
     results: ResultsInfo | None
     waiting_for_confirmation: list[Pending]
     preview: bool
@@ -207,6 +213,15 @@ class Before:
 
 def same(one: float | None, other: float | None) -> bool:
     return one is not None and other is not None and math.isclose(one, other)
+
+
+def require_runs(documents: Sequence[Document], cases: Cases) -> None:
+    """Each run must have a solution in one of the networks."""
+    known = dict.fromkeys(name for d in documents for name in d.runs)
+    for name in cases.runs:
+        if name not in known:
+            others = ", ".join(known) or "none, see run_sensitivity"
+            raise ActionError(f"There is no solved run '{name}'. Those are: {others}.")
 
 
 def shown_cases(cases: Cases) -> ShownCases:
@@ -324,6 +339,7 @@ class Session:
         self._results_ids = count(1)
         self._notes_ids = count(1)
         self._problem_ids = count(1)
+        self._sweep_ids = count(1)
         self._last_saving: Saving | None = None
         self.document = self._as_document(build_example(), None)
         self.document.is_start = True
@@ -345,8 +361,25 @@ class Session:
 
     @property
     def results(self) -> pypsa.Network | None:
-        """The results of the shown scenario and period."""
-        return None if self.solved is None else self.shown_results(self.solved)
+        """The results of the shown run, scenario and period."""
+        n = self.shown_solved(self.document)
+        return None if n is None else self.shown_results(n)
+
+    def shown_run(self, document: Document) -> str | None:
+        """The run of the sensitivity that the views show, or None for its own results.
+
+        Without results of its own, there is always one if any was solved.
+        """
+        solved = document.runs
+        chosen = next((name for name in self.cases.runs if name in solved), None)
+        if chosen is not None or document.solved is not None or not solved:
+            return chosen
+        now = document.sweep.now if document.sweep else None
+        return now if now in solved else next(iter(solved))
+
+    def shown_solved(self, document: Document) -> pypsa.Network | None:
+        """The results that the views show, with all scenarios and periods."""
+        return document.results_in(self.shown_run(document))
 
     def shown_results(self, n: pypsa.Network) -> pypsa.Network:
         return self.document.results_of(n, *self.shown_in(n))
@@ -367,11 +400,24 @@ class Session:
         chosen = [networks[i] for i in ids]
         found = parts.fit(chosen, wanted, [self.shown_in(n) for n in chosen])
         found.networks = ids
+        found.runs = self._runs_in(ids, wanted.runs)
+        if wanted.difference == "run" and len(found.runs) > 1:
+            found.difference = "run"
         if wanted.difference == "network" and len(ids) > 1:
             found.difference = "network"
         if len(ids) > 1:
             found.reference = self.reference_of(ids, wanted.reference)
         return found
+
+    def _runs_in(self, ids: Sequence[int], wanted: Sequence[str]) -> list[str]:
+        """The wanted ones that these networks have, or those that are shown."""
+        used = [d for d in self.documents if d.id in ids]
+        known = {name for d in used for name in d.runs}
+        found = [name for name in dict.fromkeys(wanted) if name in known]
+        if not found:
+            shown = {d.id: self.shown_run(d) for d in used}
+            found = [run for i in ids if (run := shown[i]) is not None]
+        return list(dict.fromkeys(found))
 
     def reference_of(self, ids: Sequence[int], wanted: int | None = None) -> int:
         """Which of these networks the others are compared with."""
@@ -379,7 +425,7 @@ class Session:
             return wanted
         # A network without results is no reference for those that have some.
         known = {d.id: d for d in self.documents}
-        ids = [i for i in ids if known[i].solved is not None] or ids
+        ids = [i for i in ids if self.shown_solved(known[i]) is not None] or ids
         return next((i for i in known[ids[0]].baselines if i in ids), ids[0])
 
     def shown_in(self, n: pypsa.Network) -> Shown:
@@ -734,19 +780,26 @@ class Session:
         self.show_network(document)
 
     def copy_shown(
-        self, name: str, as_solved: bool = False, as_previous: bool = False
+        self,
+        name: str,
+        as_solved: bool = False,
+        as_previous: bool = False,
+        of_run: str | None = None,
     ) -> Document:
         """Another network like the shown one, or like it was in its last run.
 
-        With `as_previous`, it is like in the run before that one.
+        With `as_previous`, it is like in the run before that one, and with `of_run`
+        like in that run of the sensitivity.
         """
         old = self.document
-        as_solved = as_solved or as_previous
+        as_solved = as_solved or as_previous or of_run is not None
         run = (
             PreviousRun(old.solved, old.run_key, old.solved_at) if old.solved else None
         )
         if as_previous:
             run = old.previous
+        if of_run is not None:
+            run = PreviousRun(old.runs[of_run], uuid4().hex[:12], old.solved_at)
         n = run.solved if as_solved and run is not None else old.network
         document = Document(
             next(self._network_ids),
@@ -757,16 +810,16 @@ class Session:
             results_id=next(self._results_ids),
             run_key=run.run_key if run else None,
             solved_at=run.solved_at if run else None,
-            step_results={} if as_previous else dict(old.step_results),
+            step_results={} if as_previous or of_run else dict(old.step_results),
             notes=old.notes,
             notes_id=next(self._notes_ids),
         )
         if as_solved:
             grid.drop_results(document.network)
         document.network.name = name
-        if old.solved is not None and (as_solved or not old.results_outdated):
+        if run is not None and (as_solved or not old.results_outdated):
             document.results_state_id = document.state_id
-        if as_solved:
+        if as_solved and of_run is None:
             old.baselines.insert(0, document.id)
         else:
             document.baselines = [old.id, *old.baselines]
@@ -789,9 +842,11 @@ class Session:
             )
         self.prune_selection()
 
-    def _other_difference(self) -> parts.Dimension | None:
+    def _other_difference(
+        self, gone: parts.Dimension = "network"
+    ) -> parts.Dimension | None:
         difference = self.cases.difference
-        return None if difference == "network" else difference
+        return None if difference == gone else difference
 
     def close_network(self, document: Document) -> None:
         if len(self.documents) == 1:
@@ -857,6 +912,38 @@ class Session:
             raise ActionError(f"The file name must end in '{suffix}'.")
         return target
 
+    def start_sweep(self, setup: Setup, options: Json) -> Run:
+        """Optimize once for each value, and keep all results beside the network."""
+        document = self.document
+        plan = [
+            StepPlan(
+                "sensitivity",
+                sweeping.name_of(setup.change, value),
+                {**asdict(setup), "values": [value], **options},
+                apart=True,
+            )
+            for value in setup.values
+        ]
+        run = self.start_run(plan)
+        before = self.shown_run(document)
+        document.sweep = Sweep(
+            next(self._sweep_ids),
+            setup,
+            sweeping.title(document.network, setup),
+            sweeping.unit(document.network, setup),
+            sweeping.run_now(document.network, setup),
+            document.state_id,
+            [
+                OneRun(step.name, value, step)
+                for step, value in zip(run.steps, setup.values, strict=True)
+            ],
+        )
+        run.sweep = document.sweep.id
+        if before is not None:
+            # The results of the sensitivity before are gone.
+            document.results_id = next(self._results_ids)
+        return run
+
     def start_run(self, plan: list[StepPlan]) -> Run:
         for each in self.documents:
             if each.is_running:
@@ -885,6 +972,40 @@ class Session:
         self.run.status, self.run.message = "cancelled", "Optimization cancelled."
         self.run.finished = now()
         self.document.stop_run()
+        if (sweep := self._sweep_of(self.document, self.run)) is not None:
+            left = self._finish_sweep(self.document, sweep)
+            self.run.message = f"Cancelled. {left}"
+
+    def _sweep_of(self, document: Document, run: Run) -> Sweep | None:
+        """The sensitivity that this run is for."""
+        sweep = document.sweep
+        return sweep if sweep is not None and sweep.id == run.sweep else None
+
+    def _finish_sweep(self, document: Document, sweep: Sweep) -> str:
+        """Compare all runs that have a solution, and say how many have."""
+        for one in sweep.runs:
+            if one.step.status in {"waiting", "running"}:
+                one.step.status, one.step.message = "cancelled", "Not optimized."
+        solved = list(sweep.solved)
+        if document is self.document and solved:
+            first = sweep.now if sweep.now in solved else solved[0]
+            wanted = self.cases.model_copy(
+                update={"runs": [first, *(name for name in solved if name != first)]}
+            )
+            try:
+                require_few(wanted)
+            except ActionError:
+                wanted.runs = [first]
+            self.cases = wanted
+        document.results_id = next(self._results_ids)
+        failed = sum(one.step.status == "failed" for one in sweep.runs)
+        every = f"All {len(solved)} solved."
+        without = f", {failed} without a solution" if failed else ""
+        return (
+            every
+            if len(solved) == len(sweep.runs)
+            else f"{len(solved)} of {len(sweep.runs)} solved{without}."
+        )
 
     def solver_log(self) -> str:
         """What the solver has printed in the last run, also while it runs."""
@@ -945,6 +1066,22 @@ class Session:
         step.status, step.message = event.status, event.message
         if result is None:
             return
+        sweep = self._sweep_of(document, run)
+        if sweep is None:
+            # The new results are those to look at.
+            self.cases = self.cases.model_copy(
+                update={
+                    "runs": [],
+                    "difference": self._other_difference("run"),
+                }
+            )
+        else:
+            one = sweep.runs[event.step]
+            one.solved = result
+            if one.name != sweep.now:
+                document.results_id = next(self._results_ids)
+                self.carry_shapes(document)
+                return
         # The same inputs and costs are the same results.
         if document.solved is None or not (
             document.results_state_id == run.state_id
@@ -955,6 +1092,8 @@ class Session:
                     document.solved, document.run_key, document.solved_at
                 )
             document.run_key = uuid4().hex[:12]
+        if sweep is not None:
+            sweep.run_key = document.run_key
         document.solved_at = now()
         document.step_results[step.name] = document.solved = result
         document.forget_results()
@@ -964,7 +1103,24 @@ class Session:
         # Shapes can have come while it ran.
         self.carry_shapes(document)
 
+    def _end_sweep(self, run: Run, sweep: Sweep, last_output: str) -> None:
+        unfinished = [s for s in run.steps if s.status in {"waiting", "running"}]
+        if unfinished:
+            unfinished[0].status = "failed"
+            unfinished[0].message = f"The solver process failed: {last_output}"
+        said = self._finish_sweep(self.document, sweep)
+        run.message = f"{sweep.title}: {said}"
+        run.status, run.finished = "solved" if sweep.solved else "failed", now()
+        if run.status == "failed":
+            failed = [step for step in run.steps if step.status == "failed"]
+            run.message += f" {failed[0].message}"
+        self.actor = run.actor
+        outcome: Outcome = "done" if sweep.solved else "failed"
+        self.record("run_sensitivity", outcome, run.message)
+
     def _end_run(self, run: Run, last_output: str) -> None:
+        if (sweep := self._sweep_of(self.document, run)) is not None:
+            return self._end_sweep(run, sweep, last_output)
         unfinished = [step for step in run.steps if step.status != "solved"]
         if not unfinished:
             run.status, run.message = "solved", run.steps[-1].message
@@ -983,7 +1139,9 @@ class Session:
         results = self.results
         known = self.names()
         networks = {d.id: d.network for d in self.documents}
-        solved = {d.id: d.solved for d in self.documents if d.solved is not None}
+        found = {d.id: self.shown_solved(d) for d in self.documents}
+        solved = {id_: each for id_, each in found.items() if each is not None}
+        whole, run = solved.get(self.document.id), self.shown_run(self.document)
         scenario, period = self.shown_in(n)
         others = {
             c.name: len(c.names)
@@ -1032,17 +1190,19 @@ class Session:
             **self.chosen,
             "charted": self.charted,
             "optimization": self.run,
+            "sensitivity": self.document.sweep_info(),
             "results": None
-            if self.solved is None or results is None
+            if whole is None or results is None
             else {
                 "id": self.results_id,
-                "objective": grid.to_json(self.solved.objective),
-                "outdated": self.results_outdated,
+                "objective": grid.to_json(whole.objective),
+                "outdated": self.document.is_outdated(run),
                 "snapshots": snapshots(results),
-                "scenarios": [s["name"] for s in parts.scenarios(self.solved)],
-                "periods": [p["year"] for p in parts.periods(self.solved)],
-                "scenario": self.shown_in(self.solved)[0],
-                "period": self.shown_in(self.solved)[1],
+                "scenarios": [s["name"] for s in parts.scenarios(whole)],
+                "periods": [p["year"] for p in parts.periods(whole)],
+                "run": run,
+                "scenario": self.shown_in(whole)[0],
+                "period": self.shown_in(whole)[1],
                 "cases": shown_cases(self.compared_in(solved)),
             },
             "waiting_for_confirmation": list(self.pending.values()),

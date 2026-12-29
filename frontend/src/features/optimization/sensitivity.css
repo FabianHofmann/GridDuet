@@ -1,0 +1,22 @@
+.sensitivity h2 { margin: 0 0 4px; }
+.sensitivity > p { margin: 0 0 16px; }
+.sweep-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); gap: 12px 14px; }
+.sweep-form label { display: grid; gap: 4px; min-width: 0; font-size: 13px; color: var(--muted); }
+.sweep-form :is(select, input) { width: 100%; min-width: 0; box-sizing: border-box; color: var(--ink); font-size: 14px; }
+.sweep-values { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 16px 0; padding: 0; list-style: none; }
+.sweep-values li:not(.add) { display: inline-flex; align-items: center; gap: 5px; padding: 1px 2px 1px 10px; border: 1px solid var(--line); border-radius: 8px; font-variant-numeric: tabular-nums; }
+.sweep-values li[data-now="true"] { background: var(--accent-soft); }
+.sweep-values small { color: var(--accent-hover); }
+.sweep-values input { width: 110px; }
+.sweep-go { display: flex; align-items: center; gap: 14px; margin-bottom: 16px; }
+.sweep-go button { flex: none; }
+.sweep-head { display: flex; align-items: center; justify-content: space-between; margin: 24px 0 6px; }
+.sensitivity table { width: 100%; font-variant-numeric: tabular-nums; }
+.sensitivity th { vertical-align: bottom; }
+.sensitivity th small { display: block; font-weight: 400; }
+.sensitivity td { padding: 7px 14px 7px 0; }
+.sensitivity :is(td, th):first-child { padding-left: 8px; }
+.sensitivity td:first-child { white-space: nowrap; }
+.sensitivity tr[data-now="true"] { background: var(--accent-soft); }
+.sensitivity tr[aria-selected="true"] td:first-child { font-weight: 600; }
+.sensitivity .failed { color: var(--danger); }

@@ -206,7 +206,11 @@ def run_of(document: Document) -> str | None:
 
 
 def current_run(s: Session) -> str | None:
-    return run_of(s.document)
+    """Of the results that the report shows, like all views."""
+    document, shown = s.document, s.shown_run(s.document)
+    if shown is None or shown == document.own_run or document.sweep is None:
+        return run_of(document)
+    return f"{document.sweep.state_id}: {document.sweep.title} {shown}"
 
 
 def state_of(document: Document) -> int:

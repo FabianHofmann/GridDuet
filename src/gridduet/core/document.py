@@ -12,6 +12,7 @@ from gridduet.core import selection as selecting
 from gridduet.core.grid import Json
 from gridduet.core.proposal import Proposal
 from gridduet.core.runs import Run, RunProcess
+from gridduet.core.sweep import Sweep, SweepInfo
 
 UNDO_STEPS = 50
 KEPT_CASES = 24
@@ -86,6 +87,8 @@ class Document:
     """Networks that this one is compared with, the most important one first: runs of it
     that were kept, and the network that it is a copy of."""
     step_results: dict[str, pypsa.Network] = field(default_factory=dict)
+    sweep: Sweep | None = None
+    """The last sensitivity. The file does not have its results."""
     same_inputs: dict[int, int] = field(default_factory=dict)
     """Of states that differ from an earlier one only in what is not optimized, such as
     shapes: that earlier one."""
@@ -127,6 +130,62 @@ class Document:
     def results_outdated(self) -> bool:
         return self._optimized(self.results_state_id) != self._optimized(self.state_id)
 
+    @property
+    def sweep_outdated(self) -> bool:
+        return self.sweep is not None and self._optimized(
+            self.sweep.state_id
+        ) != self._optimized(self.state_id)
+
+    @property
+    def is_apart(self) -> bool:
+        """Whether its own results are those of no run of the sensitivity."""
+        run_key = None if self.sweep is None else self.sweep.run_key
+        return self.solved is not None and (run_key is None or run_key != self.run_key)
+
+    @property
+    def own_run(self) -> str | None:
+        """The run of the sensitivity with the results of the network itself."""
+        return None if self.sweep is None or self.is_apart else self.sweep.now
+
+    @property
+    def runs(self) -> dict[str, pypsa.Network]:
+        """The results of the last sensitivity, by the name of the run."""
+        return {} if self.sweep is None else self.sweep.solved
+
+    def results_in(self, run: str | None) -> pypsa.Network | None:
+        """Those of a run of the sensitivity, or its own."""
+        return self.solved if run is None else self.runs.get(run)
+
+    def is_outdated(self, run: str | None) -> bool:
+        return self.results_outdated if run is None else self.sweep_outdated
+
+    def sweep_info(self) -> SweepInfo | None:
+        sweep = self.sweep
+        if sweep is None:
+            return None
+        return {
+            "id": sweep.id,
+            "title": sweep.title,
+            "unit": sweep.unit,
+            "type": sweep.setup.type,
+            "attribute": sweep.setup.attribute,
+            "change": sweep.setup.change,
+            "names": sweep.setup.names,
+            "scenario": sweep.setup.scenario,
+            "runs": [
+                {
+                    "name": run.name,
+                    "value": run.value,
+                    "status": run.step.status,
+                    "message": run.step.message,
+                }
+                for run in sweep.runs
+            ],
+            "now": sweep.now,
+            "is_apart": self.is_apart,
+            "outdated": self.sweep_outdated,
+        }
+
     def _optimized(self, state_id: int | None) -> int | None:
         return None if state_id is None else self.same_inputs.get(state_id, state_id)
 
@@ -140,17 +199,29 @@ class Document:
         They are saved with it, and the statistics can group by the labels. Returns
         whether a label has changed.
         """
+        is_changed = self._carry_to_runs()
         known = self.carried_state_id or self.results_state_id
         if self.solved is None or self.results_outdated or known == self.state_id:
-            return False
+            return is_changed
         old, new = self.solved, parts.copy_network(self.solved)
-        is_changed = shapes.carry(self.network, new)
+        is_changed |= shapes.carry(self.network, new)
         self.solved = new
         self.step_results = {
             name: new if n is old else n for name, n in self.step_results.items()
         }
         self.forget_results()
         self.carried_state_id = self.state_id
+        return is_changed
+
+    def _carry_to_runs(self) -> bool:
+        is_changed = False
+        for run in self.sweep.runs if self.sweep and not self.sweep_outdated else []:
+            if run.solved is None or run.carried_state_id == self.state_id:
+                continue
+            run.solved = parts.copy_network(run.solved)
+            is_changed |= shapes.carry(self.network, run.solved)
+            run.carried_state_id = self.state_id
+            self.forget_results()
         return is_changed
 
     @property
@@ -226,7 +297,7 @@ class Document:
             found = settings.optimized(n)
         # An expected value and a total need all of them each time.
         all_parts = (len(parts.scenarios(n)) + 1) * (len(parts.periods(n)) + 1)
-        most = max(KEPT_CASES, all_parts)
+        most = max(KEPT_CASES, all_parts * max(1, len(self.runs)))
         self._results = [*self._results[1 - most :], (n, wanted, found)]
         return found
 

@@ -33,19 +33,27 @@ class Period(TypedDict):
     """How much its costs count in the objective."""
 
 
-Dimension = Literal["network", "scenario", "period"]
+Dimension = Literal["network", "run", "scenario", "period"]
 
 
 class Cases(BaseModel):
-    """Which networks, scenarios and periods to compare. Each triple is one case.
+    """Which networks, runs of a sensitivity, scenarios and periods to compare. Each
+    combination is one case.
 
-    A network without scenarios or periods stands for itself beside each of them.
+    A network without runs, scenarios or periods stands for itself beside each of them.
     """
 
     model_config = ConfigDict(extra="forbid")
     networks: Annotated[
         list[int],
         Field(description="Ids of `networks` in get_state, by default the shown one"),
+    ] = []
+    runs: Annotated[
+        list[str],
+        Field(
+            description="Names of solved `runs` of `sensitivity` in get_state, by "
+            "default the one that the views show. Inputs have none"
+        ),
     ] = []
     scenarios: Annotated[
         list[str], Field(description="By default the one that the views show")
@@ -69,7 +77,7 @@ class Cases(BaseModel):
     ] = False
     difference: Annotated[
         Dimension | None,
-        Field(description="Subtract the first scenario or period, or `reference`"),
+        Field(description="Subtract the first run, scenario or period, or `reference`"),
     ] = None
     reference: Annotated[
         int | None,
@@ -85,6 +93,7 @@ class ShownCases(TypedDict):
     """The same as `Cases`, with what the views show if nothing else is chosen."""
 
     networks: list[int]
+    runs: list[str]
     scenarios: list[str]
     expected: bool
     periods: list[int]
@@ -236,6 +245,7 @@ def first(cases: Cases) -> Cases:
     """What a view with room for one case shows."""
     return Cases(
         networks=cases.networks[:1],
+        runs=cases.runs[:1],
         scenarios=cases.scenarios[:1],
         expected=cases.expected and not cases.scenarios,
         periods=cases.periods[:1],
@@ -247,6 +257,7 @@ def count(cases: Cases) -> dict[Dimension, int]:
     """How many there are of each, also counting what adds up others."""
     return {
         "network": len(cases.networks),
+        "run": len(cases.runs),
         "scenario": len(cases.scenarios) + cases.expected,
         "period": len(cases.periods) + cases.total,
     }

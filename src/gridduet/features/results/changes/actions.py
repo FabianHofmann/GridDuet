@@ -14,16 +14,23 @@ from gridduet.core.registry import action
 from gridduet.core.session import Session, ViewRequest
 from gridduet.features.results.changes import changes
 
-DIMENSIONS = ("network", "scenario", "period")
+DIMENSIONS = ("network", "run", "scenario", "period")
 
 
 class OneCase(BaseModel):
-    """One scenario and one period of a network, as far as it has them."""
+    """One run, scenario and period of a network, as far as it has them."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
     network: Annotated[
         int | None,
         Field(description="Id from `networks` in get_state, by default the shown one"),
+    ] = None
+    run: Annotated[
+        str | None,
+        Field(
+            description="Name of a solved run of its sensitivity, by default the one "
+            "that the views show"
+        ),
     ] = None
     scenario: Annotated[
         str | None, Field(description="By default the one that the views show")
@@ -53,33 +60,48 @@ class ExplainedChanges(changes.Changes):
     outdated: bool
 
 
-def source(document: Document) -> pypsa.Network:
+def source(document: Document, run: str | None) -> pypsa.Network:
     """The results, which have the inputs that they come from, or only the inputs."""
-    return document.network if document.solved is None else document.solved
+    return document.results_in(run) or document.network
+
+
+def shown_run(s: Session, document: Document) -> str | None:
+    """A run with the results of the network itself is one case with them."""
+    return s.shown_run(document) or document.own_run
+
+
+def runs_of(document: Document) -> list[str | None]:
+    """The runs of the sensitivity, and the network itself if it is none of them."""
+    runs: list[str | None] = [*document.runs]
+    return [None, *runs] if document.is_apart or not runs else runs
 
 
 def cases_of(document: Document) -> list[OneCase]:
-    n = source(document)
+    n = source(document, None)
     names: list[str | None] = [x["name"] for x in parts.scenarios(n)]
     years: list[int | None] = [x["year"] for x in parts.periods(n)]
     return [
-        OneCase(network=document.id, scenario=scenario, period=period)
-        for scenario, period in product(names or [None], years or [None])
+        OneCase(network=document.id, run=run, scenario=scenario, period=period)
+        for run, scenario, period in product(
+            runs_of(document), names or [None], years or [None]
+        )
     ]
 
 
 def label(s: Session, case: OneCase) -> str:
     name = s.names().get(case.network or 0) if len(s.documents) > 1 else None
-    keys = (name, case.scenario, case.period)
+    keys = (name, case.run, case.scenario, case.period)
     return ", ".join(str(key) for key in keys if key is not None)
 
 
 def complete(s: Session, case: OneCase) -> OneCase:
     """Fill in what the views show, and check that there is such a case."""
     document = s.document if case.network is None else s.require_network(case.network)
-    scenario, period = s.shown_in(source(document))
+    run = shown_run(s, document) if case.run is None else case.run
+    scenario, period = s.shown_in(source(document, run))
     found = OneCase(
         network=document.id,
+        run=run,
         scenario=scenario if case.scenario is None else case.scenario,
         period=period if case.period is None else case.period,
     )
@@ -90,13 +112,19 @@ def complete(s: Session, case: OneCase) -> OneCase:
     return found
 
 
+def sources(s: Session) -> dict[int, pypsa.Network]:
+    return {d.id: source(d, shown_run(s, d)) for d in s.documents}
+
+
 def compared(s: Session) -> tuple[list[OneCase], str | None]:
     """What the statistics compare, and what differs in the first place."""
-    chosen = s.compared_in({d.id: source(d) for d in s.documents})
+    chosen = s.compared_in(sources(s))
     found = []
     for id_ in chosen.networks:
         document = s.require_network(id_)
-        scenario, period = s.shown_in(source(document))
+        shown = shown_run(s, document)
+        scenario, period = s.shown_in(source(document, shown))
+        runs: list[str | None] = [r for r in chosen.runs if r in document.runs]
         # A mean or a sum of others is no case of its own here.
         names: list[str | None] = [*chosen.scenarios] or [scenario]
         years: list[int | None] = [*chosen.periods] or [period]
@@ -106,14 +134,21 @@ def compared(s: Session) -> tuple[list[OneCase], str | None]:
             for case in (
                 OneCase(
                     network=id_,
+                    run=run,
                     scenario=name if scenario is not None else None,
                     period=year if period is not None else None,
                 )
-                for name, year in product(names, years)
+                for run, name, year in product(runs or [shown], names, years)
             )
             if case in choices
         ]
-    several = "network" if len(chosen.networks) > 1 else None
+    several = (
+        "network"
+        if len(chosen.networks) > 1
+        else "run"
+        if len(chosen.runs) > 1
+        else None
+    )
     return list(dict.fromkeys(found)), chosen.difference or several
 
 
@@ -141,8 +176,7 @@ def both_cases(
     is_comparing = len(known) > 1
     if main == "network":
         # The others are told from the reference on, so it goes first.
-        networks = {d.id: source(d) for d in s.documents}
-        reference = s.compared_in(networks).reference
+        reference = s.compared_in(sources(s)).reference
         known.sort(key=lambda case: case.network != reference)
     shown = complete(s, OneCase())
 
@@ -176,10 +210,10 @@ def both_cases(
 
 
 def side_of(document: Document, case: OneCase) -> changes.Side:
-    n = source(document)
+    n = source(document, case.run)
     part = (
         document.inputs_of(case.scenario, case.period)
-        if document.solved is None
+        if document.results_in(case.run) is None
         else document.results_of(n, case.scenario, case.period)
     )
     return changes.Side(part, case.period)
@@ -194,7 +228,7 @@ def explain_changes(
         int, Field(ge=1, description="So many buses and so many branches at most")
     ] = 20,
 ) -> ExplainedChanges:
-    """Say what changes from one network, scenario or period to another, and why.
+    """Say what changes from one network, run, scenario or period to another, and why.
 
     It goes from the inputs that differ to their effects: total cost and which
     technology it comes from, supply, capacities, prices and what sets them, and lines
@@ -211,7 +245,10 @@ def explain_changes(
     found = changes.explain_changes(
         side_of(documents[0], first), side_of(documents[1], second), not without, limit
     )
-    outdated = any(d.solved is not None and d.results_outdated for d in documents)
+    outdated = any(
+        d.results_in(case.run) is not None and d.is_outdated(case.run)
+        for d, case in zip(documents, (first, second), strict=True)
+    )
     if without:
         found["note"] = f"{without} So this compares only the inputs."
     elif outdated:
@@ -231,7 +268,7 @@ def explain_changes(
 
 def unsolved(s: Session, documents: Sequence[Document]) -> str:
     """Says which of them have no results, or nothing."""
-    ids = dict.fromkeys(d.id for d in documents if d.solved is None)
+    ids = dict.fromkeys(d.id for d in documents if d.solved is None and not d.runs)
     if not ids:
         return ""
     if len(s.documents) == 1:
@@ -261,7 +298,7 @@ def show_changes(
     """
     if not draw:
         return s.show("show_changes", before=None, after=None, draw=False)
-    if s.solved is None:
+    if s.shown_solved(s.document) is None:
         raise ActionError("There are no results. Call optimize first.")
     first, second, _ = both_cases(s, before, after)
     documents = [s.require_network(case.network or 0) for case in (first, second)]

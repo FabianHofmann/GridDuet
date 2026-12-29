@@ -24,6 +24,10 @@ from gridduet.features.results.report.report import (
 from gridduet.features.results.report.setup import SetupSummary, summarize
 from gridduet.features.results.statistics import main_kind
 
+NO_RUNS = (
+    "A file does not keep the runs of a sensitivity, so a report cannot compare them. "
+    "Open a run as a network of its own with duplicate_network, and compare with that."
+)
 ONLY_CHART = ("metric", "group_by", "split_by", "where", "cases", "part")
 
 
@@ -72,6 +76,8 @@ def check(s: Session, block: dict[str, Any]) -> None:
         raise ActionError(
             "A chart of a report shows one network. Add a `comparison` with another."
         )
+    if content.group_by == "run" or (content.cases and content.cases.runs):
+        raise ActionError(NO_RUNS)
     shown = content.components
     require_all(s, shown)
     if kind == "chart":
@@ -106,6 +112,14 @@ def settle(s: Session, before: OneCase | None, after: OneCase | None) -> dict[st
     """Which cases a comparison has, and what it says if one is in another network."""
     first, second, _ = both_cases(s, before, after)
     own = s.document.id
+    is_kept = first.network != second.network
+    if (not is_kept and first.run != second.run) or any(
+        case.run != s.require_network(case.network or 0).own_run
+        for case in (first, second)
+        if is_kept or case in (before, after)
+    ):
+        raise ActionError(NO_RUNS)
+    first, second = (c.model_copy(update={"run": None}) for c in (first, second))
     if own not in {first.network, second.network}:
         raise ActionError(
             "One of both has to be in the network that has this report, "

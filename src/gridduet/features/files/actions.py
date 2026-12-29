@@ -11,8 +11,15 @@ from gridduet.core import parts
 from gridduet.core.document import Document
 from gridduet.core.example import build_example
 from gridduet.core.grid import ActionError, Json
+from gridduet.core.parts import Cases
 from gridduet.core.registry import action, later
-from gridduet.core.session import Download, NetworkInfo, OpenNetwork, Session
+from gridduet.core.session import (
+    Download,
+    NetworkInfo,
+    OpenNetwork,
+    Session,
+    require_runs,
+)
 from gridduet.features.files.downloads import discard, file_of, start
 from gridduet.features.files.presets import PRESETS, Kind, Preset
 
@@ -157,6 +164,8 @@ def losses(document: Document) -> str | None:
         lost = ["what is still being saved, if that fails"]
     if document.solved is not None and document.run_key != document.saved_run:
         lost.append("results that are in no file")
+    if document.runs:
+        lost.append("the runs of the sensitivity")
     if document.proposal is not None:
         lost.append("the changes that the agent proposes")
     if document.is_running:
@@ -244,8 +253,11 @@ def name_copy(
     name: str | None = None,
     last_run: bool = False,
     previous_run: bool = False,
+    run: str | None = None,
 ) -> str:
     what = "Duplicate the network"
+    if run is not None:
+        return f"Open the run {run} as a network{called(name)}"
     if last_run or previous_run:
         what = f"Keep the {'previous results' if previous_run else 'results'}"
     return f"{what}{called(name)}"
@@ -269,6 +281,13 @@ def duplicate_network(
             "the last one with it"
         ),
     ] = False,
+    run: Annotated[
+        str | None,
+        Field(
+            description="Name of a solved run of the sensitivity: copy its inputs, "
+            "with the changed value, and its results, to edit or save them"
+        ),
+    ] = None,
 ) -> OpenNetwork:
     """Copy the shown network with its results and show the copy.
 
@@ -276,7 +295,15 @@ def duplicate_network(
     undo steps, a proposal and a running optimization stay with that one.
     """
     own = s.names()[s.document.id]
-    if previous_run:
+    if run is not None:
+        if last_run or previous_run:
+            raise ActionError("Give only one of `run`, `last_run` and `previous_run`.")
+        require_runs([s.document], Cases(runs=[run]))
+        info = s.document.sweep_info()
+        title = info["title"] if info else ""
+        copy = s.copy_shown(name or f"{own}, {title} {run}", of_run=run)
+        s.show_network(copy)
+    elif previous_run:
         if last_run:
             raise ActionError("Keep either the last run or the one before it.")
         before = s.document.previous

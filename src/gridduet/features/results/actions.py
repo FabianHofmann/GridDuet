@@ -21,11 +21,13 @@ from gridduet.core.session import Session, ViewRequest, require_cases
 from gridduet.features.results import analysis, choices, metrics, over_time, statistics
 from gridduet.features.results.analysis import Analysis
 from gridduet.features.results.cases import (
+    DIMENSIONS,
     Compared,
     Comparison,
     Read,
     compare,
     members_of,
+    runs_of,
 )
 from gridduet.features.results.choices import AnalysisChoices
 from gridduet.features.results.explain.explain import Explained, explain_kept
@@ -33,6 +35,7 @@ from gridduet.features.results.facts import Rows, covered, facts
 from gridduet.features.results.inputs import input_facts
 from gridduet.features.results.metrics import METRICS, Metric, Source
 from gridduet.features.results.over_time import AnalysisOverTime, DayPattern
+from gridduet.features.results.sensitivity import Sensitivity, sensitivity
 from gridduet.features.results.statistics import (
     Dispatch,
     PreviousNumbers,
@@ -49,19 +52,30 @@ from gridduet.features.results.tables import (
 )
 
 Step = Annotated[
-    str | None, Field(description="Step of the last run, by default the last one")
+    str | None,
+    Field(
+        description="A run of the sensitivity, or a step of the last optimization. By "
+        "default what the views show"
+    ),
 ]
+
+
+def of_step(document: Document, step: str) -> pypsa.Network | None:
+    """The results of a run of the sensitivity, or of a step of the last run."""
+    return document.runs.get(step) or document.step_results.get(step)
 
 
 def solved_in_all(s: Session, step: str | None) -> tuple[pypsa.Network, Head]:
     """The results with all scenarios and periods."""
-    results = s.solved if step is None else s.step_results.get(step)
+    shown = s.shown_run(s.document)
+    results = s.shown_solved(s.document) if step is None else of_step(s.document, step)
+    run = step if step in s.document.runs else None if step else shown
     if results is None and step is not None:
         raise ActionError(f"There are no results of a step '{step}'.")
     if results is None:
         raise ActionError("There are no results. Call optimize first.")
     head: Head = {
-        "outdated": s.results_outdated,
+        "outdated": s.document.is_outdated(run),
         "objective": grid.to_json(results.objective),
     }
     return results, head
@@ -79,7 +93,7 @@ def networks_of(
     if source == "inputs":
         return {d.id: d.network for d in s.documents}
     found = {
-        d.id: d.solved if step is None else d.step_results.get(step)
+        d.id: s.shown_solved(d) if step is None else of_step(d, step)
         for d in s.documents
     }
     return {id_: n for id_, n in found.items() if n is not None}
@@ -128,6 +142,13 @@ def compared(
     if difference == "network" and is_missing and wanted.reference is not None:
         notes.append(f"'{names[wanted.reference]}' is the reference instead")
     count = parts.count(wanted)
+    if source == "inputs" or step is not None:
+        # The inputs are those of the network, and a step is one run.
+        wanted.runs = []
+    elif "run" in by and count["run"] < 2:
+        known_runs = list(dict.fromkeys(name for d in used for name in d.runs))
+        first_run = wanted.runs if difference == "run" else []
+        wanted.runs = list(dict.fromkeys([*first_run, *known_runs]))
     if "scenario" in by and count["scenario"] == 1:
         known = [each["name"] for d in used for each in parts.scenarios(networks[d.id])]
         # The reference is the first one.
@@ -141,32 +162,51 @@ def compared(
         year = s.shown_in(networks[used[0].id])[1] or years[0]
         start = [*wanted.periods, year][:1] if difference == "period" else []
         wanted.periods = list(dict.fromkeys([*start, *years]))
-    if difference is not None and parts.count(wanted)[difference] > 1:
-        wanted.difference = difference
+    if difference is not None:
+        is_there = parts.count(wanted)[difference] > 1
+        wanted.difference = difference if is_there else None
     if single:
         wanted, used = parts.first(wanted), used[:1]
-    head: Head = {"outdated": False, "objective": None}
-    if source == "results":
-        head = {
-            "outdated": any(document.results_outdated for document in used),
-            "objective": grid.to_json(networks[used[0].id].objective),
-        }
 
     def reader(document: Document) -> Read:
-        n = networks[document.id]
+        shown = networks[document.id]
 
         def read(
-            scenario: str | None, period: int | None
+            run: str, scenario: str | None, period: int | None
         ) -> tuple[Rows, pypsa.Network]:
             if source == "results":
-                part = document.results_of(n, scenario, period)
+                n = shown if step is not None else document.results_in(run or None)
+                part = document.results_of(n or shown, scenario, period)
                 return facts(part), part
             part = document.inputs_of(scenario, period)
             return input_facts(part, document.state_id), part
 
         return read
 
-    found = [Compared(str(d.id), names[d.id], networks[d.id], reader(d)) for d in used]
+    def as_compared(document: Document) -> Compared:
+        run = s.shown_run(document) if source == "results" and step is None else None
+        has_runs = source == "results" and step is None
+        return Compared(
+            str(document.id),
+            names[document.id],
+            networks[document.id],
+            reader(document),
+            tuple(document.runs) if has_runs else (),
+            run or "",
+        )
+
+    head: Head = {"outdated": False, "objective": None}
+    if source == "results":
+        head = {
+            "outdated": any(
+                d.is_outdated(run or None)
+                for d in used
+                for run in runs_of(as_compared(d), wanted)
+            ),
+            "objective": grid.to_json(networks[used[0].id].objective),
+        }
+
+    found = [as_compared(d) for d in used]
     home = s.document.id
     if all(document.id == home for document in used):
         # The selection has all of their members already.
@@ -182,15 +222,20 @@ def compared(
     return comparison, head
 
 
-def dimensions(s: Session, source: Source, step: str | None) -> list[Dimension]:
-    """What the shown networks can be compared by."""
+def dimensions(s: Session, source: Source, step: str | None) -> dict[Dimension, str]:
+    """What the shown networks can be compared by, and what to call it."""
     networks = networks_of(s, source, step)
     chosen = s.compared_in(networks).networks
-    found: list[Dimension] = ["network"] if len(networks) > 1 else []
-    if any(networks[id_].has_scenarios for id_ in chosen):
-        found.append("scenario")
-    if any(networks[id_].has_periods for id_ in chosen):
-        found.append("period")
+    sweeps = [d.sweep for d in map(s.require_network, chosen) if d.sweep and d.runs]
+    has: dict[Dimension, bool] = {
+        "network": len(networks) > 1,
+        "run": source == "results" and step is None and bool(sweeps),
+        "scenario": any(networks[id_].has_scenarios for id_ in chosen),
+        "period": any(networks[id_].has_periods for id_ in chosen),
+    }
+    found = {key: DIMENSIONS[key] for key, is_there in has.items() if is_there}
+    if "run" in found:
+        found["run"] = sweeps[0].title
     return found
 
 
@@ -312,6 +357,9 @@ def previous_numbers(
     before = s.document.previous
     if before is None or s.solved is None:
         return None
+    if s.shown_run(s.document) not in {None, s.document.own_run}:
+        # A run of the sensitivity is compared with the others instead.
+        return None
     if s.shown_in(before.solved) != s.shown_in(s.solved):
         return None
     n = s.shown_results(before.solved)
@@ -394,9 +442,9 @@ def get_dispatch(
 def order_of_all(s: Session) -> dict[tuple[str, str], float] | None:
     """One order for the results of all open networks, if there are several."""
     solved = [
-        d.results_of(d.solved, *s.shown_in(d.solved))
+        d.results_of(n, *s.shown_in(n))
         for d in s.documents
-        if d.solved is not None
+        for n in {id(n): n for n in (s.shown_solved(d), *d.runs.values()) if n}.values()
     ]
     return statistics.ranks(solved) if len(solved) > 1 else None
 
@@ -411,6 +459,21 @@ def get_snapshot(
     """Get flows and prices at one moment, the highest loadings and prices first."""
     results, head = solved(s, step)
     return cast(SnapshotState, head | statistics.snapshot_state(results, index, limit))
+
+
+@action()
+def get_sensitivity(s: Session) -> Sensitivity | None:
+    """Compare the runs of the last run_sensitivity. None if there was none.
+
+    `results` has the total cost, the mean price and one capacity for each value, and
+    for a limit what one unit less of it costs. `message` says why a run has no
+    solution. For any other number, use get_analysis with `runs` in `cases`.
+    """
+    info, sweep = s.document.sweep_info(), s.document.sweep
+    if info is None or sweep is None:
+        return None
+    solved = {name: (n, s.shown_results(n)) for name, n in sweep.solved.items()}
+    return sensitivity(info, sweep.setup, solved, s.inputs)
 
 
 class Explanation(Head, Explained):
@@ -468,8 +531,8 @@ Where = Annotated[
 ToCompare = Annotated[
     Cases | None,
     Field(
-        description="Networks, scenarios and periods to compare, by default those "
-        "of the human, see show_cases"
+        description="Networks, runs, scenarios and periods to compare, by default "
+        "those of the human, see show_cases"
     ),
 ]
 InGroups = Annotated[
@@ -484,8 +547,8 @@ GroupBy = Annotated[
     Field(
         description="carrier, type, bus_carrier, bus, name, or a column of the "
         "buses that groups them, such as country. For energy and money also "
-        "composite or composite_type, which leave out all else. network, scenario or "
-        "period compares these"
+        "composite or composite_type, which leave out all else. network, run, "
+        "scenario or period compares these"
     ),
 ]
 
@@ -542,7 +605,7 @@ def get_analysis(
     expansion_limit and investment_cost what cannot expand, and stores. The cost of a
     link is for 1 MW that it takes.
 
-    With several networks, scenarios or periods, each group has one entry for each
+    With several networks, runs, scenarios or periods, each group has one entry for each
     `case`, and `notes` says what to know about them, such as different hours. They are
     never added up, except as `expected` and `total` of `cases`. Capacities have no
     `total`, and those that an optimization chose are the same in all scenarios. A
@@ -808,9 +871,10 @@ def play_results(s: Session, playing: bool) -> ViewRequest:
 
 
 Chart = Annotated[
-    Literal["bars", "time", "duration", "days", "map", "table"],
+    Literal["bars", "runs", "time", "duration", "days", "map", "table"],
     Field(
-        description="time: values over time; duration: sorted from high to low; days: "
+        description="runs: a line for each group over the values of the sensitivity; "
+        "time: values over time; duration: sorted from high to low; days: "
         "pattern by day and hour; map: a pie for each place"
     ),
 ]
@@ -833,6 +897,13 @@ def check_chart(
     """Say what is wrong with a chart before the human sees it."""
     info = METRICS[metric]
     single = chart in {"map", "days"}
+    if chart == "runs":
+        if info.source == "inputs":
+            raise ActionError("The chart 'runs' is only for results.")
+        if len(s.document.runs) < 2:
+            raise ActionError(
+                "The chart 'runs' needs at least two solved runs. See run_sensitivity."
+            )
     by = [group_by] if group_by else []
     rows, _ = compared(s, info.source, None, cases, by=by, single=single)
     group, split_by = choices.usual_groups(
@@ -860,8 +931,8 @@ def check_chart(
             raise ActionError("With duration, `snapshot` needs a `span`.")
     if split_by is not None and not metrics.is_sum(info):
         raise ActionError(f"'{metric}' is no sum, so it cannot be split.")
-    if group in {"network", "scenario", "period"} and chart in {"map", "days"}:
-        raise ActionError(f"The chart '{chart}' shows one case.")
+    if group in set(DIMENSIONS) and chart in {"map", "days", "runs"}:
+        raise ActionError(f"The chart '{chart}' cannot be grouped by {group}.")
     if split_by == group:
         raise ActionError("`split_by` must differ from `group_by`.")
     groupings = choices.choices(
@@ -937,8 +1008,9 @@ def show_statistics(
     Like the overview, it shows only what is selected, where a bus stands for everything
     at it. But a click of the human on a mark of the chart selects what is behind it
     without changing the chart. `components` of `view` in get_state has what it shows.
-    Bars, table, time and duration compare the networks, scenarios and periods of
-    show_cases, so choose them first. Map and days show the first of them.
+    Bars, table, time and duration compare the networks, runs, scenarios and periods of
+    show_cases, so choose them first. Map and days show the first of them, and the chart
+    `runs` the first network, scenario and period in each run.
     Metrics of the inputs, see get_analysis, need no results. They open in Input.
     To read the numbers yourself, use get_analysis or get_analysis_over_time.
     """

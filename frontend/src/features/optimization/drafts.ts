@@ -13,8 +13,8 @@ export interface Draft {
   base: string | null;
 }
 
-/** The part that is open: the settings, which come first, a constraint, a draft of a new one, the examples, or all of PyPSA. */
-export type Open = { override: string } | { draft: string } | "new" | "settings" | "formulation" | null;
+/** The part that is open: the settings, which come first, the sensitivity, a constraint, a draft of a new one, the examples, or all of PyPSA. */
+export type Open = { override: string } | { draft: string } | "new" | "settings" | "sensitivity" | "formulation" | null;
 export type Kind = NonNullable<ShowOptimizationArgs["kind"]>;
 
 interface Constraints {

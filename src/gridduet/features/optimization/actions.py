@@ -6,8 +6,9 @@ from typing import Annotated, Any, Literal, TypedDict, cast
 import linopy
 from pydantic import Field
 
-from gridduet.core import checks, parts, settings
-from gridduet.core.grid import ActionError, Json
+from gridduet.core import checks, parts, settings, sweep
+from gridduet.core.catalogue import ComponentType
+from gridduet.core.grid import ActionError, Change, Json
 from gridduet.core.registry import action, later
 from gridduet.core.runs import Run, StepPlan
 from gridduet.core.session import Session, ViewRequest
@@ -270,6 +271,61 @@ def optimize(
     """
     settings.window(s.network)
     return s.start_run([StepPlan("optimize", "Optimization", chosen(solver, options))])
+
+
+def name_sensitivity(
+    s: Session,
+    type: ComponentType,
+    attribute: str,
+    change: Change,
+    values: list[float],
+    names: list[str] | None = None,
+    **_: object,
+) -> str:
+    many = "all" if names is None else len(names)
+    whom = f"'{names[0]}'" if names and len(names) == 1 else f"{many} of type {type}"
+    return f"Start {len(values)} optimizations: {change} {attribute} of {whom}"
+
+
+@action(summary=name_sensitivity, works_on_draft=False)
+def run_sensitivity(
+    s: Session,
+    type: ComponentType,
+    attribute: str,
+    change: Change,
+    values: Annotated[
+        list[float],
+        Field(
+            description="One optimization for each, in the order of a chart. Include "
+            "the value that the network has (1 for multiply, 0 for add), to compare "
+            "the others with it"
+        ),
+    ],
+    names: Annotated[
+        list[str] | None, Field(description="By default all of the type")
+    ] = None,
+    scenario: Annotated[
+        str | None, Field(description="Only in this scenario, by default in all")
+    ] = None,
+    solver: Solver = "highs",
+    options: Options = None,
+) -> Run:
+    """Optimize once for each value of one input, and return at once.
+
+    Use it for questions such as how the cost depends on a CO2 limit, or on the cost of
+    a technology. The arguments are those of change_many, with several values. The
+    network stays as it is, so nothing has to be applied. A run without a solution does
+    not stop the others. Call get_state with `wait` as after optimize, and then
+    get_sensitivity. Each run is a case: show_cases chooses which `runs` the views show
+    and compare, and show_statistics has the chart `runs`. A new sensitivity replaces
+    the one before, and a file has no runs: keep one with duplicate_network.
+    """
+    settings.window(s.network)
+    if scenario is not None and scenario not in s.network.scenarios:
+        raise ActionError(f"There is no scenario '{scenario}'.")
+    setup = sweep.Setup(type, attribute, change, values, names, scenario)
+    sweep.check(s.network, setup)
+    return s.start_sweep(setup, chosen(solver, options))
 
 
 @action(summary=lambda s, solver="highs", **_: f"Change the solver settings: {solver}")

@@ -55,6 +55,10 @@ no web.
   variant with duplicate_network, change and optimize it, and compare it with the
   network that it is from: show_cases with both ids and `difference`, then
   show_statistics. explain_changes says what differs and why.
+- To answer how the results change over several values of one number, such as a tighter
+  CO2 limit or cheaper solar, call run_sensitivity instead of making variants. Then read
+  get_sensitivity. show_cases with `runs` and show_statistics with the chart `runs` show
+  it.
 - To combine energy carriers, such as all kinds of heat, make one call of edit_group
   with `energy_carriers`. The results stay up to date and have the group once it is
   applied, so say in `then` what you want to show by it.

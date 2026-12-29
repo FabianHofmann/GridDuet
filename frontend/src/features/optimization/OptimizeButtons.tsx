@@ -13,9 +13,9 @@ import { optimize } from "./run";
 import { choose, fromArguments, isChanged, toArguments, useSolver } from "./settings";
 import "./optimization.css";
 
-function openSettings() {
+function openPage(page: "settings" | "sensitivity") {
   enter(useStore.getState().session!.network.id);
-  show("settings");
+  show(page);
   openPanel("optimization");
 }
 
@@ -52,7 +52,13 @@ export function OptimizeButtons() {
       title: "Optimization settings",
       section: "Network",
       words: "solver options arguments snapshots losses unit commitment",
-      run: openSettings,
+      run: () => openPage("settings"),
+    },
+    {
+      title: "Sensitivity to one value",
+      section: "Network",
+      words: "sweep several optimizations runs vary limit cost parameter",
+      run: () => openPage("sensitivity"),
     },
   ]);
   const isNew = useFresh((s) => s.isNew) && !running;
@@ -73,7 +79,7 @@ export function OptimizeButtons() {
         aria-label="Optimization settings"
         title={hasOwn ? "Optimization settings (changed)" : "Optimization settings"}
         data-changed={hasOwn}
-        onClick={openSettings}
+        onClick={() => openPage("settings")}
       >
         <SlidersHorizontal />
       </button>

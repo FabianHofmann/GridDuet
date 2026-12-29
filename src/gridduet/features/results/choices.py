@@ -1,6 +1,6 @@
 """What the user and the agent can choose from for a chart."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import TypedDict, cast
 
 import pandas as pd
@@ -10,7 +10,6 @@ from gridduet.core.groups import COMPOSITE, COMPOSITE_TYPE, KIND
 from gridduet.core.parts import Dimension
 from gridduet.core.refs import Shown
 from gridduet.core.session import Snapshots, snapshots
-from gridduet.features.results.cases import DIMENSIONS
 from gridduet.features.results.facts import Rows
 from gridduet.features.results.metrics import (
     BY_COMPOSITE,
@@ -35,7 +34,7 @@ class Grouping(TypedDict):
     is_place: bool
     """Its groups have a place on the map."""
     is_case: bool
-    """It compares scenarios or periods, which are no parts of a sum."""
+    """It compares runs, scenarios or periods, which are no parts of a sum."""
     values: list[Choice]
     """Empty if there are too many to choose from."""
 
@@ -105,7 +104,7 @@ def choices(
     networks: Sequence[Rows],
     colors: pypsa.Network,
     source: Source = "results",
-    dimensions: Sequence[Dimension] = (),
+    dimensions: Mapping[Dimension, str] | None = None,
 ) -> AnalysisChoices:
     known, names_of = networks[0], groupings(networks)
     rows = pd.concat([table(each) for each in networks], ignore_index=True)
@@ -137,11 +136,11 @@ def choices(
                 "values": values,
             }
         )
-    for dimension in dimensions:
+    for dimension, label in (dimensions or {}).items():
         found.append(
             {
                 "key": dimension,
-                "label": DIMENSIONS[dimension],
+                "label": label,
                 "is_place": False,
                 "is_case": True,
                 "values": [],

@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { useMemo } from "react";
-import { caseChoices } from "./cases";
+import { caseChoices, runName } from "./cases";
 import { scaleChange, type Rgb } from "./colors";
 import type { ElementChange, ExplainedChanges, KeptChanges, OneCase, Ref, SessionState } from "./generated";
 import { useStore } from "./store";
@@ -31,19 +31,23 @@ useStore.subscribe(({ moment }, before) => {
 export const drawChanges = (pair: { before: OneCase; after: OneCase } | null) => useChanges.setState({ pair, data: null });
 
 /** The name of its network counts only if several are open. */
-export function nameOf({ network, scenario, period }: OneCase) {
+export function nameOf({ network, run, scenario, period }: OneCase) {
   const { networks } = useStore.getState().session!;
   const name = networks.length > 1 ? networks.find(({ id }) => id === network)?.name : null;
-  return [name, scenario, period].filter((one) => one != null).join(", ");
+  return [name, run, scenario, period].filter((one) => one != null).join(", ");
 }
 
-/** What to compare: the names of several networks, scenarios or periods, or none. */
+/** What to compare: the names of several networks, runs, scenarios or periods, or none. */
 export function comparable(session: SessionState): string[] {
   const { scenarios, periods, cases } = caseChoices(session, session.results !== null);
   const named = (ids: number[]) => session.networks.filter(({ id }) => ids.includes(id)).map(({ name }) => name);
   const several = (lists: string[][]) => lists.find((names) => names.length > 1);
+  // The values between the ends of a sensitivity follow from both.
+  const runs = [...new Set([cases.runs[0], cases.runs.at(-1)])]
+    .filter((run) => run !== undefined)
+    .map((run) => runName(session.sensitivity, run));
   return (
-    several([named(cases.networks), cases.scenarios, cases.periods.map(String)]) ??
+    several([named(cases.networks), runs, cases.scenarios, cases.periods.map(String)]) ??
     several([named(session.networks.map(({ id }) => id)), scenarios, periods.map(String)]) ??
     []
   );

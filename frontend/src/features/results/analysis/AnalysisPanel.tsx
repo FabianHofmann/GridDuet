@@ -10,6 +10,7 @@ import { chosenOf } from "../../../core/chosen";
 import { SourceContext, useSource, type Source } from "../source";
 import { spans, type Span } from "../spans";
 import { TimeBar } from "../TimeBar";
+import { RunsView } from "./RunsView";
 import { useResult } from "../useResult";
 import { BarChart } from "./BarChart";
 import { casesOf, isSame, ofOneNetwork, references, isCompared } from "./compared";
@@ -106,7 +107,7 @@ function Analysis({ choices, only }: { choices: AnalysisChoices; only: Shown[] |
   const session = useStore((s) => s.session!);
   const wanted = caseChoices(session, !isInput).cases;
   const networks = useStore((s) => s.session!.networks);
-  const { cases, note } = casesOf(wanted, setup.view, setup.metric, networks);
+  const { cases, note } = casesOf(wanted, setup.view, setup.metric, networks, session.sensitivity);
   const inGroups = groupsIn(session, only, cases);
   const [tip, setTip] = useState<ShownTip | null>(null);
   const onTip = useCallback<OnTip>(
@@ -182,7 +183,8 @@ export function ChartView(props: {
 }) {
   const { choices, setup, only, wanted, inGroups = null, hint, onMoment, onTip, onEmpty } = props;
   const { view } = setup;
-  const { cases, problem } = casesOf(wanted, view, setup.metric);
+  const sensitivity = useStore((s) => s.session!.sensitivity);
+  const { cases, problem } = casesOf(wanted, view, setup.metric, [], sensitivity);
   const filter = { where: setup.where, components: only, in_groups: inGroups };
 
   /** Select the components behind a mark. The rest of the small groups has no name. */
@@ -210,6 +212,18 @@ export function ChartView(props: {
       </p>
     );
   const time = { setup, filter, cases, snapshots: choices.snapshots, onTip, onEmpty };
+  if (view === "runs" && sensitivity)
+    return (
+      <RunsView
+        setup={setup}
+        filter={filter}
+        cases={cases}
+        sensitivity={sensitivity}
+        onPick={pickBy(setup.groupBy, null)}
+        onTip={onTip}
+        onEmpty={onEmpty}
+      />
+    );
   if (view === "days") return <DayPatternView {...time} />;
   if (view === "time" || view === "duration")
     return (
@@ -262,9 +276,11 @@ function Controls(props: { choices: AnalysisChoices; setup: Resolved; only: Show
   const { snapshots } = choices;
   const { view, metric } = setup;
   const isMap = view === "map";
-  const options = groupingsOf(metric, choices).filter(({ is_place, is_case }) => is_place || (!isMap && !(is_case && view === "days")));
+  const options = groupingsOf(metric, choices).filter(({ is_place, is_case }) => is_place || (!isMap && !(is_case && ["days", "runs"].includes(view))));
   const networks = useStore((s) => s.session!.networks);
-  const subtracted = references(cases, networks);
+  const sensitivity = useStore((s) => s.session!.sensitivity);
+  const subtracted = references(cases, networks, sensitivity);
+  const hasRuns = choices.groupings.some(({ key }) => key === "run");
   const canSplit = metric.is_sum && ["bars", "table", "map"].includes(view);
   const group = isMap ? setup.place : setup.groupBy;
   const names = spans(snapshots).map(([name]) => name);
@@ -280,13 +296,13 @@ function Controls(props: { choices: AnalysisChoices; setup: Resolved; only: Show
             value={view}
             onChange={(e) => change({ view: e.target.value as View })}
           >
-            {(Object.keys(VIEWS) as View[]).map((key) => (
+            {(Object.keys(VIEWS) as View[]).filter((key) => key !== "runs" || hasRuns).map((key) => (
               <option
                 key={key}
                 value={key}
                 disabled={["time", "duration", "days"].includes(key) && !metric.over_time}
               >
-                {VIEWS[key]}
+                {key === "runs" && sensitivity ? `Over ${sensitivity.title}` : VIEWS[key]}
               </option>
             ))}
           </select>
@@ -386,17 +402,19 @@ function Controls(props: { choices: AnalysisChoices; setup: Resolved; only: Show
               ? "The report has no maps yet. Choose another chart"
               : cases.networks.length > 1 || group === "network"
                 ? "The report is about one network. Show only that one"
-                : undefined
+                : view === "runs" || cases.runs.length > 1 || group === "run"
+                  ? "A file does not keep the runs. Show only one, or open it as a network of its own"
+                  : undefined
           }
           block={{
             kind: "chart",
             metric: metric.key,
-            chart: view === "map" ? "bars" : view,
+            chart: view === "map" || view === "runs" ? "bars" : view,
             group_by: group,
             split_by: canSplit && !isMap && setup.splitBy !== group ? setup.splitBy : null,
             where: setup.where,
             components: only,
-            cases: isCompared(cases) ? ofOneNetwork(cases) : null,
+            cases: isCompared({ ...cases, runs: [] }) ? ofOneNetwork(cases) : null,
             part: view === "days" ? partOf(chosen, only) : null,
           }}
         />

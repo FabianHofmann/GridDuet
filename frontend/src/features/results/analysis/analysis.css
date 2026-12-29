@@ -101,3 +101,10 @@
 .analysis-body[data-below="true"] { flex-direction: column; gap: 14px; }
 .analysis-body[data-below="true"] > .bars { flex: 0 1 auto; min-height: 90px; }
 .analysis-body[data-below="true"] > .analysis-key { flex: 0 1 auto; min-height: 90px; width: min(100%, 380px); }
+.time-chart.runs { cursor: default; }
+.runs .without rect { fill: var(--soft); }
+.runs .now line { stroke: var(--accent); stroke-dasharray: 3 3; }
+.runs .now text { fill: var(--accent-hover); }
+.runs .point { stroke: var(--surface); stroke-width: 1.5; cursor: pointer; }
+.runs .point:hover { stroke: var(--ink); }
+.runs :is(.point, .line)[data-dimmed="true"] { opacity: 0.2; }

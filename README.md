@@ -147,6 +147,17 @@ The tab **Optimization** in *Input* has all that decides what PyPSA optimizes an
 
 Or ask the agent: *Optimize only the first week, with losses in the lines*.
 
+### Sensitivity to one value
+
+How do cost and capacities change with a tighter CO2 limit, or with cheaper solar? **Sensitivity**, below *Settings* in the tab, optimizes the network several times and changes one value each time:
+
+- **Choose the value**: a limit, or a number of any components, such as the capital cost of all solar. It can be set to each value, multiplied by it or raised by it. *From*, *To* and *Runs* fill in the values. Leave out those that you do not need, or add your own.
+- **Your network stays as it is.** The runs go one after the other, with the same settings and solver as **Optimize**. If one has no solution, the others go on, and the table says why it failed.
+- **Compare the runs**: the table has the cost, the mean price and more for each run. *Cases*, at the top left, lists the runs below their network. A click shows one in all views, and Ctrl or ⌘ compares several. *Statistics* then also has the chart **Over** the value.
+- **Go on with a run**: the button beside the list in *Cases* opens the shown run as a network of its own, to edit or save it.
+
+The runs stay in memory until the next sensitivity of this network, or until you close it. They are not in the saved file. Or ask the agent: *How do the costs change if the CO2 limit falls to zero?*
+
 ### Custom constraints
 
 Below the settings, the tab adds constraints to the optimization, and changes what PyPSA optimizes by itself.
@@ -517,7 +528,7 @@ Related types share a colour, because few colours are easy to tell apart. The sy
 
 ### Add a step to a run
 
-A run is a list of steps, each with its own status and result. The GUI starts runs with one step, `optimize`. Register another kind with `@step` in a feature, see `features/optimization/steps.py`.
+A run is a list of steps, each with its own status and result. **Optimize** starts one with a single step, `optimize`. A sensitivity has a step for each value. These are `apart`: each starts from the inputs of the run, not from the step before, and goes on if another one fails. `core/sweep.py` keeps what they found. Register another kind with `@step` in a feature, see `features/optimization/steps.py`.
 
 The desktop app in `desktop` adds no functions. It starts the Python server on a free port, shows its page in a window, and stops it at the end. The page gets no access to Tauri commands.
 
@@ -555,6 +566,7 @@ Use the browser for daily work. To check the desktop window without building an 
 - One optimization runs at a time, also with several open networks.
 - Custom constraints lose comments in their YAML. Python code for linopy (`extra_functionality`) is not supported.
 - An explanation cannot trace transmission losses. With them, it often finds nothing that sets a price, and says so.
+- A sensitivity has up to 25 values of one number. It cannot change a time series, or two values at once.
 - The other ways of PyPSA to optimize, such as a rolling horizon, are not in the settings.
 - A number that a custom constraint reads from a component is the same in all scenarios.
 - The results do not show the shadow price of a custom constraint yet. An explanation counts its effect as part of the cost of a unit.

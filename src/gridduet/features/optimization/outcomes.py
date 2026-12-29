@@ -6,9 +6,8 @@ import numpy as np
 import pypsa
 
 from gridduet.core.grid import snapshot_label, to_json
+from gridduet.core.runs import OUTCOMES
 
-OUTCOMES = "gridduet_limits"
-"""Where the network with the results keeps them."""
 SIDES = {"<=": "upper", "<": "upper", ">=": "lower", ">": "lower"}
 SIDES |= {"==": "equal", "=": "equal"}
 TIGHT = 1e-6

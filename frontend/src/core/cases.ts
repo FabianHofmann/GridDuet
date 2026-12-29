@@ -1,4 +1,4 @@
-import type { OneCase, OpenNetwork, SessionState, ShownCases } from "./generated";
+import type { OneCase, OpenNetwork, SessionState, ShownCases, SweepInfo } from "./generated";
 
 /** What there is to compare in the chosen networks, and what is chosen of it. */
 export interface CaseChoices {
@@ -7,11 +7,20 @@ export interface CaseChoices {
   /** The ones that all other views show. */
   scenario: string | null;
   period: number | null;
+  /** The run of the sensitivity in words, such as `CO2 limit 40,000`, or null for the network itself. */
+  run: string | null;
   cases: ShownCases;
 }
 
+/** The runs that have results, in their order. */
+export const solvedRuns = (sensitivity: SweepInfo | null) =>
+  (sensitivity?.runs ?? []).filter(({ status }) => status === "solved").map(({ name }) => name);
+
+/** A run in words, such as `CO2 limit 40,000`. */
+export const runName = (sensitivity: SweepInfo | null, run: string) => `${sensitivity ? `${sensitivity.title} ` : ""}${run}`;
+
 /** After undo, the results can still have scenarios and periods that the network has not. */
-export function caseChoices({ parts, results, network, networks }: SessionState, isOutput: boolean): CaseChoices {
+export function caseChoices({ parts, results, network, networks, sensitivity }: SessionState, isOutput: boolean): CaseChoices {
   const known = isOutput && results ? results.cases : parts.cases;
   const others = networks.filter(({ id }) => id !== network.id && known.networks.includes(id));
   // A network without results stays chosen. The statistics say that it has none.
@@ -19,6 +28,8 @@ export function caseChoices({ parts, results, network, networks }: SessionState,
   const cases = {
     ...known,
     networks: chosen,
+    // The inputs are those of the network, whatever was varied in a run.
+    runs: isOutput && results ? results.cases.runs : [],
     reference: parts.cases.reference,
     difference: difference === "network" && chosen.length > 1 ? difference : known.difference,
   };
@@ -29,6 +40,7 @@ export function caseChoices({ parts, results, network, networks }: SessionState,
       periods: all(results.periods, (other) => other.periods).sort((a, b) => a - b),
       scenario: results.scenario,
       period: results.period,
+      run: results.run === null ? null : runName(sensitivity, results.run),
       cases,
     };
   return {
@@ -42,13 +54,15 @@ export function caseChoices({ parts, results, network, networks }: SessionState,
     ).sort((a, b) => a - b),
     scenario: parts.scenario,
     period: parts.period,
+    run: null,
     cases,
   };
 }
 
 /** How many of each the statistics compare, also counting what adds up others. */
-export const countOf = ({ networks, scenarios, expected, periods, total }: ShownCases) => ({
+export const countOf = ({ networks, runs, scenarios, expected, periods, total }: ShownCases) => ({
   network: networks.length,
+  run: runs.length,
   scenario: scenarios.length + Number(expected),
   period: periods.length + Number(total),
 });
@@ -61,7 +75,7 @@ export function pickCase<T>(chosen: T[], name: T, add: boolean): T[] {
 
 /** From one case to another in words. What both have in common comes last. */
 export function between(before: OneCase, after: OneCase, networks: [string, string] | null) {
-  const pairs = [networks, [before.scenario, after.scenario], [before.period, after.period]].filter(
+  const pairs = [networks, [before.run, after.run], [before.scenario, after.scenario], [before.period, after.period]].filter(
     (pair) => pair !== null && pair.some((one) => one != null),
   ) as [unknown, unknown][];
   const differing = pairs.filter(([a, b]) => a !== b);
