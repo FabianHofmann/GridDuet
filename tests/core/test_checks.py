@@ -152,3 +152,80 @@ def test_scenarios_and_an_empty_network(n: pypsa.Network) -> None:
     n.set_scenarios({"low": 0.4, "high": 0.6})
     assert len(texts(n)) == 1
     assert checks.check(pypsa.Network()) == []
+
+
+def short(**line: Any) -> pypsa.Network:
+    """More demand at b than the plant at a can cover."""
+    n = pypsa.Network(snapshots=range(2))
+    n.add("Bus", ["a", "b"])
+    n.add("Load", "town", bus="b", p_set=500.0)
+    n.add("Generator", "plant", bus="a", p_nom=50.0)
+    n.add("Line", "a-b", bus0="a", bus1="b", x=0.1, **line)
+    return n
+
+
+def test_a_line_without_a_limit_hides_no_shortage() -> None:
+    assert "needs 500" in texts(short(s_nom_extendable=True))[0]
+
+
+def test_the_rating_of_a_line_counts() -> None:
+    n = short(s_nom=400.0, s_max_pu=1.3)
+    n.c.generators.static["p_nom"] = 600.0
+    assert texts(n) == []
+    n.c.lines.static["s_max_pu"] = 1.0
+    assert "at most 400" in texts(n)[0]
+    n.c.lines.dynamic["s_max_pu"] = pd.DataFrame({"a-b": [1.0, 1.3]}, index=n.snapshots)
+    assert texts(n) == []
+
+
+def test_what_takes_power_can_stand_still() -> None:
+    n = short(s_nom=1000.0)
+    n.c.generators.static["p_nom"] = 600.0
+    n.add("Generator", "exports", bus="b", sign=-1.0, p_nom_extendable=True)
+    assert texts(n) == []
+
+
+def test_a_plant_that_is_gone_is_no_help() -> None:
+    n = short(s_nom=1000.0)
+    n.set_investment_periods([2030, 2040])
+    n.c.generators.static[["p_nom", "build_year", "lifetime"]] = [600.0, 2025, 10.0]
+    assert "at 2040" in texts(n)[0]
+    n.c.generators.static["lifetime"] = 30.0
+    assert texts(n) == []
+
+
+def test_each_scenario_is_checked(n: pypsa.Network) -> None:
+    n.set_scenarios({"low": 0.4, "high": 0.6})
+    n.c.loads.dynamic["p_set"]["high", "Munich load"] = 90000.0
+    n.c.stores.static["e_nom"] = 0.0
+    [found] = texts(n)
+    assert found.startswith("In high: Munich needs 90,000")
+
+
+def test_many_plants_are_one_finding(n: pypsa.Network) -> None:
+    names = [f"river {i}" for i in range(20)]
+    n.add("Generator", names, bus="Berlin", carrier="ror", p_nom=1.0)
+    [found] = checks.check(n)
+    assert found["names"] == names
+    assert "20 generators with the carrier 'ror' (river 0, river 1" in found["text"]
+    assert "night" not in found["text"]
+    old = n.copy()
+    n.add("Generator", "river 20", bus="Berlin", carrier="ror", p_nom=1.0)
+    [new] = checks.new_since(old, n)
+    assert new.startswith("river 20 has no profile")
+    # What the user has fixed is no surprise, and neither is a single snapshot.
+    n.c.generators.static["p_set"] = 1.0
+    assert checks.check(n) == []
+    n.c.generators.static["p_set"] = np.nan
+    n.set_snapshots(n.snapshots[:1])
+    assert checks.check(n) == []
+
+
+@pytest.mark.parametrize("carrier", ["wind_onshore", "Solar_PV", "offwind-ac", "ror"])
+def test_names_of_variable_carriers(carrier: str) -> None:
+    assert checks.is_variable(carrier)
+
+
+@pytest.mark.parametrize("carrier", ["gas", "mirror", "window heating", "error"])
+def test_other_names(carrier: str) -> None:
+    assert not checks.is_variable(carrier)

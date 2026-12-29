@@ -50,9 +50,17 @@ function Form({ draft }: { draft: Draft }) {
   useFocusRequest(NEW_COMPONENT, focusField, schema !== undefined);
   if (!schema) return null;
 
+  const like = items.find((item) => item.type === type && item.name === draft.like);
+  /** What it gets from the other one, unless something is filled in. */
+  const taken = ({ name, default: usual }: Attribute) => {
+    if (!like || isOwn(name) || values[name] !== undefined) return undefined;
+    if (like.series_attributes?.includes(name)) return `as ${like.name}`;
+    return name in like.values ? (like.values[name] ?? usual) : usual;
+  };
   const field = (attribute: Attribute) => {
     const id = `field-${attribute.name}`;
-    const value = values[attribute.name] ?? (attribute.name === "name" ? suggestion : attribute.default) ?? "";
+    const other = taken(attribute);
+    const value = values[attribute.name] ?? (attribute.kind === "boolean" ? other : other !== undefined ? "" : undefined) ?? (attribute.name === "name" ? suggestion : attribute.default) ?? "";
     const edit = (value: string | boolean) => editDraft({ [attribute.name]: value });
     return (
       <div className="field" key={attribute.name} title={attribute.description}>
@@ -70,7 +78,7 @@ function Form({ draft }: { draft: Draft }) {
             ))}
           </select>
         ) : (
-          <input data-agent="step" id={id} required={attribute.required} value={String(value)} onChange={(e) => edit(e.target.value)} />
+          <input data-agent="step" id={id} required={attribute.required && other === undefined} placeholder={other === undefined ? undefined : String(other)} value={String(value)} onChange={(e) => edit(e.target.value)} />
         )}
       </div>
     );
@@ -157,6 +165,9 @@ function Form({ draft }: { draft: Draft }) {
     </form>
   );
 }
+
+/** What the other one does not hand on, as in `is_own` of the server, among the main attributes. */
+const isOwn = (name: string) => name === "name" || isBusAttribute(name) || /^([pse]_nom(_min)?|length|[xyr])$/.test(name);
 
 const parse = (value: string | boolean, attribute: Attribute): Attribute["default"] =>
   typeof value === "boolean" ? value : (toValue(value, attribute) ?? null);

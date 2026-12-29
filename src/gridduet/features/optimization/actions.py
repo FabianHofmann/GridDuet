@@ -8,7 +8,7 @@ from pydantic import Field
 
 from gridduet.core import checks, parts, settings
 from gridduet.core.grid import ActionError, Json
-from gridduet.core.registry import action
+from gridduet.core.registry import action, later
 from gridduet.core.runs import Run, StepPlan
 from gridduet.core.session import Session, ViewRequest
 from gridduet.core.settings import CycleBasis, Losses, Settings, Window
@@ -242,15 +242,18 @@ def check_network(s: Session) -> NetworkCheck:
     that needs more than can reach it. After a run, it also says how much of each
     limit was used. Check the network before you optimize it, and when a run fails.
     """
-    n = s.inputs
-    if n.has_scenarios:
-        n = parts.one_scenario(n, n.scenarios[0])
-    return {
-        "findings": checks.check(n),
-        "limits": checks.coverage(n),
-        "outcomes": read_outcomes(s.solved),
-        "outdated": s.results_outdated,
-    }
+    n = parts.copy_network(s.network)
+    outcomes, outdated = read_outcomes(s.solved), s.results_outdated
+
+    def look() -> NetworkCheck:
+        return {
+            "findings": checks.check(n),
+            "limits": checks.coverage(checks.first_scenario(n)),
+            "outcomes": outcomes,
+            "outdated": outdated,
+        }
+
+    return later(look)
 
 
 @action(summary=lambda s, **_: "Start the optimization", works_on_draft=False)

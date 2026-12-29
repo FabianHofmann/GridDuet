@@ -31,7 +31,7 @@ export function UnsavedDialog() {
             <button
               data-agent="optimize save_network"
               onClick={() => {
-                leaveOut(unsaved);
+                leaveOut(question!);
                 close();
                 go();
               }}

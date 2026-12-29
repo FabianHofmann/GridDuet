@@ -21,13 +21,13 @@ from gridduet.core.catalogue import CATALOGUE, ComponentType
 Subject = Literal["limit", "constraint", "component", "supply"]
 MOST_NAMES = 3
 """In a sentence. The rest is counted."""
-VARIABLE = re.compile(
-    r"\b(wind|solar|pv|photovoltaics?|onwind|offwind|onshore|offshore|csp|ror"
-    r"|run.of.river|wave|tidal)\b",
+WIND_AND_SUN = re.compile(
+    r"(?<![a-z])(wind|solar|pv|photovoltaics?|onwind|offwind|csp)(?![a-z])",
     re.IGNORECASE,
 )
+WATER = re.compile(r"(?<![a-z])(ror|run.of.river|wave|tidal)(?![a-z])", re.IGNORECASE)
 """Carriers whose generators depend on the weather."""
-COMPARED = re.compile(r"(\w+)\]?\s*[!=]=\s*'((?:\\.|[^'\\])*)'")
+COMPARED = re.compile(r"(\w+)\]?\s*==\s*'((?:\\.|[^'\\])*)'")
 """A label in an expression of PyPSA, such as `generators_carrier == 'gas'`."""
 SINGULAR: dict[str, ComponentType] = {
     known.plural.removesuffix("es" if type_ in {"Bus", "Process"} else "s"): type_
@@ -48,6 +48,7 @@ NEEDS_EXPANSION = {
 }
 MOST_HOURS = 1000
 """To look at the supply in, so that a large network takes no long time."""
+PROFILES = ("p_max_pu", "p_set")
 MISSING = 1e-6
 """How much of the demand has to be missing at least."""
 
@@ -72,6 +73,8 @@ class Oddity(TypedDict):
     """Of the limit, the custom constraint, the component or the bus."""
     type: NotRequired[ComponentType]
     """Of the component."""
+    names: NotRequired[list[str]]
+    """All that it is about, if there can be several."""
     text: str
 
 
@@ -219,38 +222,59 @@ def check_constraints(n: pypsa.Network) -> Iterator[Oddity]:
             }
 
 
+def without_profile(n: pypsa.Network) -> pd.DataFrame:
+    """Generators that should follow the weather or a plan, but are always available."""
+    c = n.c.generators
+    table = c.static
+    series, fixed = (c.dynamic.get(attr, pd.DataFrame()) for attr in PROFILES)
+    profiled = table.index.isin(series.columns)
+    with_profile = set(table.carrier[profiled]) - {""}
+    carriers = table.carrier.astype(str)
+    varies = carriers.isin(with_profile) | carriers.map(is_variable).astype(bool)
+    is_fixed = table.p_set.notna() | table.index.isin(fixed.columns)
+    is_there = table.active.astype(bool) & (table.p_max_pu == 1.0)
+    return table[varies & ~profiled & ~is_fixed & is_there]
+
+
+def is_variable(carrier: str) -> bool:
+    return any(words.search(carrier) for words in (WIND_AND_SUN, WATER))
+
+
 def check_components(
     n: pypsa.Network, only: set[str] | None = None
 ) -> Iterator[Oddity]:
     """Generators that depend on the weather, but do not follow it."""
-    c = n.c.generators
-    table = c.static
-    if table.empty:
+    # One snapshot can stand for anything.
+    if n.c.generators.static.empty or len(n.snapshots) < 2:
         return
-    series = c.dynamic.get("p_max_pu", pd.DataFrame())
-    profiled = table.index.isin(series.columns)
-    with_profile = set(table.carrier[profiled]) - {""}
-    varies = table.carrier.isin(with_profile) | table.carrier.astype(str).str.contains(
-        VARIABLE.pattern.replace("(", "(?:", 1), case=False, regex=True
-    )
-    constant = varies & ~profiled & table.active.astype(bool) & (table.p_max_pu == 1.0)
-    for name in table.index[constant]:
-        if only is not None and name not in only:
-            continue
-        row = table.loc[name]
-        text = (
-            f"{name} has no profile, so it can produce at full power in each hour, "
-            "also at night or without wind."
-            if VARIABLE.search(str(row.carrier))
-            else f"{name} has no profile, unlike other generators with the carrier "
-            f"'{row.carrier}', so it can produce at full power in each hour."
+    table = without_profile(n)
+    if only is not None:
+        table = table[table.index.isin(only)]
+    for carrier, rows in table.groupby("carrier", sort=False):
+        names = [str(name) for name in rows.index]
+        one = len(names) == 1
+        who = (
+            names[0]
+            if one
+            else f"{len(names)} generators with the carrier '{carrier}' "
+            f"({named(names)})"
         )
-        if row.p_nom_extendable and row.capital_cost == 0 and np.isinf(row.p_nom_max):
-            text += " It can also expand without a cost or a limit."
+        text = f"{who} {'has' if one else 'have'} no profile, "
+        if not is_variable(str(carrier)):
+            text += f"unlike others with the carrier '{carrier}', "
+        text += f"so {'it' if one else 'they'} can produce at full power in each hour"
+        if WIND_AND_SUN.search(str(carrier)):
+            text += ", also at night or without wind"
+        text += "."
+        free = rows.p_nom_extendable.astype(bool) & (rows.capital_cost == 0)
+        if (free & np.isinf(rows.p_nom_max)).any():
+            text += f" {'It' if one else 'Some'} can also expand "
+            text += "without a cost or a limit."
         yield {
             "about": "component",
             "type": "Generator",
-            "name": str(name),
+            "name": names[0],
+            "names": names,
             "text": text,
         }
 
@@ -282,7 +306,7 @@ def check_supply(n: pypsa.Network) -> Iterator[Oddity]:
         for type_ in ("Line", "Transformer"):
             table = grid.components(n, type_).static  # type: ignore[arg-type]
             ends = [areas[positions(buses, table[end])] for end in ("bus0", "bus1")]
-            carried = largest(n, type_, "s_nom") * (ends[0] != ends[1])  # type: ignore[arg-type]
+            carried = np.where(ends[0] != ends[1], capacity_of_lines(n, type_), 0.0)  # type: ignore[arg-type]
             for end in ends:
                 np.add.at(brought, end, carried)
         for type_, end in links:
@@ -326,6 +350,17 @@ def largest(n: pypsa.Network, type_: ComponentType, attr: str) -> np.ndarray:
     return size.where(table.active.astype(bool), 0.0).to_numpy(float)
 
 
+def capacity_of_lines(n: pypsa.Network, type_: ComponentType) -> np.ndarray:
+    """The most that each can carry at any time. It can be rated above its capacity."""
+    c = grid.components(n, type_)
+    rating = c.static["s_max_pu"].copy()
+    series = c.dynamic["s_max_pu"]
+    if len(series.columns):
+        rating.loc[series.columns] = series.max()
+    size = largest(n, type_, "s_nom")
+    return np.where(size > 0, size * rating.to_numpy(float), 0.0)
+
+
 def at_buses(
     n: pypsa.Network,
     type_: ComponentType,
@@ -342,14 +377,20 @@ def at_buses(
     with np.errstate(invalid="ignore"):
         # Nothing is available of what could be endless, too.
         values = np.nan_to_num(each.to_numpy(float) * np.asarray(size), posinf=np.inf)
+    if n.has_periods:
+        # What is built later or gone already is no help.
+        values = values * grid.components(n, type_).get_activity_mask(hours).to_numpy()
+        values = np.nan_to_num(values, posinf=np.inf)
     return total(values, positions(buses, table.bus), len(buses))
 
 
 def available(n: pypsa.Network, buses: pd.Index, hours: pd.Index) -> np.ndarray:
     """The most power that can be produced or taken out of storage at each bus."""
     generators = n.c.generators.static
-    size = largest(n, "Generator", "p_nom") * generators.sign
-    found = at_buses(n, "Generator", "p_max_pu", size, buses, hours)
+    size = largest(n, "Generator", "p_nom")
+    # Those that take power, with a negative sign, may also stand still.
+    gives = np.where(generators.sign > 0, size * generators.sign, 0.0)
+    found = at_buses(n, "Generator", "p_max_pu", gives, buses, hours)
     size = largest(n, "StorageUnit", "p_nom")
     found = found + at_buses(n, "StorageUnit", "p_max_pu", size, buses, hours)
     stores = n.c.stores.static
@@ -401,13 +442,44 @@ CHECKS: tuple[Callable[[pypsa.Network], Iterator[Oddity]], ...] = (
 def about(n: pypsa.Network, names: Iterable[str]) -> list[str]:
     """What stands out of these components and custom constraints, in words."""
     wanted = set(names)
-    return [
-        f["text"] for f in check(n) if f["name"] in wanted and f["about"] != "supply"
+    n = first_scenario(n)
+    found = [each for look in (check_limits, check_constraints) for each in look(n)]
+    return [each["text"] for each in found if each["name"] in wanted] + [
+        each["text"] for each in check_components(n, wanted)
     ]
 
 
+def first_scenario(n: pypsa.Network) -> pypsa.Network:
+    return parts.one_scenario(n, n.scenarios[0]) if n.has_scenarios else n
+
+
 def check(n: pypsa.Network) -> list[Oddity]:
-    """All that stands out. Only the first scenario, in which the names are the same."""
-    if n.has_scenarios:
-        n = parts.one_scenario(n, n.scenarios[0])
-    return [finding for find in CHECKS for finding in find(n)]
+    """All that stands out. What is the same in several scenarios is only said once."""
+    found: dict[tuple[str, str], Oddity] = {}
+    for scenario in n.scenarios if n.has_scenarios else [None]:
+        one = parts.one_scenario(n, scenario)
+        for look in CHECKS:
+            for each in look(one):
+                if (each["about"], each["name"]) in found:
+                    continue
+                if scenario is not None and scenario != n.scenarios[0]:
+                    each["text"] = f"In {scenario}: {each['text']}"
+                found[each["about"], each["name"]] = each
+    return list(found.values())
+
+
+def new_since(old: pypsa.Network, new: pypsa.Network) -> list[str]:
+    """What stands out in a changed network, but did not before, in words."""
+    before, after = check(old), check(new)
+    known = {(each["about"], each["name"]) for each in before}
+    named_before = {name for each in before for name in each.get("names", [])}
+    named_now = {name for each in after for name in each.get("names", [])}
+    others = [
+        each["text"]
+        for each in after
+        if "names" not in each and (each["about"], each["name"]) not in known
+    ]
+    return others + [
+        each["text"]
+        for each in check_components(first_scenario(new), named_now - named_before)
+    ]

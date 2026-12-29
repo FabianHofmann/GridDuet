@@ -94,6 +94,14 @@ class Analysis(Head):
     """The number of groups in the rest."""
 
 
+ELECTRICITY = {"ac", "dc", "low voltage", "electricity"}
+
+
+def is_one_energy(kinds: list[str]) -> bool:
+    """Whether their prices have a common mean. All kinds of electricity do."""
+    return len({"ac" if kind.lower() in ELECTRICITY else kind for kind in kinds}) < 2
+
+
 def analyze(
     compared: Comparison,
     colors: pypsa.Network,
@@ -198,7 +206,7 @@ def analyze(
     painted = [] if dimension else Painter(everywhere, colors, group_by)(names)
     places = locate(known, group_by, names)
     whole = compared.subtract(combined(), fill) * scale
-    is_mixed = metric == "price" and len(found.kinds) > 1
+    is_mixed = metric == "price" and not is_one_energy(found.kinds)
     totals_of = [
         None if is_mixed else to_json(float(whole[i].get(0, np.nan)))
         for i in compared.shown

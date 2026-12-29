@@ -338,3 +338,22 @@ def test_a_limit_without_effect_is_seen(server: Any, page: Page) -> None:
     expect(lookout).to_be_hidden()
     page.get_by_role("button", name="Optimize", exact=True).click()
     expect(limits).to_contain_text("of 1,000,000 used", timeout=60_000)
+
+
+def test_a_draft_does_not_replace_what_the_agent_wrote(server: Any, page: Page) -> None:
+    call = partial(registry.call, server.session, "set_override", actor="human")
+    text = "constraints: {{{}: null}}".format
+    call({"name": "ramps", "definition": text("generators_ramp_limit_up")})
+    page.get_by_role("tab", name="Optimization").click()
+    page.get_by_role("button", name="ramps").click()
+    page.get_by_label("Definition").fill("constraints: {links_ramp_limit_up: null}")
+    changed = {"name": "ramps", "definition": text("generators_ramp_limit_down")}
+    call({**changed, "replace": True})
+    page.get_by_role("tab", name="Overview").click()
+    page.get_by_role("button", name="Optimize", exact=True).click()
+    page.get_by_role("button", name="Save it and optimize").click()
+    expect(page.get_by_role("alert")).to_contain_text("has changed meanwhile")
+    expect(page.get_by_label("Definition")).to_have_value(re.compile("links_ramp"))
+    kept = server.session.network.optimize.overrides["ramps"]["constraints"]
+    assert list(kept) == ["generators_ramp_limit_down"]
+    assert server.session.run is None

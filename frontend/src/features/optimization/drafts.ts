@@ -50,8 +50,13 @@ const isNewKey = (key: string) => key.startsWith(":");
 
 /** Save all drafts of the shown network. The first that PyPSA refuses is opened. */
 async function saveAll(): Promise<boolean> {
-  for (const [key, { name, text }] of Object.entries(useConstraints.getState().drafts)) {
+  const drafts = Object.entries(useConstraints.getState().drafts);
+  for (const [key, { name, text, base }] of drafts) {
     try {
+      const { overrides } = await callAction("get_overrides");
+      const now = overrides.find((override) => override.name === name.trim());
+      if (!isNewKey(key) && now?.definition !== base)
+        throw new Error(`The custom constraint ${name} has changed meanwhile. Compare it with yours, and then save or discard your changes.`);
       await callAction("set_override", { name: name.trim(), definition: text, replace: !isNewKey(key) });
       keep(key, null);
       const { open } = useConstraints.getState();

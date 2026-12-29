@@ -64,7 +64,8 @@ class New(Component):
         str | None,
         Field(
             description="A component of the same type. Copies its carrier, costs, "
-            "efficiency and profile over time, but not its buses and its size. "
+            "efficiency and profile over time. Not its buses, its size, its inflow and "
+            "what depends on the length of a line. "
             "`values` count more"
         ),
     ] = None

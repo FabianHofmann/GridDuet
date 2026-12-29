@@ -223,6 +223,8 @@ def test_the_keys_undo_what_is_looked_at(server: Any, page: Page) -> None:
     expect(block).to_have_count(0)
     expect(notice).to_contain_text("the last change of the report")
     assert server.session.network.lines.s_nom["Berlin-Munich"] == 950
+    # The report cannot repeat it, and the network has nothing to do with it.
+    page.keyboard.press("Control+Shift+z")
     page.get_by_role("tab", name="Input", exact=True).click()
     page.keyboard.press("Control+z")
     expect(notice).to_contain_text("Undone in the network")

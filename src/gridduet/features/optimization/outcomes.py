@@ -9,7 +9,8 @@ from gridduet.core.grid import snapshot_label, to_json
 
 OUTCOMES = "gridduet_limits"
 """Where the network with the results keeps them."""
-SENSES = {"upper": "<=", "lower": ">=", "equal": "=="}
+SIDES = {"<=": "upper", "<": "upper", ">=": "lower", ">": "lower"}
+SIDES |= {"==": "equal", "=": "equal"}
 TIGHT = 1e-6
 
 
@@ -36,8 +37,17 @@ def as_number(value: Any) -> float | None:
     return found if isinstance(found, float) else None
 
 
-def look(constraint: Any, name: str, key: str | None) -> Outcome:
-    """Compare both sides in the solution. A row with the label -1 is not there."""
+def look(
+    constraint: Any,
+    name: str,
+    key: str | None,
+    constants: dict[str, float] | None = None,
+) -> Outcome:
+    """Compare both sides in the solution. A row with the label -1 is not there.
+
+    `constants` are what the limit says in each scenario. In the model, what storage
+    holds at the start is on that side, too.
+    """
     outcome: Outcome = {
         "name": name,
         "key": key,
@@ -70,11 +80,17 @@ def look(constraint: Any, name: str, key: str | None) -> Outcome:
         if dim != "scenario" or labels.sizes[dim] > 1
     ]
     sense = str(senses[place])
+    moved = 0.0
+    if constants is not None:
+        scenario = str(
+            labels.coords["scenario"].to_numpy()[place[labels.dims.index("scenario")]]
+        )
+        moved = constants.get(scenario, constants[""]) - float(allowed[place])
     outcome |= {
         "binding": int((share < TIGHT).sum()),
         "sense": "==" if sense == "=" else sense,
-        "used": as_number(used[place]),
-        "allowed": as_number(allowed[place]),
+        "used": as_number(used[place] + moved),
+        "allowed": as_number(allowed[place] + moved),
         "at": ", ".join(coords) if outcome["places"] > 1 else "",
     }
     return outcome
@@ -86,23 +102,22 @@ def outcomes(n: pypsa.Network) -> list[Outcome]:
     known: dict[str, Any] = {key: model[key] for key in model}
     found = []
     table: Any = n.c.global_constraints.static
+    constants: dict[str, dict[str, float]] = {}
+    for label, constant in table["constant"].items():
+        scenario, name = label if n.has_scenarios else ("", label)
+        constants.setdefault(str(name), {"": float(constant)})[str(scenario)] = float(
+            constant
+        )
     if n.has_scenarios:
         table = table.xs(n.scenarios[0], level="scenario")
     for name, row in table.iterrows():
-        side = next(
-            (side for side, sense in SENSES.items() if sense == row["sense"]), ""
-        )
+        side = SIDES.get(row["sense"], "")
         if row["type"] == "flow_based" or not side:
             continue
         key = f"global_constraints_{side}"
         one = known.get(key)
         if one is not None and name in one.labels.coords["name"].to_numpy():
-            outcome = look(one.sel(name=[name]), str(name), None)
-            if outcome["used"] is not None and outcome["allowed"] is not None:
-                # What storage holds at the start is on the right side in the model.
-                moved = float(row["constant"]) - outcome["allowed"]
-                outcome["used"] += moved
-                outcome["allowed"] += moved
+            outcome = look(one.sel(name=[name]), str(name), None, constants[str(name)])
         else:
             outcome = look(None, str(name), None)
         found.append(outcome)

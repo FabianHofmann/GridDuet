@@ -678,3 +678,15 @@ def test_of_many_prices_those_of_the_most_energy_are_shown(
     shown = [part["key"] for part in found["parts"]]
     assert shown == [f"c{i}" for i in range(len(shown))]
     assert found["left_out"] == 12 - len(shown) > 0
+
+
+def test_alternating_and_direct_current_have_a_common_mean(small: Any) -> None:
+    def add_direct(n: pypsa.Network) -> None:
+        n.add("Bus", "c", carrier="DC")
+        n.add("Link", "converter", bus0="a", bus1="c", p_nom=50)
+        n.add("Load", "port", bus="c", p_set=10)
+        shed(n)
+
+    found = small(add_direct)("get_analysis", metric="price", group_by="bus")
+    assert found["energy_carriers"] == ["AC", "DC"]
+    assert found["total"] > 0

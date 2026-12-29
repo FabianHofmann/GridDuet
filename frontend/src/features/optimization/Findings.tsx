@@ -12,7 +12,7 @@ export function Findings({ findings }: Pick<NetworkCheck, "findings">) {
         <TriangleAlert /> Worth a look before you optimize
       </h2>
       <ul>
-        {findings.map(({ about, name, type, text }) => (
+        {findings.map(({ about, name, names, type, text }) => (
           <li key={`${about} ${name} ${text}`}>
             {text}{" "}
             {about === "constraint" ? (
@@ -23,9 +23,9 @@ export function Findings({ findings }: Pick<NetworkCheck, "findings">) {
               <button
                 data-agent="select"
                 className="link"
-                onClick={() => select([{ type: type ?? (about === "limit" ? "GlobalConstraint" : "Bus"), name }])}
+                onClick={() => select((names ?? [name]).map((name) => ({ type: type ?? (about === "limit" ? "GlobalConstraint" : "Bus"), name })))}
               >
-                Select {name}
+                Select {names && names.length > 1 ? "them" : name}
               </button>
             )}
           </li>

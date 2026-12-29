@@ -273,3 +273,63 @@ def test_a_wind_farm_without_a_profile_is_noted(call: Any) -> None:
     }
     [note] = call("create_components", components=[farm])["notes"]
     assert "farm has no profile" in note
+
+
+def test_like_leaves_out_what_belongs_to_one_place(call: Any, session: Session) -> None:
+    n = session.network
+    hours = n.snapshots
+    n.add(
+        "StorageUnit",
+        "dam",
+        bus="Munich",
+        carrier="hydro",
+        p_nom=10000,
+        max_hours=50,
+        efficiency_dispatch=0.9,
+        inflow=pd.Series(5000.0, index=hours),
+        state_of_charge_initial=9e5,
+        state_of_charge_set=pd.Series(1.0, index=hours),
+    )
+    n.generators.loc["Hamburg wind", ["p_nom_max", "p_nom_min", "e_sum_max"]] = (
+        300,
+        9,
+        7,
+    )
+    n.generators.loc["Hamburg wind", "p_nom_extendable"] = True
+    n.lines["capital_cost"] = 1000.0
+    ends = {"bus0": "Hamburg", "bus1": "Munich"}
+    call(
+        "create_components",
+        components=[
+            {
+                "type": "StorageUnit",
+                "name": "pond",
+                "like": "dam",
+                "values": {"bus": "Berlin", "p_nom": 1},
+            },
+            {
+                "type": "Generator",
+                "name": "farm",
+                "like": "Hamburg wind",
+                "values": {"bus": "Berlin"},
+            },
+            {"type": "Line", "name": "new", "like": "Berlin-Munich", "values": ends},
+            {"type": "Bus", "name": "Bonn", "like": "Berlin"},
+        ],
+    )
+    n = session.network
+    pond = n.storage_units.loc["pond"]
+    assert (pond.max_hours, pond.efficiency_dispatch, pond.carrier) == (
+        50,
+        0.9,
+        "hydro",
+    )
+    assert pond.state_of_charge_initial == pond.inflow == 0
+    assert "pond" not in n.storage_units_t.inflow
+    assert "pond" not in n.storage_units_t.state_of_charge_set
+    farm = n.generators.loc["farm"]
+    assert farm.p_nom_extendable and farm.p_nom_max == 300
+    assert farm.p_nom_min == 0 and farm.e_sum_max == np.inf
+    line = n.lines.loc["new"]
+    assert line.carrier == "AC" and line.x == line.r == line.capital_cost == 0
+    assert tuple(n.buses.loc["Bonn", ["x", "y", "v_nom"]]) == (0, 0, 380)

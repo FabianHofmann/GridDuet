@@ -203,6 +203,15 @@ function Page({ report }: { report: Report }) {
       isFirst: true,
       run: undo,
     },
+    {
+      title: "Redo in the report",
+      section: "View",
+      keys: ["Mod+Shift+Z", "Mod+Y"],
+      notInFields: true,
+      isFirst: true,
+      isDisabled: true,
+      run: () => undefined,
+    },
   ]);
 
   const add = (block: NewBlock) => act("edit_report", { add: [block] });

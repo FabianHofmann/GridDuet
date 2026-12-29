@@ -36,7 +36,7 @@ export function NoticeBar() {
           <span>{notice.text}</span>
           {notice.next && (
             <button
-              data-agent="page"
+              data-agent="show_time_series open_panel"
               className="link"
               onClick={() => {
                 notice.next!.run();

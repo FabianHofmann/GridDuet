@@ -590,7 +590,7 @@ function Cell(props: {
         // Another click, a double-click or F2 puts the cursor into the text.
         onMouseDown={(event) => {
           const field = event.currentTarget;
-          if (event.button !== 0 || event.shiftKey) return;
+          if (event.button !== 0 || event.shiftKey || event.ctrlKey || event.metaKey) return;
           if (event.detail === 1 && field === document.activeElement) return;
           event.preventDefault();
           field.focus();

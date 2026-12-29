@@ -1188,6 +1188,7 @@ export type Oddity = {
   about: "limit" | "constraint" | "component" | "supply";
   name: string;
   type?: ComponentType;
+  names?: Array<string>;
   text: string;
 };
 

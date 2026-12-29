@@ -10,7 +10,7 @@ export interface Unsaved {
   save: () => Promise<boolean>;
 }
 
-interface Question {
+export interface Question {
   unsaved: Unsaved;
   /** What is about to happen, such as `optimize`. */
   verb: string;
@@ -22,13 +22,13 @@ export const useUnsaved = create<{ unsaved: Unsaved | null; question: Question |
   question: null,
 }));
 
-/** What the user has decided to go on without. It is not asked again until it changes. */
-let left: string | null = null;
-export const leaveOut = ({ text }: Unsaved) => void (left = text);
+/** What the user has decided to go on without. The same question does not come again until it changes. */
+let left: Record<string, string> = {};
+export const leaveOut = ({ unsaved, verb }: Question) => void (left = { ...left, [verb]: unsaved.text });
 
 /** Do something that uses the network, and ask first if something of it is not saved. */
 export function withUnsaved(verb: string, go: () => unknown): unknown {
   const { unsaved } = useUnsaved.getState();
-  if (!unsaved || unsaved.text === left) return go();
+  if (!unsaved || unsaved.text === left[verb]) return go();
   useUnsaved.setState({ question: { unsaved, verb, go } });
 }

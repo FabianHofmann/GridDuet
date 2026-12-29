@@ -371,6 +371,10 @@ def test_typing_replaces_a_cell(server: Any, page: Page) -> None:
     page.keyboard.press("F2")
     page.keyboard.type("1")
     expect(cell).to_have_value("25001")
+    # Ctrl adds a row to the selection, and the cursor stays where it is.
+    page.get_by_label("p_nom of Munich gas").click(modifiers=["ControlOrMeta"])
+    expect(cell).to_be_focused()
+    expect(cell).to_have_value("25001")
     page.keyboard.press("Enter")
     expect(page.get_by_role("button", name="Undo")).to_be_enabled()
     page.keyboard.press("Control+z")

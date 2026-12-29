@@ -17,6 +17,11 @@ export function inWords(check: NetworkCheck | null, name: string): string | null
 function oneInWords({ used, allowed, sense, places, binding, at }: Outcomes[number]) {
   if (used === null || allowed === null) return "no numbers";
   const where = places > 1 ? ` (${at ? `tightest at ${at}, ` : ""}reached in ${binding} of ${places})` : "";
+  // With variables on both sides, the numbers alone say little.
+  if (sense !== "==" && allowed <= 0) {
+    const left = Math.abs(allowed - used);
+    return `${binding > 0 ? "reached" : `not reached, ${format(left)} left`}${where}`;
+  }
   if (sense === ">=") return `${format(used)}, at least ${format(allowed)} needed${where}`;
   if (sense === "==") return `${format(used)}, as required${where}`;
   const share = allowed > 0 ? `, ${((100 * used) / allowed).toFixed(0)} %` : "";

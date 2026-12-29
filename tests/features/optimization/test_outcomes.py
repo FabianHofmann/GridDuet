@@ -91,3 +91,21 @@ def test_storage_that_starts_full_does_not_distort_a_limit(
     [found] = call("check_network")["outcomes"]
     # 20 MWh leave the tank.
     assert (found["used"], found["allowed"]) == pytest.approx((40.0, 60.0))
+
+
+def test_a_limit_can_differ_between_scenarios(call: Any, session: Session) -> None:
+    n = pypsa.Network(snapshots=range(2))
+    n.add("Carrier", "gas", co2_emissions=1.0)
+    n.add("Bus", "a")
+    n.add("Load", "town", bus="a", p_set=50.0)
+    n.add("Generator", "gas", bus="a", carrier="gas", p_nom=99.0, marginal_cost=9.0)
+    n.add("Generator", "sun", bus="a", p_nom=99.0, marginal_cost=90.0)
+    n.add("GlobalConstraint", "CO2", sense="<", constant=400.0)
+    n.set_scenarios({"lo": 0.5, "hi": 0.5})
+    n.c.global_constraints.static.loc[("hi", "CO2"), "constant"] = 40.0
+    session.replace_network(n, None)
+    call("optimize")
+    call.wait_for_run()
+    [found] = call("check_network")["outcomes"]
+    assert (found["used"], found["allowed"]) == pytest.approx((40.0, 40.0))
+    assert "hi" in found["at"]

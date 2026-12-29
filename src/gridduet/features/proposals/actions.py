@@ -1,6 +1,6 @@
 """Look at the changes that the agent proposes, and decide on them."""
 
-from typing import Annotated, Any, TypedDict
+from typing import Annotated, TypedDict
 
 from pydantic import Field
 
@@ -72,7 +72,7 @@ def propose_changes(
     if s.proposal is None:
         raise ActionError(f"Nothing to propose. {why_nothing(s)}")
     s.proposal.title, s.proposal.then = title, then
-    findings = new_findings(s.network, s.proposal.network)
+    findings = checks.new_since(s.network, s.proposal.network)
     return {**s.proposal.info(), "findings": findings}
 
 
@@ -102,13 +102,8 @@ def get_proposal(
         "items": items,
         "overrides": overrides.compare(s.network, s.proposal.network),
         "override_values": overrides.compare_values(s.network, s.proposal.network),
-        "findings": new_findings(s.network, s.proposal.network),
+        "findings": checks.new_since(s.network, s.proposal.network),
     }
-
-
-def new_findings(old: Any, new: Any) -> list[str]:
-    known = {finding["text"] for finding in checks.check(old)}
-    return [f["text"] for f in checks.check(new) if f["text"] not in known]
 
 
 def check_proposal(s: Session, version: int) -> None:

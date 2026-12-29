@@ -321,13 +321,20 @@ def check_buses(n: pypsa.Network, type_: ComponentType, names: list[str]) -> Non
             raise ActionError(f"{type_} '{name}' needs two different buses.")
 
 
+OWN = re.compile(
+    r"name|length|[xyrgb]|inflow|p_init|[pse]_nom(_min)?|e_sum_(min|max)"
+    r"|(e|state_of_charge)_initial.*|\w+_set|build_year|lifetime"
+)
+"""What a component like another one does not share with it: its place, its size and
+what depends on them, and its operation if that is fixed."""
+
+
 def is_own(type_: ComponentType, attr: str) -> bool:
-    """What a component like another one does not share with it: its place and size."""
-    is_size = re.fullmatch(r"[pse]_nom(_min|_max|_set|_mod)?", attr) is not None
-    is_fixed = attr in {"p_set", "q_set", "e_set"} and type_ != "Load"
-    return (
-        is_size or is_fixed or is_bus(attr) or attr in {"name", "length", "e_initial"}
-    )
+    if type_ == "Load" and attr == "p_set":
+        return False
+    # The cost of a line is that of its whole length.
+    is_cost = attr == "capital_cost" and type_ == "Line"
+    return is_cost or is_bus(attr) or OWN.fullmatch(attr) is not None
 
 
 def copy_values(n: pypsa.Network, type_: ComponentType, source: str, to: str) -> None:
