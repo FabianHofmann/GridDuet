@@ -10,7 +10,7 @@ import { FILES } from "./FileButtons";
 const STEPS: { type: ComponentType; todo: string; why: string }[] = [
   { type: "Bus", todo: "Add a bus", why: "a place in the network. Click on the map to put it there" },
   { type: "Load", todo: "Add a load", why: "what is used at a bus" },
-  { type: "Generator", todo: "Add a generator", why: "what supplies it" },
+  { type: "Generator", todo: "Add a generator", why: "what supplies it, with a capacity and a cost" },
 ];
 /** Larger networks may supply their demand in other ways. */
 const SMALL = 12;
