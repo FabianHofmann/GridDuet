@@ -69,7 +69,15 @@ class Cases(BaseModel):
     ] = False
     difference: Annotated[
         Dimension | None,
-        Field(description="Subtract the first network, scenario or period"),
+        Field(description="Subtract the first scenario or period, or `reference`"),
+    ] = None
+    reference: Annotated[
+        int | None,
+        Field(
+            description="The id of the network that is subtracted from the others. By "
+            "default what the first one is a copy of, or an earlier run of it that was "
+            "kept, if that is one of `networks`, and else the first one"
+        ),
     ] = None
 
 
@@ -82,6 +90,8 @@ class ShownCases(TypedDict):
     periods: list[int]
     total: bool
     difference: Dimension | None
+    reference: int | None
+    """Which of several networks the others are compared with."""
 
 
 class Parts(TypedDict):
@@ -92,7 +102,7 @@ class Parts(TypedDict):
     period: int | None
     """The one that the results show."""
     cases: ShownCases
-    """What the statistics compare. The first ones are the reference."""
+    """What the statistics compare. The first scenario and period are the reference."""
 
 
 def copy_network(n: pypsa.Network) -> pypsa.Network:

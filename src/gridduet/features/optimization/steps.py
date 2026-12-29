@@ -14,6 +14,12 @@ from gridduet.features.optimization.outcomes import (
     without_effect,
 )
 
+MEANING = {
+    "infeasible": " The demand and all limits cannot be met at the same time.",
+    "unbounded": " The cost can fall without an end, for example because something "
+    "with a negative cost has no limit.",
+}
+
 
 @step("optimize")
 def optimize(
@@ -49,7 +55,7 @@ def optimize(
         ) from None
     if status != "ok":
         hint = f" The network has custom constraints: {names}." if custom else ""
-        raise StepFailed(f"No solution: {condition}.{hint}")
+        raise StepFailed(f"No solution: {condition}.{MEANING.get(condition, '')}{hint}")
     try:
         found = outcomes(n)
     except Exception:

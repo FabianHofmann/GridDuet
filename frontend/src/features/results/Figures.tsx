@@ -1,6 +1,9 @@
 import { ChevronDown } from "lucide-react";
 import type { Statistics } from "../../core/generated";
+import type { ReactNode } from "react";
 import { format, formatShort, readable } from "../../ui/scale";
+import { Currency, useCurrency } from "./Currency";
+import { changeOf, clock, lengthOf, SAME } from "./previous";
 
 /** So many prices stand among the figures if there are many. The server puts the main ones first. */
 const MAIN_PRICES = 5;
@@ -12,22 +15,17 @@ interface Folding {
 
 const number = (value: unknown) => (typeof value === "number" ? value : null);
 
-const textOf = ({ unit, price }: Statistics["prices"][number]) =>
+const textOf = ({ unit, price }: Statistics["prices"][number], currency: string | null) =>
   price === null
     ? { value: "unknown", unit: "with whole units" }
-    : { value: format(number(price) ?? 0, 2), unit: `per ${unit}` };
+    : { value: format(number(price) ?? 0, 2), unit: `${currency ? `${currency} ` : ""}per ${unit}` };
 
-/** The costs, prices and demand of a run in a few numbers. With `folding`, a long list of prices opens on a click. */
+/** The costs, prices and demand of a run in a few numbers. With `folding`, a long list of prices opens on a click, and the numbers say how they have changed since the run before. */
 export function Figures({ data, isWhole, folding }: { data: Statistics; isWhole: boolean; folding?: Folding }) {
-  const { carriers, prices, objective, total_cost } = data;
-  const loads = carriers.filter((row) => row.type === "Load");
-  /** One sum for each unit. Loads that only give, such as emissions, are no demand. */
-  const demands = [...Map.groupBy(loads, ({ unit }) => unit)]
-    .map(([unit, rows]) => ({
-      unit,
-      used: rows.reduce((sum, row) => sum + (number(row.withdrawn) ?? 0), 0),
-    }))
-    .filter(({ used }, _, all) => used !== 0 || all.length === 1);
+  const { prices, objective, total_cost, demand } = data;
+  const currency = useCurrency();
+  // A report is about its own time, and has no buttons.
+  const previous = folding ? data.previous : null;
   const cost = number(total_cost) ?? 0;
   // The objective leaves out the capital cost of capacity that exists already.
   const isMore =
@@ -39,15 +37,34 @@ export function Figures({ data, isWhole, folding }: { data: Statistics; isWhole:
   const others = prices
     .slice(main.length)
     .sort((a, b) => a.bus_carrier.localeCompare(b.bus_carrier, undefined, { sensitivity: "base" }));
+  const length = lengthOf(data.hours);
+  /** What a number was in the run before. */
+  const since = (now: unknown, before: unknown, inWords: (value: number) => string) => {
+    const text = changeOf(now, before);
+    return text && text !== SAME ? { text, title: `${inWords(before as number)} in the run before${clock(previous!.solved_at)}` } : undefined;
+  };
+  const priceBefore = (price: Statistics["prices"][number]) =>
+    previous &&
+    since(
+      price.price,
+      previous.prices.find(({ bus_carrier, unit }) => bus_carrier === price.bus_carrier && unit === price.unit)?.price,
+      (value) => format(value, 2),
+    );
   const figures = (
     <dl>
-      <Fact label={`Total cost${isMore ? ", with existing capacity" : ""}`} value={formatShort(cost)} />
-      {isUnknown && <Fact label="Mean prices" {...textOf(prices[0]!)} />}
+      <Fact
+        label={`Total cost${length ? ` of ${length}` : ""}${isMore ? ", with existing capacity" : ""}`}
+        value={formatShort(cost)}
+        unit={<Currency isEditable={folding !== undefined} />}
+        change={previous && since(total_cost, previous.total_cost, formatShort)}
+      />
+      {isUnknown && <Fact label="Mean prices" {...textOf(prices[0]!, currency)} />}
       {main.map((price) => (
         <Fact
           key={price.bus_carrier}
           label={`Mean price${prices.length > 1 ? `, ${price.bus_carrier}` : ""}`}
-          {...textOf(price)}
+          {...textOf(price, currency)}
+          change={priceBefore(price)}
         />
       ))}
       {isLong && (
@@ -65,10 +82,20 @@ export function Figures({ data, isWhole, folding }: { data: Statistics; isWhole:
           </dd>
         </div>
       )}
-      {isMore && <Fact label="Objective" value={formatShort(number(objective) ?? 0)} />}
-      {demands.map(({ unit, used }) => {
+      {isMore && <Fact label="Objective" value={formatShort(number(objective) ?? 0)} unit={currency} change={previous && since(objective, previous.objective, formatShort)} />}
+      {demand.map(({ unit, amount }) => {
+        const used = number(amount) ?? 0;
         const { factor, unit: name } = readable([used], unit);
-        return <Fact key={unit} label="Demand" value={formatShort(used / factor)} unit={name} />;
+        const before = previous?.demand.find((one) => one.unit === unit)?.amount;
+        return (
+          <Fact
+            key={unit}
+            label="Demand"
+            value={formatShort(used / factor)}
+            unit={name}
+            change={previous && since(used, before, (value) => `${formatShort(value / factor)} ${name}`)}
+          />
+        );
       })}
     </dl>
   );
@@ -78,7 +105,7 @@ export function Figures({ data, isWhole, folding }: { data: Statistics; isWhole:
       {figures}
       <ul className="other-prices" aria-label="Other mean prices">
         {others.map((price) => {
-          const { value, unit } = textOf(price);
+          const { value, unit } = textOf(price, currency);
           return (
             <li key={price.bus_carrier}>
               <span>{price.bus_carrier}</span>
@@ -93,11 +120,22 @@ export function Figures({ data, isWhole, folding }: { data: Statistics; isWhole:
   );
 }
 
-export const Fact = (props: { label: string; value: string; unit?: string }) => (
+export const Fact = (props: {
+  label: string;
+  value: string;
+  unit?: ReactNode;
+  /** Since the run before. */
+  change?: { text: string; title: string } | null;
+}) => (
   <div>
     <dt>{props.label}</dt>
     <dd>
       {props.value} {props.unit && <small>{props.unit}</small>}
+      {props.change && (
+        <small className="change" title={props.change.title}>
+          {props.change.text}
+        </small>
+      )}
     </dd>
   </div>
 );

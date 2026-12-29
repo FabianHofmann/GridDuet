@@ -7,7 +7,7 @@ import { byCase, casesOf, isSame, ofOneNetwork, references } from "../src/featur
 type Metric = AnalysisChoices["metrics"][number];
 const supply = { label: "Supply", adds_up_over_periods: true } as Metric;
 const capacity = { label: "Capacity", adds_up_over_periods: false } as Metric;
-const both: ShownCases = { networks: [1], scenarios: ["calm", "windy"], expected: true, periods: [2030, 2040], total: true, difference: null };
+const both: ShownCases = { networks: [1], scenarios: ["calm", "windy"], expected: true, periods: [2030, 2040], total: true, difference: null, reference: null };
 
 test("a click shows one case, and with Ctrl it joins the others", () => {
   assert.deepEqual(pickCase(["calm", "windy"], "calm", false), ["calm"]);
@@ -34,7 +34,7 @@ test("the same values in all cases are noticed", () => {
 
 test("a map has room for one case and says which", () => {
   const { cases, note } = casesOf(both, "map", supply);
-  assert.deepEqual(cases, { networks: [1], scenarios: ["calm"], expected: false, periods: [2030], total: false, difference: null });
+  assert.deepEqual(cases, { networks: [1], scenarios: ["calm"], expected: false, periods: [2030], total: false, difference: null, reference: null });
   assert.match(note!, /calm, 2030/);
 });
 
@@ -60,7 +60,7 @@ test("the values of other networks can be subtracted from those of the first", (
 });
 
 test("a network without results stays chosen", () => {
-  const cases: ShownCases = { networks: [1, 2], scenarios: [], expected: false, periods: [], total: false, difference: "network" };
+  const cases: ShownCases = { networks: [1, 2], scenarios: [], expected: false, periods: [], total: false, difference: "network", reference: null };
   const network = { name: "", path: null, scenarios: [], periods: [] };
   const session = {
     network: { id: 1 },

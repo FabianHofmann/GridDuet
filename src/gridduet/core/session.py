@@ -22,6 +22,7 @@ from gridduet.core.catalogue import CATALOGUE, ComponentType
 from gridduet.core.document import (
     UNDO_STEPS,
     Document,
+    PreviousRun,
     Saving,
     Shown,
     Status,
@@ -181,6 +182,8 @@ class SessionState(TypedDict):
     proposal: ProposalInfo | None
     notes_id: int
     """Changes with what features keep beside the network, such as the report."""
+    currency: str | None
+    """Of all costs and prices, such as EUR. None if nobody has said it."""
     view_requests: list[ViewRequest]
     """The last ones. A page follows those that are newer than itself."""
     view: dict[str, Any]
@@ -366,7 +369,16 @@ class Session:
         found.networks = ids
         if wanted.difference == "network" and len(ids) > 1:
             found.difference = "network"
+        if len(ids) > 1:
+            found.reference = self.reference_of(ids, wanted.reference)
         return found
+
+    def reference_of(self, ids: Sequence[int], wanted: int | None = None) -> int:
+        """Which of these networks the others are compared with."""
+        first = next((d for d in self.documents if d.id == ids[0]), None)
+        usual = [] if first is None else first.baselines
+        choices = usual if wanted is None else [wanted, *usual]
+        return next((i for i in choices if i in ids), ids[0])
 
     def shown_in(self, n: pypsa.Network) -> Shown:
         """The chosen scenario and period, or the first ones if they do not exist."""
@@ -719,19 +731,31 @@ class Session:
         self.cases = Cases()
         self.show_network(document)
 
-    def copy_shown(self, name: str, as_solved: bool = False) -> Document:
-        """Another network like the shown one, or like it was in its last run."""
+    def copy_shown(
+        self, name: str, as_solved: bool = False, as_previous: bool = False
+    ) -> Document:
+        """Another network like the shown one, or like it was in its last run.
+
+        With `as_previous`, it is like in the run before that one.
+        """
         old = self.document
-        n = old.solved if as_solved and old.solved is not None else old.network
+        as_solved = as_solved or as_previous
+        run = (
+            PreviousRun(old.solved, old.run_key, old.solved_at) if old.solved else None
+        )
+        if as_previous:
+            run = old.previous
+        n = run.solved if as_solved and run is not None else old.network
         document = Document(
             next(self._network_ids),
             parts.copy_network(n),
             next(self._state_ids),
             name=name,
-            solved=old.solved,
+            solved=run.solved if run else None,
             results_id=next(self._results_ids),
-            run_key=old.run_key,
-            step_results=dict(old.step_results),
+            run_key=run.run_key if run else None,
+            solved_at=run.solved_at if run else None,
+            step_results={} if as_previous else dict(old.step_results),
             notes=old.notes,
             notes_id=next(self._notes_ids),
         )
@@ -740,8 +764,17 @@ class Session:
         document.network.name = name
         if old.solved is not None and (as_solved or not old.results_outdated):
             document.results_state_id = document.state_id
+        if as_solved:
+            old.baselines.insert(0, document.id)
+        else:
+            document.baselines = [old.id, *old.baselines]
         self.documents.insert(self.documents.index(old) + 1, document)
         return document
+
+    def with_run(self, run_key: str | None) -> int | None:
+        """The other open network that has the results of this run."""
+        found = (d.id for d in self.documents if d.run_key == run_key)
+        return next((id_ for id_ in found if id_ != self.document.id), None)
 
     def show_network(self, document: Document) -> None:
         """All views and tools work on this one from now on."""
@@ -915,7 +948,12 @@ class Session:
             document.results_state_id == run.state_id
             and same(document.solved.objective, result.objective)
         ):
+            if document.solved is not None and not document.step_results:
+                document.previous = PreviousRun(
+                    document.solved, document.run_key, document.solved_at
+                )
             document.run_key = uuid4().hex[:12]
+            document.solved_at = now()
         document.step_results[step.name] = document.solved = result
         document.forget_results()
         document.results_state_id = run.state_id
@@ -1009,6 +1047,7 @@ class Session:
             "preview": self.preview,
             "proposal": self.proposal.info() if self.proposal else None,
             "notes_id": self.notes_id,
+            "currency": self.notes.get("currency"),
             "view_requests": list(self.view_requests),
             "view": self.view,
             "next_undo": self.undo_steps[-1].summary if self.undo_steps else None,

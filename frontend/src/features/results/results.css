@@ -63,3 +63,8 @@
 @container (max-width: 920px) { .drawing:has([popovertarget="drawn-shapes"]) .legend { top: auto; bottom: calc(10px + var(--credit, 0px)); left: 56px; } }
 .legend .swatch { display: inline-block; width: 9px; height: 9px; border-radius: 3px; background: var(--line); }
 .legend .carrier { margin-right: 10px; }
+.overview dd .change { margin-left: 6px; color: var(--muted); }
+.overview dd .link { font-size: 12px; }
+.previous-run { font-size: 12px; }
+.previous-run .link { font-size: 12px; text-decoration: underline; }
+.currency { width: 90px; padding: 0 6px; font-size: 12px; }

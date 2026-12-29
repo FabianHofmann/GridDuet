@@ -483,6 +483,7 @@ export type Cases = {
   periods?: Array<number>;
   total?: boolean;
   difference?: "network" | "scenario" | "period" | null;
+  reference?: number | null;
 };
 
 export type Change = {
@@ -639,6 +640,11 @@ export type Demand = {
   peak_unit: string;
 };
 
+export type Demanded = {
+  unit: string;
+  amount: number | "inf" | "-inf" | null;
+};
+
 export type DescribeTypeArgs = {
   type: ComponentType;
 };
@@ -681,6 +687,7 @@ export type Download = {
 export type DuplicateNetworkArgs = {
   name?: string | null;
   last_run?: boolean;
+  previous_run?: boolean;
 };
 
 export type EditCompositeArgs = {
@@ -1338,6 +1345,15 @@ export type Preview = {
   findings: Array<string>;
 };
 
+export type PreviousNumbers = {
+  solved_at: string | null;
+  total_cost: number | "inf" | "-inf" | null;
+  objective: number | "inf" | "-inf" | null;
+  prices: Array<Price>;
+  demand: Array<Demanded>;
+  kept_as: number | null;
+};
+
 export type Price = {
   bus_carrier: string;
   unit: string;
@@ -1542,11 +1558,16 @@ export type SessionState = {
   preview: boolean;
   proposal: ProposalInfo | null;
   notes_id: number;
+  currency: string | null;
   view_requests: Array<ViewRequest>;
   view: Record<string, unknown>;
   next_undo: string | null;
   next_redo: string | null;
   log: Array<LogEntry>;
+};
+
+export type SetCurrencyArgs = {
+  currency: string | null;
 };
 
 export type SetInvestmentPeriodsArgs = {
@@ -1697,6 +1718,7 @@ export type ShowCasesArgs = {
   periods?: Array<number> | null;
   total?: boolean;
   difference?: "network" | "scenario" | "period" | null;
+  reference?: number | null;
 };
 
 export type ShowChangesArgs = {
@@ -1767,6 +1789,7 @@ export type ShownCases = {
   periods: Array<number>;
   total: boolean;
   difference: "network" | "scenario" | "period" | null;
+  reference: number | null;
 };
 
 export type Size = {
@@ -1806,7 +1829,10 @@ export type Statistics = {
   total_cost: number | "inf" | "-inf" | null;
   prices: Array<Price>;
   carriers: Array<CarrierRow>;
+  demand: Array<Demanded>;
+  hours: number | "inf" | "-inf" | null;
   missing: Array<Missing>;
+  previous: PreviousNumbers | null;
 };
 
 export type Step = {
@@ -1987,6 +2013,7 @@ export interface Actions {
   rename_network: { arguments: RenameNetworkArgs; result: OpenNetwork };
   save_network: { arguments: SaveNetworkArgs; result: Record<string, unknown> | Waiting };
   select: { arguments: SelectArgs; result: SelectResult };
+  set_currency: { arguments: SetCurrencyArgs; result: Record<string, string | null> };
   set_investment_periods: { arguments: SetInvestmentPeriodsArgs; result: Parts };
   set_optimization_settings: { arguments: SetOptimizationSettingsArgs; result: OptimizationSettings };
   set_override: { arguments: SetOverrideArgs; result: OverrideInfo };

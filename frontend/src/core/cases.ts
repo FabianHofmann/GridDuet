@@ -19,6 +19,7 @@ export function caseChoices({ parts, results, network, networks }: SessionState,
   const cases = {
     ...known,
     networks: chosen,
+    reference: parts.cases.reference,
     difference: difference === "network" && chosen.length > 1 ? difference : known.difference,
   };
   const all = <T,>(own: T[], of: (other: OpenNetwork) => T[]) => [...new Set([...own, ...others.flatMap(of)])];

@@ -45,6 +45,15 @@ class Saving:
 
 
 @dataclass
+class PreviousRun:
+    """The results that a run has replaced, to compare the new ones with them."""
+
+    solved: pypsa.Network
+    run_key: str | None
+    solved_at: str | None
+
+
+@dataclass
 class Document:
     """The ids come from the session, so that no two networks have the same."""
 
@@ -70,6 +79,12 @@ class Document:
     results_id: int = 0
     run_key: str | None = None
     """Tells the run of the results from others, also in another session."""
+    solved_at: str | None = None
+    """When the results came, in this session."""
+    previous: PreviousRun | None = None
+    baselines: list[int] = field(default_factory=list)
+    """Networks that this one is compared with, the most important one first: runs of it
+    that were kept, and the network that it is a copy of."""
     step_results: dict[str, pypsa.Network] = field(default_factory=dict)
     same_inputs: dict[int, int] = field(default_factory=dict)
     """Of states that differ from an earlier one only in what is not optimized, such as
