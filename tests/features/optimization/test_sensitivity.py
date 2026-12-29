@@ -333,3 +333,20 @@ def test_closing_a_network_with_runs_asks(swept: Any, session: Session) -> None:
     swept("new_network")
     asked = swept("close_network", network=first)
     assert "the runs of the sensitivity" in asked["reason"]
+
+
+def test_runs_chosen_before_the_last_one_stay_chosen(
+    swept: Any, session: Session
+) -> None:
+    document = session.document
+    assert document.sweep is not None
+    assert session.cases.runs == ["15", "10", "6"]
+    swept("show_cases", runs=["10"])
+    # As if the last value were still to come.
+    session._finish_sweep(document, document.sweep)
+    assert session.cases.runs == ["10"]
+    # The next sensitivity has other runs, even if some have the same name.
+    swept("run_sensitivity", **LIMIT, values=[15, 10])
+    assert session.cases.runs == []
+    swept.wait_for_run()
+    assert session.cases.runs == ["15", "10"]

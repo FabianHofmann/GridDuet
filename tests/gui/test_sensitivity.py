@@ -62,7 +62,7 @@ def test_a_sensitivity_from_the_page(server: Any, limited: Page) -> None:
     # A click on a point shows that run, and it can become a network of its own.
     drawn.get_by_role("button", name="solar, 40,000").first.click()
     eventually(page, lambda: session.shown_run(session.document), "40,000")
-    chips.first.get_by_role("button", name="Open 40,000 as a network").click()
+    chips.first.get_by_role("button", name="Open CO2 limit 40,000 as a network").click()
     eventually(page, lambda: len(session.documents), 2)
     limit = lambda: session.network.global_constraints.constant["CO2 limit"]  # noqa: E731
     eventually(page, limit, 40000)

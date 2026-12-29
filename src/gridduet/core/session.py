@@ -939,6 +939,8 @@ class Session:
             ],
         )
         run.sweep = document.sweep.id
+        # What was chosen are runs of the sensitivity before.
+        self._show_no_runs()
         if before is not None:
             # The results of the sensitivity before are gone.
             document.results_id = next(self._results_ids)
@@ -981,13 +983,21 @@ class Session:
         sweep = document.sweep
         return sweep if sweep is not None and sweep.id == run.sweep else None
 
+    def _show_no_runs(self) -> None:
+        self.cases = self.cases.model_copy(
+            update={"runs": [], "difference": self._other_difference("run")}
+        )
+
     def _finish_sweep(self, document: Document, sweep: Sweep) -> str:
-        """Compare all runs that have a solution, and say how many have."""
+        """Compare all runs that have a solution, and say how many have.
+
+        If some were chosen while others were still to come, they stay.
+        """
         for one in sweep.runs:
             if one.step.status in {"waiting", "running"}:
                 one.step.status, one.step.message = "cancelled", "Not optimized."
         solved = list(sweep.solved)
-        if document is self.document and solved:
+        if document is self.document and solved and not self.cases.runs:
             first = sweep.now if sweep.now in solved else solved[0]
             wanted = self.cases.model_copy(
                 update={"runs": [first, *(name for name in solved if name != first)]}
@@ -1069,12 +1079,7 @@ class Session:
         sweep = self._sweep_of(document, run)
         if sweep is None:
             # The new results are those to look at.
-            self.cases = self.cases.model_copy(
-                update={
-                    "runs": [],
-                    "difference": self._other_difference("run"),
-                }
-            )
+            self._show_no_runs()
         else:
             one = sweep.runs[event.step]
             one.solved = result
