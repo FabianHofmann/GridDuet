@@ -36,7 +36,7 @@ import {
   placeKeys,
   toNodes,
 } from "./network";
-import { CLICKS } from "./clicks";
+import { CLICKS, onKeyOf } from "./clicks";
 import { Changed, Exchanges, Fading, Far, Together, nodeTypes } from "./cards";
 import { FollowAgent, FollowSelection, KeepFitted, useSteadyView } from "./following";
 import { edgeTypes, useBranches } from "./branches";
@@ -122,6 +122,8 @@ function Start({ layout, size, children }: { layout: Layout; size: { width: numb
 }
 
 const MIN_ZOOM = 0.01;
+/** How much larger than usual the text in the cards can be. */
+const MOST_TEXT = 3.4;
 const NO_EDGES: BranchEdge[] = [];
 
 /** Where the buses are, for one network and one choice of energy carriers. */
@@ -169,6 +171,8 @@ function Canvas({ of, choice, isArranged, network, arranged, withResults }: Canv
     zoom < FAR ? 2 ** Math.round(Math.log2(zoom)) : 1,
   );
   const far = scale < 1;
+  // From a bit away, the text grows as far as its line has room, so that one can still read it.
+  const text = useViewportStore(({ transform: [, , zoom] }) => Math.min(MOST_TEXT, Math.max(1, Math.ceil(9.5 / zoom) / 10)));
   const places = `placed buses ${choice}`;
   /** Where the user has put buses. */
   const placed = useRef<Positions>(recall(places, of) ?? {});
@@ -213,10 +217,10 @@ function Canvas({ of, choice, isArranged, network, arranged, withResults }: Canv
     <Far value={far}>
       <ReactFlow
         ref={canvas}
-        style={asStyle({ "--scale": scale })}
+        style={asStyle({ "--scale": scale, "--text-size": text })}
         data-fading={isFading}
         data-far={far}
-        data-agent="select look_at.open_composites place_in_schematic create_components"
+        data-agent="select look_at.open_composites place_in_schematic create_components delete_components"
         nodes={nodes}
         edges={far ? NO_EDGES : edges}
         nodeTypes={nodeTypes}
@@ -226,6 +230,15 @@ function Canvas({ of, choice, isArranged, network, arranged, withResults }: Canv
           remember(node.id, node.position);
         }}
         {...CLICKS}
+        onKeyDownCapture={(e) => {
+          const card = (e.target as HTMLElement).closest(".react-flow__node, .react-flow__edge");
+          // What is in a card has its own keys.
+          if (!card || card !== e.target) return;
+          const id = card.getAttribute("data-id");
+          const node = nodes.find((node) => node.id === id);
+          const element = node ? elementOf(node) : edges.find((edge) => edge.id === id)?.data!.element;
+          if (element) onKeyOf([element], e);
+        }}
         onPointerDownCapture={() => {
           pressed.current = null;
         }}

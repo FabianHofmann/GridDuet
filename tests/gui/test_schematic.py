@@ -31,6 +31,8 @@ pytestmark = pytest.mark.e2e
 
 
 def test_what_is_not_selected_fades(server: Any, page: Page) -> None:
+    # With enough room for the text in the cards.
+    page.set_viewport_size({"width": 1700, "height": 1300})
     faded = schematic(page).locator('[data-faded="true"]')
     line = schematic(page).get_by_role("group", name="Line Berlin-Munich")
     path = line.locator(".react-flow__edge-path")
@@ -498,3 +500,47 @@ def test_what_is_new_is_drawn(server: Any, page: Page) -> None:
     human("look_at", {"components": [{"type": "Bus", "name": "Ulm"}]})
     expect(bars.filter(has_text="Ulm")).to_be_in_viewport()
     expect(opener).to_contain_text("2 of 3 carriers")
+
+
+def test_keys_work_on_what_has_the_cursor(server: Any, page: Page) -> None:
+    def selected() -> list[str]:
+        return [ref["name"] for ref in server.session.selection]
+
+    page.set_viewport_size({"width": 1700, "height": 1100})
+    view = schematic(page)
+    view.get_by_role("group", name="Bus Munich").focus()
+    page.keyboard.press("Enter")
+    eventually(page, selected, ["Munich"])
+    # The load has the cursor, and the bus is selected.
+    view.get_by_role("button", name="Berlin load").focus()
+    page.keyboard.press("Delete")
+    question = page.get_by_role("dialog", name="Confirmation")
+    question.get_by_role("button", name="Confirm").click()
+    session = server.session
+    eventually(page, lambda: "Berlin load" in session.network.loads.index, False)
+    assert "Munich" in session.network.buses.index
+    view.get_by_role("group", name="Line Berlin-Munich").focus()
+    page.keyboard.press(" ")
+    eventually(page, selected, ["Berlin-Munich"])
+
+
+@pytest.mark.parametrize("size", [(1280, 720), (1600, 1000)])
+def test_a_small_network_can_be_read(page: Page, size: tuple[int, int]) -> None:
+    page.set_viewport_size({"width": size[0], "height": size[1]})
+    texts = schematic(page).locator(".asset .name, .far-name")
+    expect(texts.first).to_be_visible()
+
+    def pixels() -> float:
+        element = texts.first.element_handle()
+        return page.evaluate(
+            """(text) => {
+                const view = text.closest(".react-flow__viewport");
+                // It is drawn again.
+                if (!view) return 0;
+                const zoom = new DOMMatrix(getComputedStyle(view).transform).a;
+                return zoom * parseFloat(getComputedStyle(text).fontSize);
+            }""",
+            element,
+        )
+
+    eventually(page, lambda: pixels() >= 11, True)

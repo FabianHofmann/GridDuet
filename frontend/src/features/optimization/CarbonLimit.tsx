@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
 import { create } from "zustand";
 import { callAction } from "../../core/api";
-import { startDraft, takenNames, NEW_COMPONENT } from "../../core/draft";
+import { startDraft, takenNames } from "../../core/draft";
 import type { Item } from "../../core/generated";
 import { goTo, useOpened } from "../../core/opened";
 import { attempt, select, useStore } from "../../core/store";
@@ -165,7 +165,6 @@ function Form() {
           onClick={() => {
             close();
             startDraft("GlobalConstraint", [], { sense: "<=" });
-            goTo(NEW_COMPONENT);
           }}
         >
           Another kind of limit

@@ -331,3 +331,70 @@ def test_an_empty_network_says_what_to_do_first(server: Any, page: Page) -> None
     expect(generator.get_by_label("carrier")).to_have_attribute("list", re.compile("."))
     generator.get_by_role("button", name="Create").click()
     expect(steps).to_be_hidden()
+
+
+def test_the_agent_folds(server: Any, page: Page) -> None:
+    def right() -> Any:
+        return server.session.view.get("right")
+
+    agent = page.get_by_role("region", name="Agent", exact=True)
+    strip = page.get_by_role("toolbar", name="Panel on the right")
+    message = page.get_by_role("textbox", name="Message")
+    page.get_by_role("button", name="Fold the agent").click()
+    expect(message).to_be_hidden()
+    opens = strip.get_by_role("button", name="Open")
+    expect(opens).to_be_focused()
+    eventually(page, right, {"size": "folded"})
+    page.keyboard.press("Control+Shift+b")
+    expect(message).to_be_visible()
+    eventually(page, right, {"size": "normal"})
+
+    # The agent can do the same.
+    in_thread(use_tool, server, "open_panel", panel="agent", size="folded")
+    expect(strip).to_be_visible()
+    strip.get_by_role("button", name="Agent").click()
+    expect(message).to_be_focused()
+
+    # In a narrow window, both sides fold, and what is open covers the main area.
+    page.set_viewport_size({"width": 720, "height": 450})
+    expect(strip).to_be_visible()
+    expect(explorer(page)).to_be_hidden()
+    main = page.get_by_role("main")
+    box = main.bounding_box()
+    assert box and box["width"] >= 400
+    in_thread(use_tool, server, "open_panel", panel="agent")
+    expect(message).to_be_visible()
+    assert main.bounding_box() == box
+    page.set_viewport_size({"width": 1280, "height": 720})
+    expect(explorer(page)).to_be_visible()
+    expect(agent).to_be_visible()
+
+
+def test_the_cursor_comes_back(page: Page) -> None:
+    show_list(page, "Components")
+    menu = page.get_by_role("button", name="Add to the components")
+    menu.focus()
+    page.keyboard.press("Enter")
+    entries = page.locator(".menu-list button")
+    expect(entries.first).to_be_focused()
+    page.keyboard.press("ArrowDown")
+    expect(entries.nth(1)).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(menu).to_be_focused()
+
+    page.keyboard.press("Enter")
+    page.locator(".menu-list").get_by_role("button", name="Load", exact=True).press(
+        "Enter"
+    )
+    form = new(page, "Load")
+    expect(form.locator(":focus")).to_have_count(1)
+    page.keyboard.press("Escape")
+    expect(form).to_have_count(0)
+    expect(menu).to_be_focused()
+
+    button = page.get_by_role("button", name="Save as")
+    button.focus()
+    page.keyboard.press("Enter")
+    expect(page.get_by_role("dialog", name="Save as")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(button).to_be_focused()

@@ -1,10 +1,11 @@
-import { useEffect, useMemo, type FormEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, type FormEvent } from "react";
 import { CATALOGUE, isBranch, isBusAttribute } from "../../core/catalogue";
 import {
   NEW_COMPONENT,
   editDraft,
   likeAnother,
   endDraft,
+  leaveDraft,
   needsBuses,
   suggestName,
   takenNames,
@@ -48,6 +49,15 @@ function Form({ draft }: { draft: Draft }) {
   const suggestion = useMemo(() => suggestName(draft, takenNames(items)), [draft, items]);
   useEffect(() => void loadSchema(type), [type, version]);
   useFocusRequest(NEW_COMPONENT, focusField, schema !== undefined);
+  const form = useRef<HTMLFormElement>(null);
+  // The end of a layout effect comes while the form is still in the page.
+  const isLoaded = schema !== undefined;
+  useLayoutEffect(() => {
+    const { current } = form;
+    return () => {
+      if (current) leaveDraft(current);
+    };
+  }, [isLoaded]);
   if (!schema) return null;
 
   const like = items.find((item) => item.type === type && item.name === draft.like);
@@ -125,7 +135,14 @@ function Form({ draft }: { draft: Draft }) {
   const main = ["name", ...CATALOGUE[type].main_attributes];
   const others = schema.filter((a) => !main.includes(a.name));
   return (
-    <form className="new-component" aria-label={`New ${type}`} data-agent="create_components" onSubmit={create}>
+    <form
+      ref={form}
+      onKeyDown={(e) => {
+        if (e.key !== "Escape" || e.nativeEvent.isComposing) return;
+        e.stopPropagation();
+        endDraft();
+      }}
+      className="new-component" aria-label={`New ${type}`} data-agent="create_components" onSubmit={create}>
       <h2>New {type}</h2>
       {hintFor(type) && <p className="hint">{hintFor(type)}</p>}
       <datalist id="known-carriers">

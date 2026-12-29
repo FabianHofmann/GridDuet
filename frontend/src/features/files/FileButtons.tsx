@@ -12,6 +12,8 @@ import "./files.css";
 /** Other parts of the page open the windows with `goTo`. */
 export const FILES = { new: "new-network", open: "open-network" };
 
+const TITLES = { new: "New network", open: "Open a network", save: "Save as" };
+
 export function FileButtons() {
   const { network, workspace, downloads, save_problem } = useStore((s) => s.session)!;
   const all = Object.values(downloads);
@@ -103,7 +105,7 @@ export function FileButtons() {
         <SaveAll /> Save as
       </button>
 
-      <dialog ref={dialog} className={mode === "new" ? "new-network" : undefined}>
+      <dialog ref={dialog} aria-label={TITLES[mode]} className={mode === "new" ? "new-network" : undefined}>
         {mode === "open" ? (
           <>
             <h2>Open a network</h2>
