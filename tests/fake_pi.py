@@ -54,12 +54,14 @@ async def main() -> None:
         elif "retry" in prompt:
             part("text_start", contentIndex=0)
             part("text_delta", contentIndex=0, delta="It wo")
+            part("text_end", contentIndex=0, content="It wo")
             end("error", "Overloaded")
             emit("auto_retry_start")
             say("It worked.")
         elif "long" in prompt:
             part("text_start", contentIndex=0)
             part("text_delta", contentIndex=0, delta="Once upon a")
+            part("text_end", contentIndex=0, content="Once upon a")
             end("length")
         else:
             found = {

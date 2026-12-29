@@ -538,7 +538,7 @@ def test_choose_a_provider_of_pi(server: Any, page: Page) -> None:
     page.get_by_label("Message to the agent").fill("Hello")
     page.get_by_role("button", name="Send").click()
     chat = page.get_by_role("log", name="Conversation")
-    expect(chat).to_contain_text('"model": "xai/grok-9"')
+    expect(chat).to_contain_text('"model": "grok-9", "provider": "xai"')
     source.select_option("local")
     settings.get_by_label("Program that runs it").select_option("claude_code")
     eventually(page, lambda: server.session.model.choice.agent, "claude_code")

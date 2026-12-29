@@ -13,7 +13,13 @@ from gridduet.transport import chat
 from gridduet.transport.chat import Chat
 from gridduet.transport.local import PLENTY, read_context
 from gridduet.transport.mcp import EVERYDAY
-from gridduet.transport.pi import Pi, Translator, pi_command, pi_environment
+from gridduet.transport.pi import (
+    Pi,
+    Translator,
+    pi_command,
+    pi_environment,
+    read_models,
+)
 
 
 def test_pi_answers_with_its_providers(server: Any, call: Any, session: Any) -> None:
@@ -122,7 +128,8 @@ def test_the_human_confirms_who_gets_the_chat(call: Any, session: Any) -> None:
     waiting = ask(agent="pi")
     assert "the provider that you use in Pi" in waiting["reason"]
     call.confirm(waiting)
-    session.model.available = ["xai/grok-9", "xai/grok-10", "openai/gpt-9"]
+    table = "provider model context\nxai grok-9 1M\nxai grok-10 1M\nopenai gpt-9 1M"
+    session.model.providers = read_models(f"{table}\nopenai/eu gpt-9 1M")
     # Pi would look for these at another provider, and the human would read a lie.
     for name in ("openai/gpt-oss", "your own computer/gpt-9", "grok-9"):
         with pytest.raises(ActionError, match="has not listed"):
@@ -131,7 +138,14 @@ def test_the_human_confirms_who_gets_the_chat(call: Any, session: Any) -> None:
     assert "to xai, through Pi" in waiting["reason"]
     call.confirm(waiting)
     assert ask(model="xai/grok-10")["model"] == "xai/grok-10"
-    assert "to openai" in ask(model="openai/gpt-9")["reason"]
+    assert "to openai, through" in ask(model="openai/gpt-9")["reason"]
+    waiting = ask(model="openai/eu/gpt-9")
+    assert "to openai/eu, through" in waiting["reason"]
+    call.confirm(waiting)
+    choice = session.model.choice
+    pi = Pi(["pi"], Path(), Path(), Path())
+    command = pi_command(pi, "Help", "1", choice.pi_provider, choice.pi_model)
+    assert command[-4:] == ["--provider", "openai/eu", "--model", "gpt-9"]
     # Another server is told also if it answers only later.
     assert "http://evil.example" in ask(address="http://evil.example")["reason"]
     call("set_chat_model", local=True)
@@ -142,7 +156,7 @@ def test_the_human_confirms_who_gets_the_chat(call: Any, session: Any) -> None:
 
 def test_pi_gets_only_the_pypsa_tools() -> None:
     pi = Pi(["pi"], Path("all.json"), Path("small.json"), Path("folder"))
-    command = pi_command(pi, "Help", "1", "")
+    command = pi_command(pi, "Help", "1")
     needed = {"--no-builtin-tools", "--no-extensions", "mcp__pypsa__*"}
     needed |= {"--no-context-files", "--no-approve", "--no-skills"}
     assert needed <= set(command)
@@ -192,6 +206,8 @@ def test_servers_say_how_much_a_model_reads(
 
     monkeypatch.setattr("gridduet.transport.local.ask", ask)
     assert asyncio.run(read_context("http://a", "qwen")) == 9000
+    answer = {"default_generation_settings": {"n_ctx": 0}}  # Without a model yet.
+    assert asyncio.run(read_context("http://a", "qwen")) is None or path != "/props"
     assert path == "/props" or asyncio.run(read_context("http://a", "gemma")) is None
 
 

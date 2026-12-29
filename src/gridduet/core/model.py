@@ -28,6 +28,8 @@ class Choice:
     """Of the local ones. Empty takes the first of the server that can chat."""
     pi_model: str = ""
     """`provider/model` of Pi without `local`. Empty takes the usual one of Pi."""
+    pi_provider: str = ""
+    """That of `pi_model`. Both names may have slashes, so nobody can split them."""
     few_tools: bool = True
     """Give a local model a few tools, and the others only when it looks for them."""
 
@@ -54,6 +56,8 @@ class ModelInfo(ModelState):
 class ChatModel:
     choice: Choice = field(default_factory=Choice)
     available: list[str] = field(default_factory=list)
+    providers: dict[str, str] = field(default_factory=dict)
+    """Of each model that Pi has listed."""
     picked: str = ""
     """The one that answers if nobody has chosen one. It stays while the server has it,
     also if there are newer ones."""
@@ -71,7 +75,7 @@ class ChatModel:
 
     def choose(self, choice: Choice) -> None:
         if source(choice) != source(self.choice):
-            self.available, self.picked = [], ""
+            self.available, self.providers, self.picked = [], {}, ""
         self.choice = choice
         self.problem = None
         self.version += 1

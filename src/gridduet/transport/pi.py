@@ -30,17 +30,24 @@ def list_command(pi: Pi) -> list[str]:
     return [*pi.command, "--list-models", "--no-extensions", "--offline"]
 
 
-def read_models(output: str) -> list[str]:
-    """`provider/model` of each that has a sign-in or a key, from a table."""
+def read_models(output: str) -> dict[str, str]:
+    """`provider/model` of each that has a sign-in or a key, and its provider."""
     rows = [line.split() for line in output.splitlines()]
     heads = [i for i, row in enumerate(rows) if row[:2] == ["provider", "model"]]
     if not heads:
-        return []
-    return [f"{row[0]}/{row[1]}" for row in rows[heads[0] + 1 :] if len(row) > 2]
+        return {}
+    return {
+        f"{row[0]}/{row[1]}": row[0] for row in rows[heads[0] + 1 :] if len(row) > 2
+    }
 
 
 def pi_command(
-    pi: Pi, prompt: str, session: str, model: str, local: bool = False
+    pi: Pi,
+    prompt: str,
+    session: str,
+    provider: str = "",
+    model: str = "",
+    local: bool = False,
 ) -> list[str]:
     """Pi with only the PyPSA tools, and without files of the workspace.
 
@@ -48,7 +55,7 @@ def pi_command(
     it.
     """
     # With the provider apart, Pi does not look for the model at another one.
-    provider, _, name = model.partition("/")
+    name = model.removeprefix(f"{provider}/")
     return [
         *pi.command,
         # Of its own, so that no sign-in of the human can reach a local server.
@@ -137,7 +144,8 @@ class Translator:
             elif reason == "length":
                 self.problem = "The answer is cut off, because the model has no room."
             # Pi may try again, and then this part stands above the whole answer.
-            yield from self._close(" …")
+            is_whole = self.problem is None and reason != "aborted"
+            yield from self._close("" if is_whole else " …")
         elif kind == "auto_retry_start":
             yield {"type": "system", "subtype": "api_retry"}
         elif kind == "tool_execution_start":
@@ -174,10 +182,9 @@ class Translator:
             delta = {"type": "text_delta", "text": part["delta"]}
             event = {"type": "content_block_delta", "delta": delta}
             yield {"type": "stream_event", "event": event}
-        # With some providers, it comes only after the calls that follow the text.
+        # It also comes for text that broke off, which only the end of the message says.
         elif kind == "text_end" and self.text and self.text[0] == number:
             self.text = number, part["content"]
-            yield from self._close()
 
     def _close(self, mark: str = "") -> Iterator[Json]:
         if self.text is not None and self.text[1]:

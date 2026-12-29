@@ -409,7 +409,8 @@ class Chat:
             self.pi,
             f"{PROMPT}\n{INSTRUCTIONS}{FEW if few_tools else ''}",
             session,
-            f"{pi_agent.PROVIDER}/{model}" if choice.local else model,
+            pi_agent.PROVIDER if choice.local else choice.pi_provider,
+            model if choice.local else choice.pi_model,
             choice.local,
         )
         translator = pi_agent.Translator(session)
@@ -515,7 +516,8 @@ class Chat:
             return "not installed"
         if model.version != version or model.choice.local or not text:
             return None
-        model.available = pi_agent.read_models(text)
+        model.providers = pi_agent.read_models(text)
+        model.available = list(model.providers)
         self._changed()
         return "ready" if model.available else "signed out"
 

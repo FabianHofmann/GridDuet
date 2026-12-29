@@ -96,7 +96,7 @@ async def read_context(address: str, model: str) -> int | None:
             for each in (models if isinstance(models, list) else [])
             if isinstance(each, dict) and is_same(str(each.get(name)), model)
         ]
-    return next((each for each in found if isinstance(each, int)), None)
+    return next((each for each in found if isinstance(each, int) and each > 0), None)
 
 
 def without_proxy(environment: Mapping[str, str]) -> dict[str, str]:

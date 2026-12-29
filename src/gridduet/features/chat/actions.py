@@ -36,14 +36,16 @@ def chosen(
         name = model.strip()
         # Pi takes a name that it does not know for one of another provider, and the
         # human would read the wrong one.
-        listed = old.agent == "pi" and not old.local and name in s.model.available
-        if name and name != old.pi_model and not listed:
+        provider = s.model.providers.get(name)
+        if provider is None and name == old.pi_model:
+            provider = old.pi_provider
+        if name and not provider:
             raise ActionError(
                 f"Pi has not listed a model '{name}'. First choose agent `pi` "
-                "without `local`. A few seconds later, a call without arguments returns the "
-                "`available` models."
+                "without `local`. A few seconds later, a call without arguments "
+                "returns the `available` models."
             )
-        return replace(new, pi_model=name)
+        return replace(new, pi_model=name, pi_provider=provider or "")
     return replace(new, model=model.strip())
 
 
@@ -63,8 +65,8 @@ def name_receiver(choice: Choice) -> str:
     if choice.local:
         return f"the model server at {choice.address}"
     if choice.agent == "pi":
-        provider = choice.pi_model.partition("/")[0]
-        return f"{provider or 'the provider that you use in Pi'}, through Pi"
+        provider = choice.pi_provider or "the provider that you use in Pi"
+        return f"{provider}, through Pi"
     return "Claude"
 
 
