@@ -21,6 +21,7 @@ dialog.new-network { width: min(680px, 92vw); }
 .presets a { color: inherit; }
 
 .first-steps { padding: 16px 18px; border-bottom: 1px solid var(--line); }
+.first-steps .bird-on-line { float: right; margin: 0 6px 0 16px; }
 .first-steps h2 { margin: 0 0 10px; font-size: 16px; }
 .first-steps ol { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .first-steps li { display: flex; align-items: center; gap: 10px; }
@@ -28,3 +29,5 @@ dialog.new-network { width: min(680px, 92vw); }
 .first-steps li button { flex: none; min-width: 136px; }
 .first-steps p { margin: 12px 0 0; }
 .first-steps .link { text-decoration: underline; }
+/* The steps need the room. */
+@media (max-width: 979px) { .first-steps .bird-on-line { display: none; } }

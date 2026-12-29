@@ -16,6 +16,17 @@ export function shortTime(snapshot: string): string {
   return date ? `${period}${date} ${clock}` : snapshot;
 }
 
+const HOUR = 3_600_000;
+/** Whether the clock of a snapshot says day or night, or null if there is no clock, or one step
+    is as long as half a day. The hours are those of the network, without its place or season. */
+export function dayOrNight(snapshot: string, { count, first, last }: { count: number; first: string; last: string }) {
+  const [, hour] = /^(?:\d+ )?\d{4}-\d\d-\d\dT(\d\d):/.exec(snapshot) ?? [];
+  const [from, to] = [first, last].map((name) => Date.parse(name.replace(/^\d+ /, "")));
+  // Written this way, a time that cannot be read counts as too long, too.
+  if (!hour || !((to! - from!) / (count - 1) < 12 * HOUR)) return null;
+  return Number(hour) >= 6 && Number(hour) < 20 ? "day" : "night";
+}
+
 /** What each point of a chart over time stands for, or null if that is one snapshot. */
 export function meanOf({ mean_of, hours_each }: { mean_of: number; hours_each: number | string | null }) {
   if (mean_of < 2) return null;

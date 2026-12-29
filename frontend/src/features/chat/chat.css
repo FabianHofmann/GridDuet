@@ -31,6 +31,14 @@
 .step[data-status="failed"] svg { color: var(--danger); }
 .waiting { margin-bottom: 0; }
 .spin { animation: spin 1.1s linear infinite; }
+.duet { display: inline-flex; gap: 4px; margin-right: 5px; }
+.duet i { width: 6px; height: 6px; border-radius: 50%; background: var(--bus); }
+.duet i + i { background: var(--accent); }
+@media (prefers-reduced-motion: no-preference) {
+  .duet i { animation: duet 1.4s ease-in-out infinite; }
+  .duet i + i { animation-delay: -0.7s; }
+}
+@keyframes duet { 0%, 60%, 100% { transform: none; } 30% { transform: translateY(-5px); } }
 @keyframes spin { to { transform: rotate(1turn); } }
 @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
 .write { display: flex; align-items: flex-end; gap: 6px; margin: 0 12px; padding: 5px; border: 1.5px solid var(--accent); border-radius: 12px; }

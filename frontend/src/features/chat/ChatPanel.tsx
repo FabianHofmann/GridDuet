@@ -136,7 +136,7 @@ export default function ChatPanel(props: { visible: boolean }) {
         )}
         {isWaiting && (
           <p className="waiting muted" role="status">
-            <LoaderCircle className="spin" /> {conversation?.status ?? "Thinking …"}
+            <Duet /> {conversation?.status ?? "Thinking …"}
           </p>
         )}
       </div>
@@ -251,6 +251,14 @@ const Message = memo(function Message({ entry }: { entry: Entry }) {
     </div>
   );
 });
+
+/** Two dots that take turns, like you and the agent. */
+const Duet = () => (
+  <span className="duet" aria-hidden="true">
+    <i />
+    <i />
+  </span>
+);
 
 const ICONS = {
   running: <LoaderCircle className="spin" />,

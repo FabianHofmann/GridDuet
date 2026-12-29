@@ -1,0 +1,10 @@
+.bird-on-line { display: block; width: 150px; height: 64px; }
+.bird-on-line .line { fill: none; stroke: #c9bcae; stroke-width: 1.6; stroke-linecap: round; }
+.bird-on-line .body { fill: var(--accent); }
+.bird-on-line .eye { fill: var(--surface); }
+@media (prefers-reduced-motion: no-preference) {
+  .bird-on-line .bird { transform-origin: 30px 36px; animation: bird-looks 9s ease-in-out infinite; }
+  .bird-on-line:hover .bird { animation: bird-hops 0.45s ease-out; }
+}
+@keyframes bird-looks { 0%, 88%, 100% { transform: none; } 92%, 96% { transform: rotate(-9deg); } }
+@keyframes bird-hops { 40% { transform: translateY(-9px) rotate(-6deg); } }
