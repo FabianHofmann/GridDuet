@@ -97,7 +97,7 @@ function Explained({ components, snapshot }: { components: Shown[] | null; snaps
     data && (
       <div className="explain">
         <p className="muted">{data.snapshot ? `At ${shortTime(data.snapshot)}` : "In the whole period"}</p>
-        <Answer data={data} />
+        <Answer data={data} heading={placeOf(components)} />
       </div>
     )
   );

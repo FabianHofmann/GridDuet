@@ -478,6 +478,29 @@ def test_the_chosen_hour_stays_after_another_run(server: Any, page: Page) -> Non
     eventually(page, lambda: server.session.view["time"]["snapshot"], 7)
 
 
+def test_the_explanation_names_each_component_once(server: Any, page: Page) -> None:
+    show = partial(in_thread, use_tool, server)
+    show("optimize")
+    show("get_state", wait=50)
+    show("show_overview", explained=True)
+    answer = page.get_by_role("region", name="Explanation").locator("div").first
+    titles = answer.get_by_role("heading", level=3)
+
+    # One title for why it runs as it does and why it has its capacity.
+    store = {"type": "Store", "name": "Hamburg storage tank"}
+    lignite = {"type": "Generator", "name": "Berlin lignite"}
+    show("select", components=[store, lignite])
+    expect(titles.filter(has_text=store["name"])).to_have_text([store["name"]])
+    expect(titles.filter(has_text=lignite["name"])).to_have_text([lignite["name"]])
+    expect(answer).to_contain_text("above its operating cost")
+
+    # The heading names a single one already.
+    show("select", components=[store])
+    expect(answer).to_contain_text(f"What drives {store['name']}")
+    expect(titles.filter(has_text=store["name"])).to_have_count(0)
+    expect(answer).to_contain_text(f"{store['name']} gives")
+
+
 def test_the_explanation_leaves_room_for_the_chart(server: Any, page: Page) -> None:
     page.set_viewport_size({"width": 1440, "height": 900})
     show = partial(in_thread, use_tool, server)
