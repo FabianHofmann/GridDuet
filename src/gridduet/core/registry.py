@@ -21,9 +21,10 @@ from gridduet.core.proposal import (
     ProposedStep,
     compare,
     leave_out,
+    renames_of,
 )
 from gridduet.core.runs import Actor
-from gridduet.core.selection import reverse
+from gridduet.core.selection import Rename, reverse
 from gridduet.core.session import Pending, Session, now
 
 Confirm = Callable[..., str | None]
@@ -380,7 +381,8 @@ def follow_network(session: Session) -> None:
             problem, summary, same_before = None, step.summary, same_as
             session.renames = []
             if step.action == LEAVE_OUT:
-                step = replay_left_out(step, base, session.network, before)
+                renames = renames_of(new.steps)
+                step = replay_left_out(step, base, session.network, before, renames)
                 new.steps.append(step)
                 same_as = None
                 if step.problem:
@@ -416,7 +418,7 @@ def follow_network(session: Session) -> None:
 
 
 def replay_left_out(
-    step: ProposedStep, base: Any, draft: Any, before: Any
+    step: ProposedStep, base: Any, draft: Any, before: Any, renames: list[Rename]
 ) -> ProposedStep:
     """What the human left out stays out, as far as it is still proposed."""
     changed = {(c["type"], c["name"]) for c in compare(base, draft)}
@@ -425,7 +427,7 @@ def replay_left_out(
     ]
     problem = None
     try:
-        leave_out(base, draft, wanted)
+        leave_out(base, draft, wanted, renames)
     except Exception as error:
         problem = str(error) or type(error).__name__
     return replace(step, before=before, problem=problem, same_as=None)

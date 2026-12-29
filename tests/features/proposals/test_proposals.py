@@ -411,3 +411,65 @@ def test_a_change_can_be_left_out_with_scenarios(
     index = session.proposal.network.generators.index
     assert index.names == session.network.generators.index.names
     assert ("high", "Berlin lignite") in index
+
+
+def test_what_cannot_be_left_out_alone_is_refused(
+    agent: Any, call: Any, session: Session
+) -> None:
+    gas = {"type": "Generator", "name": "Munich gas"}
+    lignite = {"type": "Generator", "name": "Berlin lignite"}
+    agent("update_components", components=[gas | {"new_name": "MG"}])
+    agent("update_components", **edit("Berlin lignite", p_nom=1))
+    for name in ("Munich gas", "MG"):
+        with pytest.raises(ActionError, match="new name 'MG'"):
+            call("discard_proposal", components=[gas | {"name": name}])
+    call("discard_proposal", components=[lignite])
+    assert [c["name"] for c in call("get_proposal")["changes"]] == ["MG", "Munich gas"]
+
+    agent("set_scenarios", weights={"low": 0.5, "high": 0.5})
+    agent("update_components", **edit("Berlin lignite", p_nom=2))
+    draft = session.proposal and session.proposal.network
+    with pytest.raises(ActionError, match="scenarios as well"):
+        call("discard_proposal", components=[lignite])
+    assert draft is not None
+    assert draft.generators.p_nom.xs("Berlin lignite", level="name").eq(2).all()
+
+
+def test_what_was_left_out_with_something_stays_out(
+    agent: Any, call: Any, session: Session
+) -> None:
+    agent("create_components", components=[BREMEN])
+    agent("create_components", components=[WIND])
+    agent("update_components", **edit("Berlin lignite", p_nom=1))
+    bremen = {"type": "Bus", "name": "Bremen"}
+    call("discard_proposal", components=[bremen])
+    call("create_components", components=[BREMEN])
+    assert [c["name"] for c in call("get_proposal")["changes"]] == ["Berlin lignite"]
+    assert session.proposal
+    wind = f"Generator '{WIND['name']}'"
+    assert wind in session.proposal.left_out
+
+    # What the agent takes back itself is no wish of the human.
+    agent(
+        "discard_proposal",
+        components=[{**bremen, "type": "Generator", "name": "Berlin lignite"}],
+    )
+    assert session.proposal is None
+    assert session.decision and "Berlin lignite" not in str(session.decision.left_out)
+
+
+def test_a_restored_component_has_labels_that_exist(agent: Any, call: Any) -> None:
+    munich = {"type": "Bus", "name": "Munich"}
+    call("edit_group", name="country", labels={"DE": {}})
+    call("assign_group", group="country", label="DE", components=[munich])
+    agent("edit_group", name="country", rename={"DE": "GER"})
+    agent("edit_group", name="zone", labels={"north": {}})
+    berlin = {"type": "Bus", "name": "Berlin"}
+    agent("assign_group", group="zone", label="north", components=[berlin])
+    agent("update_components", components=[munich | {"values": {"v_nom": 1.0}}])
+    call("discard_proposal", components=[munich])
+    version = call("get_state")["proposal"]["version"]
+    call("apply_proposal", version=version)
+    bus = call.session.network.buses.loc["Munich"]
+    assert (bus.country, bus.zone) == ("GER", "")
+    assert bus.v_nom != 1

@@ -74,6 +74,8 @@ class ProposedStep:
     """What it gives another name."""
     same_as: int | None = None
     """A state with the same results as the draft has before it, if there is one."""
+    actor: Actor = "agent"
+    """The human can leave something out."""
 
 
 @dataclass
@@ -116,18 +118,22 @@ class Proposal:
 
     @property
     def left_out(self) -> list[str]:
-        """Which components keep what they had, in words."""
+        """Which components keep what they had because the human wants it, in words."""
         now = {(change["type"], change["name"]) for change in self.changes}
         found = [
             (ref.type, ref.name)
             for step in self.steps
-            if step.action == LEAVE_OUT and step.problem is None
+            if step.action == LEAVE_OUT and not step.problem and step.actor == "human"
             for ref in step.arguments["components"]
         ]
         # The agent may have proposed it again since then.
         return [
             f"{t} '{name}'" for t, name in dict.fromkeys(found) if (t, name) not in now
         ]
+
+    @property
+    def renames(self) -> list[Rename]:
+        return renames_of(self.steps)
 
     @property
     def headline(self) -> str:
@@ -157,14 +163,40 @@ class Proposal:
         }
 
 
-def leave_out(base: pypsa.Network, draft: pypsa.Network, wanted: list[Ref]) -> None:
-    """Give these components in the draft what they have in the network of the human."""
+def renames_of(steps: list[ProposedStep]) -> list[Rename]:
+    return [rename for step in steps if not step.problem for rename in step.renames]
+
+
+def leave_out(
+    base: pypsa.Network,
+    draft: pypsa.Network,
+    wanted: list[Ref],
+    renames: list[Rename],
+) -> list[Ref]:
+    """Give these components in the draft what they have in the network of the human.
+
+    Returns them with all that cannot be without them.
+    """
+    if wanted and parts.scenarios(base) != parts.scenarios(draft):
+        raise ActionError(
+            "The agent changes the scenarios as well, so single changes cannot be left "
+            "out. Apply or discard all of them."
+        )
     changed = {(c["type"], c["name"]): c["kind"] for c in compare(base, draft)}
     for ref in wanted:
         if (ref.type, ref.name) not in changed:
             raise ActionError(f"The agent does not change {ref.type} '{ref.name}'.")
-    for type_, name in with_dependents(base, draft, wanted, changed):
-        restore(base, draft, type_, name)
+    found = with_dependents(base, draft, wanted, changed)
+    # Much can refer to a name, such as shapes, selections and what is at a bus.
+    for type_, old, new in renames:
+        if (type_, old) in found or (type_, new) in found:
+            raise ActionError(
+                f"The agent gives {type_} '{old}' the new name '{new}', which cannot "
+                "be left out alone. Discard all, or ask the agent to take it back."
+            )
+    for type_, name in found:
+        restore(base, draft, type_, name, renames)
+    return [Ref(type=type_, name=name) for type_, name in found]
 
 
 def with_dependents(
@@ -202,7 +234,11 @@ def with_dependents(
 
 
 def restore(
-    base: pypsa.Network, draft: pypsa.Network, type_: ComponentType, name: str
+    base: pypsa.Network,
+    draft: pypsa.Network,
+    type_: ComponentType,
+    name: str,
+    renames: list[Rename],
 ) -> None:
     """Exactly as in the other network, or away if it is not there."""
     old, new = grid.components(base, type_), grid.components(draft, type_)
@@ -211,13 +247,19 @@ def restore(
         return index.get_level_values("name") != name
 
     own = old.static[~without(old.static.index)]
+    own = own.reindex(columns=new.static.columns)
+    labels = [group for group in groups.custom(draft) if group in own]
+    own[labels] = own[labels].fillna("")
+    for group, before, after in renames:
+        if group in labels:
+            own[group] = own[group].replace(before, after)
     order = new.static.index
     static = new.static[without(order)]
     if own.empty:
         static.index.name = order.name
         new.static = static
     else:
-        both = pd.concat([static, own.reindex(columns=static.columns)])
+        both = pd.concat([static, own])
         both = both.astype(new.static.dtypes)
         new.static = both.reindex(order.union(both.index, sort=False))
     for attr in set(new.dynamic) & set(old.dynamic):

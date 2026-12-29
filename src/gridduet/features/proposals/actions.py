@@ -158,7 +158,7 @@ def apply_proposal(
     check_proposal(s, version)
     proposal = s.decide(True)
     needs_confirmation = any(c["kind"] == "removed" for c in proposal.changes)
-    renames = [rename for step in proposal.steps for rename in step.renames]
+    renames = proposal.renames
     s.undo_steps.append(
         UndoStep(
             proposal.headline,
@@ -202,13 +202,17 @@ def discard_proposal(
     with s.on_draft(proposal):
         before = copy_network(s.network)
         try:
-            leave_out(base, s.network, components)
+            found = leave_out(base, s.network, components, proposal.renames)
         except Exception:
             s.network = before
             raise
         s.mark_changed()
     step = ProposedStep(
-        LEAVE_OUT, {"components": components}, name_discarded(s, components), before
+        LEAVE_OUT,
+        {"components": found},
+        name_discarded(s, components),
+        before,
+        actor=s.actor,
     )
     proposal.steps.append(step)
     proposal.follow(s.network)
