@@ -4,6 +4,7 @@ import { startDraft } from "../../core/draft";
 import type { ComponentType } from "../../core/generated";
 import { openPanel } from "../../core/opened";
 import { useStore } from "../../core/store";
+import { Bird } from "../../ui/Bird";
 import { FILES } from "./FileButtons";
 
 /** What a network needs before it can be optimized. */
@@ -24,6 +25,7 @@ export function FirstSteps() {
   if (!next || isStarted || total > SMALL) return null;
   return (
     <section className="first-steps" aria-label="First steps">
+      <Bird />
       <h2>{counts.Bus ? "Next steps" : "This network is empty"}</h2>
       <ol>
         {STEPS.map(({ type, todo, why }) => (

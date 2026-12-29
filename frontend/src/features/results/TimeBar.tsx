@@ -1,4 +1,4 @@
-import { ChevronsRight, Pause, Play } from "lucide-react";
+import { ChevronsRight, Moon, Pause, Play, Sun } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useArea } from "../../core/area";
 import { useIsDrawing } from "../../core/changes";
@@ -8,7 +8,7 @@ import { useResultSnapshots } from "../../core/parts";
 import { useRequest } from "../../core/opened";
 import { useResultsReady, useStore } from "../../core/store";
 import { useTold } from "../../core/view";
-import { shortTime } from "../../ui/scale";
+import { dayOrNight, shortTime } from "../../ui/scale";
 import "./results.css";
 
 /** Milliseconds that each snapshot stays when it plays. */
@@ -17,7 +17,8 @@ const PACE = 250;
 /** Moves the drawing of the network and the charts through time. */
 export function TimeBar({ hasMap = false }: { hasMap?: boolean }) {
   const results = useStore((s) => s.results);
-  const count = useResultSnapshots().count;
+  const snapshots = useResultSnapshots();
+  const { count } = snapshots;
   const moment = useStore((s) => s.moment);
   const { playing } = usePlaying();
   const { isMoving } = useMotion();
@@ -34,11 +35,9 @@ export function TimeBar({ hasMap = false }: { hasMap?: boolean }) {
   useEffect(() => () => setPlaying(false), []);
   useRequest(
     "play_results",
-    async ({ playing, moving_arrows }) => {
-      if (moving_arrows != null) moveFlows(moving_arrows);
-      if (playing == null) return;
+    async ({ playing }) => {
       await momentShown();
-      setPlaying(playing);
+      setPlaying(playing ?? false);
     },
     { ready: useResultsReady() },
   );
@@ -60,6 +59,7 @@ export function TimeBar({ hasMap = false }: { hasMap?: boolean }) {
     };
   }, [playing]);
 
+  const light = moment && dayOrNight(moment.snapshot, snapshots);
   if (!results || count < 2) return null; // One snapshot is the whole period.
   return (
     <div className="time-bar">
@@ -87,6 +87,11 @@ export function TimeBar({ hasMap = false }: { hasMap?: boolean }) {
           void showMoment(next);
         }}
       />
+      {light && (
+        <span className="light" data-light={light} key={light} aria-hidden="true">
+          {light === "day" ? <Sun /> : <Moon />}
+        </span>
+      )}
       <span className="time">{moment ? shortTime(moment.snapshot) : "Whole period"}</span>
       {hasArrows && (
         <button

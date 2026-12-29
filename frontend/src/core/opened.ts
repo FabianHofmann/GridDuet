@@ -4,9 +4,10 @@ import { chooseDrawing } from "./area";
 import { partsByComposite } from "./composites";
 import { drawChanges } from "./changes";
 import { drawCarriers, openAround, openComposites, reveal } from "./drawn";
-import { INPUT_METRICS, type Actions, type LookAtArgs, type OpenPanelArgs, type PanelName, type PlaceInSchematicArgs, type Ref, type ShowChangesArgs, type ShowShapesArgs, type Shown, type ViewRequest } from "./generated";
+import { INPUT_METRICS, type Actions, type LookAtArgs, type OpenPanelArgs, type PanelName, type PlaceInSchematicArgs, type PlayResultsArgs, type Ref, type ShowChangesArgs, type ShowShapesArgs, type Shown, type ViewRequest } from "./generated";
 import { drawShapes, isOfResults } from "./shapes";
 import { widenLeft } from "./left";
+import { moveFlows } from "./motion";
 import { setSplit } from "./split";
 import { inputsVersion, showError, useStore } from "./store";
 
@@ -26,7 +27,7 @@ const PANEL_OF: Partial<Record<ViewAction, PanelName>> = {
 };
 
 /** Each request of these counts. Of the others, only the last one does. */
-const ADDS_UP = new Set<ViewAction>(["look_at", "place_in_schematic", "play_results", "set_voice", "show_statistics"]);
+const ADDS_UP = new Set<ViewAction>(["look_at", "place_in_schematic", "set_voice", "show_statistics"]);
 
 interface Opening {
   panel: string;
@@ -130,6 +131,12 @@ function follow({ action, arguments: asked }: Omit<ViewRequest, "id">) {
     if (drawing_share != null) setSplit(drawing_share === "usual" ? null : drawing_share);
     if (left_width != null) widenLeft(left_width === "usual" ? null : left_width);
     return openPanel(panel, size);
+  }
+  if (name === "play_results") {
+    // The arrows alone are no reason to leave another panel.
+    const { playing, moving_arrows } = given as unknown as PlayResultsArgs;
+    if (moving_arrows != null) moveFlows(moving_arrows);
+    if (playing == null) return;
   }
   if (name === "show_overview" && given.drawing) chooseDrawing(String(given.drawing));
   // Before the view takes the request, so that it finds what it has to show.

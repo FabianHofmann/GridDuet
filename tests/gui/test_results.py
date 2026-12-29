@@ -279,14 +279,20 @@ def test_the_time_slider_moves_the_dispatch(server: Any, page: Page) -> None:
     ).click()
     slider = page.get_by_role("slider", name="Snapshot")
     expect(slider).to_have_attribute("aria-valuetext", "Whole period", timeout=60_000)
+    light = page.locator(".time-bar .light")
+    expect(light).to_have_count(0)
+    expect(page.locator("header .logo")).to_have_attribute("data-mood", "glad")
     # Lines get their direction from the flow, so they have none before.
     line = schematic(page).get_by_role("group", name="Line Berlin-Munich")
     ends = line.locator("[marker-start], [marker-end]")
     expect(ends).to_have_count(0)
 
+    slider.fill("3")
+    expect(light).to_have_attribute("data-light", "night")
     slider.fill("14")
     expect(slider).to_have_attribute("aria-valuetext", re.compile("14:00"))
     expect(ends).to_have_count(1)
+    expect(light).to_have_attribute("data-light", "day")
     chart = page.get_by_role("img", name="Supply and demand")
     box = chart.bounding_box()
     assert box
@@ -501,12 +507,15 @@ def test_arrows_move_with_the_flow_until_someone_stops_them(
     expect(button).to_have_attribute("aria-pressed", "false")
     eventually(page, is_moving, False)
 
-    # Statistics has the same time, but no map.
-    page.get_by_role("tab", name="Statistics").click()
-    expect(
-        page.locator(".time-bar").or_(page.locator(".analysis")).first
-    ).to_be_visible()
+    # Statistics has the same time, but no map. The agent does not leave it for that.
+    show("show_statistics", metric="energy_balance", chart="time")
+    expect(page.locator(".time-bar .time")).to_be_visible()
     expect(button).to_have_count(0)
+    show("play_results", moving_arrows=True)
+    eventually(page, told, True)
+    expect(page.get_by_role("tab", name="Statistics")).to_have_attribute(
+        "aria-selected", "true"
+    )
 
     # The schematic has its own arrows, which never move.
     show("show_overview", snapshot=8, drawing="schematic")
@@ -527,6 +536,29 @@ def test_the_chosen_hour_stays_after_another_run(server: Any, page: Page) -> Non
     page.wait_for_timeout(1000)
     expect(snapshot).to_have_value("7")
     eventually(page, lambda: server.session.view["time"]["snapshot"], 7)
+
+
+def test_the_explanation_names_each_component_once(server: Any, page: Page) -> None:
+    show = partial(in_thread, use_tool, server)
+    show("optimize")
+    show("get_state", wait=50)
+    show("show_overview", explained=True)
+    answer = page.get_by_role("region", name="Explanation").locator("div").first
+    titles = answer.get_by_role("heading", level=3)
+
+    # One title for why it runs as it does and why it has its capacity.
+    store = {"type": "Store", "name": "Hamburg storage tank"}
+    lignite = {"type": "Generator", "name": "Berlin lignite"}
+    show("select", components=[store, lignite])
+    expect(titles.filter(has_text=store["name"])).to_have_text([store["name"]])
+    expect(titles.filter(has_text=lignite["name"])).to_have_text([lignite["name"]])
+    expect(answer).to_contain_text("above its operating cost")
+
+    # The heading names a single one already.
+    show("select", components=[store])
+    expect(answer).to_contain_text(f"What drives {store['name']}")
+    expect(titles.filter(has_text=store["name"])).to_have_count(0)
+    expect(answer).to_contain_text(f"{store['name']} gives")
 
 
 def test_the_explanation_leaves_room_for_the_chart(server: Any, page: Page) -> None:
