@@ -9,8 +9,17 @@ import pypsa
 from gridduet.core.catalogue import CATALOGUE, ComponentType
 from gridduet.core.grid import Amount, Json, to_json
 from gridduet.core.runs import OUTCOMES
-from gridduet.core.sweep import Setup, SweepInfo, SweepRun, technology
+from gridduet.core.sweep import (
+    Setup,
+    SweepInfo,
+    SweepRun,
+    technology,
+    unit_of_emissions,
+)
 from gridduet.features.results.statistics import statistics
+
+CO2 = "co2_emissions"
+"""The one that PyPSA knows by itself."""
 
 
 class RunNumbers(SweepRun):
@@ -44,7 +53,12 @@ class Sensitivity(SweepInfo):
     technology: Technology | None
     """The one that was varied, or else the one whose capacity changes most."""
     emissions_of: str | None
-    """A CO2 limit of the network, if it is not the one that was varied."""
+    """A limit of the network on emissions, if it is not the one that was varied. One on
+    CO2 comes before others."""
+    emissions_label: str
+    """What it counts, such as CO2."""
+    emissions_unit: str
+    """Empty for what PyPSA does not know."""
 
 
 def table(n: pypsa.Network) -> Any:
@@ -73,6 +87,13 @@ def used_of(n: pypsa.Network, name: str) -> Amount:
         if outcome.get("name") == name and outcome.get("key") is None:
             return cast(Amount, outcome.get("used"))
     return None
+
+
+def label_of(attribute: str) -> str:
+    """What a limit counts, in short."""
+    if attribute == CO2:
+        return "CO2"
+    return attribute.removesuffix("_emissions").replace("_", " ")
 
 
 def number(value: Any) -> float:
@@ -111,6 +132,7 @@ def sensitivity(
     first = next(iter(solved.values()), None)
     whole = None if first is None else first[0]
     varied, other, tighter = None, None, None
+    counts, each_unit = "", ""
     is_limit = setup.type == "GlobalConstraint"
     if whole is not None:
         limits = table(whole)
@@ -119,13 +141,17 @@ def sensitivity(
             varied = names[0]
             tighter = "more" if limits.sense[varied] == ">=" else "less"
         if varied is None:
-            is_co2 = (limits.carrier_attribute == "co2_emissions") & (
-                limits.type == "primary_energy"
-            )
+            is_known = limits.type == "primary_energy"
             if whole.has_periods:
                 # A limit of all periods does not fit to the costs of one, either.
-                is_co2 &= limits.investment_period == period
-            other = next((str(name) for name in limits.index[is_co2]), None)
+                is_known &= limits.investment_period == period
+            found_limits = limits[is_known]
+            is_co2 = found_limits.carrier_attribute == CO2
+            order = [*found_limits.index[is_co2], *found_limits.index[~is_co2]]
+            other = next((str(name) for name in order), None)
+            if other is not None:
+                counts = str(limits.carrier_attribute[other])
+                each_unit = unit_of_emissions(whole, counts)
     key: tuple[str, str] | None = None
     if whole is not None and not is_limit and CATALOGUE[setup.type].capacity:
         carrier = technology(whole, setup)
@@ -173,4 +199,6 @@ def sensitivity(
         "tighter": tighter,  # type: ignore[typeddict-item]
         "technology": shown,
         "emissions_of": other,
+        "emissions_label": label_of(counts),
+        "emissions_unit": each_unit,
     }

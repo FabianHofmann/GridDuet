@@ -2,11 +2,12 @@ import { useMemo } from "react";
 import { countCarriers } from "./carriers";
 import { carrierColor, type Rgb } from "./colors";
 import { isOpen, useDrawnCarriers, useOpenComposites } from "./drawn";
-import { CARRIER_STYLES, type Item } from "./generated";
+import type { Item } from "./generated";
 import { useShown } from "./preview";
 import type { Sketch } from "./sketch";
 import { FEW, focusOf, networkOf } from "./standout";
 import { useStore } from "./store";
+import { find } from "./technology";
 
 const colorsOf = new WeakMap<Item[], Map<string, Rgb | null>>();
 
@@ -34,10 +35,7 @@ export function useTechnologyColors(): (technology: string) => Rgb | null {
   return (technology) => {
     const own = colorOf(technology);
     if (own) return own;
-    if (!byName.has(technology)) {
-      const found = CARRIER_STYLES.find(([pattern]) => new RegExp(pattern, "i").test(technology));
-      byName.set(technology, carrierColor(found?.[1]));
-    }
+    if (!byName.has(technology)) byName.set(technology, carrierColor(find(technology, "color") ?? undefined));
     return byName.get(technology)!;
   };
 }

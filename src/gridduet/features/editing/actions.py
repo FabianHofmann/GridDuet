@@ -271,7 +271,11 @@ def update_components(
     """
     require_scenario(s, scenario)
     apply(s, components, scenario)
-    return {"updated": few([c.new_name or c.name for c in components])}
+    updated = few([c.new_name or c.name for c in components])
+    if not {c.type for c in components} & {"Carrier", "GlobalConstraint"}:
+        return {"updated": updated}
+    limits = s.network.c.global_constraints.names
+    return {"updated": updated, "notes": checks.about(s.network, limits)}
 
 
 def apply(s: Session, components: list[Update], scenario: str | None = None) -> None:

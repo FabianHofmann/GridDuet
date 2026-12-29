@@ -229,12 +229,24 @@ def unit(n: pypsa.Network, setup: Setup) -> str:
     if setup.type == "GlobalConstraint":
         table = table_of(n, setup.type)
         kinds = set(table.carrier_attribute[names_in(n, setup)])
-        # All types of limits have this carrier_attribute by default.
-        is_co2 = (
+        # All types of limits have the same carrier_attribute by default.
+        is_known = (
             setup.attribute == "constant"
-            and kinds == {"co2_emissions"}
+            and len(kinds) == 1
             and set(table.type[names_in(n, setup)]) == {"primary_energy"}
         )
-        return "t" if is_co2 else ""
+        return unit_of_emissions(n, kinds.pop()) if is_known else ""
     known = grid.inputs(n, setup.type).unit[setup.attribute]
     return "" if pd.isna(known) else str(known)
+
+
+def unit_of_emissions(n: pypsa.Network, attribute: str) -> str:
+    """What an attribute of the carriers counts for each MWh, such as t.
+
+    Only PyPSA says so. An attribute that the author has added has no unit.
+    """
+    known = grid.inputs(n, "Carrier").unit.get(attribute)
+    amount = str(known).removesuffix("/MWh")
+    if pd.isna(known) or amount == str(known):
+        return ""
+    return "t" if amount == "tonnes" else amount

@@ -270,9 +270,206 @@ export type PanelName = "schematic" | "map" | "components" | "composites" | "opt
 
 export const INPUT_METRICS: readonly string[] = ["demand", "available_energy", "installed_capacity", "installed_storage", "expansion_limit", "availability", "marginal_cost", "investment_cost", "installed_cost"];
 
-/** Colours by name, for carriers that have none in the network. */
+/** What the names of carriers say, see `technology.py`. */
 
-export const CARRIER_STYLES: readonly [string, string][] = [["shedding", "#1f1a17"], ["offshore|offwind", "#2b5c9e"], ["wind", "#5b93d1"], ["solar|pv", "#f2b632"], ["nuclear|uranium", "#b3629a"], ["lignite|brown", "#7a4a2e"], ["coal", "#4a3c35"], ["hydrogen|electrolysis|\\bh2\\b", "#cf6fa8"], ["biomass|biogas", "#6b8f2a"], ["gas|ccgt|ocgt|methane", "#e07b39"], ["oil|diesel", "#8a2f1f"], ["pumped|\\bphs\\b", "#1d6b74"], ["river|\\bror\\b", "#74c0b6"], ["hydro|reservoir", "#2e8b84"], ["battery", "#8cb84a"], ["geothermal", "#b5473c"], ["waste", "#a8993f"], ["heat", "#d1453b"]];
+export const TECHNOLOGIES = [
+  {
+    "words": "shedding",
+    "color": "#1f1a17",
+    "picture": null,
+    "emits": null,
+    "weather": null
+  },
+  {
+    "words": "bio|waste|charcoal|renewable|synthetic|syngas|hydrogen|cc(s|us?)(?![a-z])|green(?!field|land|wich)|(?<![a-z])(cc|h2|e-?(gas|methane?)|sng)(?![a-z])",
+    "color": null,
+    "picture": null,
+    "emits": 0.0,
+    "weather": null
+  },
+  {
+    "words": "offwind|^(?!.*((?<!ve)gas|oil)).*offshore",
+    "color": "#2b5c9e",
+    "picture": "wind",
+    "emits": null,
+    "weather": "wind or sun"
+  },
+  {
+    "words": "wind(?!ow|ing|hoek)",
+    "color": "#5b93d1",
+    "picture": "wind",
+    "emits": null,
+    "weather": "wind or sun"
+  },
+  {
+    "words": "solar|photovolt|pv(?![a-z])|(?<![a-z])(csp)(?![a-z])",
+    "color": "#f2b632",
+    "picture": "sun",
+    "emits": null,
+    "weather": "wind or sun"
+  },
+  {
+    "words": "nuclear|uranium|kernkraft",
+    "color": "#b3629a",
+    "picture": "atom",
+    "emits": null,
+    "weather": null
+  },
+  {
+    "words": "heat|boiler|resistive|(?<![a-z])(chp)(?![a-z])",
+    "color": null,
+    "picture": "heat",
+    "emits": null,
+    "weather": null
+  },
+  {
+    "words": "batter",
+    "color": "#8cb84a",
+    "picture": "battery",
+    "emits": null,
+    "weather": null
+  },
+  {
+    "words": "bio",
+    "color": "#6b8f2a",
+    "picture": "leaf",
+    "emits": null,
+    "weather": null
+  },
+  {
+    "words": "waste(?!.?water)",
+    "color": "#a8993f",
+    "picture": "leaf",
+    "emits": null,
+    "weather": null
+  },
+  {
+    "words": "bev|v2g|transport|(?<![a-z])(ev)(?![a-z])",
+    "color": null,
+    "picture": "car",
+    "emits": null,
+    "weather": null
+  },
+  {
+    "words": "shipping",
+    "color": null,
+    "picture": "ship",
+    "emits": null,
+    "weather": null
+  },
+  {
+    "words": "aviation|kerosene",
+    "color": null,
+    "picture": "plane",
+    "emits": null,
+    "weather": null
+  },
+  {
+    "words": "co2|sequest|emission|(?<![a-z])(dac)(?![a-z])",
+    "color": null,
+    "picture": "cloud",
+    "emits": null,
+    "weather": null
+  },
+  {
+    "words": "pumped|pumpspeicher|(?<![a-z])(phs)(?![a-z])",
+    "color": "#1d6b74",
+    "picture": "mountain",
+    "emits": null,
+    "weather": null
+  },
+  {
+    "words": "hydrogen|electrolysis|(?<![a-z])(h2)(?![a-z])",
+    "color": "#cf6fa8",
+    "picture": null,
+    "emits": null,
+    "weather": null
+  },
+  {
+    "words": "run.of.river|laufwasser|(?<![a-z])(ror)(?![a-z])",
+    "color": null,
+    "picture": null,
+    "emits": null,
+    "weather": "water"
+  },
+  {
+    "words": "(?<![a-z])river|laufwasser|(?<![a-z])(ror)(?![a-z])",
+    "color": "#74c0b6",
+    "picture": "water",
+    "emits": null,
+    "weather": null
+  },
+  {
+    "words": "(?<![a-z])(wave|tidal)(?![a-z])",
+    "color": null,
+    "picture": "water",
+    "emits": null,
+    "weather": "water"
+  },
+  {
+    "words": "hydro(?!gen)|reservoir|wasserkraft",
+    "color": "#2e8b84",
+    "picture": "water",
+    "emits": null,
+    "weather": null
+  },
+  {
+    "words": "lignite|brown.?coal|braunkohle",
+    "color": "#7a4a2e",
+    "picture": "factory",
+    "emits": 0.407,
+    "weather": null
+  },
+  {
+    "words": "coal|steinkohle",
+    "color": "#4a3c35",
+    "picture": "factory",
+    "emits": 0.336,
+    "weather": null
+  },
+  {
+    "words": "(?<![a-z])(gas)?oil|diesel|heiz\u00f6l",
+    "color": "#8a2f1f",
+    "picture": "oil",
+    "emits": 0.257,
+    "weather": null
+  },
+  {
+    "words": "naphtha|methanol|fischer",
+    "color": null,
+    "picture": "oil",
+    "emits": null,
+    "weather": null
+  },
+  {
+    "words": "(?<!ve)gas(?!ol|if)|[oc]cgt|methan(?!ol|ation)",
+    "color": null,
+    "picture": null,
+    "emits": 0.198,
+    "weather": null
+  },
+  {
+    "words": "(?<!ve)gas(?!ol|if)|[oc]cgt|methan(?!ol)",
+    "color": "#e07b39",
+    "picture": "flame",
+    "emits": null,
+    "weather": null
+  },
+  {
+    "words": "geothermal",
+    "color": "#b5473c",
+    "picture": null,
+    "emits": null,
+    "weather": null
+  },
+  {
+    "words": "heat|boiler|resistive",
+    "color": "#d1453b",
+    "picture": null,
+    "emits": null,
+    "weather": null
+  }
+] as const;
 
 export const READ_ONLY: ReadonlySet<string> = new Set([
   "check_network",
@@ -1620,6 +1817,8 @@ export type Sensitivity = {
   tighter: "less" | "more" | null;
   technology: Technology | null;
   emissions_of: string | null;
+  emissions_label: string;
+  emissions_unit: string;
 };
 
 export type Series = {
