@@ -115,7 +115,7 @@ function VoiceSettings({ settings, onChange }: { settings: Settings; onChange: (
         />{" "}
         Read answers aloud
       </label>
-      <label title="Only with headphones, or if the agent does not hear itself through your loudspeaker">
+      <label title="Turn this off if the agent hears itself through your loudspeaker. With headphones, it cannot">
         <input
           data-agent="set_voice.interrupt"
           type="checkbox"

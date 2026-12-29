@@ -1,5 +1,7 @@
 mod backend;
 
+use std::sync::OnceLock;
+
 use backend::Backend;
 use tauri::WindowEvent;
 use tauri::webview::{NewWindowResponse, PermissionKind, PermissionResponse, PlatformWebview};
@@ -9,8 +11,11 @@ use tauri_plugin_opener::OpenerExt;
 
 const UNSAVED_MARK: char = '●';
 
+/// The address of our own server. A server on another port belongs to someone else.
+static GUI: OnceLock<Url> = OnceLock::new();
+
 fn is_internal(url: &Url) -> bool {
-    url.scheme() == "tauri" || url.host_str() == Some(backend::HOST)
+    url.scheme() == "tauri" || GUI.get().is_some_and(|gui| gui.origin() == url.origin())
 }
 
 fn open_in_browser(app: &AppHandle, url: &Url) {
@@ -37,7 +42,7 @@ fn open_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
             open_in_browser(&for_new_window, &url);
             NewWindowResponse::Deny
         })
-        // For the voice. No other page can open here, and macOS still asks the human once.
+        // For the voice. Only our own page can open here, and macOS still asks the human once.
         .on_permission_request(|_, kind| match kind {
             PermissionKind::Microphone => PermissionResponse::Allow,
             _ => PermissionResponse::Default,
@@ -60,7 +65,7 @@ fn open_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     Ok(window)
 }
 
-/// WebKitGTK hides the microphone from pages unless this is on.
+/// Older versions of WebKitGTK hide the microphone from pages unless this is on.
 #[cfg(target_os = "linux")]
 fn offer_microphone(webview: PlatformWebview) {
     use webkit2gtk::{SettingsExt, WebViewExt};
@@ -109,7 +114,10 @@ fn main() {
             let window = open_window(app.handle())?;
             let handle = app.handle().clone();
             std::thread::spawn(move || {
-                let show = |url: Url| window.navigate(url).map_err(|e| e.to_string());
+                let show = |url: Url| {
+                    let _ = GUI.set(url.clone());
+                    window.navigate(url).map_err(|e| e.to_string())
+                };
                 if let Err(message) = handle.state::<Backend>().run(&handle, show) {
                     fail(&handle, message);
                 }
