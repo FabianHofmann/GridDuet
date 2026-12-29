@@ -348,6 +348,7 @@ The agent is always on the right. Write what you want. For example:
 - Without **Preview changes first**, its changes happen at once. You can undo them.
 - If an answer breaks off, **Try again** sends your message once more.
 - It sees what you have selected, and can do everything in the GUI that you can do. For example: *Show the results on the map*, *Select Munich and zoom in*, *Show the costs by country as a table and save it*, or *Sort the lines by length*.
+- It changes many components in one step, also thousands. For example: *Double the capacity of all solar in Germany*, *Add a battery at every AC bus*, or *Delete all lines below 100 MVA*.
 - What is yours to decide stays yours: it can ask to apply its changes or to turn the preview off, but you confirm it.
 - The log shows who did what and when.
 
@@ -431,6 +432,8 @@ Each function exists once, as an action. The HTTP route, the MCP tool and the Ty
 ```
 
 The agent must also know what a user sees. A view tells it with `useTold(…)`, in the words of the action that changes it, and `get_state` returns that as `view`.
+
+An action that edits components takes many at once, because each call of the agent takes seconds. With `where`, `all_of` or `for_each_bus` from `core/where.py`, it need not even list them. Give PyPSA all of them in one call as well: adding 1,000 buses one by one takes half a minute, and a tenth of a second together.
 
 What only changes a view, such as a filter or the zoom, lives in the browser. An action for it calls `s.show(…)`, and the view follows with `useRequest(…)`, see `features/views/actions.py` and `core/opened.ts`. Prefer another argument to another action, because a long list of tools makes the agent slower.
 

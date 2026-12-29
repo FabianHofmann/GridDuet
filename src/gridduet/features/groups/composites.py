@@ -1,10 +1,10 @@
 """Composites: technologies made of several components, defined once as a type."""
 
-from typing import Annotated, Any, Literal, TypedDict
+from typing import Annotated, Any, Literal, TypedDict, cast
 
 import pandas as pd
 import yaml
-from pydantic import Field
+from pydantic import BaseModel, ConfigDict, Field
 from pypsa.components import types
 
 from gridduet.core import grid, groups
@@ -12,6 +12,7 @@ from gridduet.core.catalogue import CATALOGUE, ComponentType
 from gridduet.core.grid import ActionError, Json, Value
 from gridduet.core.registry import action
 from gridduet.core.session import Session
+from gridduet.core.where import Wanted, buses_for, each_bus, repeat
 
 EXAMPLE = """\
 name: battery
@@ -310,13 +311,31 @@ def read(definition: str) -> tuple[Json, str]:
     return content, content["name"]
 
 
-@action(
-    summary=lambda s, type, name, scenario=None, **_: (
-        f"{'Edit' if name in groups.instances(s.network) else 'Add'} {type} '{name}'"
-        f"{f' in {scenario}' if scenario else ''}"
-    ),
-    edits_network=True,
-)
+class OneComposite(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str
+    values: dict[str, Any] = {}
+
+
+def name_composites(
+    s: Session,
+    type: str,
+    name: str,
+    more: list[OneComposite] | None = None,
+    for_each_bus: dict[str, Wanted] | None = None,
+    scenario: str | None = None,
+    **_: Any,
+) -> str:
+    verb = "Edit" if name in groups.instances(s.network) else "Add"
+    text = f"{verb} {type} '{name}'"
+    if for_each_bus is not None:
+        text += f" for {each_bus(for_each_bus)}"
+    if more:
+        text += f" and {len(more)} more"
+    return text + (f" in {scenario}" if scenario else "")
+
+
+@action(summary=name_composites, edits_network=True)
 def edit_composite(
     s: Session,
     type: Annotated[str, Field(description="A composite type, see get_groups")],
@@ -329,6 +348,18 @@ def edit_composite(
             "time series",
         ),
     ],
+    more: Annotated[
+        list[OneComposite] | None,
+        Field(description="Others of this type to add or change in the same step"),
+    ] = None,
+    for_each_bus: Annotated[
+        dict[str, Wanted] | None,
+        Field(
+            description="Repeat it for each bus that fits, for example "
+            '{"bus_carrier": "AC"}, in the form of `where` in change_many. {bus} in '
+            "`name` and in texts of `values` stands for the name of the bus"
+        ),
+    ] = None,
     scenario: Annotated[
         str | None,
         Field(description="Change only this scenario, by default all of them"),
@@ -336,48 +367,80 @@ def edit_composite(
 ) -> Json:
     """Add a composite, such as a battery, or change the parameters of one.
 
-    To remove it, use delete_components with one of its parts.
+    Do many of a type in one call, with `more` or `for_each_bus`. To remove one, use
+    delete_components with one of its parts.
     """
     n: Any = s.network
     if type not in n.composites:
         raise ActionError(f"There is no composite type '{type}'.")
-    if not name.strip():
-        raise ActionError("A composite needs a name.")
-    definition = n.composites[type].definition
-    known = {p["name"]: p for p in parameters(definition)}
-    if unknown := [key for key in values if key not in known]:
-        raise ActionError(f"A {type} has no '{unknown[0]}', but {list(known)}.")
     if scenario is not None and scenario not in n.scenarios:
         raise ActionError(f"There is no scenario '{scenario}'.")
-    given = {key: checked(n, known[key], value) for key, value in values.items()}
+    definition = n.composites[type].definition
+    known = {p["name"]: p for p in parameters(definition)}
+    wanted = [(name, values)]
+    if for_each_bus is not None:
+        wanted = [
+            (repeat(name, bus), repeat(values, bus))
+            for bus in buses_for(n, name, for_each_bus)
+        ]
+    wanted += [(one.name, one.values) for one in more or []]
     existing = groups.instances(n)
-    if name in existing:
-        if existing[name][0] != type:
-            raise ActionError(f"'{name}' is a {existing[name][0]}.")
-        with groups.following_buses(n):
-            change(n, definition, name, given, scenario)
-    else:
+    new: dict[str, Json] = {}
+    changed: dict[str, Json] = {}
+    for one, raw in wanted:
+        if not one.strip():
+            raise ActionError("A composite needs a name.")
+        if one in new or one in changed:
+            raise ActionError(f"'{one}' is there twice.")
+        if unknown := [key for key in raw if key not in known]:
+            raise ActionError(f"A {type} has no '{unknown[0]}', but {list(known)}.")
+        given = {key: checked(n, known[key], value) for key, value in raw.items()}
+        if one in existing:
+            if existing[one][0] != type:
+                raise ActionError(f"'{one}' is a {existing[one][0]}.")
+            changed[one] = given
+            continue
         if scenario is not None:
             raise ActionError("A new composite is in all scenarios.")
         missing = [k for k, p in known.items() if p["required"] and k not in given]
         if missing:
             raise ActionError(f"A {type} needs {', '.join(missing)}.")
-        series: Json = {
-            key: pd.Series(value, index=n.snapshots)
-            if isinstance(value, list)
-            else value
-            for key, value in given.items()
+        new[one] = given
+    with groups.following_buses(n):
+        change(n, definition, changed, scenario)
+        add(n, type, new)
+    instances = groups.instances(n)
+    members = [ref for one, _ in wanted for ref in instances[one][1]]
+    if not n.has_scenarios:
+        by_type: dict[ComponentType, list[str]] = {}
+        for type_, member in members:
+            by_type.setdefault(cast(ComponentType, type_), []).append(member)
+        for of_type, names in by_type.items():
+            if of_type != "Bus":
+                grid.check_buses(n, of_type, names)
+    if len(wanted) > 1:
+        return {"composites": [one for one, _ in wanted]}
+    parts = [{"type": t, "name": m} for t, m in members]
+    return {"composite": wanted[0][0], "parts": parts}
+
+
+def add(n: Any, type_: str, new: dict[str, Json]) -> None:
+    """Add composites. Those with the same parameters are added at once."""
+    alike: dict[tuple[tuple[str, bool], ...], list[str]] = {}
+    for name, values in new.items():
+        given = sorted((key, isinstance(value, list)) for key, value in values.items())
+        alike.setdefault(tuple(given), []).append(name)
+    for given_in_all, names in alike.items():
+        columns = {
+            key: pd.DataFrame({name: new[name][key] for name in names}, n.snapshots)
+            if is_series
+            else [new[name][key] for name in names]
+            for key, is_series in given_in_all
         }
         try:
-            with groups.following_buses(n):
-                n.add(type, name, **series)
+            n.add(type_, names, **columns)
         except (ValueError, TypeError, KeyError) as error:
             raise ActionError(str(error)) from error
-    members = groups.instances(n)[name][1]
-    for type_, member in members:
-        if type_ != "Bus" and not n.has_scenarios:
-            grid.check_buses(n, type_, [member])
-    return {"composite": name, "parts": [{"type": t, "name": m} for t, m in members]}
 
 
 def checked(n: Any, parameter: Parameter, value: Any) -> Any:
@@ -394,29 +457,42 @@ def checked(n: Any, parameter: Parameter, value: Any) -> Any:
 
 
 def change(
-    n: Any, definition: Json, name: str, values: Json, scenario: str | None
+    n: Any, definition: Json, changes: dict[str, Json], scenario: str | None
 ) -> None:
+    """Change parameters of composites: `{name: {parameter: value}}`."""
+    if not changes:
+        return
     static = {
-        (type_, tag): member
+        (instance, type_, tag): member
         for type_ in definition["components"]
         for member, instance, tag, _ in parts_of(n, type_)
-        if instance == name
+        if instance in changes
     }
-    for parameter, value in values.items():
-        for type_, part, attribute in places(definition, parameter):
-            member = static.get((type_, part))
-            if member is None:
-                raise ActionError(f"The composite '{name}' has no {part}.")
-            if attribute in grid.inputs(n, type_).index:
-                grid.set_values(n, type_, {member: {attribute: value}}, scenario)
-                continue
-            if isinstance(value, list):
-                raise ActionError(f"'{parameter}' cannot be a time series.")
-            table = grid.components(n, type_).static
-            rows = table.index.get_level_values("name") == member
-            if scenario is not None:
-                rows &= table.index.get_level_values("scenario") == scenario
-            table.loc[rows, attribute] = value
+    attributes: dict[ComponentType, dict[str, Json]] = {}
+    own: dict[tuple[ComponentType, str], Json] = {}
+    """Columns that only the math reads."""
+    for name, values in changes.items():
+        for parameter, value in values.items():
+            for type_, part, attribute in places(definition, parameter):
+                member = static.get((name, type_, part))
+                if member is None:
+                    raise ActionError(f"The composite '{name}' has no {part}.")
+                if attribute in grid.inputs(n, type_).index:
+                    of_type = attributes.setdefault(type_, {})
+                    of_type.setdefault(member, {})[attribute] = value
+                    continue
+                if isinstance(value, list):
+                    raise ActionError(f"'{parameter}' cannot be a time series.")
+                own.setdefault((type_, attribute), {})[member] = value
+    for type_, by_member in attributes.items():
+        grid.set_values(n, type_, by_member, scenario)
+    for (type_, attribute), by_member in own.items():
+        table = grid.components(n, type_).static
+        names = table.index.get_level_values("name")
+        rows = names.isin(by_member)
+        if scenario is not None:
+            rows &= table.index.get_level_values("scenario") == scenario
+        table.loc[rows, attribute] = [by_member[name] for name in names[rows]]
 
 
 def parts_of(n: Any, type_: ComponentType) -> list[tuple[str, str, str, str]]:
