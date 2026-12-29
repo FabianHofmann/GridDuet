@@ -1,12 +1,13 @@
 import { useStore } from "../core/store";
 import { PaletteButton } from "./CommandPalette";
+import { Logo } from "./Logo";
 import { Slot } from "./Slot";
 
 export function TopBar() {
   const network = useStore((s) => s.session!.network);
   return (
     <header>
-      <img className="logo" src="/icon.svg" alt="" />
+      <Logo key={network.id} />
       <strong>{network.name || "Unnamed network"}</strong>
       <span className="muted">
         {network.path ?? "no file"}

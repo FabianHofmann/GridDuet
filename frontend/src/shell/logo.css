@@ -1,0 +1,8 @@
+.logo rect { fill: var(--accent); }
+.logo path { fill: #fdf3e3; stroke: #fdf3e3; stroke-width: 1.6; stroke-linejoin: round; transform-origin: center; }
+@media (prefers-reduced-motion: no-preference) {
+  .logo[data-mood="busy"] path { animation: logo-busy 1.6s ease-in-out infinite; }
+  .logo[data-mood="glad"] path { animation: logo-glad 0.7s ease-out; }
+}
+@keyframes logo-busy { 50% { opacity: 0.45; } }
+@keyframes logo-glad { 30% { transform: translateY(-3px) rotate(-10deg) scale(1.12); } 60% { transform: translateY(0) rotate(5deg); } }
