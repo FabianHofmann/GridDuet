@@ -714,6 +714,7 @@ export type ChatUpdate = {
   status: string | null;
   readiness: "ready" | "not installed" | "signed out" | "no model" | null;
   can_retry: boolean;
+  models: Array<string>;
   entries: Array<Entry>;
 };
 
@@ -1368,11 +1369,21 @@ export type Missing = {
 };
 
 export type ModelInfo = {
+  agent: "claude_code" | "pi";
   local: boolean;
   address: string;
   model: string;
   few_tools: boolean;
+  problem: string | null;
   available: Array<string>;
+};
+
+export type ModelState = {
+  agent: "claude_code" | "pi";
+  local: boolean;
+  address: string;
+  model: string;
+  few_tools: boolean;
   problem: string | null;
 };
 
@@ -1852,7 +1863,7 @@ export type SessionState = {
   sensitivity: SweepInfo | null;
   results: ResultsInfo | null;
   waiting_for_confirmation: Array<Pending>;
-  chat_model: ModelInfo;
+  chat_model: ModelState;
   preview: boolean;
   proposal: ProposalInfo | null;
   notes_id: number;
@@ -1865,6 +1876,7 @@ export type SessionState = {
 };
 
 export type SetChatModelArgs = {
+  agent?: "claude_code" | "pi" | null;
   local?: boolean | null;
   address?: string | null;
   model?: string | null;

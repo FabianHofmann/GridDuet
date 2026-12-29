@@ -1,4 +1,5 @@
-"""Talk with the agent in the GUI. Claude Code does the work, with the user's sign-in.
+"""Talk with the agent in the GUI. Claude Code or Pi does the work, with the user's
+sign-in there.
 
 Each message starts it once. It keeps the conversation and continues it by its id.
 """
@@ -8,7 +9,8 @@ import contextlib
 import json
 import os
 import signal
-from collections.abc import Callable, Mapping, Sequence
+import uuid
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from itertools import count, takewhile
 from typing import Any, Literal, TypedDict
 
@@ -19,7 +21,8 @@ from gridduet.core.grid import Json
 from gridduet.core.model import Choice
 from gridduet.core.session import Session
 from gridduet.transport import local
-from gridduet.transport.mcp import FEW, USE
+from gridduet.transport import pi as pi_agent
+from gridduet.transport.mcp import FEW, INSTRUCTIONS, USE
 from gridduet.transport.shell import runnable
 
 TOOLS = "mcp__pypsa__"
@@ -124,6 +127,8 @@ class ChatUpdate(TypedDict):
     `problem` of `chat_model` in get_state says why."""
     can_retry: bool
     """The last turn has failed, and can start once more."""
+    models: list[str]
+    """To choose from, see `available` of set_chat_model."""
     entries: list[Entry]
     """The ones that are new or have changed."""
 
@@ -136,11 +141,13 @@ class Chat:
         session: Session,
         command: Sequence[str],
         small_command: Sequence[str] = (),
+        pi: pi_agent.Pi | None = None,
     ) -> None:
         self.session = session
         self.command = command
         self.small_command = small_command or command
         """The same with few tools, for a local model."""
+        self.pi = pi
         self._model_version = session.model.version
         self.listeners: list[Callable[[], None]] = []
         self.version = 0
@@ -173,10 +180,12 @@ class Chat:
         decision = self.session.decision
         return decision.proposal_id if decision else None
 
-    def _who(self) -> tuple[str, str] | None:
-        """The local model that is chosen, or None for Claude."""
-        model = self.session.model
-        return (model.choice.address, model.name) if model.choice.local else None
+    def _who(self) -> tuple[str, str, str] | None:
+        """The program, the server and the model that are chosen, or None for Claude."""
+        model, choice = self.session.model, self.session.model.choice
+        if not choice.local and choice.agent == "claude_code":
+            return None
+        return choice.agent, choice.address if choice.local else "", model.name
 
     def _meet_model(self) -> None:
         """Another model cannot go on with the conversation of the last one."""
@@ -188,7 +197,10 @@ class Chat:
         if self.claude_session is None:
             return
         self.claude_session = None
-        name = who[1] or "A local model" if who else "Claude"
+        name = "Claude"
+        if who is not None:
+            _, address, model = who
+            name = model or ("A local model" if address else "Pi")
         self._add(
             "note",
             f"{name} answers from here on, and does not know what was said before.",
@@ -205,6 +217,7 @@ class Chat:
             "status": self.status,
             "readiness": self.readiness,
             "can_retry": self._failed and not self.working,
+            "models": self.session.model.available,
             "entries": [e for e in self.entries if self.versions[e["id"]] > version],
         }
 
@@ -348,7 +361,9 @@ class Chat:
         self._meet_model()
         choice = self.session.model.choice
         resume = [f"--resume={self.claude_session}"] if self.claude_session else []
-        if choice.local:
+        if choice.agent == "pi":
+            await self._run_pi(choice, prompt)
+        elif choice.local:
             await self._run_local(choice, resume, prompt)
         else:
             await self._run([*self.command, *resume], prompt, os.environ)
@@ -372,6 +387,37 @@ class Chat:
         if not self._knows_context:
             await self._check_context(choice, model)
 
+    async def _run_pi(self, choice: Choice, prompt: str) -> None:
+        if self.pi is None:
+            raise FileNotFoundError
+        model = self.session.model.name
+        few_tools = choice.local and choice.few_tools
+        environment = pi_agent.pi_environment(self.pi, few_tools, os.environ)
+        if choice.local:
+            if not model:
+                self._fail(self.session.model.problem or "Choose a local model first.")
+                return
+            needed = local.ENOUGH if few_tools else local.PLENTY
+            length = await local.read_context(choice.address, model)
+            # With less, Pi would leave no room for an answer. The note below tells it.
+            window = max(needed, length or local.USUAL)
+            environment = pi_agent.for_local_model(
+                self.pi, choice.address, model, window, environment
+            )
+        session = self.claude_session or str(uuid.uuid4())
+        command = pi_agent.pi_command(
+            self.pi,
+            f"{PROMPT}\n{INSTRUCTIONS}{FEW if few_tools else ''}",
+            session,
+            pi_agent.PROVIDER if choice.local else choice.pi_provider,
+            model if choice.local else choice.pi_model,
+            choice.local,
+        )
+        translator = pi_agent.Translator(session)
+        await self._run(command, prompt, environment, translator.read)
+        if choice.local and not self._knows_context:
+            await self._check_context(choice, model)
+
     async def _check_context(self, choice: Choice, model: str) -> None:
         """A server with too little room leaves out the start without a word."""
         length = await local.read_context(choice.address, model)
@@ -387,7 +433,7 @@ class Chat:
     async def _look_at_server(self) -> Readiness | None:
         """Which models there are, for the human and the agent."""
         model = self.session.model
-        version, choice, before = model.version, model.choice, model.info()
+        version, choice, before = model.version, model.choice, model.state()
         available, problem = await local.list_models(choice.address)
         if model.version != version:
             return None  # The next check is about another choice.
@@ -398,12 +444,15 @@ class Chat:
             and not any(local.is_same(wanted, a) for a in available)
         ):
             problem = f"The server at {choice.address} has no model '{wanted}'."
+        is_new = available != model.available
         model.found(available)
         if not problem and not model.name:
             problem = f"The server at {choice.address} has no local model to chat with."
         model.problem = problem
-        if model.info() != before:
+        if model.state() != before:
             self.session.publish()
+        if is_new:
+            self._changed()
         return "no model" if problem else "ready"
 
     def _complete_proposal(self) -> None:
@@ -419,7 +468,7 @@ class Chat:
         self._add("error", text, needs_sign_in)
 
     def check(self) -> None:
-        """Find out whether Claude Code can answer, before someone asks it."""
+        """Find out whether someone can answer, before the human asks."""
         if self.readiness != "ready" and self._check is None:
             self._check = asyncio.create_task(self._check_until_ready())
 
@@ -439,16 +488,45 @@ class Chat:
                 self._check = None
 
     async def _find_readiness(self) -> Readiness | None:
-        found = await self._find_claude()
+        uses_pi = self.session.model.choice.agent == "pi"
+        found = await (self._find_pi() if uses_pi else self._find_claude())
         if found != "not installed" and self.session.model.choice.local:
             return await self._look_at_server()  # Nobody has to sign in for this.
         return found
 
     async def _find_claude(self) -> Readiness | None:
         claude = list(takewhile(lambda part: part != "--print", self.command))
+        text = await self._ask([*claude, "auth", "status"])
+        if text is None:
+            return "not installed"
+        # A login shell may print something first. An old version says nothing useful.
+        try:
+            status = json.loads(text[text.index("{") : text.rindex("}") + 1])
+            return "ready" if status["loggedIn"] else "signed out"
+        except (ValueError, KeyError, TypeError):
+            return None
+
+    async def _find_pi(self) -> Readiness | None:
+        """Pi lists only the models that it can use."""
+        if self.pi is None:
+            return "not installed"
+        model, version = self.session.model, self.session.model.version
+        text = await self._ask(pi_agent.list_command(self.pi))
+        if text is None:
+            return "not installed"
+        if model.version != version or model.choice.local or not text:
+            return None
+        model.providers = pi_agent.read_models(text)
+        model.available = list(model.providers)
+        self._changed()
+        return "ready" if model.available else "signed out"
+
+    async def _ask(self, command: list[str]) -> str | None:
+        """What a program prints. None if it is not installed, and nothing if it takes
+        too long."""
         try:
             process = await asyncio.create_subprocess_exec(
-                *runnable([*claude, "auth", "status"]),
+                *runnable(command),
                 stdin=asyncio.subprocess.DEVNULL,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.DEVNULL,
@@ -456,32 +534,34 @@ class Chat:
                 start_new_session=True,
             )
         except FileNotFoundError:
-            return "not installed"
+            return None
         try:
             async with asyncio.timeout(SECONDS_FOR_A_CHECK):
                 output, _ = await process.communicate()
         except TimeoutError:
-            return None
+            return ""
         finally:
             kill(process)
-        if process.returncode == 127:
-            return "not installed"
-        # A login shell may print something first. An old version says nothing useful.
-        text = output.decode(errors="replace")
-        try:
-            status = json.loads(text[text.index("{") : text.rindex("}") + 1])
-            return "ready" if status["loggedIn"] else "signed out"
-        except (ValueError, KeyError, TypeError):
-            return None
+        return None if process.returncode == 127 else output.decode(errors="replace")
 
     def _not_installed(self) -> None:
+        uses_pi = self.session.model.choice.agent == "pi"
+        name, address = (
+            ("Pi", "https://pi.dev")
+            if uses_pi
+            else ("Claude Code", "https://claude.com/claude-code")
+        )
         self._fail(
-            "Claude Code is not installed. Get it from https://claude.com/claude-code, "
-            "then send your message again.",
+            f"{name} is not installed. Get it from {address}, then send your message "
+            "again."
         )
 
     async def _run(
-        self, command: list[str], prompt: str, environment: Mapping[str, str]
+        self,
+        command: list[str],
+        prompt: str,
+        environment: Mapping[str, str],
+        translate: Callable[[Json], Iterable[Json]] = lambda event: (event,),
     ) -> None:
         process = await asyncio.create_subprocess_exec(
             *runnable(command),
@@ -510,8 +590,9 @@ class Chat:
                 except ValueError:
                     continue  # A login shell may print something first.
                 if isinstance(event, dict):
-                    ended |= event.get("type") == "result"
-                    await self._read(event)
+                    for each in translate(event):
+                        ended |= each.get("type") == "result"
+                        await self._read(each)
             code = await process.wait()
             text = b""
             with contextlib.suppress(TimeoutError):
@@ -555,7 +636,7 @@ class Chat:
             kind == "result"
             and event.get("is_error")
             and not self.stopping
-            and self.entries[-1]["kind"] != "error"
+            and not self._failed  # It has said why already.
         ):
             text = event.get("result") or "; ".join(event.get("errors") or [])
             self._fail(text or "The agent could not finish.")

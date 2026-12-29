@@ -525,3 +525,21 @@ def test_choose_a_local_model(server: Any, page: Page) -> None:
     in_thread(use_tool, server, "set_chat_model", local=False)
     page.get_by_role("dialog").get_by_role("button", name="Confirm").click()
     expect(page.get_by_role("button", name="Model: Claude")).to_be_visible()
+
+
+def test_choose_a_provider_of_pi(server: Any, page: Page) -> None:
+    page.get_by_role("button", name="Model: Claude").click()
+    settings = page.get_by_role("region", name="Model")
+    source = settings.get_by_label("Answers come from")
+    source.select_option("pi")
+    model = settings.get_by_role("combobox", name="Model", exact=True)
+    model.select_option("xai/grok-9")
+    expect(page.get_by_role("button", name="Model: xai/grok-9")).to_be_visible()
+    page.get_by_label("Message to the agent").fill("Hello")
+    page.get_by_role("button", name="Send").click()
+    chat = page.get_by_role("log", name="Conversation")
+    expect(chat).to_contain_text('"model": "grok-9", "provider": "xai"')
+    source.select_option("local")
+    settings.get_by_label("Program that runs it").select_option("claude_code")
+    eventually(page, lambda: server.session.model.choice.agent, "claude_code")
+    assert server.session.model.choice.local

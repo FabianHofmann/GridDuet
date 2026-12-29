@@ -1,13 +1,11 @@
 import asyncio
 import json
-import threading
-from collections.abc import Iterator
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
 import pytest
 from fastmcp.exceptions import ToolError
+from model_server import ModelServer
 from talk import talking
 
 from gridduet.core.grid import ActionError
@@ -19,42 +17,6 @@ from gridduet.transport.local import local_command
 from gridduet.transport.mcp import EVERYDAY, shorten
 
 
-class ModelServer:
-    """Lists models like Ollama."""
-
-    def __init__(self) -> None:
-        self.models = ["qwen:latest", "gemma"]
-        self.context = 4096
-        outer = self
-
-        class Handler(BaseHTTPRequestHandler):
-            def do_GET(self) -> None:
-                name = {"name": outer.models[0], "context_length": outer.context}
-                answers = {
-                    "/v1/models": {"data": [{"id": each} for each in outer.models]},
-                    "/api/ps": {"models": [name]},
-                }
-                body = json.dumps(answers[self.path]).encode()
-                self.send_response(200)
-                self.end_headers()
-                self.wfile.write(body)
-
-            def log_message(self, *_: Any) -> None:
-                pass
-
-        self.http = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        self.address = f"http://127.0.0.1:{self.http.server_port}"
-        threading.Thread(target=self.http.serve_forever, daemon=True).start()
-
-
-@pytest.fixture
-def models() -> Iterator[ModelServer]:
-    server = ModelServer()
-    yield server
-    server.http.shutdown()
-    server.http.server_close()
-
-
 def test_a_local_model_answers(
     server: Any, call: Any, session: Any, models: ModelServer, monkeypatch: Any
 ) -> None:
@@ -64,13 +26,14 @@ def test_a_local_model_answers(
         call("set_chat_model", local=True, address=f"{models.address}/v1/")
         talk.until(lambda talk: session.model.available and talk.readiness == "ready")
         assert call("get_state")["chat_model"] == {
+            "agent": "claude_code",
             "local": True,
             "address": models.address,
             "model": "qwen:latest",
             "few_tools": True,
-            "available": ["qwen:latest", "gemma"],
             "problem": None,
         }
+        assert talk.models == ["qwen:latest", "gemma"]
         known = len(talk.entries)
         _, (_, text), small = talk.ask("What is the environment?")
         assert "does not know what was said" in talk.texts()[known][1]
@@ -282,7 +245,11 @@ def test_a_choice_and_stop_count_while_the_server_is_asked(
     assert [e["text"] for e in stopped.entries] == ["Hello", "Stopped."]
     changed = asyncio.run(talk(stop=False))
     assert asked[1:3] == ["http://a", "http://b"]
-    assert changed._answering == ("http://b", "model of http://b")
+    assert changed._answering == (
+        "claude_code",
+        "http://b",
+        "model of http://b",
+    )
 
 
 @pytest.mark.parametrize(
@@ -304,6 +271,6 @@ def test_the_choice_outlives_the_app(tmp_path: Path, call: Any, session: Any) ->
     session.model = load(file)
     call("set_chat_model", local=True, model="qwen")
     assert load(file).choice == Choice(local=True, model="qwen")
-    for broken in ("{", "[]", '{"local": "yes"}', '{"other": 1}'):
+    for broken in ("{", "[]", '{"local": "yes"}', '{"other": 1}', '{"agent": "x"}'):
         file.write_text(broken)
         assert load(file).choice == Choice()

@@ -21,6 +21,7 @@ from gridduet.core.registry import call
 from gridduet.core.session import Session
 from gridduet.features import load_features
 from gridduet.transport.chat import chat_command
+from gridduet.transport.pi import Pi
 from gridduet.transport.security import Access
 from gridduet.transport.server import FRONTEND, build_app
 from gridduet.transport.shell import runnable
@@ -47,6 +48,12 @@ def parse_arguments() -> argparse.Namespace:
         help="command for the terminal; {mcp} is the path of the MCP configuration "
         "(default: claude --mcp-config {mcp} --allowedTools mcp__pypsa)",
         default="claude --mcp-config {mcp} --allowedTools mcp__pypsa",
+    )
+    parser.add_argument(
+        "--pi",
+        metavar="COMMAND",
+        help="Pi for the chat, if you choose it there (default: pi)",
+        default="pi",
     )
     parser.add_argument(
         "--claude",
@@ -128,6 +135,7 @@ def main() -> None:
             terminal_command(args.terminal, config),
             chat_command(shlex.split(args.claude), str(config)),
             chat_command(shlex.split(args.claude), str(small_config), small=True),
+            Pi(shlex.split(args.pi), config, small_config, Path(folder) / "pi"),
         )
         server = uvicorn.Server(
             uvicorn.Config(app, log_level="warning", timeout_graceful_shutdown=3)

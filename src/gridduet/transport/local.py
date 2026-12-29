@@ -4,9 +4,11 @@ Ollama, LM Studio and llama.cpp answer in the format of Claude's API. Anthropic 
 support this, so a new version of Claude Code can break it.
 """
 
+import asyncio
 import ipaddress
 import json
 from collections.abc import Mapping
+from typing import Any
 from urllib.parse import urlsplit
 
 import httpx
@@ -16,6 +18,8 @@ PLENTY = 64_000
 """Tokens that a model should read at once to have all tools and a conversation."""
 ENOUGH = 16_000
 """The same with few tools."""
+USUAL = 32_000
+"""What to expect of a server that does not say it."""
 
 
 def is_here(address: str) -> bool:
@@ -66,17 +70,41 @@ def is_same(one: str, other: str) -> bool:
 
 
 async def read_context(address: str, model: str) -> int | None:
-    """How many tokens the model reads at once. Only Ollama says it, once it runs."""
-    try:
-        answer = await ask(address, "/api/ps")
-    except (httpx.HTTPError, httpx.InvalidURL, ValueError):
-        return None
-    running = answer.get("models") if isinstance(answer, dict) else None
-    for each in running if isinstance(running, list) else []:
-        if isinstance(each, dict) and is_same(str(each.get("name")), model):
-            length = each.get("context_length")
-            return length if isinstance(length, int) else None
-    return None
+    """How many tokens the model reads at once. Most servers say it once it runs."""
+
+    async def look(path: str, *keys: str) -> Any:
+        try:
+            answer: Any = await ask(address, path)
+            for key in keys:
+                answer = answer[key]
+        except (httpx.HTTPError, httpx.InvalidURL, ValueError, KeyError, TypeError):
+            return None
+        return answer
+
+    ollama, studio, llama = await asyncio.gather(
+        look("/api/ps", "models"),
+        look("/api/v0/models", "data"),
+        look("/props", "default_generation_settings", "n_ctx"),
+    )
+    found = [llama]
+    for models, name, length in (
+        (ollama, "name", "context_length"),
+        (studio, "id", "loaded_context_length"),
+    ):
+        found += [
+            each.get(length)
+            for each in (models if isinstance(models, list) else [])
+            if isinstance(each, dict) and is_same(str(each.get(name)), model)
+        ]
+    return next((each for each in found if isinstance(each, int) and each > 0), None)
+
+
+def without_proxy(environment: Mapping[str, str]) -> dict[str, str]:
+    """What to add to an environment, because a proxy cannot reach this computer."""
+    names = ("NO_PROXY", "no_proxy")
+    old = next((environment[name] for name in names if environment.get(name)), "")
+    here = ",".join(filter(None, [old, "localhost,127.0.0.1,::1"]))
+    return dict.fromkeys(names, here)
 
 
 def local_command(
@@ -106,10 +134,7 @@ def local_command(
         "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
     }
     if is_here(address):
-        names = ("NO_PROXY", "no_proxy")
-        old = next((kept[name] for name in names if kept.get(name)), "")
-        here = ",".join(filter(None, [old, "localhost,127.0.0.1,::1"]))
-        changes |= dict.fromkeys(names, here)
+        changes |= without_proxy(kept)
     options = [
         f"--model={model}",
         # The settings of the human can name another provider, or a program for keys.
