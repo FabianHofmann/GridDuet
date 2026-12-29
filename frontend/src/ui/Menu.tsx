@@ -1,6 +1,6 @@
 import { Plus } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { placeBelow } from "./popover";
+import { stayBelow } from "./popover";
 import "./Menu.css";
 
 /** A plus that opens a list of what can be added. A click on one of them closes it. */
@@ -12,8 +12,9 @@ export function Menu({ label, children }: { label: string; children: ReactNode }
   // It is on top of the page, because the panel around it would cut it off.
   useLayoutEffect(() => {
     if (!isOpen) return;
-    placeBelow(button.current!, list.current!);
+    const stop = stayBelow(button.current!, list.current!);
     list.current!.querySelector<HTMLElement>("button:enabled")?.focus({ preventScroll: true });
+    return stop;
   }, [isOpen]);
   useEffect(() => {
     if (!isOpen) return;

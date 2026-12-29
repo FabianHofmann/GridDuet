@@ -280,6 +280,27 @@ def test_the_menu_to_add_stays_usable_with_many_cases(server: Any, page: Page) -
     expect(page.get_by_role("dialog")).to_be_visible()
 
 
+def test_the_menu_to_add_follows_its_button(server: Any, page: Page) -> None:
+    page.set_viewport_size({"width": 1280, "height": 720})
+    show_list(page, "Components")
+    button = explorer(page).get_by_role("button", name="Add to the components")
+    button.click()
+    menu = page.locator(".menu-list")
+    before = menu.bounding_box()
+    # The agent adds cases above it meanwhile.
+    weights = {f"scenario {i}": 0.25 for i in range(4)}
+    in_thread(use_tool, server, "set_scenarios", weights=weights)
+
+    def distance() -> Any:
+        one, other = button.bounding_box(), menu.bounding_box()
+        assert before and one and other
+        moved = other["y"] > before["y"] + 20
+        return moved and round(other["y"] - one["y"] - one["height"])
+
+    eventually(page, distance, 6)
+    expect(menu).to_be_in_viewport(ratio=1)
+
+
 def test_help_has_the_keys_that_work_now(server: Any, page: Page) -> None:
     page.keyboard.press("F1")
     window = page.get_by_role("dialog", name="Help")
