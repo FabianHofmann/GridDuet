@@ -513,3 +513,36 @@ def test_a_scenario_that_is_gone_when_it_starts(small: Any, session: Session) ->
     assert session.run is not None
     assert session.run.status == "failed"
     assert "There is no scenario 'peak'" in session.run.message
+
+
+@pytest.fixture
+def waiting(small: Any, session: Session) -> Any:
+    """The CO2 limit is varied once the optimization of another network has ended."""
+    first = session.document
+    small("duplicate_network")
+    second = session.document
+    small("show_cases", networks=[first.id])
+    small("optimize")
+    small("show_cases", networks=[second.id])
+    small("run_sensitivity", **LIMIT, values=[15, 11], names=["CO2 limit"])
+    assert second.is_queued
+    return small
+
+
+def test_only_a_name_that_counts_is_followed(waiting: Any, session: Session) -> None:
+    limit = {"type": "GlobalConstraint", "name": "CO2 limit", "new_name": "Cap"}
+    # The second one is refused, so that the first one is not renamed either.
+    taken = {"type": "Generator", "name": "cheap", "new_name": "dear"}
+    with pytest.raises(ActionError):
+        waiting("update_components", components=[limit, taken])
+    sweep = session.document.sweep
+    assert sweep is not None and sweep.setup.names == ["CO2 limit"]
+    # The human has not applied this one.
+    session.preview = True
+    waiting("get_state", actor="agent")
+    waiting("update_components", actor="agent", components=[limit])
+    assert session.proposal is not None
+    assert sweep.setup.names == ["CO2 limit"]
+    waiting.wait_for_run()
+    assert session.run is not None and session.run.status == "solved"
+    assert sweep.title == "CO2 limit"

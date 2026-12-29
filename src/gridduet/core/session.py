@@ -210,6 +210,9 @@ class Before:
     notes: Json
     note_steps: dict[str, deque[Any]]
     notes_id: int
+    sweep: Sweep | None
+    varied: list[str] | None
+    """The names in `sweep`, which can wait for its start."""
 
 
 def same(one: float | None, other: float | None) -> bool:
@@ -649,18 +652,23 @@ class Session:
 
     def before_renames(self) -> Before:
         """Keep it safe from an action that may rename what is selected."""
+        sweep = self.document.sweep
         return Before(
             deepcopy(self.chosen),
             deepcopy(self.charted),
             self.notes,
             self.note_steps,
             self.notes_id,
+            sweep,
+            None if sweep is None else sweep.setup.names,
         )
 
     def go_back(self, to: Before) -> None:
         self.chosen, self.charted = to.chosen, to.charted
         self.notes, self.note_steps = to.notes, to.note_steps
         self.notes_id = to.notes_id
+        if to.sweep is not None:
+            to.sweep.setup.names = to.varied
 
     def follow_renames(self, renames: list[selecting.Rename]) -> None:
         """Keep selected what an action has renamed, and mentioned in the notes."""
@@ -1044,6 +1052,8 @@ class Session:
         """It never started, so the sensitivity before comes back."""
         if (sweep := self._sweep_of(document, run)) is not None:
             document.sweep = sweep.before
+            # Shapes and labels can have come meanwhile.
+            self.carry_shapes(document)
             document.results_id = next(self._results_ids)
 
     def _show_no_runs(self) -> None:
