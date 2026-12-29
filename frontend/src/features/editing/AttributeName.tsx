@@ -1,7 +1,5 @@
+import { isOther } from "../../core/attributes";
 import type { Attribute } from "../../core/generated";
-
-/** Whether the name of PyPSA says something that the plain words do not. */
-export const isOther = ({ name, label }: Pick<Attribute, "name" | "label">) => Boolean(label) && label!.toLowerCase() !== name;
 
 /** What it is in plain words, and below that the name of PyPSA with the unit. */
 export function AttributeName({ of }: { of: Pick<Attribute, "name" | "label" | "unit"> }) {
@@ -14,7 +12,3 @@ export function AttributeName({ of }: { of: Pick<Attribute, "name" | "label" | "
     </>
   );
 }
-
-/** For a list to choose from, which has only text. */
-export const inWords = (of: Pick<Attribute, "name" | "label">) =>
-  isOther(of) ? `${of.label} (${of.name})` : (of.label ?? of.name);

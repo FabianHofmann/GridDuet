@@ -1,4 +1,4 @@
-import { isOther } from "./AttributeName";
+import { isOther } from "../../core/attributes";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { callAction } from "../../core/api";
 import type { Attribute } from "../../core/generated";

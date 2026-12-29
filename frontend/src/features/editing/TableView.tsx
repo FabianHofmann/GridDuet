@@ -23,7 +23,8 @@ import { editedScenario } from "../../core/parts";
 import { useTold } from "../../core/view";
 import { BulkBar } from "./BulkBar";
 import { compare, COMPOSITE, parseBlock, toValue, valueOf } from "./cells";
-import { AttributeName, inWords } from "./AttributeName";
+import { inWords } from "../../core/attributes";
+import { AttributeName } from "./AttributeName";
 import { openSeries } from "./series";
 import "./table.css";
 

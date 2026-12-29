@@ -1,6 +1,7 @@
 import { CircleStop, GitCompareArrows, Plus, Repeat, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { callAction } from "../../core/api";
+import { inWords } from "../../core/attributes";
 import { solvedRuns } from "../../core/cases";
 import type { Run, RunSensitivityArgs, Sensitivity, SweepInfo } from "../../core/generated";
 import { openPanel } from "../../core/opened";
@@ -134,9 +135,9 @@ export function SensitivityPage() {
                   setForm(network, withChange({ ...form, attribute: e.target.value }, form.change, valueNow(subject, next, items)));
                 }}
               >
-                {attributes.map(({ name, unit }) => (
-                  <option key={name} value={name}>
-                    {[name, unit].filter(Boolean).join(", ")}
+                {attributes.map((one) => (
+                  <option key={one.name} value={one.name}>
+                    {[inWords(one), one.unit].filter(Boolean).join(", ")}
                   </option>
                 ))}
               </select>
@@ -242,7 +243,7 @@ export function SensitivityPage() {
               </button>
             )}
             <span className="muted" role="status">
-              {problem ?? (isOwnRun && run?.status === "queued" ? run.message : isAgain && sensitivity ? `${inWords(sensitivity)} Uses the same settings and solver as Optimize.` : before(run))}
+              {problem ?? (isOwnRun && run?.status === "queued" ? run.message : isAgain && sensitivity ? `${outcomeOf(sensitivity)} Uses the same settings and solver as Optimize.` : before(run))}
             </span>
           </div>
           {isRefused && <p className="failed">{run.message}</p>}
@@ -267,7 +268,7 @@ function before(run: Run | null): string {
 }
 
 /** What came of the runs, such as `6 solved, 1 without a solution.` */
-function inWords({ runs }: SweepInfo): string {
+function outcomeOf({ runs }: SweepInfo): string {
   const count = (status: SweepInfo["runs"][number]["status"]) => runs.filter((run) => run.status === status).length;
   const at = runs.findIndex(({ status }) => status === "running" || status === "waiting");
   if (at >= 0) return `Run ${at + 1} of ${runs.length}.`;
