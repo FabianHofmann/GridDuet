@@ -232,16 +232,22 @@ WAITS = (
 )
 
 
-def run_time(s: Session) -> str:
-    """When the results are from, in the time of this computer."""
-    ended = s.run and s.run.finished
-    if s.run is None or s.run.status != "solved" or not ended:
+def run_time(solved_at: str | None) -> str:
+    """When results are from, in the time of this computer."""
+    if solved_at is None:
         return "before"
-    return f"at {datetime.fromisoformat(ended).astimezone():%H:%M}"
+    return f"at {datetime.fromisoformat(solved_at).astimezone():%H:%M}"
 
 
-def name_copy(s: Session, name: str | None = None, last_run: bool = False) -> str:
-    what = "Keep the results" if last_run else "Duplicate the network"
+def name_copy(
+    s: Session,
+    name: str | None = None,
+    last_run: bool = False,
+    previous_run: bool = False,
+) -> str:
+    what = "Duplicate the network"
+    if last_run or previous_run:
+        what = f"Keep the {'previous results' if previous_run else 'results'}"
     return f"{what}{called(name)}"
 
 
@@ -256,6 +262,13 @@ def duplicate_network(
             "ones with them. The shown network stays"
         ),
     ] = False,
+    previous_run: Annotated[
+        bool,
+        Field(
+            description="Like `last_run`, but of the run before that one, to compare "
+            "the last one with it"
+        ),
+    ] = False,
 ) -> OpenNetwork:
     """Copy the shown network with its results and show the copy.
 
@@ -263,10 +276,24 @@ def duplicate_network(
     undo steps, a proposal and a running optimization stay with that one.
     """
     own = s.names()[s.document.id]
-    if last_run:
+    if previous_run:
+        if last_run:
+            raise ActionError("Keep either the last run or the one before it.")
+        before = s.document.previous
+        if before is None:
+            raise ActionError("There was no run with other results before this one.")
+        known = s.with_run(before.run_key)
+        if known is not None:
+            raise ActionError(f"'{s.names()[known]}' has these results already.")
+        copy = s.copy_shown(
+            name or f"{own}, run {run_time(before.solved_at)}", as_previous=True
+        )
+    elif last_run:
         if s.solved is None:
             raise ActionError("There are no results to keep. Call optimize first.")
-        copy = s.copy_shown(name or f"{own}, run {run_time(s)}", as_solved=True)
+        copy = s.copy_shown(
+            name or f"{own}, run {run_time(s.document.solved_at)}", as_solved=True
+        )
     else:
         if s.actor == "agent" and s.proposal is not None:
             raise ActionError(WAITS)

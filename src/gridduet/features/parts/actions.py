@@ -25,8 +25,11 @@ def name_cases(
     periods: list[int] | None = None,
     total: bool = False,
     difference: parts.Dimension | None = None,
+    reference: int | None = None,
 ) -> str:
     known = s.names()
+    if reference is not None and not (networks or scenarios or periods):
+        return f"Compare with '{known.get(reference, reference)}'"
     chosen = [
         [f"'{known.get(id_, id_)}'" for id_ in networks or []],
         [*(scenarios or []), *(["the expected value"] if expected else [])],
@@ -45,7 +48,7 @@ def show_cases(
         list[int] | None,
         Field(
             description="Ids of `networks` in get_state. The first one is shown, and "
-            "all tools work on it from then on. It is the reference"
+            "all tools work on it from then on"
         ),
     ] = None,
     scenarios: Annotated[
@@ -72,8 +75,15 @@ def show_cases(
     difference: Annotated[
         parts.Dimension | None,
         Field(
-            description="Show how much each one differs from the first network, "
-            "scenario or period. By default the values themselves"
+            description="Show how much each one differs from the `reference`, or from "
+            "the first scenario or period. By default the values themselves"
+        ),
+    ] = None,
+    reference: Annotated[
+        int | None,
+        Field(
+            description="Which of `networks` the others are compared with. By default "
+            "the one that the first is a copy of, or an earlier run that was kept"
         ),
     ] = None,
 ) -> Parts:
@@ -92,6 +102,7 @@ def show_cases(
         periods=periods or [],
         total=total,
         difference=difference,
+        reference=reference if reference is not None else s.cases.reference,
     )
     chosen = [s.require_network(id_) for id_ in dict.fromkeys(wanted.networks)]
     wanted.networks = [document.id for document in chosen]
@@ -108,6 +119,10 @@ def show_cases(
         wanted.scenarios, wanted.expected = s.cases.scenarios, s.cases.expected
     if periods is None and not total:
         wanted.periods, wanted.total = s.cases.periods, s.cases.total
+    if reference is not None and reference not in wanted.networks:
+        raise ActionError("The reference has to be one of the compared networks.")
+    if wanted.reference not in wanted.networks:
+        wanted.reference = None
     if difference is not None and parts.count(wanted)[difference] < 2:
         raise ActionError(f"Choose at least two {difference}s to see a difference.")
     require_few(wanted)

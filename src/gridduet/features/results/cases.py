@@ -389,6 +389,7 @@ def compare(
         first={
             "scenario": (*wanted.scenarios, EXPECTED),
             "period": (*map(str, wanted.periods), TOTAL),
+            "network": () if wanted.reference is None else (str(wanted.reference),),
         },
     )
     if found.difference and len(found.keys(found.difference)) < 2:

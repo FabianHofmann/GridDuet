@@ -98,7 +98,7 @@ export function NetworkList({ cases }: { cases: ShownCases }) {
       )}
       <ul className="networks">
         {networks.map(({ id, name, path, status, unsaved_changes, has_proposal }) => {
-          const isFirst = chosen.length > 1 && id === chosen[0];
+          const isReference = chosen.length > 1 && id === cases.reference;
           if (id === renamed) return <NameField key={id} id={id} name={name} close={() => setRenamed(null)} />;
           return (
             <li key={id} data-shown={id === shown}>
@@ -106,13 +106,13 @@ export function NetworkList({ cases }: { cases: ShownCases }) {
                 data-agent="show_cases.networks"
                 className="network"
                 aria-pressed={chosen.includes(id)}
-                data-first={isFirst}
+                data-first={isReference}
                 title={[
                   name,
                   path ?? "No file yet",
                   STATUS[status].title,
                   unsaved_changes && "Unsaved changes",
-                  isFirst ? "The others are compared with this one" : networks.length > 1 && HINT,
+                  isReference ? "The others are compared with this one" : networks.length > 1 && HINT,
                 ]
                   .filter(Boolean)
                   .join("\n")}
@@ -148,6 +148,24 @@ export function NetworkList({ cases }: { cases: ShownCases }) {
           );
         })}
       </ul>
+      {chosen.length > 1 && (
+        <label className="reference">
+          <span className="muted">Compared with</span>
+          <select
+            data-agent="show_cases.reference"
+            value={cases.reference ?? chosen[0]}
+            onChange={(e) => void act("show_cases", { reference: Number(e.target.value), difference: cases.difference })}
+          >
+            {networks
+              .filter(({ id }) => chosen.includes(id))
+              .map(({ id, name }) => (
+                <option key={id} value={id}>
+                  {name}
+                </option>
+              ))}
+          </select>
+        </label>
+      )}
     </div>
   );
 }

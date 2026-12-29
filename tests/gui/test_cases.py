@@ -181,7 +181,9 @@ def test_compare_networks(server: Any, page: Page) -> None:
     expect(page.get_by_role("banner")).to_contain_text("Coal exit")
     assert server.session.cases.networks == [server.session.document.id, first.id]
     area.get_by_label("Compare", exact=True).select_option("network")
-    expect(area.get_by_text("Difference to Coal exit", exact=True)).to_be_visible()
+    expect(
+        area.get_by_text("Difference to Six German cities", exact=True)
+    ).to_be_visible()
 
     # The agent does the same, and closing one ends the comparison.
     show("show_cases", networks=[first.id])

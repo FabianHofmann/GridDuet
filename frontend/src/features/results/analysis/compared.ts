@@ -32,6 +32,7 @@ export function casesOf(cases: ShownCases, view: View, metric: MetricChoice, net
       periods: next.periods.slice(0, 1),
       total: next.periods.length === 0 && next.total,
       difference: null,
+      reference: null,
     };
     note = `This chart has room for one case and shows ${namesOf(next, isSeveral ? networks : []).join(", ")}`;
   }
@@ -56,12 +57,12 @@ export const namesOf = (
   ...(total ? ["all periods"] : []),
 ];
 
-/** What the values can be subtracted from: the first network, scenario and period. */
+/** What the values can be subtracted from: the network of reference, the first scenario and the first period. */
 export function references(cases: ShownCases, networks: OpenNetwork[] = []) {
   const count = countOf(cases);
   const found: { key: NonNullable<ShownCases["difference"]>; name: string }[] = [];
   if (count.network > 1)
-    found.push({ key: "network", name: networks.find(({ id }) => id === cases.networks[0])?.name ?? "the first network" });
+    found.push({ key: "network", name: networks.find(({ id }) => id === (cases.reference ?? cases.networks[0]))?.name ?? "the first network" });
   if (count.scenario > 1) found.push({ key: "scenario", name: cases.scenarios[0] ?? "Expected" });
   if (count.period > 1) found.push({ key: "period", name: String(cases.periods[0] ?? "All periods") });
   return found;
@@ -86,4 +87,5 @@ export const ofOneNetwork = (cases: ShownCases): ShownCases => ({
   ...cases,
   networks: [],
   difference: cases.difference === "network" ? null : cases.difference,
+  reference: null,
 });

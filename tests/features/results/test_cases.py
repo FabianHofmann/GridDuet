@@ -212,6 +212,7 @@ def test_the_human_sees_what_the_agent_compares(small: Any, session: Session) ->
         "periods": [2030],
         "total": False,
         "difference": "scenario",
+        "reference": None,
     }
     small("show_statistics", metric="supply")
     # Only the periods change.

@@ -1,6 +1,8 @@
 import { CircleStop, SlidersHorizontal, Zap } from "lucide-react";
 import { useEffect } from "react";
+import { useArea } from "../../core/area";
 import { useCommands } from "../../core/commands";
+import { useFresh } from "../../core/fresh";
 import { withKeys } from "../../core/keys";
 import { openPanel, useRequest } from "../../core/opened";
 import { act, useStore } from "../../core/store";
@@ -53,8 +55,18 @@ export function OptimizeButtons() {
       run: openSettings,
     },
   ]);
+  const isNew = useFresh((s) => s.isNew) && !running;
   return (
     <>
+      {isNew && (
+        <button
+          data-agent="open_panel.panel"
+          className="link show-results"
+          onClick={() => useArea.setState({ group: "output" })}
+        >
+          Show the results
+        </button>
+      )}
       <button
         data-agent="show_optimization.part"
         className="quiet icon"

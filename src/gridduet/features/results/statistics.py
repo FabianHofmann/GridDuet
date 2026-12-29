@@ -62,6 +62,26 @@ class Missing(TypedDict):
     name: str
 
 
+class Demanded(TypedDict):
+    unit: str
+    amount: Amount
+    """What loads take, without those that only give, such as emissions."""
+
+
+class PreviousNumbers(TypedDict):
+    """The main numbers of the run before, of the same components, scenario, period
+    and hours."""
+
+    solved_at: str | None
+    total_cost: Amount
+    objective: Amount
+    prices: list[Price]
+    demand: list[Demanded]
+    kept_as: int | None
+    """The open network that has these results, see `previous_run` of
+    duplicate_network."""
+
+
 class Statistics(Head):
     total_cost: Amount
     """Unlike the objective, it includes the capital cost of existing capacity."""
@@ -69,8 +89,14 @@ class Statistics(Head):
     """Means over time and all buses of a kind. None if a run has whole units. Those
     where most money changes hands come first."""
     carriers: list[CarrierRow]
+    demand: list[Demanded]
+    hours: Amount
+    """How many hours the energy is for. Costs can have other weights, and include
+    capital costs, which are usually those of a year."""
     missing: list[Missing]
     """The chosen components that these results do not know."""
+    previous: PreviousNumbers | None
+    """None without a run before with other results, or if it cannot be compared."""
 
 
 class Area(TypedDict):
@@ -243,8 +269,37 @@ def statistics(
             for carrier, price in means[order.index].items()
         ],
         "carriers": found,
+        "demand": demanded(found),
+        "hours": to_json(float(hours_of(n).sum())),
         "missing": missing(n, chosen),
     }
+
+
+def demanded(rows: list[Json]) -> list[Json]:
+    amounts: dict[str, float] = {}
+    for row in rows:
+        if row["type"] == "Load":
+            more = row["withdrawn"] or 0.0
+            amounts[row["unit"]] = amounts.get(row["unit"], 0.0) + more
+    return [
+        {"unit": unit, "amount": to_json(amount)}
+        for unit, amount in amounts.items()
+        if amount != 0 or len(amounts) == 1
+    ]
+
+
+def ranks(networks: Sequence[pypsa.Network]) -> dict[tuple[str, str], float]:
+    """How much each technology supplies at most in any of these networks."""
+    found: dict[tuple[str, str], float] = {}
+    for n in networks:
+        known = facts(n)
+        rows = known.rows[~known.rows.type.isin((*GRID, "Bus", "Load"))]
+        amounts = known.balance.reindex(rows.index).abs()
+        keys = [rows.type.to_numpy(), rows.carrier.fillna("").to_numpy()]
+        for key, amount in (amounts.groupby(keys).sum() / hours_of(n).sum()).items():
+            type_, carrier = cast(tuple[str, str], key)
+            found[type_, carrier] = max(found.get((type_, carrier), 0.0), float(amount))
+    return found
 
 
 def dispatch(
@@ -255,7 +310,9 @@ def dispatch(
     start: int,
     count: int | None,
     points: int,
+    order: dict[tuple[str, str], float] | None = None,
 ) -> Json:
+    """`order` is that of the technologies, so that all networks have the same."""
     if start >= len(n.snapshots):
         raise ActionError(f"There are only {len(n.snapshots)} snapshots.")
     known = facts(n)
@@ -313,6 +370,8 @@ def dispatch(
         return [to_json(float(v)) for v in part]
 
     main = largest(supply)
+    if order:
+        main = dict(sorted(main.items(), key=lambda x: -order.get(x[0], 0.0)))
     areas: list[Json] = [
         {
             "type": type_,

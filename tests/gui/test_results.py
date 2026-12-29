@@ -215,6 +215,61 @@ def test_a_failed_run_opens_the_solver_log(server: Any, page: Page) -> None:
     )
 
 
+def test_output_says_why_a_run_failed(server: Any, page: Page) -> None:
+    load = [{"type": "Load", "name": "Berlin load", "values": {"p_set": 1e6}}]
+    in_thread(use_tool, server, "update_components", components=load)
+    page.get_by_role("button", name="Optimize", exact=True).click()
+    expect(page.locator(".run.failed")).to_be_visible(timeout=60_000)
+    page.get_by_role("tab", name="Output").click()
+    failed = page.get_by_role("region", name="The last run failed")
+    expect(failed).to_contain_text("cannot be met at the same time")
+    causes = failed.get_by_role("region", name="This may be the cause")
+    expect(causes).to_contain_text("Berlin needs")
+    causes.get_by_role("button", name="Select Berlin").click()
+    eventually(page, lambda: [x["name"] for x in server.session.selection], ["Berlin"])
+
+
+def test_a_new_run_says_what_has_changed(server: Any, page: Page) -> None:
+    optimize = page.get_by_role("banner").get_by_role(
+        "button", name="Optimize", exact=True
+    )
+    optimize.click()
+    # The view stays, and one click leads to the results.
+    page.get_by_role("button", name="Show the results").click(timeout=60_000)
+    main = page.get_by_role("main")
+    expect(main.get_by_text("Demand in 24 h")).to_be_visible()
+    expect(main.get_by_text("Keep that run")).to_have_count(0)
+
+    main.get_by_role("button", name="currency not set").click()
+    page.get_by_label("Currency", exact=True).fill("EUR")
+    page.keyboard.press("Enter")
+    expect(main.get_by_text("EUR per MWh").first).to_be_visible()
+
+    lignite = {"type": "Generator", "name": "Berlin lignite"}
+    change = [{**lignite, "values": {"marginal_cost": 60}}]
+    in_thread(use_tool, server, "update_components", components=change)
+    expect(main.get_by_role("note")).to_contain_text("from before your last changes")
+    expect(page.locator(".run.outdated")).to_be_visible()
+    main.get_by_role("button", name="Optimize again").click()
+    expect(main.locator(".change").first).to_have_text(
+        re.compile(r"^\+.*%$"), timeout=60_000
+    )
+    expect(main.get_by_role("note")).to_have_count(0)
+    main.get_by_role("button", name="Keep that run as a case").click()
+    main.get_by_role("button", name=re.compile("^Compare with")).click()
+    expect(page.get_by_role("tab", name="Statistics")).to_have_attribute(
+        "aria-selected", "true"
+    )
+    reference = page.get_by_label("Compared with")
+    expect(reference.locator("option:checked")).to_contain_text("run at")
+    reference.select_option(index=0)
+    eventually(
+        page,
+        lambda: server.session.cases.reference,
+        server.session.document.id,
+    )
+
+
 def test_the_time_slider_moves_the_dispatch(server: Any, page: Page) -> None:
     page.get_by_role("tab", name="Output").click()
     expect(page.get_by_role("slider", name="Snapshot")).to_have_count(0)
@@ -330,7 +385,8 @@ def test_many_prices_are_a_short_list_that_opens(server: Any, page: Page) -> Non
     # One bus has one price, and nothing to open.
     in_thread(use_tool, server, "select", components=[{"type": "Bus", "name": "a"}])
     expect(facts.get_by_text("Mean price", exact=True)).to_be_visible()
-    expect(facts.get_by_role("button")).to_have_count(0)
+    more = facts.get_by_role("button", name="Show")
+    expect(more).to_have_count(0)
 
     # A run with whole units has no prices, and says so once.
     n = pypsa.Network(snapshots=["now"])
@@ -344,7 +400,7 @@ def test_many_prices_are_a_short_list_that_opens(server: Any, page: Page) -> Non
     in_thread(use_tool, server, "get_state", wait=50)
     expect(facts.get_by_text("Mean price")).to_have_text(["Mean prices"])
     expect(facts).to_contain_text("unknown with whole units")
-    expect(facts.get_by_role("button")).to_have_count(0)
+    expect(more).to_have_count(0)
 
 
 def test_another_network_shows_its_own_results(server: Any, page: Page) -> None:

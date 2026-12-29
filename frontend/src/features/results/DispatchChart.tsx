@@ -4,9 +4,10 @@ import { showMoment } from "../../core/moment";
 import { useResultSnapshots } from "../../core/parts";
 import { useStore } from "../../core/store";
 import { formatShort, meanOf, readable, shortTime } from "../../ui/scale";
-import { TimeChart } from "../../ui/TimeChart";
+import { rangeOf, TimeChart } from "../../ui/TimeChart";
 import type { Chosen } from "../../core/chosen";
 import { spans, type Span } from "./spans";
+import { useCurrency } from "./Currency";
 import { useResult } from "./useResult";
 import "./results.css";
 
@@ -59,7 +60,7 @@ export function DispatchChart({ chosen, span, onSpan }: Props) {
         )}
         <OnlyOne data={data} isWhole={chosen.refs === null} />
       </div>
-      <Charts data={data} />
+      <Charts data={data} view={JSON.stringify([chosen.refs, start, length, data.bus_carrier])} />
     </div>
   );
 }
@@ -82,16 +83,42 @@ function OnlyOne({ data, isWhole }: { data: Dispatch; isWhole: boolean }) {
   );
 }
 
-function Charts({ data }: { data: Dispatch }) {
+/** The lowest and highest value of each network in the same view, so that a switch between them keeps the scale. */
+const ranges = new Map<string, Map<number, [number, number]>>();
+
+/** The scale that all open networks share, as far as someone has looked at them, and with which others. */
+function useSharedRange(data: Dispatch, view: string) {
+  const network = useStore((s) => s.session!.network.id);
+  const networks = useStore((s) => s.session!.networks);
+  return useMemo(() => {
+    const [low, high] = rangeOf(
+      data.supply.map(({ label, color, values }) => ({ key: label, color, values: numbers(values) })),
+      data.positions.length,
+    );
+    const known = ranges.get(view) ?? new Map<number, [number, number]>();
+    ranges.set(view, known.set(network, [low, Math.max(high, ...numbers(data.demand))]));
+    const open = networks.filter(({ id }) => known.has(id));
+    const range = open.reduce<[number, number]>(
+      ([a, b], { id }) => [Math.min(a, known.get(id)![0]), Math.max(b, known.get(id)![1])],
+      [0, 0],
+    );
+    return { range, others: open.filter(({ id }) => id !== network).map(({ name }) => name) };
+  }, [data, view, network, networks]);
+}
+
+function Charts({ data, view }: { data: Dispatch; view: string }) {
+  const currency = useCurrency();
+  const priceUnit = `${currency ? `${currency} ` : ""}${data.price_unit}`;
+  const { range, others } = useSharedRange(data, view);
   const moment = useStore((s) => s.moment);
   const [hover, setHover] = useState<number | null>(null);
   const [focus, setFocus] = useState<string | null>(null);
 
   /** Without a load there is no demand to compare with. */
   const hasDemand = data.demand.some((value) => value !== 0);
-  const { areas, demand, meanDemand, unit } = useMemo(() => {
+  const { areas, demand, meanDemand, unit, shown } = useMemo(() => {
     const raw = data.supply.map((area) => numbers(area.values));
-    const { factor, unit } = readable([...raw.flat(), ...numbers(data.demand)], data.unit);
+    const { factor, unit } = readable([...raw.flat(), ...numbers(data.demand), ...range], data.unit);
     const scale = (values: number[]) => values.map((value) => value / factor);
     return {
       areas: data.supply.map((area, i) => ({
@@ -104,8 +131,9 @@ function Charts({ data }: { data: Dispatch }) {
       demand: scale(numbers(data.demand)),
       meanDemand: number(data.mean_demand) / factor,
       unit,
+      shown: range.map((value) => value / factor) as [number, number],
     };
-  }, [data]);
+  }, [data, range]);
   const price = useMemo(
     () => (data.mean_price === null ? null : numbers(data.price)),
     [data],
@@ -147,19 +175,21 @@ function Charts({ data }: { data: Dispatch }) {
           Supply and demand, {unit}
           {data.other_units.length > 0 && <small> without what is counted in {data.other_units.join(" or ")}</small>}
           {each && <small> each point is the {each}</small>}
+          {others.length > 0 && <small> same scale as {others.join(", ")}</small>}
         </h3>
         <TimeChart
           title={`Supply and demand, ${unit}`}
           height={Math.max(100, (height - 48) * 0.68)}
           areas={areas}
           line={hasDemand ? demand : undefined}
+          range={shown}
           focus={focus}
           {...shared}
         />
-        <h3>Price, {data.price_unit}</h3>
+        <h3>Price, {priceUnit}</h3>
         {price ? (
           <TimeChart
-            title={`Price, ${data.price_unit}`}
+            title={`Price, ${priceUnit}`}
             height={Math.max(52, (height - 48) * 0.32)}
             line={price}
             {...shared}
@@ -196,7 +226,7 @@ function Charts({ data }: { data: Dispatch }) {
           )}
           {price && (
             <tr>
-              <td>Price, {data.price_unit}</td>
+              <td>Price, {priceUnit}</td>
               <td className="number">{read(price, number(data.mean_price))}</td>
             </tr>
           )}

@@ -33,7 +33,12 @@ from gridduet.features.results.facts import Rows, covered, facts
 from gridduet.features.results.inputs import input_facts
 from gridduet.features.results.metrics import METRICS, Metric, Source
 from gridduet.features.results.over_time import AnalysisOverTime, DayPattern
-from gridduet.features.results.statistics import Dispatch, SnapshotState, Statistics
+from gridduet.features.results.statistics import (
+    Dispatch,
+    PreviousNumbers,
+    SnapshotState,
+    Statistics,
+)
 from gridduet.features.results.summary import InputSummary, summary
 from gridduet.features.results.tables import (
     Head,
@@ -118,6 +123,10 @@ def compared(
     wanted = s.compared_in(networks, cases)
     used = [s.require_network(id_) for id_ in wanted.networks]
     difference = (cases or s.cases).difference
+    asked = (cases or s.cases).reference
+    is_missing = asked in chosen and asked not in networks
+    if difference == "network" and is_missing and wanted.reference is not None:
+        notes.append(f"'{names[wanted.reference]}' is the reference instead")
     count = parts.count(wanted)
     if "scenario" in by and count["scenario"] == 1:
         known = [each["name"] for d in used for each in parts.scenarios(networks[d.id])]
@@ -292,7 +301,55 @@ def get_statistics(
     results, head = solved(s, step)
     require_known(s, results, components)
     found = statistics.statistics(results, s.inputs, components)
-    return cast(Statistics, head | found)
+    previous = None if step else previous_numbers(s, results, components)
+    return cast(Statistics, head | found | {"previous": previous})
+
+
+def previous_numbers(
+    s: Session, results: pypsa.Network, components: list[Shown] | None
+) -> PreviousNumbers | None:
+    """Those of the run before, if it is about the same."""
+    before = s.document.previous
+    if before is None or s.solved is None:
+        return None
+    if s.shown_in(before.solved) != s.shown_in(s.solved):
+        return None
+    n = s.shown_results(before.solved)
+    # Another week, or other weights, would say nothing about what was changed.
+    if not n.snapshot_weightings.equals(results.snapshot_weightings):
+        return None
+    found = statistics.statistics(n, s.inputs, components)
+    if found["missing"]:
+        return None
+    return {
+        "solved_at": before.solved_at,
+        "total_cost": found["total_cost"],
+        "objective": grid.to_json(before.solved.objective),
+        "prices": found["prices"],
+        "demand": found["demand"],
+        "kept_as": s.with_run(before.run_key),
+    }
+
+
+@action(
+    summary=lambda s, currency: (
+        f"Set the currency to {currency}" if currency else "Remove the currency"
+    )
+)
+def set_currency(
+    s: Session,
+    currency: Annotated[
+        str | None, Field(max_length=20, description="Such as EUR, or null for none")
+    ],
+) -> dict[str, str | None]:
+    """Say which currency all costs and prices of the network are in.
+
+    It is only a name beside the numbers, and converts nothing. The file keeps it.
+    `undo` does not take it back, so set it again instead.
+    """
+    name = (currency or "").strip() or None
+    s.note("currency", name)
+    return {"currency": name}
 
 
 @action()
@@ -322,9 +379,26 @@ def get_dispatch(
     results, head = solved(s, step)
     require_known(s, results, components)
     found = statistics.dispatch(
-        results, s.inputs, components, bus_carrier, start, count, points
+        results,
+        s.inputs,
+        components,
+        bus_carrier,
+        start,
+        count,
+        points,
+        order_of_all(s) if step is None else None,
     )
     return cast(Dispatch, head | found)
+
+
+def order_of_all(s: Session) -> dict[tuple[str, str], float] | None:
+    """One order for the results of all open networks, if there are several."""
+    solved = [
+        d.results_of(d.solved, *s.shown_in(d.solved))
+        for d in s.documents
+        if d.solved is not None
+    ]
+    return statistics.ranks(solved) if len(solved) > 1 else None
 
 
 @action()

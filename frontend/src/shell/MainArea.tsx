@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { chooseDrawing, setUsualDrawing, useArea } from "../core/area";
 import { useCommands, type Command } from "../core/commands";
 import { NEW_COMPONENT } from "../core/draft";
+import { setFresh, useFresh } from "../core/fresh";
 import { withKeys } from "../core/keys";
 import { goTo, leaveField, lookAt, openPanel, useOpened, useOpenRequest, useRequest } from "../core/opened";
 import type { Group, Panel } from "../core/panels";
@@ -237,7 +238,7 @@ export function MainArea() {
 function ResultsMark({ isOpen }: { isOpen: boolean }) {
   const outdated = useStore((s) => s.results?.outdated ?? false);
   const run = useStore((s) => s.session!.optimization);
-  const [isNew, setNew] = useState(false);
+  const isNew = useFresh((s) => s.isNew);
   const network = useStore((s) => s.session!.network.id);
   const before = useRef({ network, status: run?.status });
   const hasResults = useStore((s) => s.session!.results !== null);
@@ -245,14 +246,14 @@ function ResultsMark({ isOpen }: { isOpen: boolean }) {
     // Another network has a run of its own.
     const wasRunning = before.current.network === network && before.current.status === "running";
     before.current = { network, status: run?.status };
-    if (wasRunning && run?.status === "solved") setNew(true);
+    if (wasRunning && run?.status === "solved") setFresh(true);
     // The log says why.
     if (wasRunning && run?.status === "failed") openPanel("solver");
   }, [network, run?.id, run?.status]);
   useEffect(() => {
-    if (isOpen) setNew(false);
+    if (isOpen) setFresh(false);
   }, [isOpen, isNew]);
-  useEffect(() => setNew(false), [network]);
+  useEffect(() => setFresh(false), [network]);
 
   if (outdated)
     return (

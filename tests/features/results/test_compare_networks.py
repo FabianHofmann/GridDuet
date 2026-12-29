@@ -142,7 +142,7 @@ def test_a_network_without_scenarios_stands_for_itself(both: Any) -> None:
     assert found["cases"] == ["calm", "peak"]
     assert found["totals"] == pytest.approx([0, 9], abs=1e-6)
     # The other way round there are two of them to subtract, and no one says which.
-    call("show_cases", networks=[exit_, base], difference="network")
+    call("show_cases", networks=[exit_, base], difference="network", reference=exit_)
     for name in ("get_analysis", "get_analysis_over_time"):
         with pytest.raises(ActionError, match="no single case to subtract from Base"):
             call(name, metric="supply")
@@ -312,3 +312,175 @@ def test_a_report_stays_with_its_network(both: Any) -> None:
             call("edit_report", add=[block])
     call("show_cases", networks=[base])
     assert call("get_report") is None
+
+
+def change_cost(call: Any, name: str, cost: float) -> None:
+    values = {"marginal_cost": cost}
+    call(
+        "update_components",
+        components=[{"type": "Generator", "name": name, "values": values}],
+    )
+
+
+def test_a_copy_is_compared_with_its_original(both: Any) -> None:
+    call, base, exit_ = both
+    # The copy is shown, and still its original is what the others are compared with.
+    found = call("show_cases", networks=[exit_, base], difference="network")
+    assert found["cases"]["reference"] == base
+    data = call("get_analysis", metric="total_cost", group_by="network")
+    assert data["relative_to"] == "Base"
+    assert data["groups"][0]["total"] == pytest.approx(HOURS * 5 * 30)
+
+    found = call("show_cases", reference=exit_, difference="network")
+    assert found["cases"]["reference"] == exit_
+    data = call("get_analysis", metric="total_cost", group_by="network")
+    assert data["relative_to"] == "Exit"
+    assert data["groups"][0]["total"] == pytest.approx(-HOURS * 5 * 30)
+    # It stays with another choice, as far as it is a part of that.
+    assert call("show_cases", networks=[base, exit_])["cases"]["reference"] == exit_
+    assert call("show_cases", networks=[base])["cases"]["reference"] is None
+    with pytest.raises(ActionError, match="one of the compared"):
+        call("show_cases", networks=[base], reference=exit_)
+
+
+def test_the_run_before_stays_to_compare(both: Any) -> None:
+    call, _, exit_ = both
+    # The first run of the copy has replaced the results that it was copied with.
+    before = call("get_statistics")["previous"]
+    assert before["total_cost"] == pytest.approx(HOURS * 5 * 20)
+    change_cost(call, "new", 80)
+    solve(call)
+    found = call("get_statistics")
+    assert found["hours"] == HOURS
+    assert found["total_cost"] == pytest.approx(HOURS * 5 * 80)
+    before = found["previous"]
+    assert before["total_cost"] == pytest.approx(HOURS * 5 * 50)
+    assert before["demand"] == found["demand"] == [{"unit": "MWh", "amount": 15}]
+    assert before["prices"][0]["price"] == pytest.approx(50)
+    assert before["kept_as"] is None
+
+    kept = call("duplicate_network", previous_run=True)
+    assert kept["name"].startswith("Exit, run at ") and kept["status"] == "solved"
+    assert call("get_statistics")["previous"]["kept_as"] == kept["id"]
+    with pytest.raises(ActionError, match="has these results already"):
+        call("duplicate_network", previous_run=True)
+    cases = call("show_cases", networks=[exit_, kept["id"]])["cases"]
+    assert cases["reference"] == kept["id"]
+    call("show_cases", networks=[kept["id"]])
+    [plant] = call("get_components", type="Generator")["items"]
+    assert plant["values"]["marginal_cost"] == 50
+    assert call("get_statistics")["total_cost"] == pytest.approx(HOURS * 5 * 50)
+
+
+def test_no_change_since_a_run_about_something_else(both: Any) -> None:
+    call, *_ = both
+    call("create_components", components=[{"type": "Bus", "name": "c"}])
+    solve(call)
+    where = [{"type": "Bus", "name": "c"}]
+    assert call("get_statistics", components=where)["previous"] is None
+    for hour in ("00", "02"):
+        only = {"first": f"2030-01-01T{hour}:00", "last": f"2030-01-01T{hour}:00"}
+        call("set_optimization_settings", snapshots=only)
+        solve(call)
+        # Also one hour and another one are not the same.
+        assert call("get_statistics")["previous"] is None
+
+
+def test_technologies_have_one_order_in_all_networks(both: Any) -> None:
+    call, base, exit_ = both
+    call("show_cases", networks=[base])
+    call(
+        "create_components",
+        components=[
+            {
+                "type": "Generator",
+                "name": "small",
+                "values": {
+                    "bus": "b",
+                    "carrier": "gas",
+                    "p_nom": 1,
+                    "marginal_cost": 1,
+                },
+            }
+        ],
+    )
+    solve(call)
+    # Coal gives more here, but gas gives the most in the other network.
+    order = [area["carrier"] for area in call("get_dispatch")["supply"]]
+    call.confirm(call("close_network", network=exit_))
+    alone = [area["carrier"] for area in call("get_dispatch")["supply"]]
+    assert order == ["gas", "coal"]
+    assert alone == ["coal", "gas"]
+
+
+def test_the_currency_is_a_name_that_the_file_keeps(both: Any) -> None:
+    call, *_ = both
+    assert call("get_state")["currency"] is None
+    call("set_currency", currency=" EUR ")
+    assert call("get_state")["currency"] == "EUR"
+    assert call("get_statistics")["outdated"] is False
+    call("save_network", path="money.nc")
+    call("new_network")
+    assert call("get_state")["currency"] is None
+    call("load_network", path="money.nc")
+    assert call("get_state")["currency"] == "EUR"
+    call("set_currency", currency=None)
+    assert call("get_state")["currency"] is None
+
+
+def test_changes_are_told_from_the_reference_on(both: Any) -> None:
+    call, base, exit_ = both
+    change_cost(call, "new", 80)
+    solve(call)
+    kept = call("duplicate_network", previous_run=True)["id"]
+    call("show_cases", networks=[exit_, kept], difference="network")
+    found = call("explain_changes")
+    assert (found["before"]["network"], found["after"]["network"]) == (kept, exit_)
+    call("show_cases", networks=[exit_, base, kept], reference=kept)
+    for id_ in (exit_, base):
+        found = call("explain_changes", after={"network": id_})
+        assert found["before"]["network"] == kept
+
+    # Scenarios of one network are no matter of the reference.
+    call("show_cases", networks=[exit_])
+    call("set_scenarios", weights={"calm": 0.5, "peak": 0.5})
+    solve(call)
+    both_ways = {"scenarios": ["calm", "peak"], "difference": "scenario"}
+    call("show_cases", networks=[base, exit_], reference=base, **both_ways)
+    found = call("explain_changes")
+    assert [found[side]["network"] for side in ("before", "after")] == [exit_, exit_]
+
+
+def test_a_network_without_results_is_no_reference(both: Any) -> None:
+    call, *_ = both
+    plan = call("new_network", hours=HOURS)["id"]
+    components = [
+        {"type": "Bus", "name": "b"},
+        {"type": "Load", "name": "l", "values": {"bus": "b", "p_set": 1}},
+        {
+            "type": "Generator",
+            "name": "g",
+            "values": {"bus": "b", "p_nom": 2, "marginal_cost": 1},
+        },
+    ]
+    call("create_components", components=components)
+    copies = []
+    for _ in range(2):
+        call("show_cases", networks=[plan])
+        copies.append(call("duplicate_network")["id"])
+        solve(call)
+    compared = {"networks": [*copies, plan], "difference": "network"}
+    assert call("show_cases", **compared)["cases"]["reference"] == copies[0]
+    call("show_cases", **compared, reference=plan)
+    data = call("get_analysis", metric="supply", group_by="network")
+    assert any("is the reference instead" in note for note in data["notes"])
+
+
+def test_the_same_run_again_has_a_new_time(both: Any) -> None:
+    call, *_ = both
+    document = call.session.document
+    before, key = document.solved_at, document.run_key
+    document.solved_at = None
+    solve(call)
+    assert document.solved_at is not None and document.solved_at >= before
+    assert document.run_key == key

@@ -14,6 +14,7 @@ import { ComponentTables } from "./ComponentTables";
 import { DispatchChart } from "./DispatchChart";
 import { Explain } from "./explain/Explain";
 import { Figures } from "./Figures";
+import { PreviousRun } from "./PreviousRun";
 import { Scope } from "./Scope";
 import type { Span } from "./spans";
 import { TimeBar } from "./TimeBar";
@@ -83,6 +84,7 @@ function Overview() {
         <Scope chosen={chosen} />
         <Figures data={data} isWhole={!chosen.refs} folding={{ isOpen: hasAllPrices, onOpen: setAllPrices }} />
       </div>
+      {data.previous && <PreviousRun data={data} previous={data.previous} />}
       {data.missing.length > 0 && (
         <p className="warning" role="note">
           {nameOf(data.missing)} {data.missing.length === 1 ? "is" : "are"} not part of these results.
