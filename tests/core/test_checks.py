@@ -111,6 +111,11 @@ def test_a_limit_for_a_period_that_is_not_there(n: pypsa.Network) -> None:
     assert texts(n) == []
     n.c.global_constraints.static["investment_period"] = 2035
     assert texts(n) == [
+        "cap stops every run: it is for 2035, but the network has no investment "
+        "periods."
+    ]
+    n.set_investment_periods([2030, 2040])
+    assert texts(n) == [
         "cap limits nothing: 2035 is no investment period of the network."
     ]
 
@@ -211,6 +216,37 @@ def test_a_fuel_counts_twice_through_a_pipeline(twice: pypsa.Network) -> None:
     assert texts(twice) == []
     twice.add("Link", "pipe", bus0="field", bus1="gas", p_nom=100)
     assert texts(twice)[0].endswith("Set the value of this fuel to 0.")
+
+
+def test_a_pipeline_can_work_in_both_directions(twice: pypsa.Network) -> None:
+    twice.add("Bus", "field", carrier="gas")
+    twice.add("Link", "pipe", bus0="field", bus1="gas", p_nom=100, p_min_pu=-1)
+    assert texts(twice)[0].endswith("Set the value of this fuel to 0.")
+    twice.add("Link", "boiler", bus0="field", bus1="town", p_nom=100)
+    assert "But boiler takes gas as well" in texts(twice)[0]
+    twice.remove("Link", "boiler")
+    twice.c.links.static.loc["pipe", ["bus0", "bus1"]] = ["gas", "field"]
+    twice.c.generators.static["bus"] = "field"
+    assert texts(twice)[0].endswith("Set the value of this fuel to 0.")
+
+
+def test_co2_can_come_to_the_store_through_another_bus(twice: pypsa.Network) -> None:
+    twice.add("Bus", "stack", carrier="co2")
+    twice.c.buses.static.loc["air", "carrier"] = "co2"
+    twice.c.links.static.loc["plant", "bus2"] = "stack"
+    assert texts(twice) == []
+    twice.add("Link", "duct", bus0="stack", bus1="air", p_nom=100)
+    assert "counts gas twice: once as a fuel, and once more at air" in texts(twice)[0]
+
+
+def test_a_cyclic_store_counts_if_periods_have_weights(twice: pypsa.Network) -> None:
+    stores = twice.c.stores.static
+    stores["e_cyclic_per_period"] = True
+    assert "twice" in " ".join(texts(twice)), "without periods, PyPSA ignores this"
+    twice.set_investment_periods([2030, 2040])
+    assert "twice" not in " ".join(texts(twice))
+    stores["e_cyclic_per_period"], stores["e_cyclic"] = False, True
+    assert "twice" in " ".join(texts(twice))
 
 
 def test_what_a_plant_needs_besides_its_fuel_does_not_count_twice() -> None:

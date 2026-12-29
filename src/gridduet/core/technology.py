@@ -52,13 +52,16 @@ def word(*names: str) -> str:
 TECHNOLOGIES = (
     Technology("shedding", color="#1f1a17"),
     Technology(
-        "bio|waste|charcoal|renewable|synthetic|syngas|hydrogen|ccs(?![a-z])|"
-        + word("cc", "green", "h2", "e-?(gas|methane?)", "sng"),
+        "bio|waste|charcoal|renewable|synthetic|syngas|hydrogen|ccu?s(?![a-z])|"
+        "green(?!field|land|wich)|" + word("cc", "h2", "e-?(gas|methane?)", "sng"),
         emits=0.0,
     ),
     # There is gas and oil offshore, too.
     Technology(
-        "offwind|^(?!.*(gas|oil)).*offshore", "#2b5c9e", "wind", weather="wind or sun"
+        "offwind|^(?!.*((?<!ve)gas|oil)).*offshore",
+        "#2b5c9e",
+        "wind",
+        weather="wind or sun",
     ),
     Technology("wind(?!ow|ing|hoek)", "#5b93d1", "wind", weather="wind or sun"),
     Technology(
@@ -88,8 +91,8 @@ TECHNOLOGIES = (
     # Not a boiler.
     Technology("(?<![a-z])(gas)?oil|diesel|heizöl", "#8a2f1f", "oil", 0.257),
     Technology("naphtha|methanol|fischer", picture="oil"),
-    Technology("gas(?!ol|if)|[oc]cgt|methan(?!ol|ation)", emits=0.198),
-    Technology("gas(?!ol|if)|[oc]cgt|methan(?!ol)", "#e07b39", "flame"),
+    Technology("(?<!ve)gas(?!ol|if)|[oc]cgt|methan(?!ol|ation)", emits=0.198),
+    Technology("(?<!ve)gas(?!ol|if)|[oc]cgt|methan(?!ol)", "#e07b39", "flame"),
     Technology("geothermal", "#b5473c"),
     Technology("heat|boiler|resistive", "#d1453b"),
 )

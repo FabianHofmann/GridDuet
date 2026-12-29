@@ -241,12 +241,15 @@ def test_a_store_of_co2_counts_instead_of_the_fuels(server: Any, page: Page) -> 
     expect(form.get_by_label("co2", exact=True)).to_have_value("-1")
     # Lignite does not bring its CO2 to the store, so it can still have a value.
     expect(form.get_by_label("lignite")).to_be_visible()
-    source = {"bus": "Munich", "carrier": "peat"}
-    peat = [{"type": "Generator", "name": "peat", "values": source}]
+    source = {"bus": "bog", "carrier": "peat"}
+    ends = {"bus0": "bog", "bus1": "Munich", "bus2": "air"}
+    peat = [
+        {"type": "Bus", "name": "bog"},
+        {"type": "Generator", "name": "peat", "values": source},
+        {"type": "Link", "name": "stove", "values": ends},
+    ]
     in_thread(use_tool, server, "create_components", components=peat)
-    expect(form).to_contain_text(
-        "peat, solar would count twice, so they are not listed"
-    )
+    expect(form).to_contain_text("peat would count twice, so it is not listed")
     expect(form.get_by_label("peat")).to_have_count(0)
 
 

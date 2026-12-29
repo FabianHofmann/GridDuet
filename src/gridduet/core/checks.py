@@ -191,6 +191,12 @@ def check_limits(n: pypsa.Network) -> Iterator[Oddity]:
                 }
             continue
         if is_unknown(n, cast(float, row.investment_period)):
+            if not len(n.investment_periods):
+                text = f"{found['name']} stops every run: it is for "
+                text += f"{row.investment_period:.0f}, but the network has no "
+                text += "investment periods."
+                yield {"about": "limit", "name": found["name"], "text": text}
+                continue
             why = f"{row.investment_period:.0f} is no investment period of the network"
         elif kind == "primary_energy" and not found["factors"]:
             why = f"no carrier has a value for {attribute}"
@@ -268,9 +274,12 @@ def check_double(n: pypsa.Network) -> Iterator[Oddity]:
         if ports.empty:
             continue
         gives, takes = ports[ports.rate > 0], ports[ports.rate < 0]
-        air = gives[gives.bus.isin(tracked.bus)]
+        moves = transport(n, ports)
+        # What comes to another place for CO2 can get to the store from there.
+        back = moves.rename(columns={"start": "end", "end": "start"})
+        air = gives[gives.bus.isin(reach(set(tracked.bus), back))]
         emits = takes.unit.isin(air.unit)
-        pipes = transport(n, ports[~ports.unit.isin(air.unit)])
+        pipes = moves[~moves.index.isin(air.unit)]
         others = takes[~emits & ~takes.unit.isin(pipes.index)]
         whole: list[str] = []
         ends: set[str] = set()
@@ -280,7 +289,8 @@ def check_double(n: pypsa.Network) -> Iterator[Oddity]:
             burnt = takes[emits & takes.is_main & takes.bus.isin(reached)]
             if burnt.empty:
                 continue
-            stores = set(air.bus[air.unit.isin(burnt.unit)])
+            stores = reach(set(air.bus[air.unit.isin(burnt.unit)]), moves)
+            stores &= set(tracked.bus)
             rest = [name for _, name in others.unit[others.bus.isin(reached)]]
             rest += users(n, reached, period)
             if not rest:
@@ -319,11 +329,12 @@ def counted(
     for type_ in types:
         table = grid.components(n, type_).static
         is_in = table.carrier.isin(carriers) & is_there(n, type_, period)
-        for each in ("e_cyclic", "cyclic_state_of_charge"):
-            # It ends as it began, so all that it gives and takes is zero in sum.
-            for attr in (each, f"{each}_per_period"):
-                if attr in table:
-                    is_in &= ~table[attr].astype(bool)
+        for attr in ("e_cyclic", "cyclic_state_of_charge"):
+            # It ends as it began, so all that it gives and takes is zero in sum. Over
+            # several periods it is not, because each has its own weight.
+            attr += "_per_period" if len(n.investment_periods) else ""
+            if attr in table:
+                is_in &= ~table[attr].astype(bool)
         tables.append(table.loc[is_in, ["bus", "carrier"]])
     return pd.concat(tables)
 
@@ -366,7 +377,10 @@ def exchanged(n: pypsa.Network, period: float) -> pd.DataFrame:
 
 
 def transport(n: pypsa.Network, ports: pd.DataFrame) -> pd.DataFrame:
-    """The ends of links that only move something, such as pipelines."""
+    """The ends of links that only move something, such as pipelines.
+
+    One that works in both directions is there twice.
+    """
     carriers = n.c.buses.static.carrier
     links = ports[ports.is_link]
     start = links[links.is_first].set_index("unit").bus
@@ -375,7 +389,11 @@ def transport(n: pypsa.Network, ports: pd.DataFrame) -> pd.DataFrame:
     pipes = pd.DataFrame({"start": start, "end": end}).dropna()
     what = pipes.start.map(carriers)
     # This is what a bus has if nobody says what it is for.
-    return pipes[(what == pipes.end.map(carriers)) & ~what.isin(["AC", ""])]
+    pipes = pipes[(what == pipes.end.map(carriers)) & ~what.isin(["AC", ""])]
+    least = extreme(n, "Link", "p_min_pu", "min")
+    backwards = {("Link", name) for name in grid.names(n, "Link")[least < 0]}
+    back = pipes[pipes.index.isin(backwards)]
+    return pd.concat([pipes, back.rename(columns={"start": "end", "end": "start"})])
 
 
 def reach(buses: set[str], pipes: pd.DataFrame) -> set[str]:

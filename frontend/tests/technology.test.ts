@@ -8,7 +8,7 @@ test("fuels are known by their names", () => {
   const names = ["lignite", "hard coal", "CCGT", "biogas", "gas CCS", "wind"];
   assert.deepEqual(names.map(typicalFactor), [0.407, 0.336, 0.198, null, null, null]);
   assert.deepEqual(["natural_gas", "heavy_oil", "gasoil", "greenfield gas"].map(typicalFactor), [0.198, 0.257, 0.257, 0.198]);
-  const clean = ["coal_CCS", "green gas", "synthetic gas", "H2 OCGT", "hydrogen CCGT", "charcoal", "GasCCS", "e-methane", "methanation"];
+  const clean = ["coal_CCS", "green gas", "synthetic gas", "H2 OCGT", "hydrogen CCGT", "charcoal", "GasCCS", "e-methane", "methanation", "GreenGas", "gas ccus"];
   assert.deepEqual(clean.map(typicalFactor), clean.map(() => null));
 });
 
@@ -36,20 +36,37 @@ const europe = (factor?: number) => [
 ];
 
 test("a store of CO2 tells which fuels must not count as well", () => {
-  assert.deepEqual(storesOfCarbon(europe(-1)), { carriers: ["co2"], isCounted: true, tracked: ["gas"] });
-  assert.deepEqual(storesOfCarbon(europe()), { carriers: ["co2"], isCounted: false, tracked: [] });
+  assert.deepEqual(storesOfCarbon(europe(-1)), { carriers: ["co2"], isCounted: true, tracked: ["gas"], partly: [] });
+  assert.deepEqual(storesOfCarbon(europe()), { carriers: ["co2"], isCounted: false, tracked: [], partly: [] });
   assert.deepEqual(storesOfCarbon(europe(-1).slice(0, -1)).carriers, []);
 });
 
 test("only fuels that all bring their CO2 to the store are left out", () => {
-  const tracked = (...more: Item[]) => storesOfCarbon([...europe(-1), ...more]).tracked;
-  // This plant burns gas in another place, and brings nothing to the store.
-  assert.deepEqual(tracked(item("Generator", "old", { bus: "town", carrier: "gas" })), []);
+  const found = (...more: Item[]) => storesOfCarbon([...europe(-1), ...more]);
+  const tracked = (...more: Item[]) => found(...more).tracked;
+  // Gas is burnt in another place as well, and that brings nothing to the store.
+  const old = item("Generator", "old", { bus: "town", carrier: "gas" });
+  for (const more of [[old, item("Load", "town", { bus: "town" })], [item("Link", "boiler", { bus0: "gas", bus1: "town" })], [item("Load", "stove", { bus: "gas" })]]) {
+    assert.deepEqual(found(...more).tracked, []);
+    assert.deepEqual(found(...more).partly, ["gas"]);
+  }
   assert.deepEqual(tracked(item("Generator", "coal", { bus: "town", carrier: "coal" })), ["gas"]);
   // Through a pipeline, gas from elsewhere gets there as well.
   const field = [item("Bus", "field", { carrier: "gas" }), item("Generator", "well", { bus: "field", carrier: "gas" })];
-  assert.deepEqual(tracked(...field), []);
-  assert.deepEqual(tracked(...field, item("Link", "pipe", { bus0: "field", bus1: "gas" })), ["gas"]);
+  const [pipe, back] = [
+    { bus0: "field", bus1: "gas" },
+    { bus0: "gas", bus1: "field", p_min_pu: -1 },
+  ];
+  const far = europe(-1).filter(({ type, name }) => !(type === "Store" && name === "gas"));
+  assert.deepEqual(storesOfCarbon([...far, ...field]).tracked, []);
+  for (const values of [pipe, back]) assert.deepEqual(storesOfCarbon([...far, ...field, item("Link", "pipe", values)]).tracked, ["gas"]);
+  // It also brings gas to a boiler at the other end.
+  const boiler = item("Link", "boiler", { bus0: "field", bus1: "town" });
+  assert.deepEqual(found(...field, boiler, item("Link", "pipe", back)).partly, ["gas"]);
+  // CO2 can take a detour.
+  const detour = [item("Bus", "stack", { carrier: "co2" }), item("Link", "duct", { bus0: "stack", bus1: "air" })];
+  const plants = far.map((each) => (each.name === "plant" ? item("Link", "plant", { bus0: "gas", bus1: "town", bus2: "stack" }) : each));
+  assert.deepEqual(storesOfCarbon([...plants, ...detour, old, item("Store", "tank", { bus: "gas", carrier: "gas" })]).tracked, ["gas"]);
   // What a plant takes besides its fuel is no fuel.
   const power = item("Generator", "sun", { bus: "town", carrier: "solar" });
   const plant = item("Link", "capture", { bus0: "gas", bus1: "town", bus2: "air", bus3: "town", efficiency3: -0.1 });
@@ -61,6 +78,9 @@ test("a store of CO2 that is kept out of the air is no reason to leave out a fue
     each.name === "co2" || each.name === "air" ? ({ ...each, values: { ...each.values, ...(each.type === "Store" && { carrier: "co2 stored" }) } } as Item) : each,
   );
   assert.deepEqual(storesOfCarbon(kept).carriers, []);
+  // A store that ends as it began adds nothing to the limit.
+  const cyclic = europe(-1).map((each) => (each.type === "Store" ? ({ ...each, values: { ...each.values, e_cyclic: true } } as Item) : each));
+  assert.equal(storesOfCarbon(cyclic).isCounted, false);
   // One that takes CO2 out of the air gives nothing to it.
   const dac = [...europe(-1).slice(0, -1), item("Link", "DAC", { bus0: "town", bus1: "kept", bus2: "air", efficiency2: -1 })];
   assert.deepEqual(storesOfCarbon(dac).carriers, []);

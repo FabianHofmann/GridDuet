@@ -62,7 +62,9 @@ function Form() {
   const id = useId();
   const field = useRef<HTMLInputElement>(null);
   const items = useStore((s) => s.items);
-  const stores = useMemo(() => storesOfCarbon(items), [items]);
+  const hasPeriods = useStore((s) => s.session!.parts.periods.length > 0);
+  const stores = useMemo(() => storesOfCarbon(items, hasPeriods), [items, hasPeriods]);
+  const partly = stores.partly.filter((name) => typicalFactor(name) !== null);
   const { asked, typed: { amount, factors: typed } } = useOpen();
   const fuels = useFuels(stores, typed);
   const setAmount = (amount: string) => useOpen.setState({ typed: { amount, factors: typed } });
@@ -133,8 +135,9 @@ function Form() {
         {stores.isCounted && (
           <p className="muted">
             This network brings CO2 to a store ({stores.carriers.join(", ")}). With −1, the limit counts what is added there.
-            {hidden.length > 0 && ` ${hidden.join(", ")} would count twice, so ${hidden.length === 1 ? "it is" : "they are"} not listed.`} Set only fuels that
-            bring nothing there.
+            {hidden.length > 0 && ` ${hidden.join(", ")} would count twice, so ${hidden.length === 1 ? "it is" : "they are"} not listed.`}
+            {partly.length > 0 && ` Only a part of ${partly.join(", ")} brings its CO2 there, and would count twice with a value here.`} Set only fuels that bring
+            nothing there.
           </p>
         )}
         {!stores.isCounted && stores.carriers.length > 0 && (
