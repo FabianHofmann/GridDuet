@@ -1,5 +1,6 @@
 """Statistics over time: as a series, sorted, or by the time of the day."""
 
+from collections.abc import Sequence
 from typing import Any, cast
 
 import numpy as np
@@ -11,7 +12,7 @@ from gridduet.core.parts import Dimension
 from gridduet.core.refs import Shown
 from gridduet.features.results import units
 from gridduet.features.results.cases import DIMENSIONS, Comparison, add_up
-from gridduet.features.results.facts import GRID, MONEY, Quantity, Rows
+from gridduet.features.results.facts import GRID, MONEY, Facts, Quantity, Rows
 from gridduet.features.results.metrics import (
     METRICS,
     SIDES,
@@ -68,6 +69,12 @@ class AnalysisOverTime(Head):
     positions: list[int]
     """The number of the first snapshot that each value stands for."""
     snapshots: list[str]
+    mean_of: int
+    """How many snapshots each value is the mean of."""
+    hours_each: Amount
+    """How many hours those are, or None if not all values have as many."""
+    left_out: int
+    """The number of parts that are not among `parts`. A sum has them in the rest."""
     shares: list[float]
     """If sorted: the share of the time in which a part is at least at its value."""
     parts: list[TimePart]
@@ -109,8 +116,9 @@ def series_of(
     split_by: str,
     where: Where | None,
     chosen: list[Shown] | None,
-) -> tuple[list[Any], list[pd.DataFrame], Counted]:
-    """The parts, the largest first, their series in each case, and what was counted.
+) -> tuple[list[Any], list[pd.DataFrame], Counted, int]:
+    """The parts, the largest first, their series in each case, what was counted, and
+    the number of parts that are left out.
 
     A part is a name, or a side and a name if the metric has sides.
     """
@@ -179,9 +187,15 @@ def series_of(
             cases[i] = cases[i] / number.iloc[0]
     everything = pd.concat(cases)
     if info.is_mean:
-        means = everything.mean().sort_values(ascending=False)
-        order: list[Any] = [str(name) for name in means.index[:MOST_PARTS]]
+        sizes = everything.mean()
+        if metric == "price":
+            # The highest prices are often those of what hardly anyone buys.
+            sizes = traded(networks).reindex(sizes.index, fill_value=0.0)
+        sizes = sizes.sort_values(ascending=False, kind="stable")
+        order: list[Any] = [str(name) for name in sizes.index[:MOST_PARTS]]
+        left_out = len(sizes) - len(order)
     else:
+        left_out = sum(name == REST for name in part_of.values())
         amounts = everything.abs().sum()
         largest = amounts.max() if len(amounts) else 0.0
         kept = sorted(dict.fromkeys(part_of.values()), key=lambda name: name == REST)
@@ -207,7 +221,17 @@ def series_of(
             for each, case in zip(cases, compared.cases, strict=True)
         ],
         measured,
+        left_out,
     )
+
+
+def traded(networks: Sequence[tuple[Rows, pd.DataFrame, pd.Series]]) -> pd.Series:
+    """The energy that all buses of each part take and give, in all networks."""
+    found = []
+    for known, rows, names in networks:
+        flows = cast(Facts, known).balance.abs().groupby(known.rows.bus).sum()
+        found.append(rows.bus.map(flows).fillna(0.0).groupby(names).sum())
+    return pd.concat(found).groupby(level=0).sum()
 
 
 def has_same_times(compared: Comparison) -> bool:
@@ -249,7 +273,9 @@ def over_time(
             "The snapshots of the cases differ, so they cannot be compared over time. "
             "Compare their totals or sorted values, or show one of them."
         )
-    names, cases, measured = series_of(compared, metric, split_by, where, chosen)
+    names, cases, measured, left_out = series_of(
+        compared, metric, split_by, where, chosen
+    )
     shown = compared.shown
     # One column for each part in each case.
     tables = [
@@ -279,12 +305,18 @@ def over_time(
     hours = lengths[0]
     first_of = np.arange(len(hours))
     shares: list[float] = []
+    mean_of, hours_each = 1, None
     if is_sorted:
+        # What is taken is negative. Its peak comes first, too.
+        rises = [
+            info.by_side and compared.difference is None and name[0] == "withdrawal"
+            for name in names
+        ]
         fewest = min(points, *map(len, lengths))
         shares = np.linspace(0, 1, fewest).tolist()
         values = side_by_side(
             [
-                duration(table, hours, shares)
+                duration(table, hours, shares, rises)
                 for table, hours in zip(tables, lengths, strict=True)
             ]
         )
@@ -292,9 +324,12 @@ def over_time(
     else:
         values = side_by_side(tables)
         if len(hours) > points:
-            size = -(-len(hours) // points)
-            first_of = first_of[::size]
+            mean_of = -(-len(hours) // points)
+            first_of = first_of[::mean_of]
             weights = np.add.reduceat(hours, first_of)
+            # The last value can stand for fewer snapshots.
+            if len(weights) < 3 or np.allclose(weights[:-1], weights[0]):
+                hours_each = float(weights[0])
             values = (
                 np.add.reduceat(values * hours[:, None], first_of) / weights[:, None]
             )
@@ -329,6 +364,9 @@ def over_time(
         "notes": [*compared.notes, *([] if is_sorted else differing_times(compared))],
         "positions": first_of.tolist(),
         "snapshots": [snapshot_label(n.snapshots[i]) for i in first_of.tolist()],
+        "mean_of": mean_of,
+        "hours_each": hours_each,
+        "left_out": left_out,
         "shares": shares,
         "parts": [
             {
@@ -342,11 +380,17 @@ def over_time(
     }
 
 
-def duration(values: np.ndarray, hours: np.ndarray, shares: list[float]) -> np.ndarray:
-    """Each column from its highest to its lowest value, at these shares of the time."""
+def duration(
+    values: np.ndarray, hours: np.ndarray, shares: list[float], rises: list[bool]
+) -> np.ndarray:
+    """Each column from its highest to its lowest value, at these shares of the time.
+
+    Those that rise start with their lowest one.
+    """
     result = np.empty((len(shares), values.shape[1]))
     for i in range(values.shape[1]):
-        order = np.argsort(-values[:, i], kind="stable")
+        column = values[:, i] if rises[i] else -values[:, i]
+        order = np.argsort(column, kind="stable")
         reached = np.cumsum(hours[order]) / hours.sum()
         at = np.searchsorted(reached, np.asarray(shares) - 1e-9)
         result[:, i] = values[order[np.minimum(at, len(order) - 1)], i]
@@ -373,7 +417,7 @@ def day_pattern(
         # A pattern has one value at a time.
         metric = "net_balance"
     info = METRICS[metric]
-    names, (found,), measured = series_of(compared, metric, split_by, where, chosen)
+    names, (found,), measured, _ = series_of(compared, metric, split_by, where, chosen)
     parts = Painter(compared.each_network, colors, split_by)(names)
     if part is None and names:
         part = names[0]

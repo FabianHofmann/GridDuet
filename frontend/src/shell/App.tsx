@@ -5,10 +5,12 @@ import { connect, useStore } from "../core/store";
 import { CommandPalette } from "./CommandPalette";
 import { useKeys } from "./useKeys";
 import { BottomPanel } from "./BottomPanel";
+import { NoticeBar } from "./NoticeBar";
 import { RightArea } from "./RightArea";
 import { LeftPanel } from "./LeftPanel";
 import { MainArea } from "./MainArea";
 import { Slot } from "./Slot";
+import { UnsavedDialog } from "./UnsavedDialog";
 import { TopBar } from "./TopBar";
 
 export function App() {
@@ -49,6 +51,8 @@ export function App() {
       <BottomPanel />
       <Slot name="overlay" />
       <CommandPalette />
+      <NoticeBar />
+      <UnsavedDialog />
     </div>
   );
 }

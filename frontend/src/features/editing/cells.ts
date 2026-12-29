@@ -32,6 +32,7 @@ export const COMPOSITE: Attribute = {
   description: "The composite that it is a part of",
   required: false,
   time_series: false,
+  own: "always",
 };
 
 export const valueOf = (item: Item, { name, default: usual }: Attribute): Value =>

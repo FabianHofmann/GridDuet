@@ -6,6 +6,8 @@ const LEFT = 50;
 const RIGHT = 12;
 const TOP = 8;
 const BOTTOM = 20;
+/** So many pixels are between two points of an area with an outline, or more. */
+const OUTLINED = 4;
 
 export interface Area {
   /** Tells areas with the same key apart. */
@@ -135,6 +137,8 @@ export function TimeChart(props: Props) {
           className="area"
           fill={color}
           data-dimmed={focus != null && focus !== key}
+          // Between points this close, the outlines would cover thin areas.
+          data-dense={x(1) - x(0) < OUTLINED}
           points={`${path(edges.map(([, to]) => to))} ${path(
             edges.map(([from]) => from),
             true,

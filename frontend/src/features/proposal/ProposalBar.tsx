@@ -94,6 +94,11 @@ function Bar({ proposal }: { proposal: ProposalInfo }) {
           Left out, because it does not fit the network now: {dropped.join("; ")}
         </p>
       )}
+      {isShown && preview.findings.length > 0 && (
+        <p className="warning" role="note">
+          {preview.findings.join(" ")}
+        </p>
+      )}
       {isOpen && preview && <Changes preview={preview} />}
     </section>
   );

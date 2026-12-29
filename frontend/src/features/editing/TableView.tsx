@@ -474,6 +474,7 @@ function Cell(props: {
   const onKeyDown = (event: KeyboardEvent) => {
     const field = input.current;
     if (event.key === "Escape" && field) field.value = text;
+    if (event.key === "F2") return field?.setSelectionRange(field.value.length, field.value.length);
     // The arrows also choose from a list of suggestions.
     const isArrow = event.key === "ArrowDown" || event.key === "ArrowUp";
     if (isArrow && field?.list) return;
@@ -585,6 +586,17 @@ function Cell(props: {
               : undefined
         }
         onFocus={props.onFocus}
+        // As in a spreadsheet: a click chooses the cell, so that typing replaces what is there.
+        // Another click, a double-click or F2 puts the cursor into the text.
+        onMouseDown={(event) => {
+          const field = event.currentTarget;
+          if (event.button !== 0 || event.shiftKey || event.ctrlKey || event.metaKey) return;
+          if (event.detail === 1 && field === document.activeElement) return;
+          event.preventDefault();
+          field.focus();
+          if (event.detail === 1) field.select();
+          else field.setSelectionRange(field.value.length, field.value.length);
+        }}
         onBlur={commit}
         onKeyDown={onKeyDown}
         onPaste={onPaste}

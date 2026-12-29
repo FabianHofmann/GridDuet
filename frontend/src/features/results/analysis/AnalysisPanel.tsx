@@ -442,7 +442,7 @@ function Comparison(props: {
   /** Bars to both sides need the whole width, so their key is below. */
   const isBelow = isSided && isSplit && setup.view === "bars";
   // Supply and demand cancel out, so their sum says nothing.
-  const hasTotal = !isEmpty && !["energy_balance", "net_balance", "revenue"].includes(data.metric);
+  const hasTotal = !isEmpty && data.totals.some((total) => total !== null) && !["energy_balance", "net_balance", "revenue"].includes(data.metric);
 
   return (
     <div className="analysis-chart" data-waiting={isWaiting}>

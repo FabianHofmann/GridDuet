@@ -1,4 +1,5 @@
 import { CircleStop, SlidersHorizontal, Zap } from "lucide-react";
+import { useEffect } from "react";
 import { useCommands } from "../../core/commands";
 import { withKeys } from "../../core/keys";
 import { openPanel, useRequest } from "../../core/opened";
@@ -19,6 +20,9 @@ function openSettings() {
 export function OptimizeButtons() {
   const running = useStore((s) => s.session!.optimization?.status === "running");
   const solver = useSolver();
+  // The drafts of the shown network, also before someone looks at them.
+  const network = useStore((s) => s.session!.network.id);
+  useEffect(() => enter(network), [network]);
   useReadSettings();
   const hasOwn = useNetworkSettings((s) => (s.found?.changed.length ?? 0) > 0) || isChanged(solver);
   useRequest("set_solver_settings", (request) => choose(fromArguments(request)));

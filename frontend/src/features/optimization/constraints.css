@@ -41,3 +41,10 @@
 .constraints .sign[data-kind="added"] { color: var(--added); }
 .constraints .sign[data-kind="changed"] { color: var(--changed); }
 .constraints .sign[data-kind="removed"] { color: var(--danger); }
+.constraints .warning-text { color: var(--changed); }
+.constraints-list .entry small { display: block; }
+.findings { margin-bottom: 20px; padding: 10px 14px; border-radius: var(--radius-small); background: #fcebc8; }
+.findings h2 { display: flex; align-items: center; gap: 6px; margin: 0 0 4px; font-size: 14px; }
+.findings ul { margin: 0; padding-left: 20px; }
+.outcome { margin: 12px 0 0; }
+.findings .link { text-decoration: underline; }

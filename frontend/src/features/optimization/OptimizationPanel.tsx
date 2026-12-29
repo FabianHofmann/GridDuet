@@ -8,7 +8,10 @@ import { inputsVersion, showError, useStore } from "../../core/store";
 import { useTold } from "../../core/view";
 import { Editor } from "./Editor";
 import { Formulation } from "./Formulation";
+import { Findings } from "./Findings";
 import { Limits } from "./Limits";
+import { inWords } from "./Outcome";
+import { useCheck } from "./check";
 import { SettingsPage } from "./SettingsPage";
 import { useNetworkSettings } from "./network";
 import { enter, show, startNew, useConstraints } from "./drafts";
@@ -21,6 +24,7 @@ export default function OptimizationPanel() {
   const [found, setFound] = useState<Overrides | null>(null);
   const proposed = useStore((s) => s.preview?.overrides) ?? [];
   const { open, drafts, search, kind } = useConstraints();
+  const check = useCheck();
   useEffect(() => enter(network), [network]);
   useEffect(() => {
     let isCurrent = true;
@@ -69,7 +73,7 @@ export default function OptimizationPanel() {
           </span>
           <small>{changed > 0 ? `${changed} changed` : "arguments and solver"}</small>
         </button>
-        <Limits />
+        <Limits check={check} />
         <h3>
           Custom constraints
           <button
@@ -97,7 +101,9 @@ export default function OptimizationPanel() {
                 {override.name}
                 {drafts[override.name] && <i title="Not saved yet"> •</i>}
               </span>
-              <small>{summary(override)}</small>
+              <small className={override.findings.length > 0 ? "warning-text" : ""}>
+                {override.findings.length > 0 ? "may have no effect" : summary(override)}
+              </small>
             </button>
           );
         })}
@@ -168,6 +174,7 @@ export default function OptimizationPanel() {
             <pre>{proposal.definition}</pre>
           </div>
         )}
+        {isSettings && check && <Findings findings={check.findings} />}
         {isSettings ? (
           <SettingsPage key={network} />
         ) : open === "formulation" ? (
@@ -178,9 +185,10 @@ export default function OptimizationPanel() {
             id={chosen.name}
             override={chosen}
             isBroken={found.problem !== null}
+            outcome={inWords(check, chosen.name)}
           />
         ) : draft !== undefined && !proposal ? (
-          <Editor key={`${network} ${draft}`} id={draft} override={null} isBroken={false} />
+          <Editor key={`${network} ${draft}`} id={draft} override={null} isBroken={false} outcome={null} />
         ) : (
           isNew && <Start examples={found.examples} />
         )}

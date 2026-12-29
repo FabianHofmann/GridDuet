@@ -15,6 +15,9 @@ function readToken(): string {
 const token = readToken();
 export const hasToken = token !== "";
 
+/** Where a page keeps something for when it is loaded again. Another start of the app has other networks. */
+export const storageKey = (name: string) => `gridduet-${name}-${token}`;
+
 async function post<T>(path: string, body: unknown): Promise<T> {
   const response = await fetch(path, {
     method: "POST",

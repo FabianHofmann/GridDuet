@@ -1,7 +1,21 @@
 import { Redo2, Undo2 } from "lucide-react";
 import { useCommands } from "../../core/commands";
 import { withKeys } from "../../core/keys";
-import { act, useStore } from "../../core/store";
+import { callAction } from "../../core/api";
+import { notify } from "../../core/notice";
+import { attempt, useStore } from "../../core/store";
+
+/** Say what it was, because it can be out of sight. */
+const undoLast = () =>
+  attempt(async () => {
+    const answer = await callAction("undo");
+    if ("undone" in answer) notify({ text: `Undone in the network: ${answer.undone}` });
+  });
+const redoLast = () =>
+  attempt(async () => {
+    const answer = await callAction("redo");
+    if ("redone" in answer) notify({ text: `Repeated in the network: ${answer.redone}` });
+  });
 
 export function UndoButtons() {
   const undo = useStore((s) => s.session!.next_undo);
@@ -15,7 +29,7 @@ export function UndoButtons() {
       notInFields: true,
       repeats: true,
       isDisabled: !undo,
-      run: () => act("undo"),
+      run: undoLast,
     },
     {
       title: "Redo",
@@ -24,7 +38,7 @@ export function UndoButtons() {
       notInFields: true,
       repeats: true,
       isDisabled: !redo,
-      run: () => act("redo"),
+      run: redoLast,
     },
   ]);
   return (
@@ -34,7 +48,7 @@ export function UndoButtons() {
         className="quiet"
         disabled={!undo}
         title={undo ? withKeys(undo, "Mod+Z") : ""}
-        onClick={() => act("undo")}
+        onClick={undoLast}
       >
         <Undo2 /> Undo
       </button>
@@ -43,7 +57,7 @@ export function UndoButtons() {
         className="quiet"
         disabled={!redo}
         title={redo ? withKeys(redo, "Mod+Shift+Z") : ""}
-        onClick={() => act("redo")}
+        onClick={redoLast}
       >
         <Redo2 /> Redo
       </button>

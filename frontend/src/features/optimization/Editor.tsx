@@ -6,8 +6,8 @@ import { Values } from "./Values";
 import { keep, show, useConstraints } from "./drafts";
 
 /** One constraint as YAML. What is typed stays as a draft until it is saved. */
-export function Editor(props: { id: string; override: OverrideInfo | null; isBroken: boolean }) {
-  const { id: key, override, isBroken } = props;
+export function Editor(props: { id: string; override: OverrideInfo | null; isBroken: boolean; outcome: string | null }) {
+  const { id: key, override, isBroken, outcome } = props;
   const draft = useConstraints((s) => s.drafts[key]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -108,6 +108,12 @@ export function Editor(props: { id: string; override: OverrideInfo | null; isBro
           )}
         </div>
       </form>
+      {override && override.findings.length > 0 && (
+        <p className="warning" role="note">
+          {override.findings.join(" ")}
+        </p>
+      )}
+      {outcome && <p className="outcome">{outcome}.</p>}
       {override && (
         <ul className="effects">
           {override.effects.map(({ kind, key, effect }) => (

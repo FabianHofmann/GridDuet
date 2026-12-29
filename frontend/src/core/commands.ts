@@ -16,13 +16,18 @@ export interface Command {
   /** Runs again and again while its keys are held down. */
   repeats?: boolean;
   isDisabled?: boolean;
+  /** Its keys mean this, and not the command of the network, while its panel is open. */
+  isFirst?: boolean;
   run: () => unknown;
 }
 
 const registered = new Map<object, () => Command[]>();
 
-/** All commands of what is on the page now. */
-export const allCommands = (): Command[] => [...registered.values()].flatMap((read) => read());
+/** All commands of what is on the page now. Those that take the keys of others come first. */
+export const allCommands = (): Command[] => {
+  const all = [...registered.values()].flatMap((read) => read());
+  return [...all.filter(({ isFirst }) => isFirst), ...all.filter(({ isFirst }) => !isFirst)];
+};
 
 /**
  * Offer commands for as long as this component is there. The line above says in a comment

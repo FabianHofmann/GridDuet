@@ -96,6 +96,10 @@ class Dispatch(Head):
     positions: list[int]
     """The number of the first snapshot that each value stands for."""
     snapshots: list[str]
+    mean_of: int
+    """How many snapshots each value is the mean of."""
+    hours_each: Amount
+    """How many hours those are, or None if not all values have as many."""
     supply: list[Area]
     """Negative values are withdrawals, for example while a battery charges."""
     demand: list[Amount]
@@ -327,6 +331,9 @@ def dispatch(
     if is_place and traded.abs().max() > 1e-3:
         areas.append(extra("Net import", "#d8cbbb", values(traded), mean(traded)))
     first = np.arange(len(weights))[::size] + start
+    lengths = weights.groupby(bins).sum().to_numpy()
+    # The last value can stand for fewer snapshots.
+    is_even = len(lengths) < 3 or np.allclose(lengths[:-1], lengths[0])
     return {
         "bus_carrier": bus_carrier,
         "bus_carriers": kinds,
@@ -336,6 +343,8 @@ def dispatch(
         "start": start,
         "positions": first.tolist(),
         "snapshots": [snapshot_label(n.snapshots[i]) for i in first],
+        "mean_of": size,
+        "hours_each": float(lengths[0]) if size > 1 and is_even else None,
         "supply": areas,
         "demand": values(demand),
         "mean_demand": mean(demand),

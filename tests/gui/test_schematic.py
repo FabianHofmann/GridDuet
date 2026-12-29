@@ -451,7 +451,7 @@ def test_no_bus_is_behind_the_buttons(
     # In the smallest one, the buttons take several rows.
     page.set_viewport_size({"width": size[0], "height": size[1]})
     in_thread(use_tool, server, "optimize")
-    expect(page.get_by_role("status")).to_contain_text("Solved", timeout=60_000)
+    expect(page.locator(".run")).to_contain_text("Solved", timeout=60_000)
     for tab in ("Input", "Output"):
         page.get_by_role("tab", name=tab).click()
         corner, cards = page.locator(".corner"), schematic(page).locator(".bus-card")

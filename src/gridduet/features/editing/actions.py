@@ -4,7 +4,7 @@ from typing import Annotated, Any, Literal, NotRequired, TypedDict
 
 from pydantic import Field
 
-from gridduet.core import grid, groups, parts, shapes
+from gridduet.core import checks, grid, groups, parts, shapes
 from gridduet.core.catalogue import CATALOGUE, ComponentType
 from gridduet.core.grid import ActionError, Attribute, Item, Json
 from gridduet.core.refs import Ref, label
@@ -57,6 +57,24 @@ class Component(Ref):
 
 class Update(Component):
     new_name: str | None = None
+
+
+class New(Component):
+    like: Annotated[
+        str | None,
+        Field(
+            description="A component of the same type. Copies its carrier, costs, "
+            "efficiency and profile over time. Not its buses, its size, its inflow and "
+            "what depends on its length, such as the cost of a line. "
+            "`values` count more"
+        ),
+    ] = None
+
+
+class Created(TypedDict):
+    created: list[str]
+    notes: list[str]
+    """What is hardly meant like this, such as a wind farm without a profile."""
 
 
 class Items(TypedDict):
@@ -124,19 +142,22 @@ def get_components(
     edits_network=True,
 )
 def create_components(
-    s: Session, components: Annotated[list[Component], Field(min_length=1)]
-) -> Json:
+    s: Session, components: Annotated[list[New], Field(min_length=1)]
+) -> Created:
     """Create components. All are created, or none if one is invalid.
 
     List buses before the components that use them. Buses use `x` for longitude and
     `y` for latitude. A link or process can connect more buses with `bus2`, `bus3` and
     so on, each with its own `efficiency2` or `rate2`. Prefer a Store with `max_hours`
-    to a StorageUnit, which PyPSA is going to remove.
+    to a StorageUnit, which PyPSA is going to remove. Generators that depend on the
+    weather need a profile as `p_max_pu`: take the one of a similar component with
+    `like`, or give a series. Read the `notes` in the answer.
     """
     with groups.following_buses(s.network):
         for c in components:
-            grid.create(s.network, c.type, c.name, c.values)
-    return {"created": [c.name for c in components]}
+            grid.create(s.network, c.type, c.name, c.values, c.like)
+    names = [c.name for c in components]
+    return {"created": names, "notes": checks.about(s.network, names)}
 
 
 @action(

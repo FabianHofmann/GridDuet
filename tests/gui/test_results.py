@@ -28,7 +28,7 @@ def test_optimize_and_explain_the_results(server: Any, page: Page) -> None:
     page.get_by_role("tab", name="Output").click()
     expect(page.get_by_text("No results yet")).to_be_visible()
     page.get_by_role("main").get_by_role("button", name="Optimize", exact=True).click()
-    expect(page.get_by_role("status")).to_contain_text("Solved", timeout=60_000)
+    expect(page.locator(".run")).to_contain_text("Solved", timeout=60_000)
 
     expect(page.get_by_text("Total cost")).to_be_visible()
     page.get_by_role("button", name="By technology").click()

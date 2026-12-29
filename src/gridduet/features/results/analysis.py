@@ -82,7 +82,8 @@ class Analysis(Head):
     notes: list[str]
     """What to know about the comparison, such as a network without results."""
     total: Amount
-    """Null for several cases, because their sum means nothing."""
+    """Null for several cases, because their sum means nothing, and for prices of
+    several energy carriers, because their mean means nothing."""
     totals: list[Amount]
     """One for each of the cases."""
     parts: list[Part]
@@ -197,7 +198,11 @@ def analyze(
     painted = [] if dimension else Painter(everywhere, colors, group_by)(names)
     places = locate(known, group_by, names)
     whole = compared.subtract(combined(), fill) * scale
-    totals_of = [to_json(float(whole[i].get(0, np.nan))) for i in compared.shown]
+    is_mixed = metric == "price" and not found.is_one_energy
+    totals_of = [
+        None if is_mixed else to_json(float(whole[i].get(0, np.nan)))
+        for i in compared.shown
+    ]
     groups = []
     shown = compared.shown
     if dimension:

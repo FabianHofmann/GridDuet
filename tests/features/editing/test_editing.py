@@ -217,3 +217,123 @@ def test_many_components_change_at_once(call: Any, session: Session) -> None:
             change="set",
             value=2,
         )
+
+
+def test_a_new_component_like_another_one(call: Any, session: Session) -> None:
+    call(
+        "set_scenarios",
+        weights={"low": 0.5, "high": 0.5},
+    )
+    values = {"p_max_pu": 0.1, "marginal_cost": 2.0}
+    wind = {"type": "Generator", "name": "Hamburg wind"}
+    call(
+        "update_components",
+        components=[{**wind, "values": {"marginal_cost": 7.0}}],
+        scenario="high",
+    )
+    new = {"type": "Generator", "name": "Berlin wind", "like": "Hamburg wind"}
+    made = call(
+        "create_components",
+        components=[{**new, "values": {"bus": "Berlin", "p_nom": 500}}],
+    )
+    assert made == {"created": ["Berlin wind"], "notes": []}
+    n = session.network
+    for scenario, cost in (("low", 0.5), ("high", 7.0)):
+        row = n.generators.loc[(scenario, "Berlin wind")]
+        assert (row.bus, row.carrier, row.p_nom, row.marginal_cost) == (
+            "Berlin",
+            "wind",
+            500,
+            cost,
+        )
+        profile = n.generators_t.p_max_pu
+        assert (
+            profile[scenario, "Berlin wind"] == profile[scenario, "Hamburg wind"]
+        ).all()
+    # What is given counts more, and the size is never copied.
+    other = {**new, "name": "Munich wind", "values": {"bus": "Munich", **values}}
+    assert call("create_components", components=[other])["notes"] == []
+    assert ("low", "Munich wind") not in n.generators_t.p_max_pu
+    assert n.generators.loc[("low", "Munich wind"), ["p_nom", "p_max_pu"]].tolist() == [
+        0,
+        0.1,
+    ]
+    with pytest.raises(ActionError, match="'Hamburg' does not exist"):
+        call(
+            "create_components", components=[{**other, "name": "x", "like": "Hamburg"}]
+        )
+    assert "x" not in call.names("Generator")
+
+
+def test_a_wind_farm_without_a_profile_is_noted(call: Any) -> None:
+    farm = {
+        "type": "Generator",
+        "name": "farm",
+        "values": {"bus": "Berlin", "carrier": "wind"},
+    }
+    [note] = call("create_components", components=[farm])["notes"]
+    assert "farm has no profile" in note
+
+
+def test_like_leaves_out_what_belongs_to_one_place(call: Any, session: Session) -> None:
+    n = session.network
+    hours = n.snapshots
+    n.add(
+        "StorageUnit",
+        "dam",
+        bus="Munich",
+        carrier="hydro",
+        p_nom=10000,
+        max_hours=50,
+        efficiency_dispatch=0.9,
+        inflow=pd.Series(5000.0, index=hours),
+        state_of_charge_initial=9e5,
+        state_of_charge_set=pd.Series(1.0, index=hours),
+    )
+    n.generators.loc["Hamburg wind", ["p_nom_max", "p_nom_min", "e_sum_max"]] = (
+        300,
+        9,
+        7,
+    )
+    n.generators.loc["Hamburg wind", "p_nom_extendable"] = True
+    n.generators.loc["Hamburg wind", ["overnight_cost", "lifetime"]] = 1e6, 25.0
+    n.lines["capital_cost"] = 1000.0
+    n.lines["overnight_cost"] = 5e5
+    ends = {"bus0": "Hamburg", "bus1": "Munich"}
+    call(
+        "create_components",
+        components=[
+            {
+                "type": "StorageUnit",
+                "name": "pond",
+                "like": "dam",
+                "values": {"bus": "Berlin", "p_nom": 1},
+            },
+            {
+                "type": "Generator",
+                "name": "farm",
+                "like": "Hamburg wind",
+                "values": {"bus": "Berlin"},
+            },
+            {"type": "Line", "name": "new", "like": "Berlin-Munich", "values": ends},
+            {"type": "Bus", "name": "Bonn", "like": "Berlin"},
+        ],
+    )
+    n = session.network
+    pond = n.storage_units.loc["pond"]
+    assert (pond.max_hours, pond.efficiency_dispatch, pond.carrier) == (
+        50,
+        0.9,
+        "hydro",
+    )
+    assert pond.state_of_charge_initial == pond.inflow == 0
+    assert "pond" not in n.storage_units_t.inflow
+    assert "pond" not in n.storage_units_t.state_of_charge_set
+    farm = n.generators.loc["farm"]
+    assert farm.p_nom_extendable and farm.p_nom_max == 300
+    assert (farm.overnight_cost, farm.lifetime) == (1e6, 25)
+    assert farm.p_nom_min == 0 and farm.e_sum_max == np.inf
+    line = n.lines.loc["new"]
+    assert line.carrier == "AC" and line.x == line.r == line.capital_cost == 0
+    assert line.overnight_cost != 5e5
+    assert tuple(n.buses.loc["Bonn", ["x", "y", "v_nom"]]) == (0, 0, 380)

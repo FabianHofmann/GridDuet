@@ -76,14 +76,15 @@ To sign the macOS app, add these secrets to the repository: `APPLE_CERTIFICATE` 
 ## Edit a network
 
 - **Draw a line**: choose *Components* in the panel on the left, press **+** beside it, choose *Line* and click two buses, on the map or in the schematic. Or drag from the dot below a bus to another bus. Links and other branches work the same way. A new bus goes where you click on the map.
-- **Click what is at a bus on the map**: rest the pointer on the bus or on the symbols beside it. A list opens with all buses at this place and everything attached to them. Click a line to select it, or hold Ctrl or ⌘ to select several.
+- **Click what is at a bus on the map**: rest the pointer on the bus or on the symbols beside it. A list opens with all buses at this place and everything attached to them. Click a line to select it, or hold Ctrl or ⌘ to select several. Where the symbols do not fit, a mark such as *+3* says how many there are.
 - **Edit a component**: right-click it, on the map, in the schematic or in the panel on the left, and choose **Edit**. That opens its row in the table. The menu also explains its results, selects what is like it and deletes it. For what is selected already, the pencil and **…** beside its name below the drawing do the same.
-- The tab **Components** in *Input* edits all components of a type in a table, like a spreadsheet. You can paste a block of cells. The bar above it changes many components at once, for example to multiply all loads by 1.1: those you have selected, or else all that the filter shows.
+- The tab **Components** in *Input* edits all components of a type in a table, like a spreadsheet: a click chooses a cell and typing replaces what is there, while a double-click or F2 puts the cursor into the text. You can paste a block of cells. The bar above it changes many components at once, for example to multiply all loads by 1.1: those you have selected, or else all that the filter shows. With scenarios, it says in which of them.
+- **Like another one**: a new component can take the carrier, the costs and the profile of one that is there already. Choose it at *like*. A wind or solar plant without a profile could run at full power at night, so GridDuet offers the profile of a similar one, and says so if there is none.
 - **∿** in a cell of the table, or Alt+Enter, opens a time series, with a chart. Paste values, or import a CSV file. In the table, one CSV file can set the series of many components: one column for each, with its name in the first row.
 - **Select many**: hold Ctrl or ⌘ and click, in the panel on the left, in the network or in a row of the table. This mixes groups, composites and components, and means everything in any of them. The same click takes an item out again, and so does its × in the menu of the selection. Esc or a click on an empty spot clears the selection (a click on an area of the map selects that), and so does a second click on the only item that is selected in the panel on the left. In the table, the narrow column on the left selects rows, with Shift for a range. Or hold Shift and draw a box on the map or in the schematic to select its buses. In its menu, a selection can grow to the same carrier, the same bus or the whole type. The selection has an outline, and what is not selected fades.
 - **Energy carriers**: a network with many sectors is easier to read one at a time. Select an energy carrier on the left, and the map shows its network in its own colour, with the rest faint behind it. A click still finds the faint buses, and a box selects only those that stand out. What makes or uses it is beside its buses. In a network with more than three energy carriers, a component also brings the network of its carrier to the front. The list above the drawing chooses which energy carriers the map, the schematic and the overview draw, with what is at them and the links between them. The numbers stay those of the whole network. Or ask the agent: *Draw only hydrogen and electricity*.
 - **Shapes**: the map can draw areas such as countries or bidding zones, also from a GeoJSON file or around the buses. See [Areas on the map](#areas-on-the-map).
-- **Undo** and **Redo** work for your changes and for those of the agent. Press Ctrl+Z and Ctrl+Shift+Z.
+- **Undo** and **Redo** work for your changes and for those of the agent. Press Ctrl+Z and Ctrl+Shift+Z. A message says what was undone. While the report is open, Ctrl+Z undoes in the report.
 
 The sliders beside **Optimize** open the [settings of the optimization](#set-up-the-optimization). **Solver** shows its log while it runs, and **Cancel** stops it.
 
@@ -104,7 +105,7 @@ Press **Ctrl+K** for the command palette, a small window that finds all commands
 | F | Zoom to the selection, or to the whole network |
 | Ctrl+Shift+Enter | Optimize |
 | Ctrl+O, Ctrl+S, Ctrl+Shift+S | Open, Save, Save as |
-| Ctrl+Z, Ctrl+Shift+Z | Undo, Redo |
+| Ctrl+Z, Ctrl+Shift+Z | Undo, Redo. In the report, Ctrl+Z undoes there |
 
 The terminal keeps its own keys. On Linux, leave it with Ctrl+Shift+P. In the browser, these keys replace those of the browser, for example to go to another tab.
 
@@ -150,7 +151,9 @@ Or ask the agent: *Optimize only the first week, with losses in the lines*.
 
 Below the settings, the tab adds constraints to the optimization, and changes what PyPSA optimizes by itself.
 
-- **Limits** has the limits that PyPSA knows by itself (`GlobalConstraint`). Its **+** starts one for CO2, and so does *Add CO2 limit* in the command palette. It counts the `co2_emissions` of the carriers.
+- **Limits** has the limits that PyPSA knows by itself (`GlobalConstraint`). Its **+** starts one for CO2, and so does *Add CO2 limit* in the command palette. It counts the `co2_emissions` of the carriers. Below each limit stands how many components it covers, and after a run how much of it was used.
+- **What has no effect** is marked: a limit that covers nothing, a carrier or a component that does not exist, a wind farm without a profile, or a bus that needs more than can reach it. The list above the settings has all of them, and after a run, the message at the bottom names the limits without effect. The agent sees the same.
+- **Not saved yet**: what you type stays, also when you load the page again. **Optimize** and **Save** ask what to do with it.
 - **Start with an example**, such as a limit for the energy of a carrier or a minimum share, and change its names and numbers. Or ask the agent: *Lignite may produce at most 20 GWh*.
 - PyPSA checks the names and dimensions when you save. If something is misspelled, it says what you may have meant.
 - **A number for each component**: a constraint can read its own parameter, such as an energy budget. A list below the definition then has a field for each component. With `missing: absent`, the constraint leaves out those without a value.

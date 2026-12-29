@@ -405,7 +405,7 @@ def test_no_bus_of_the_map_is_behind_the_buttons(
 ) -> None:
     page.set_viewport_size({"width": size[0], "height": size[1]})
     in_thread(use_tool, server, "optimize")
-    expect(page.get_by_role("status")).to_contain_text("Solved", timeout=60_000)
+    expect(page.locator(".run")).to_contain_text("Solved", timeout=60_000)
     draw_as(page, "Map")
     blue_of_buses = ImageColor.getrgb(CATALOGUE["Bus"].color)
     hamburg = {"type": "Bus", "name": "Hamburg"}
@@ -543,3 +543,33 @@ def test_a_selected_energy_carrier_has_its_own_colour(server: Any, page: Page) -
     page.wait_for_timeout(700)
     assert pixels_of(area, color) == 0
     assert accent_on(area) > marks + 50
+
+
+def test_a_new_wind_farm_gets_a_profile(server: Any, page: Page) -> None:
+    page.keyboard.press("Control+k")
+    page.keyboard.type("add generator")
+    page.keyboard.press("Enter")
+    form = page.get_by_role("form", name="New Generator")
+    form.get_by_label("bus", exact=True).select_option("Berlin")
+    form.get_by_label("carrier", exact=True).fill("wind")
+    create = form.get_by_role("button", name="Create")
+    # Without a profile, it is created, but the user hears about it.
+    create.click()
+    notice = page.get_by_label("What has just happened")
+    expect(notice).to_contain_text("Berlin generator has no profile")
+    notice.get_by_role("button", name="Give it a profile").click()
+    expect(page.get_by_role("dialog")).to_contain_text("p_max_pu")
+    page.keyboard.press("Escape")
+
+    page.keyboard.press("Control+k")
+    page.keyboard.type("add generator")
+    page.keyboard.press("Enter")
+    form.get_by_label("bus", exact=True).select_option("Munich")
+    form.get_by_label("carrier", exact=True).fill("wind")
+    form.get_by_role("button", name="Use its profile and costs").click()
+    expect(form.get_by_label("like")).to_have_value("Hamburg wind")
+    create.click()
+    expect(form).to_be_hidden()
+    n = server.session.network
+    wind = n.generators_t.p_max_pu
+    assert (wind["Munich generator"] == wind["Hamburg wind"]).all()

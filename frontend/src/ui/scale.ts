@@ -16,6 +16,14 @@ export function shortTime(snapshot: string): string {
   return date ? `${period}${date} ${clock}` : snapshot;
 }
 
+/** What each point of a chart over time stands for, or null if that is one snapshot. */
+export function meanOf({ mean_of, hours_each }: { mean_of: number; hours_each: number | string | null }) {
+  if (mean_of < 2) return null;
+  return typeof hours_each === "number"
+    ? `mean of ${hours_each.toLocaleString(undefined, { maximumSignificantDigits: 3 })} h`
+    : `mean of ${mean_of} snapshots`;
+}
+
 /** About the width of a character below a chart, in pixels. */
 const CHARACTER = 6.5;
 

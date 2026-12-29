@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { callAction } from "../../core/api";
 import { useCommands } from "../../core/commands";
 import { withKeys } from "../../core/keys";
+import { withUnsaved } from "../../core/unsaved";
 import { act, settled, showError, useStore } from "../../core/store";
 import { NewNetwork } from "./NewNetwork";
 import "./files.css";
@@ -36,13 +37,16 @@ export function FileButtons() {
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const path = String(new FormData(event.currentTarget).get("path"));
-    void run("save_network", { path: path.endsWith(".nc") ? path : `${path}.nc`, wait: false });
+    dialog.current?.close();
+    withUnsaved("Save the network", () => run("save_network", { path: path.endsWith(".nc") ? path : `${path}.nc`, wait: false }));
   };
 
   const save = async () => {
     if (!network.path) return show("save");
-    // What was typed a moment ago belongs to the file. If it was refused, the user sees why.
-    if (await settled()) await run("save_network", { wait: false });
+    withUnsaved("Save the network", async () => {
+      // What was typed a moment ago belongs to the file. If it was refused, the user sees why.
+      if (await settled()) await run("save_network", { wait: false });
+    });
   };
   const saveWithKeys = async () => {
     // Fields take what is typed when the cursor leaves them, as it does for a click on a button.

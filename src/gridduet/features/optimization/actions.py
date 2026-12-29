@@ -6,13 +6,14 @@ from typing import Annotated, Any, Literal, TypedDict, cast
 import linopy
 from pydantic import Field
 
-from gridduet.core import settings
+from gridduet.core import checks, parts, settings
 from gridduet.core.grid import ActionError, Json
-from gridduet.core.registry import action
+from gridduet.core.registry import action, later
 from gridduet.core.runs import Run, StepPlan
 from gridduet.core.session import Session, ViewRequest
 from gridduet.core.settings import CycleBasis, Losses, Settings, Window
 from gridduet.features.optimization.options import Option, check
+from gridduet.features.optimization.outcomes import Outcome, read_outcomes
 
 
 class SolverLog(TypedDict):
@@ -41,6 +42,17 @@ class OptimizationSettings(TypedDict):
     """Why the chosen snapshots do not fit the network any more."""
     solvers: list[str]
     """Those that are installed. HiGHS is always there."""
+
+
+class NetworkCheck(TypedDict):
+    findings: list[checks.Oddity]
+    """What is allowed, but hardly meant like this. Optimizing does not tell."""
+    limits: list[checks.Coverage]
+    """What each limit of the whole network counts now."""
+    outcomes: list[Outcome]
+    """How much of the limits and custom constraints the last run has used."""
+    outdated: bool
+    """The network has changed since that run."""
 
 
 Solver = Annotated[str, Field(description="See get_optimization_settings")]
@@ -220,6 +232,28 @@ def set_optimization_settings(
     after = {**before, **{k: v for k, v in given.items() if v is not None}}
     settings.write(n, after)  # type: ignore[arg-type]
     return get_optimization_settings(s)
+
+
+@action()
+def check_network(s: Session) -> NetworkCheck:
+    """Find what makes the results wrong or impossible, without an error from PyPSA.
+
+    For example a limit that covers nothing, a wind farm without a profile, or a bus
+    that needs more than can reach it. After a run, it also says how much of each
+    limit was used. Check the network before you optimize it, and when a run fails.
+    """
+    n = parts.copy_network(s.network)
+    outcomes, outdated = read_outcomes(s.solved), s.results_outdated
+
+    def look() -> NetworkCheck:
+        return {
+            "findings": checks.check(n),
+            "limits": checks.coverage(checks.first_scenario(n)),
+            "outcomes": outcomes,
+            "outdated": outdated,
+        }
+
+    return later(look)
 
 
 @action(summary=lambda s, **_: "Start the optimization", works_on_draft=False)

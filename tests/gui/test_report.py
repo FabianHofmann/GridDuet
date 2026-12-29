@@ -206,3 +206,26 @@ def test_a_comparison_in_the_report(server: Any, page: Page) -> None:
     first = report.get_by_label("From", exact=True)
     expect(first).to_have_value("0", timeout=60_000)
     assert server.session.document is copy
+
+
+def test_the_keys_undo_what_is_looked_at(server: Any, page: Page) -> None:
+    page.get_by_role("tab", name="Components").click()
+    cell = page.get_by_label("s_nom of Berlin-Munich")
+    cell.fill("950")
+    cell.press("Enter")
+    in_thread(use_tool, server, "open_panel", panel="report")
+    page.get_by_role("button", name="Start empty").click()
+    page.get_by_role("button", name="Setup").click()
+    block = page.locator(".report-block")
+    expect(block).to_have_count(1)
+    notice = page.get_by_label("What has just happened")
+    page.keyboard.press("Control+z")
+    expect(block).to_have_count(0)
+    expect(notice).to_contain_text("the last change of the report")
+    assert server.session.network.lines.s_nom["Berlin-Munich"] == 950
+    # The report cannot repeat it, and the network has nothing to do with it.
+    page.keyboard.press("Control+Shift+z")
+    page.get_by_role("tab", name="Input", exact=True).click()
+    page.keyboard.press("Control+z")
+    expect(notice).to_contain_text("Undone in the network")
+    assert server.session.network.lines.s_nom["Berlin-Munich"] == 900

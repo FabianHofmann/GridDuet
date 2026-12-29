@@ -632,3 +632,62 @@ def test_composites_are_those_of_pypsa(uneven: Any, session: Session) -> None:
         expected = by_type.groupby("composite").sum().drop("")
         found = totals(uneven("get_analysis", metric=metric, group_by="composite"))
         assert found == pytest.approx(expected.to_dict(), rel=1e-4, abs=1), metric
+
+
+def test_a_chart_says_what_its_values_are_means_of(solved: Any) -> None:
+    ask = {"metric": "supply", "where": AC}
+    found = solved("get_analysis_over_time", **ask, points=12)
+    # The snapshots are not equally long, so there is no number of hours.
+    assert (found["mean_of"], found["hours_each"]) == (4, None)
+    assert solved("get_analysis_over_time", **ask, points=100)["mean_of"] == 1
+
+
+def test_a_demand_curve_starts_with_its_peak(solved: Any) -> None:
+    found = solved("get_analysis_over_time", metric="withdrawal", where=AC, sort=True)
+    whole = np.sum([part["values"] for part in found["parts"]], axis=0)
+    assert abs(whole[0]) == pytest.approx(np.abs(whole).max())
+    for part in found["parts"]:
+        size = np.abs(part["values"])
+        assert (np.diff(size) <= 1e-6).all()
+
+
+def test_prices_of_different_energy_have_no_mean(solved: Any) -> None:
+    mixed = solved("get_analysis", metric="price", group_by="country")
+    assert mixed["totals"] == [None]
+    assert (
+        solved("get_analysis", metric="price", group_by="country", where=AC)["totals"][
+            0
+        ]
+        > 0
+    )
+
+
+def test_of_many_prices_those_of_the_most_energy_are_shown(
+    call: Any, session: Session
+) -> None:
+    n = pypsa.Network(snapshots=range(2))
+    for i in range(12):
+        n.add("Bus", f"b{i}", carrier=f"c{i}")
+        n.add("Load", f"l{i}", bus=f"b{i}", p_set=100.0 - i)
+        # What hardly anyone needs is the most expensive.
+        n.add("Generator", f"g{i}", bus=f"b{i}", p_nom=1000.0, marginal_cost=1.0 + i)
+    session.replace_network(n, None)
+    call("optimize")
+    call.wait_for_run()
+    found = call("get_analysis_over_time", metric="price", split_by="bus_carrier")
+    shown = [part["key"] for part in found["parts"]]
+    assert shown == [f"c{i}" for i in range(len(shown))]
+    assert found["left_out"] == 12 - len(shown) > 0
+
+
+def test_alternating_and_direct_current_have_a_common_mean(small: Any) -> None:
+    def add_direct(n: pypsa.Network) -> None:
+        n.add("Carrier", ["AC", "DC"], nice_name=["Alternating", "Direct"])
+        n.add("Bus", "c", carrier="DC")
+        n.add("Link", "converter", bus0="a", bus1="c", p_nom=50)
+        n.add("Load", "port", bus="c", p_set=10)
+        shed(n)
+
+    found = small(add_direct)("get_analysis", metric="price", group_by="bus")
+    assert found["energy_carriers"] == ["Alternating", "Direct"]
+    assert found["total"] > 0

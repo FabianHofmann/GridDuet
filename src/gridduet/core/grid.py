@@ -1,6 +1,7 @@
 """Read and change a PyPSA network in plain JSON values."""
 
 import math
+import re
 from typing import Any, Literal, NotRequired, TypedDict
 
 import numpy as np
@@ -23,6 +24,9 @@ Amount = float | Literal["inf", "-inf"] | None
 Kind = Literal["number", "integer", "boolean", "text"]
 
 
+Own = Literal["always", "with a length", "never"]
+
+
 class Attribute(TypedDict):
     name: str
     kind: Kind
@@ -30,6 +34,8 @@ class Attribute(TypedDict):
     default: Value
     required: bool
     time_series: bool
+    own: Own
+    """Whether a new component `like` another one does not get its value."""
     description: str
 
 
@@ -94,6 +100,7 @@ def describe(n: pypsa.Network, type_: ComponentType) -> list[Attribute]:
             "default": to_json(row.default),
             "required": "required" in row.status,
             "time_series": bool(row.varying),
+            "own": own(type_, str(attr)),
             "description": row.description,
         }
         for attr, row in inputs(n, type_).iterrows()
@@ -320,7 +327,61 @@ def check_buses(n: pypsa.Network, type_: ComponentType, names: list[str]) -> Non
             raise ActionError(f"{type_} '{name}' needs two different buses.")
 
 
-def create(n: pypsa.Network, type_: ComponentType, name: str, values: Json) -> None:
+OWN = re.compile(
+    r"name|length|[xyrgb]|inflow|p_init|[pse]_nom(_min)?|e_sum_(min|max)"
+    r"|(e|state_of_charge)_initial.*|\w+_set"
+)
+"""What a component like another one does not share with it: its place, its size and
+what depends on them, and its operation if that is fixed."""
+COSTS = (
+    "capital_cost",
+    "overnight_cost",
+    "fom_cost",
+    "build_cost",
+    "build_cost_overnight",
+)
+
+
+def own(type_: ComponentType, attr: str) -> Own:
+    """Whether a new component like another one keeps its own value."""
+    if type_ == "Load" and attr == "p_set":
+        return "never"
+    if is_bus(attr) or OWN.fullmatch(attr):
+        return "always"
+    # The cost of a line is that of its whole length. Others can have a length, too.
+    if attr in COSTS and type_ in ("Line", "Link", "Process"):
+        return "always" if type_ == "Line" else "with a length"
+    return "never"
+
+
+def copy_values(n: pypsa.Network, type_: ComponentType, source: str, to: str) -> None:
+    """Give a component the carrier, the costs, the profile and so on of another one."""
+    require(n, type_, source)
+    c = components(n, type_)
+    has_length = (
+        "length" in c.static
+        and (
+            c.static.length[c.static.index.get_level_values("name") == source] > 0
+        ).any()
+    )
+    kept = {"always", "with a length"} if has_length else {"always"}
+    attrs = [a for a in inputs(n, type_).index if own(type_, str(a)) not in kept]
+    for scenario in n.scenarios if n.has_scenarios else [None]:
+        old, new = ((scenario, x) if scenario is not None else x for x in (source, to))
+        for attr in attrs:
+            if attr in c.static:
+                c.static.at[new, attr] = c.static.at[old, attr]
+            if attr in c.dynamic and old in c.dynamic[attr]:
+                c.dynamic[attr][new] = c.dynamic[attr][old]
+
+
+def create(
+    n: pypsa.Network,
+    type_: ComponentType,
+    name: str,
+    values: Json,
+    like: str | None = None,
+) -> None:
     if not name.strip():
         raise ActionError("A component needs a name.")
     if name in names(n, type_):
@@ -332,6 +393,8 @@ def create(n: pypsa.Network, type_: ComponentType, name: str, values: Json) -> N
     if unknown:
         raise ActionError(f"{type_} '{name}': bus {unknown[0]!r} does not exist.")
     n.add(type_, name, **buses)
+    if like is not None:
+        copy_values(n, type_, like, name)
     set_values(n, type_, {name: values})
 
 

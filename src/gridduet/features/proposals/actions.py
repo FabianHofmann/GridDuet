@@ -4,7 +4,7 @@ from typing import Annotated, TypedDict
 
 from pydantic import Field
 
-from gridduet.core import grid, overrides
+from gridduet.core import checks, grid, overrides
 from gridduet.core.catalogue import CATALOGUE
 from gridduet.core.document import UndoStep
 from gridduet.core.grid import ActionError, Item, Json
@@ -26,6 +26,13 @@ class Preview(TypedDict):
     """The added and changed components, as they would be."""
     overrides: list[ProposedOverride]
     override_values: list[ProposedValue]
+    findings: list[str]
+    """What stands out with the changes, but not without them. See check_network."""
+
+
+class Proposed(ProposalInfo):
+    findings: list[str]
+    """What is hardly meant like this. Correct it, or say why it is right."""
 
 
 def require(s: Session) -> Proposal:
@@ -55,7 +62,7 @@ def propose_changes(
         str | None,
         Field(max_length=300, description="What you do next, if anything is left"),
     ] = None,
-) -> ProposalInfo:
+) -> Proposed:
     """Hand your changes over to the human, once they are complete.
 
     With `preview` in get_state, your changes only happen on a copy. You see them in
@@ -65,7 +72,8 @@ def propose_changes(
     if s.proposal is None:
         raise ActionError(f"Nothing to propose. {why_nothing(s)}")
     s.proposal.title, s.proposal.then = title, then
-    return s.proposal.info()
+    findings = checks.new_since(s.network, s.proposal.network)
+    return {**s.proposal.info(), "findings": findings}
 
 
 @action()
@@ -94,6 +102,7 @@ def get_proposal(
         "items": items,
         "overrides": overrides.compare(s.network, s.proposal.network),
         "override_values": overrides.compare_values(s.network, s.proposal.network),
+        "findings": checks.new_since(s.network, s.proposal.network),
     }
 
 

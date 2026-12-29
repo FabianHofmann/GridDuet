@@ -89,8 +89,21 @@ test("names of the background stay clear of the label, the bus and the badges", 
   assert.equal(badges!.offset[0] - badges!.size[0] / 2, radius + 5);
 
   // Below the bus, the name of a city above it would still say the same again.
-  const below = covered(alone, { labels: new Map([["a", 22]]), badges: new Set() }, radius);
+  const below = covered(alone, { labels: new Map([["a", 22]]), badges: new Set(), hidden: new Map() }, radius);
   assert.equal(below.length, 1);
   assert.ok(below[0]!.offset[1] - below[0]!.size[1] / 2 <= -radius - 20);
-  assert.deepEqual(covered(alone, { labels: new Map(), badges: new Set() }, radius), []);
+  assert.deepEqual(covered(alone, { labels: new Map(), badges: new Set(), hidden: new Map() }, radius), []);
+});
+
+test("badges that do not fit leave a mark, or are at least counted", () => {
+  // The second bus is just right of the first one, where the badges of that one are.
+  const crowd = [bus("a", 10, 50), bus("b", 10.8, 50)];
+  const { badges, hidden } = declutter(crowd, 5, 8);
+  assert.deepEqual([...badges, ...hidden.keys()].sort(), ["a", "b"]);
+  assert.ok(hidden.size > 0);
+  for (const mark of hidden.values()) assert.ok(mark);
+  const many = Array.from({ length: 400 }, (_, i) => bus(`${i}`, 6 + (i % 20) * 0.1, 47 + Math.floor(i / 20) * 0.1));
+  const packed = declutter(many, 5, 3);
+  assert.equal(packed.badges.size + packed.hidden.size, 400);
+  assert.ok([...packed.hidden.values()].every((mark) => mark === null));
 });

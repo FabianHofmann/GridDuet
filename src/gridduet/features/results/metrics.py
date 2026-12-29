@@ -167,6 +167,8 @@ METRICS: dict[str, MetricInfo] = {
         types=("Bus",),
         is_mean=True,
         over_time=("price", "both"),
+        # A bus has the carrier of its energy, and no technology.
+        group_by="bus_carrier",
     ),
     "demand": MetricInfo(
         "Demand",

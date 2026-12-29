@@ -352,3 +352,50 @@ parameters: {generators_cap: {description: x, dims: [generator], missing: absent
     field.press("Tab")
     page.wait_for_timeout(500)
     assert len(server.session.undo_steps) == steps
+
+
+def test_typing_replaces_a_cell(server: Any, page: Page) -> None:
+    page.get_by_role("tab", name="Components").click()
+    page.get_by_label("Component type").select_option("Generator")
+    cell = page.get_by_label("p_nom of Berlin lignite")
+    cell.click()
+    page.keyboard.type("3000")
+    expect(cell).to_have_value("3000")
+    page.keyboard.press("Escape")
+    # Two clicks, or F2, put the cursor behind what is there.
+    page.get_by_label("p_nom of Munich gas").click()
+    cell.dblclick()
+    page.keyboard.type("0")
+    expect(cell).to_have_value("25000")
+    page.keyboard.press("Escape")
+    page.keyboard.press("F2")
+    page.keyboard.type("1")
+    expect(cell).to_have_value("25001")
+    # Ctrl adds a row to the selection, and the cursor stays where it is.
+    page.get_by_label("p_nom of Munich gas").click(modifiers=["ControlOrMeta"])
+    expect(cell).to_be_focused()
+    expect(cell).to_have_value("25001")
+    page.keyboard.press("Enter")
+    expect(page.get_by_role("button", name="Undo")).to_be_enabled()
+    page.keyboard.press("Control+z")
+    expect(page.get_by_label("What has just happened")).to_contain_text(
+        "Undone in the network: Edit Generator 'Berlin lignite'"
+    )
+    assert server.session.network.generators.p_nom["Berlin lignite"] == 2500
+
+
+def test_a_bulk_edit_says_which_scenarios_change(server: Any, page: Page) -> None:
+    in_thread(use_tool, server, "set_scenarios", weights={"low": 0.5, "high": 0.5})
+    page.get_by_role("tab", name="Components").click()
+    page.get_by_label("Component type").select_option("Load")
+    page.get_by_label("Attribute").select_option("p_set")
+    page.get_by_label("Value", exact=True).fill("5")
+    page.get_by_role("button", name="Apply", exact=True).click()
+    note = page.locator(".table-bar .note")
+    expect(note).to_have_text("Changed 6 in all 2 scenarios.")
+    page.get_by_label("Scenarios that change").select_option("only in low")
+    page.get_by_label("Value", exact=True).fill("7")
+    page.get_by_role("button", name="Apply", exact=True).click()
+    expect(note).to_have_text("Changed 6 only in low.")
+    demand = server.session.network.loads.p_set
+    assert set(demand.xs("low")) == {7} and set(demand.xs("high")) == {5}

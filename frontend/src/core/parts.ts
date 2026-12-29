@@ -24,6 +24,15 @@ export function editedScenario(): string | null {
   return isChosen ? session.parts.scenario : null;
 }
 
+/** Which scenarios an edit changes, in words. Null for a network without scenarios. */
+export function useEditedScenarios(): string | null {
+  const scenario = useStore((s) => s.session!.parts.scenario);
+  const count = useStore((s) => s.session!.parts.scenarios.length);
+  const onlyShown = useOnlyShown();
+  if (scenario === null) return null;
+  return onlyShown ? `only in ${scenario}` : `in all ${count} scenarios`;
+}
+
 /** The snapshots of the shown period. */
 export const useResultSnapshots = () =>
   useStore(({ session }) => session!.results?.snapshots ?? session!.network.snapshots);

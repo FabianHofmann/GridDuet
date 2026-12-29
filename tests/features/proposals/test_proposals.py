@@ -310,3 +310,29 @@ def test_what_only_one_of_both_networks_has_is_a_change(session: Session) -> Non
     assert {("Load", name): ["p_set"] for name in series.columns}.items() <= (
         found.items()
     )
+
+
+def test_a_proposal_says_what_stands_out(agent: Any, call: Any) -> None:
+    call(
+        "create_components",
+        components=[
+            {
+                "type": "Generator",
+                "name": "old",
+                "values": {"bus": "Berlin", "carrier": "wind"},
+            }
+        ],
+    )
+    agent(
+        "create_components",
+        components=[
+            {
+                "type": "Generator",
+                "name": "new",
+                "values": {"bus": "Berlin", "carrier": "wind"},
+            }
+        ],
+    )
+    [found] = agent("propose_changes", title="A wind farm")["findings"]
+    assert found.startswith("new has no profile")
+    assert call("get_proposal")["findings"] == [found]
