@@ -11,6 +11,12 @@ from gridduet.core.session import Session
 NORTH = [{"type": "Bus", "name": name} for name in ("Hamburg", "Hannover")]
 
 
+def test_one_group_comes_without_the_long_composite_types(call: Any) -> None:
+    assert not call("get_groups", group="carrier")["composite_types"]
+    for all_types in ({}, {"group": "composite_type"}):
+        assert call("get_groups", **all_types)["composite_types"]
+
+
 def group(call: Any, name: str) -> dict[str, Any]:
     (found,) = call("get_groups", group=name)["groups"]
     return {label["name"]: label for label in found["labels"]}

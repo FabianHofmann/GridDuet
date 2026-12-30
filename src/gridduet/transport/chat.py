@@ -70,7 +70,8 @@ no web.
   network that it is from: show_cases with both ids and `difference`, then
   show_statistics. explain_changes says what differs and why.
 - To answer how the results change over several values of one number, such as a tighter
-  CO2 limit or cheaper solar, call run_sensitivity instead of making variants. Then read
+  CO2 limit or cheaper solar, call run_sensitivity instead of making variants. It also
+  answers what if about a single number, and leaves the network as it is. Then read
   get_sensitivity. show_cases with `runs` and show_statistics with the chart `runs` show
   it.
 - If a question takes several optimizations that build on each other, such as expanding
@@ -176,6 +177,8 @@ class Chat:
         self.status: str | None = None
         self.stopping = False
         self._streamed: Entry | None = None
+        self._unread: list[Entry] = []
+        """Texts that have arrived in parts, but not yet as a whole."""
         self._steps: dict[str, Entry] = {}
         self._proposals: set[int] = set()
         self._decided = self._last_decision()
@@ -354,6 +357,7 @@ class Chat:
             self.task = None
             self.status = None
             self._streamed = None
+            self._unread = []
             for entry in self._steps.values():
                 if entry["status"] == "running":
                     entry["status"] = "failed"
@@ -649,16 +653,27 @@ class Chat:
             self._fail(text or "The agent could not finish.")
 
     def _read_part(self, part: Json) -> None:
-        """Text arrives in small parts first, and then once more as a whole."""
+        """Text arrives in small parts first, and then once more as a whole.
+
+        With llama.cpp, the whole only comes after the parts of the next blocks.
+        """
+        if part["type"] == "message_start":
+            self._unread = []
         if part["type"] == "content_block_start":
             self.status = None
             self._streamed = None
             self._changed()
         delta = part.get("delta", {})
         if part["type"] == "content_block_delta" and delta.get("type") == "text_delta":
+            text = delta["text"]
             if self._streamed is None:
+                # A blank text may never come as a whole.
+                text = text.lstrip()
+                if not text:
+                    return
                 self._streamed = self._add("agent", "")
-            self._streamed["text"] += delta["text"]
+                self._unread.append(self._streamed)
+            self._streamed["text"] += text
             self._changed(self._streamed)
 
     def _read_text(self, text: str, error: str | None) -> None:
@@ -668,11 +683,17 @@ class Chat:
             self.check()
         elif error:
             self._fail(text)
-        elif self._streamed is not None:
-            self._streamed["text"] = text
-            self._changed(self._streamed)
-        elif text.strip():
-            self._add("agent", text)
+        elif not text.strip():
+            return
+        elif self._unread:
+            entry = self._unread.pop(0)
+            # The voice counts on the same start as in the parts.
+            entry["text"] = text.lstrip()
+            self._changed(entry)
+            if entry is not self._streamed:
+                return
+        else:
+            self._add("agent", text.lstrip())
         self._streamed = None
 
     async def _read_step(self, block: Json) -> None:
