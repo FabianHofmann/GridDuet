@@ -150,6 +150,10 @@ class WorkflowRuns(Batch):
     options: Json
     """How to solve it."""
 
+    @property
+    def label(self) -> str:
+        return "Workflow"
+
     def rename(self, type_: str, old: str, new: str) -> None:
         self.stages = rename_in(self.stages, (type_, old, new))
 

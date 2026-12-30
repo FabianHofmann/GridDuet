@@ -76,13 +76,19 @@ class StageInput(BaseModel):
 def from_yaml(text: str) -> list[StageInput]:
     try:
         stages = Workflow.from_yaml(text).to_dict()["stages"]
-        return [StageInput.model_validate(plain(stage)) for stage in stages]
-    except ValidationError as error:
-        first = error.errors()[0]
-        where = ".".join(str(part) for part in first["loc"])
-        raise ActionError(f"{where}: {first['msg']}") from None
     except ValueError as error:
         raise ActionError(str(error)) from None
+    found = []
+    for stage in stages:
+        try:
+            found.append(StageInput.model_validate(plain(stage)))
+        except ValidationError as error:
+            first = error.errors()[0]
+            where = ".".join(str(part) for part in first["loc"])
+            raise ActionError(
+                f"Stage '{stage['name']}': {where}: {first['msg']}"
+            ) from None
+    return found
 
 
 def plain(value: Any) -> Any:

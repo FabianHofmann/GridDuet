@@ -162,6 +162,18 @@ How do cost and capacities change with a tighter CO2 limit, or with cheaper sola
 
 The runs stay in memory until the next sensitivity of this network, or until you close it. They are not in the saved file. Or ask the agent: *How do the costs change if the CO2 limit falls to zero?*
 
+### A workflow of several stages
+
+Often one optimization is not enough: first choose the capacities, then test them with a higher demand, and then check the power flow. **Workflow**, below *Sensitivity* in the tab, does that in one go. It is a prototype, because PyPSA has no workflows yet, see [below](#workflows).
+
+- **Start from a usual one**, such as *Expansion, dispatch and power flow*, and change its stages. Each stage is an optimization or a power flow.
+- **What a stage takes over**: it starts with the inputs of the stage before it, or of another earlier one. It can keep the capacities that this one has chosen, take them as a minimum or choose them again. A power flow takes over the dispatch.
+- **What is different in it**: **Change an input** multiplies or sets a value, such as the demand of all loads. The stages that start from it have the change, too. A stage can also optimize only some of the snapshots, for example the capacities for two weeks and the dispatch for the whole year.
+- **Your network stays as it is.** If a stage has no solution, those that build on it do not run, and the table says so. Only a first stage without changes does the same as **Optimize**, so its results are also those of the network.
+- **Compare the stages** in the table, or as cases like the runs of a sensitivity.
+
+The file keeps the stages, but not their results. **Edit as YAML** shows all of them as text, with what the page has no field for: custom constraints for one stage, series as inputs, and capacities of one type only. **Undo** on the page takes back the last change there. Or ask the agent: *Would the grid still hold if we built these capacities and the demand grew by 10 %?*
+
 ### Custom constraints
 
 Below the settings, the tab adds constraints to the optimization, and changes what PyPSA optimizes by itself.
@@ -571,7 +583,13 @@ PyPSA has no list of technologies, only the names that the author of a network h
 
 ### Add a step to a run
 
-A run is a list of steps, each with its own status and result. **Optimize** starts one with a single step, `optimize`. A sensitivity has a step for each value. These are `apart`: each starts from the inputs of the run, not from the step before, and goes on if another one fails. `core/sweep.py` keeps what they found. Register another kind with `@step` in a feature, see `features/optimization/steps.py`.
+A run is a list of steps, each with its own status and result. **Optimize** starts one with a single step, `optimize`. A sensitivity has a step for each value, and a workflow one for each stage. The steps of a sensitivity are `apart`: each starts from the inputs of the run, not from the step before, and goes on if another one fails. `core/batch.py` keeps what they found. Register another kind with `@step` in a feature, see `features/optimization/steps.py`. If steps depend on each other in another way, register one function for the whole plan with `@whole_plan`, as a workflow does.
+
+### Workflows
+
+PyPSA has no workflows yet, only two proposals: [a chain of stages](https://github.com/PyPSA/PyPSA/issues/1485) and [the handover](https://github.com/PyPSA/PyPSA/issues/2292) of results from one to the next. `src/pypsa_workflows` is a prototype of both. It needs only PyPSA, knows nothing of the app, and CI checks that, so that it can move into PyPSA. Its [README](src/pypsa_workflows/README.md) says how to use it in Python, where each part would go and what differs from the proposals.
+
+The app adds only three things. `core/workflow.py` keeps the recipe as a note beside the network. `features/optimization/workflow.py` has the actions, and runs each optimization with the settings and messages of a single one. And `core/batch.py` keeps the results of the stages as cases, as it does for a sensitivity. Change how stages work in the package, not in the app.
 
 The desktop app in `desktop` adds no functions. It starts the Python server on a free port, shows its page in a window, and stops it at the end. The page gets no access to Tauri commands.
 
@@ -610,6 +628,7 @@ Use the browser for daily work. To check the desktop window without building an 
 - Custom constraints lose comments in their YAML. Python code for linopy (`extra_functionality`) is not supported.
 - An explanation cannot trace transmission losses. With them, it often finds nothing that sets a price, and says so.
 - A sensitivity has up to 25 values of one number. It can scale a time series, but not replace it with another one. It cannot change two values at once.
+- A workflow cannot repeat stages until something holds, and always runs all of them. Its power flow does not work with scenarios.
 - The other ways of PyPSA to optimize, such as a rolling horizon, are not in the settings.
 - A number that a custom constraint reads from a component is the same in all scenarios.
 - The results do not show the shadow price of a custom constraint yet. An explanation counts its effect as part of the cost of a unit.

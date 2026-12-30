@@ -1230,7 +1230,7 @@ class Session:
             unfinished[0].status = "failed"
             unfinished[0].message = f"The solver process failed: {last_output}"
         said = self._finish_batch(self.document, batch, is_shown)
-        run.message = f"{batch.title}: {said}"
+        run.message = f"{batch.label}: {said}"
         run.status, run.finished = "solved" if batch.solved else "failed", now()
         if run.status == "failed":
             failed = [step for step in run.steps if step.status == "failed"]

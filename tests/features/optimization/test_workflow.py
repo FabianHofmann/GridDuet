@@ -56,7 +56,7 @@ def test_each_stage_builds_on_the_one_before(small: Any, session: Session) -> No
     found = run(small, EXPAND, TEST, {**FLOW, "scale": {}})
     assert session.run is not None
     assert (session.run.kind, session.run.status) == ("workflow", "solved")
-    assert session.run.message == "Stage: All 3 solved."
+    assert session.run.message == "Workflow: All 3 solved."
     assert found["plan"]["total_cost"] == pytest.approx(5 * 7 + 15)
     # The capacity stays at 5 MW, so that the dear one has to help.
     assert found["test"]["total_cost"] == pytest.approx(5 * 7 + 15 + 2.5 * 3 * 100)
@@ -142,7 +142,7 @@ def test_a_stage_without_a_solution_stops_those_that_build_on_it(
     assert "infeasible" in found["hard"]["message"]
     assert found["flow"]["message"] == "Not run, because 'hard' has no solution."
     assert session.run is not None
-    assert session.run.message == "Stage: 2 of 4 solved, 1 without a solution."
+    assert session.run.message == "Workflow: 2 of 4 solved, 1 without a solution."
 
 
 def test_what_does_not_fit_is_refused(small: Any) -> None:

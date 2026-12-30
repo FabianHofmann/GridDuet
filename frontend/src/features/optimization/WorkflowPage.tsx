@@ -3,9 +3,9 @@ import { useEffect, useRef, useState } from "react";
 import { callAction } from "../../core/api";
 import { solvedRuns } from "../../core/cases";
 import { CATALOGUE } from "../../core/catalogue";
-import type { Item, OptimizationSettings, Recipe, WorkflowInfo, WorkflowResults } from "../../core/generated";
+import type { Attribute, Item, OptimizationSettings, Recipe, WorkflowInfo, WorkflowResults } from "../../core/generated";
 import { openPanel } from "../../core/opened";
-import { act, inputsVersion, loadSchema, showError, useStore } from "../../core/store";
+import { act, attempt, inputsVersion, loadSchema, showError, useStore } from "../../core/store";
 import { useTold } from "../../core/view";
 import { inWords } from "../../ui/AttributeName";
 import { format } from "../../ui/scale";
@@ -19,6 +19,7 @@ import {
   holdsVoltage,
   keepsDispatch,
   renamed,
+  startsFrom,
   TEMPLATES,
   toArguments,
   withCapacities,
@@ -42,10 +43,15 @@ export function WorkflowPage() {
   const last = useStore((s) => s.session!.workflow);
   const run = useStore((s) => s.session!.optimization);
   const [recipe, setRecipe] = useState<Recipe | null>(null);
+  const saving = useRef({ count: 0, last: Promise.resolve(true) });
   const [isText, setText] = useState(false);
   useEffect(() => {
     let isCurrent = true;
-    callAction("get_workflow", { results: false }).then((next) => isCurrent && setRecipe(next), showError);
+    callAction("get_workflow", { results: false }).then(
+      // What is still being saved is newer.
+      (next) => isCurrent && saving.current.count === 0 && setRecipe(next),
+      showError,
+    );
     return () => {
       isCurrent = false;
     };
@@ -54,7 +60,24 @@ export function WorkflowPage() {
   if (!recipe) return null;
 
   const stages = recipe.stages as unknown as Stage[];
-  const save = (next: Stage[]) => act("set_workflow", toArguments(next));
+  /** The page shows it at once, so that the next change starts from it. */
+  const save = async (next: Stage[]): Promise<boolean> => {
+    const queue = saving.current;
+    const given = toArguments(next);
+    setRecipe({ ...recipe, stages: given.stages as unknown as Recipe["stages"] });
+    queue.count++;
+    let found: Recipe | null = null;
+    const saved = queue.last.then(() =>
+      attempt(async () => {
+        found = await callAction("set_workflow", given);
+      }),
+    );
+    queue.last = saved;
+    const isSaved = await saved;
+    const now = found ?? (await callAction("get_workflow", { results: false }));
+    if (--queue.count === 0) setRecipe(now);
+    return isSaved;
+  };
   const isBusy = ["queued", "running"].includes(run?.status ?? "");
   const isOwnRun = isBusy && run?.kind === "workflow";
   const isRefused = run?.status === "failed" && run.kind === "workflow" && run.batch !== last?.id;
@@ -85,7 +108,7 @@ export function WorkflowPage() {
         <>
           <ol className="stages">
             {stages.map((_, i) => (
-              <StageCard key={i} stages={stages} at={i} startsFrom={recipe.starts_from} onSave={save} />
+              <StageCard key={i} stages={stages} at={i} onSave={save} />
             ))}
           </ol>
           <button
@@ -105,7 +128,7 @@ export function WorkflowPage() {
               <CircleStop /> Cancel
             </button>
           ) : (
-            <button data-agent="run_workflow" className="primary" disabled={isBusy || recipe.problem !== null} onClick={() => void runWorkflow()}>
+            <button data-agent="run_workflow" className="primary" disabled={isBusy || recipe.problem !== null} onClick={() => void saving.current.last.then((isSaved) => isSaved && runWorkflow())}>
               <Workflow /> Run {stages.length === 1 ? "1 stage" : `${stages.length} stages`}
             </button>
           )}
@@ -139,11 +162,11 @@ const Templates = ({ onChoose }: { onChoose: (stages: Stage[]) => void }) => (
 interface CardProps {
   stages: Stage[];
   at: number;
-  startsFrom: (string | null)[];
   onSave: (stages: Stage[]) => Promise<boolean>;
 }
 
-function StageCard({ stages, at, startsFrom, onSave }: CardProps) {
+function StageCard({ stages, at, onSave }: CardProps) {
+  const from = startsFrom(stages)[at];
   const stage = stages[at]!;
   const isFlow = stage.run === "power_flow";
   const isFirst = at === 0;
@@ -152,7 +175,7 @@ function StageCard({ stages, at, startsFrom, onSave }: CardProps) {
   const capacities = capacitiesOf(stage);
   return (
     <li className="stage" aria-label={stage.name}>
-      <header>
+      <div className="stage-head">
         <Typed
           label="Name of the stage"
           value={stage.name}
@@ -175,18 +198,18 @@ function StageCard({ stages, at, startsFrom, onSave }: CardProps) {
           className="quiet icon"
           aria-label={`Remove ${stage.name}`}
           title="Remove"
-          onClick={() => void onSave(without(stages, at, startsFrom))}
+          onClick={() => void onSave(without(stages, at))}
         >
           <X />
         </button>
-      </header>
+      </div>
       <div className="sweep-form">
         {at > 1 && (
           <label>
             Starts from
             <select
               data-agent="set_workflow.stages"
-              value={startsFrom[at] ?? ""}
+              value={from ?? ""}
               onChange={(e) => {
                 const { after: _, ...rest } = stage;
                 void set(e.target.value === stages[at - 1]!.name ? rest : { ...rest, after: e.target.value });
@@ -207,8 +230,8 @@ function StageCard({ stages, at, startsFrom, onSave }: CardProps) {
               onChange={(e) => void set(withCapacities(stage, e.target.value as Exclude<Capacities, "own">))}
             >
               <option value="again">Choose them again</option>
-              <option value="set">Keep those of {startsFrom[at]}</option>
-              <option value="min">At least those of {startsFrom[at]}</option>
+              <option value="set">Keep those of “{from}”</option>
+              <option value="min">At least those of “{from}”</option>
               {capacities === "own" && (
                 <option value="own" disabled>
                   As in the YAML
@@ -229,7 +252,7 @@ function StageCard({ stages, at, startsFrom, onSave }: CardProps) {
                 checked={keepsDispatch(stage)}
                 onChange={(e) => void set(withDispatch(stage, e.target.checked))}
               />
-              Use the dispatch of {startsFrom[at]}
+              Take over the dispatch of “{from}”
             </label>
           )}
           <label>
@@ -280,46 +303,63 @@ function Typed(props: { label: string; value: string; type?: string; min?: strin
 function Window({ stage, settings, onSave }: { stage: Stage; settings: OptimizationSettings; onSave: (stage: Stage) => Promise<boolean> }) {
   const range = settings.snapshots;
   const short = (time: string) => (range.are_times ? time.slice(0, 19).replace(/:00$/, "") : time);
-  // Without its own, those of the network count.
-  const now = stage.options?.snapshots ?? settings.settings.snapshots;
-  return (["first", "last"] as const).map((end) => (
+  const now = stage.options?.snapshots;
+  const { snapshots: _, ...options } = stage.options ?? {};
+  const choice = (
+    <label key="choice">
+      Snapshots
+      <select
+        data-agent="set_workflow.stages"
+        value={now ? "own" : "settings"}
+        onChange={(e) =>
+          void onSave({ ...stage, options: e.target.value === "own" ? { ...options, snapshots: { first: range.first, last: range.last } } : options })
+        }
+      >
+        <option value="settings">As in the settings</option>
+        <option value="own">Only some</option>
+      </select>
+    </label>
+  );
+  if (!now) return choice;
+  const ends = (["first", "last"] as const).map((end) => (
     <label key={end}>
       {end === "first" ? "From" : "To"}
       <Typed
         label={end === "first" ? "First snapshot" : "Last snapshot"}
         value={short(now[end] ?? range[end])}
         {...(range.are_times && { type: "datetime-local", min: short(range.first), max: short(range.last) })}
-        onSave={(typed) => {
-          const { snapshots: _, ...options } = stage.options ?? {};
-          const next = { ...now, [end]: typed && typed !== short(range[end]) ? typed : undefined };
-          const isAll = !next.first && !next.last;
-          const isOwn = !isAll || Object.keys(settings.settings.snapshots).length > 0;
-          return onSave({ ...stage, options: isOwn ? { ...options, snapshots: next } : options });
-        }}
+        onSave={(typed) => onSave({ ...stage, options: { ...options, snapshots: { ...now, [end]: typed || range[end] } } })}
       />
     </label>
   ));
+  return [choice, ...ends];
 }
 
 const plural = (type: Item["type"]) => CATALOGUE[type].plural.replaceAll("_", " ");
 
-function wordsOf({ how, type, attribute, names, value }: Change): string {
+function wordsOf({ how, type, attribute, names, value }: Change, schema: Attribute[] | undefined): string {
   const whom = names === null ? `all ${plural(type)}` : names.length === 1 ? names[0] : `${names.length} ${plural(type)}`;
   const to = Array.isArray(value) ? "a time series" : typeof value === "number" ? value.toLocaleString("en", { maximumSignificantDigits: 10 }) : String(value);
-  return `${attribute} of ${whom} ${how === "scale" ? "×" : "="} ${to}`;
+  const what = schema?.find(({ name }) => name === attribute)?.label ?? attribute;
+  return `${what} of ${whom} ${how === "scale" ? "×" : "="} ${to}`;
 }
 
 /** What is different in this stage, and in those that start from it. */
 function Changes({ stage, onSave }: { stage: Stage; onSave: (stage: Stage) => Promise<boolean> }) {
   const [isAdding, setAdding] = useState(false);
   const changes = changesOf(stage);
+  const schemas = useStore((s) => s.schemas);
+  const missing = changes.find(({ type }) => !schemas[type])?.type;
+  useEffect(() => {
+    if (missing) void loadSchema(missing);
+  }, [missing]);
   return (
     <>
       <ul className="sweep-values" aria-label="Changes">
         {changes.map((change) => {
-          const words = wordsOf(change);
+          const words = wordsOf(change, schemas[change.type]);
           return (
-            <li key={words} title={change.names?.join(", ")}>
+            <li key={JSON.stringify([change.how, change.type, change.attribute, change.names])} title={change.names?.join(", ")}>
               {words}
               <button
                 data-agent="set_workflow.stages"

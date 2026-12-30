@@ -149,11 +149,15 @@ export function renamed(stages: Stage[], at: number, name: string): Stage[] | nu
   return stages.map((stage, i) => ({ ...stage, ...(i === at && { name }), ...(stage.after === old && { after: name }) }));
 }
 
+/** The stage that each one builds on, or null for the network. */
+export const startsFrom = (stages: Stage[]) => stages.map(({ after }, i) => after ?? stages[i - 1]?.name ?? null);
+
 /** Without one stage. Those that start from it start from the one that it started from. Only the first one starts from the network. */
-export function without(stages: Stage[], at: number, startsFrom: (string | null)[]): Stage[] {
+export function without(stages: Stage[], at: number): Stage[] {
+  const origins = startsFrom(stages);
   const gone = stages[at]!.name;
   const left = stages
-    .map((stage, i) => ({ stage, from: startsFrom[i] === gone ? startsFrom[at]! : (startsFrom[i] ?? null) }))
+    .map((stage, i) => ({ stage, from: origins[i] === gone ? origins[at]! : (origins[i] ?? null) }))
     .filter((_, i) => i !== at);
   return left.map(({ stage: { after: _, ...stage }, from }, i) => {
     const isBefore = from === (left[i - 1]?.stage.name ?? null);

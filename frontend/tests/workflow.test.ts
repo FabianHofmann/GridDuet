@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { capacitiesOf, changesOf, freeName, holdsVoltage, keepsDispatch, renamed, toArguments, without, withCapacities, withChange, withKind, withoutChange, type Change, type Stage } from "../src/features/optimization/workflow.ts";
+import { capacitiesOf, changesOf, freeName, holdsVoltage, keepsDispatch, renamed, startsFrom, toArguments, without, withCapacities, withChange, withKind, withoutChange, type Change, type Stage } from "../src/features/optimization/workflow.ts";
 
 const double: Change = { how: "scale", type: "Load", attribute: "p_set", names: null, value: 2 };
 
@@ -44,10 +44,10 @@ test("stages keep what they start from when one is renamed or removed", () => {
   const stages: Stage[] = [{ name: "a" }, { name: "b", handover: { p: "set" } }, { name: "c", after: "a" }, { name: "d" }];
   assert.equal(renamed(stages, 0, "b"), null);
   assert.equal(renamed(stages, 0, "x")![2]!.after, "x");
-  const from = [null, "a", "a", "c"];
-  assert.deepEqual(without(stages, 1, from), [{ name: "a" }, { name: "c" }, { name: "d" }]);
-  assert.deepEqual(without(stages, 2, from), [{ name: "a" }, { name: "b", handover: { p: "set" } }, { name: "d", after: "a" }]);
-  assert.deepEqual(toArguments(without(stages, 0, from)).stages!.map(({ name, after, handover }) => [name, after, handover]), [
+  assert.deepEqual(startsFrom(stages), [null, "a", "a", "c"]);
+  assert.deepEqual(without(stages, 1), [{ name: "a" }, { name: "c" }, { name: "d" }]);
+  assert.deepEqual(without(stages, 2), [{ name: "a" }, { name: "b", handover: { p: "set" } }, { name: "d", after: "a" }]);
+  assert.deepEqual(toArguments(without(stages, 0)).stages!.map(({ name, after, handover }) => [name, after, handover]), [
     ["b", undefined, undefined],
     ["c", undefined, undefined],
     ["d", undefined, undefined],

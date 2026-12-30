@@ -62,6 +62,11 @@ class Batch:
     """Only while it waits: the one to go back to if it never starts."""
 
     @property
+    def label(self) -> str:
+        """What the message of its run starts with."""
+        return self.title
+
+    @property
     def solved(self) -> dict[str, pypsa.Network]:
         return {run.name: run.solved for run in self.runs if run.solved is not None}
 

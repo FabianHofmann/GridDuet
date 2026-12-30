@@ -1,15 +1,18 @@
 .workflow h2 { display: flex; align-items: center; justify-content: space-between; min-height: 32px; }
+.workflow h2 .tools { display: flex; align-items: center; gap: 4px; }
 .workflow h2 button { font-size: 14px; font-weight: 500; }
 .templates { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin-bottom: 16px; }
-.templates button { display: grid; gap: 4px; align-content: start; padding: 12px 14px; text-align: left; white-space: normal; }
+.templates button { display: grid; gap: 4px; place-content: start; padding: 12px 14px; text-align: left; white-space: normal; }
 .stages { margin: 0; padding: 0; list-style: none; }
 .stage { padding: 12px 14px 4px; border: 1px solid var(--line); border-radius: var(--radius-small); }
 .stage + .stage { position: relative; margin-top: 18px; }
 /* The line that leads from one stage to the next. */
 .stage + .stage::before { content: ""; position: absolute; top: -19px; left: 26px; height: 18px; border-left: 2px solid var(--line); }
-.stage header { display: flex; gap: 8px; margin-bottom: 10px; }
-.stage header input { flex: 1; min-width: 0; font-weight: 600; }
-.stage .checks { display: grid; gap: 6px; }
+.stage-head { display: flex; gap: 8px; margin-bottom: 10px; }
+.stage-head input { flex: 1; width: auto; min-width: 0; font-weight: 600; }
+.stage-head select { flex: none; width: auto; }
+.stage-head button { flex: none; }
+.stage .checks { display: grid; gap: 6px; margin-top: 10px; }
 .stage .checks label { display: flex; align-items: center; gap: 8px; }
 .stage .sweep-values { margin: 10px 0; }
 .new-change { margin-bottom: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
