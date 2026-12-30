@@ -306,3 +306,103 @@ def test_a_broken_chart(swept: Any, session: Session, broken: Any) -> None:
     assert len(swept("get_report")["blocks"]) == 1
     with pytest.raises(ActionError, match="damaged"):
         swept("get_report_chart", id=id_)
+
+
+@pytest.mark.parametrize("broken", [{"networks": ["A", "B"]}, {"networks": 3}])
+def test_a_broken_comparison_of_an_older_file(
+    call: Any, session: Session, broken: Any
+) -> None:
+    blocks = [{"kind": "comparison", "kept": broken}, {"kind": "text", "text": "Fine"}]
+    session.note("report", {"title": "", "blocks": blocks})
+    assert [block["kind"] for block in call("get_report")["blocks"]] == ["text"]
+
+
+def test_a_renewed_chart_shows_the_same_run(swept: Any, session: Session) -> None:
+    first = session.document.id
+    second = swept("duplicate_network", name="Copy")["id"]
+    both = {**SUPPLY, "cases": {"networks": [first, second]}}
+
+    # One shows a run, which stays when the views show the network itself again.
+    swept("show_cases", networks=[first], runs=["10"])
+    of_run = add(swept, both)
+    assert "10" in of_run["kept_chart"]["compares"]
+    before = numbers(swept, of_run["id"])
+    assert sorted(before.values()) == pytest.approx([10, 15])
+    swept("show_cases", networks=[first], runs=[])
+    swept("edit_report", renew=[of_run["id"]])
+    assert numbers(swept, of_run["id"]) == pytest.approx(before)
+
+    # The other way around: a new sensitivity shows its first run by itself.
+    base = add(swept, both)["id"]
+    pair = {"before": {"network": first}, "after": {"network": second}}
+    said = add(swept, {"kind": "comparison", **pair})["id"]
+    sweep(swept, 12, 8)
+    assert session.shown_run(session.document) == "12"
+    swept("edit_report", renew=[base, said])
+    assert list(numbers(swept, base).values()) == pytest.approx([15, 15])
+    assert swept("get_report")["blocks"][-1]["before"]["run"] is None
+    # That is still what the views show.
+    assert session.shown_run(session.document) == "12"
+    # The run 10 is gone, and no other takes its place.
+    with pytest.raises(ActionError, match="no run 10 any more"):
+        swept("edit_report", renew=[of_run["id"]])
+
+
+def test_a_chosen_run_that_is_gone(swept: Any) -> None:
+    one = add(swept, {**SUPPLY, "cases": {"runs": ["10"]}})["id"]
+    cases = {"runs": ["15", "10"], "difference": "run"}
+    difference = add(swept, {**SUPPLY, "cases": cases})["id"]
+    sweep(swept, 14, 9)
+    for at, (id_, run) in enumerate([(one, "10"), (difference, "15")]):
+        assert kept(swept, at)["is_outdated"]
+        assert f"no run {run} any more" in kept(swept, at)["missing"]
+        with pytest.raises(ActionError, match=f"no run {run} any more"):
+            swept("edit_report", renew=[id_])
+
+
+def test_other_inputs_are_seen_in_another_session_and_in_a_copy(
+    swept: Any, session: Session
+) -> None:
+    swept("rename_network", network=session.document.id, name="Base")
+    add(swept, RUNS)
+    swept("duplicate_network", name="Copy")
+    add(swept, {"kind": "chart", "metric": "demand", "group_by": "network"})
+    more = {**DEMAND, "values": {"p_set": 6}}
+
+    def outdated() -> list[bool]:
+        return [kept(swept, at)["is_outdated"] for at in range(2)]
+
+    assert outdated() == [False, False]
+    swept("update_components", components=[more])
+    assert outdated() == [True, True]
+    swept("undo")
+    assert outdated() == [False, False]
+    swept("save_network", path="copy.nc")
+    swept("load_network", path="copy.nc")
+    assert outdated() == [False, False]
+    # A colour changes nothing.
+    coal = {"type": "Carrier", "name": "coal", "values": {"color": "red"}}
+    swept("update_components", components=[coal])
+    assert outdated() == [False, False]
+    swept("update_components", components=[more])
+    assert outdated() == [True, True]
+
+
+def test_sensitivities_with_the_same_title(swept: Any) -> None:
+    cost = {"type": "Generator", "attribute": "marginal_cost", "names": ["cheap"]}
+    swept("run_sensitivity", **cost, change="set", values=[20, 60])
+    swept.wait_for_run()
+    id_ = add(swept, RUNS)["id"]
+    swept("run_sensitivity", **cost, change="multiply", values=[1, 3])
+    swept.wait_for_run()
+    assert not kept(swept)["is_outdated"]
+    with pytest.raises(ActionError, match="Run the sensitivity"):
+        swept("edit_report", renew=[id_])
+
+
+def test_a_change_leaves_nothing_behind(swept: Any) -> None:
+    group = {"group": "carrier", "label": "coal"}
+    id_ = add(swept, {**RUNS, "in_groups": [group]})["id"]
+    change = {"id": id_, "metric": "demand", "chart": "bars", "components": None}
+    changed = swept("edit_report", change=[change])["blocks"][0]
+    assert (changed["cases"], changed["in_groups"]) == (None, None)

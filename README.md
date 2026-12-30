@@ -652,7 +652,7 @@ Use the browser for daily work. To check the desktop window without building an 
 - The other ways of PyPSA to optimize, such as a rolling horizon, are not in the settings.
 - A number that a custom constraint reads from a component is the same in all scenarios.
 - The results do not show the shadow price of a custom constraint yet. An explanation counts its effect as part of the cost of a unit.
-- A report has no maps yet. If you save a network, change it in another session and its runs are gone, the report cannot tell that a chart of them is outdated.
+- A report has no maps yet. Its day patterns show one case only.
 - Undo goes back 50 steps. A new change ends redo.
 - Solver options that could write files are refused. Options are supported for HiGHS and Gurobi.
 - The conversation with the agent ends when the server stops.

@@ -7,7 +7,8 @@ renew the block.
 """
 
 import json
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from hashlib import blake2b
 from typing import Any, Literal, Self, TypedDict
 from uuid import uuid4
@@ -32,12 +33,15 @@ class Mark(BaseModel):
     id: int
     state: int
     """Of the inputs. This and the id hold only as long as the process."""
+    inputs: str | None = None
+    """The digest of the inputs, for another session or a copy of the network."""
     run: str | None = None
     """Of its own results, or None before the first run."""
     batch: str | None = None
     """Tells its runs from those of another sensitivity or workflow."""
+    batch_key: str | None = None
+    """What was varied. Another one with the same takes its place."""
     batch_name: str | None = None
-    """Another one with this name takes its place."""
 
 
 class Kept(BaseModel):
@@ -64,13 +68,16 @@ class KeptComparison(Kept):
         """Files had only comparisons of two networks at first."""
         if not isinstance(found, dict) or "networks" not in found:
             return found
-        sides = zip(
-            found["networks"], found["ids"], found["states"], found["runs"], strict=True
-        )
+        try:
+            keys = ("networks", "ids", "states", "runs")
+            sides = list(zip(*(found[key] for key in keys), strict=True))
+            own = found["own"]
+        except (KeyError, TypeError) as error:
+            raise ValueError("the comparison is damaged") from error
         marks = [
             {
                 "name": name,
-                "is_own": i == found["own"],
+                "is_own": i == own,
                 "of": "results",
                 "id": id_,
                 "state": state,
@@ -109,8 +116,14 @@ def state_of(document: Document, state_id: int | None = None) -> int:
     return document.same_inputs.get(state_id, state_id)
 
 
-def name_of(batch: Batch) -> str:
-    return batch.title if isinstance(batch, Sweep) else batch.kind
+def key_of(batch: Batch) -> str:
+    """What it varies, without the values. A title does not tell all of that."""
+    if not isinstance(batch, Sweep):
+        return batch.kind
+    setup = batch.setup
+    names = None if setup.names is None else sorted(setup.names)
+    about = [setup.type, setup.attribute, setup.change, names, setup.scenario]
+    return json.dumps(about)
 
 
 def mark_of(batch: Batch) -> str:
@@ -142,7 +155,11 @@ def mark(
     )
     if of == "runs" and (batch := document.batch) is not None:
         found.state = state_of(document, batch.state_id)
-        found.batch, found.batch_name = mark_of(batch), name_of(batch)
+        found.batch, found.batch_key = mark_of(batch), key_of(batch)
+        found.batch_name = batch.title
+    # The inputs of runs that are outdated already are gone.
+    is_current = found.state == state_of(document)
+    found.inputs = document.inputs_digest() if is_current else ""
     return found
 
 
@@ -157,19 +174,25 @@ def find(s: Session, kept: Kept, mark: Mark) -> Document | None:
 
 
 def has_changed(kept: Kept, mark: Mark, document: Document) -> bool:
-    # Another process, or another copy of the network, has other states.
-    is_known = kept.process == PROCESS and mark.id == document.id
-    has_other_inputs = is_known and mark.state != state_of(document)
-    if mark.of == "inputs":
-        return has_other_inputs
-    if mark.of == "results":
-        run = run_of(document)
-        return has_other_inputs if run is None is mark.run else run != mark.run
+    run = run_of(document)
+    if mark.of == "results" and (run is not None or mark.run is not None):
+        return run != mark.run
+    if has_other_inputs(kept, mark, document):
+        return True
     batch = document.batch
-    if batch is None or is_busy(batch) or name_of(batch) != mark.batch_name:
+    if mark.of != "runs" or batch is None:
+        return False
+    if is_busy(batch) or key_of(batch) != mark.batch_key:
         # A report can have the charts of several sensitivities, one after the other.
-        return has_other_inputs
-    return has_other_inputs or document.batch_outdated or mark_of(batch) != mark.batch
+        return False
+    return document.batch_outdated or mark_of(batch) != mark.batch
+
+
+def has_other_inputs(kept: Kept, mark: Mark, document: Document) -> bool:
+    if kept.process == PROCESS and mark.id == document.id:
+        return mark.state != state_of(document)
+    # Another session, or another copy of the network, has other states.
+    return mark.inputs is not None and mark.inputs != document.inputs_digest()
 
 
 def missing_for(mark: Mark, document: Document | None) -> str:
@@ -178,15 +201,27 @@ def missing_for(mark: Mark, document: Document | None) -> str:
         return f"Open {mark.name} to update it."
     if mark.of != "runs":
         return ""
-    batch, name = document.batch, mark.batch_name or ""
-    what = "workflow" if name == "workflow" else f"sensitivity of {name}"
+    batch = document.batch
+    is_workflow = mark.batch_key == "workflow"
+    what = "workflow" if is_workflow else f"sensitivity of {mark.batch_name}"
     where = "" if mark.is_own else f" of {mark.name}"
-    is_same = batch is not None and name_of(batch) == name
+    is_same = batch is not None and key_of(batch) == mark.batch_key
     if batch is not None and is_same and is_busy(batch):
         return f"The {what}{where} still runs. Update it after that."
     if batch is None or not is_same or not batch.solved or document.batch_outdated:
         return f"Run the {what}{where} again to update it."
     return ""
+
+
+@contextmanager
+def own_results(s: Session) -> Iterator[None]:
+    """Networks stand for themselves, and not for the run that the views show."""
+    before = s.cases
+    s.cases = before.model_copy(update={"runs": []})
+    try:
+        yield
+    finally:
+        s.cases = before
 
 
 def freshness(s: Session, kept: Kept) -> Freshness:

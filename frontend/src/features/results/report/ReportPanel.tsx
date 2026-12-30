@@ -415,10 +415,12 @@ function BlockView(props: {
 /** Other networks and runs may be gone, so what was said about them stays until somebody renews it. */
 function Renew({ id, missing }: { id: string; missing: string }) {
   return (
-    <p className="warning" role="note" data-screen>
+    <p className="warning" role="note">
       What this compares has changed since.{" "}
-      {missing || (
-        <button data-agent="edit_report.renew" onClick={() => act("edit_report", { renew: [id] })}>
+      {missing ? (
+        <span data-screen>{missing}</span>
+      ) : (
+        <button data-screen data-agent="edit_report.renew" onClick={() => act("edit_report", { renew: [id] })}>
           Update it
         </button>
       )}

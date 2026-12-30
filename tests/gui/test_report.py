@@ -282,7 +282,9 @@ def test_charts_of_runs_and_networks(server: Any, page: Page, tmp_path: Any) -> 
     points = alone.get_by_role("region", name=over).locator("circle")
     expect(points.first).to_be_visible()
     expect(alone.get_by_role("img", name="over time")).to_have_count(2)
-    expect(alone.get_by_text("has changed since")).to_have_count(0)
+    # This network has more wind than the one with the runs, and the file says so.
+    expect(alone.get_by_text("has changed since")).to_have_count(2)
+    expect(alone.get_by_text("Update it")).to_have_count(0)
     alone.close()
 
 

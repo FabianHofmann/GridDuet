@@ -21,6 +21,7 @@ from gridduet.features.results.report.charts import ChartAnswer, KeptChart
 from gridduet.features.results.report.kept import (
     KeptComparison,
     new_id,
+    own_results,
     require,
     uses_batch,
 )
@@ -167,17 +168,9 @@ def renewed(s: Session, block: dict[str, Any]) -> dict[str, Any]:
     sides = []
     for key, id_ in zip(("before", "after"), ids, strict=True):
         case = OneCase.model_validate(block[key]).model_copy(update={"network": id_})
-        document = s.require_network(id_)
-        if case.run is None and uses_batch(document, [s.shown_run(document)]):
-            # It was about the results of the network itself.
-            if document.own_run is None:
-                raise ActionError(
-                    f"The views show a run of {s.names()[id_]}. Show the network "
-                    "itself first."
-                )
-            case = case.model_copy(update={"run": document.own_run})
         sides.append(case)
-    return settle(s, *sides)
+    with own_results(s):
+        return settle(s, *sides)
 
 
 def require_report(s: Session) -> dict[str, Any]:
@@ -327,6 +320,9 @@ def edit_report(
     for item in change or []:
         block = known[item.id]
         given = item.model_dump(include=item.model_fields_set - {"id"})
+        if "components" in given:
+            # Those groups were what was selected before.
+            given = {"in_groups": None} | given
         block |= given
         # What it shows may be gone, but its text can still be corrected.
         if not given.keys() <= {"title", "text"}:

@@ -58,8 +58,11 @@ ANSWER = TypeAdapter[ChartAnswer](ChartAnswer)
 class KeptChart(Kept):
     key: str
     compares: list[str]
+    runs: list[str]
     all_runs: bool
     """It has all of the runs, so it takes all of the next ones, too."""
+    subtracts_run: bool
+    """The first one."""
     reference: int | None
     """Which of the networks is subtracted from the others."""
     over: str | None
@@ -79,12 +82,24 @@ def read(s: Session, stored: Json | None) -> ChartFreshness | None:
     if stored is None:
         return None
     known = KeptChart.model_validate(stored)
+    fresh = keeping.freshness(s, known)
+    if not fresh["missing"]:
+        ids = [id_ for id_ in fresh["ids"] if id_ is not None]
+        fresh["missing"] = gone(known, run_names(s, ids))
     return {
-        **keeping.freshness(s, known),
+        **fresh,
         "key": known.key,
         "compares": known.compares,
         "over": known.over,
     }
+
+
+def gone(known: KeptChart, now: list[str]) -> str:
+    """Says which of its runs is not there any more, unless it takes all there are."""
+    first = known.runs[:1] if known.subtracts_run else []
+    needed = first if known.all_runs else known.runs
+    left = [run for run in needed if run not in now]
+    return f"There is no run {left[0]} any more. Choose others." if left else ""
 
 
 def run_names(s: Session, ids: list[int]) -> list[str]:
@@ -105,16 +120,17 @@ def to_keep(
     run. `known` is what it has kept, to ask the same networks and runs again."""
     own = s.document.id
     is_input = METRICS[metric_of(block)].source == "inputs"
-    cases = (block.cases or Cases()).model_copy()
+    cases = (block.cases or Cases()).model_copy(deep=True)
     if known is not None:
         cases.networks = keeping.require(s, known)
         if known.reference is not None:
             cases.reference = cases.networks[known.reference]
         now = run_names(s, cases.networks)
-        if cases.runs and (known.all_runs or not set(cases.runs) <= set(now)):
-            # What is subtracted is the first one.
-            first = cases.runs[:1] if cases.difference == "run" else []
-            cases.runs = [name for name in dict.fromkeys([*first, *now]) if name in now]
+        if missing := gone(known, now):
+            raise ActionError(missing)
+        if known.all_runs:
+            first = known.runs[:1] if known.subtracts_run else []
+            cases.runs = list(dict.fromkeys([*first, *now]))
     if block.group_by == "network" and len(cases.networks) < 2:
         others = [document.id for document in s.documents]
         cases.networks = list(dict.fromkeys([*(cases.networks or [own]), *others]))
@@ -130,6 +146,12 @@ def to_keep(
     require_runs([s.require_network(id_) for id_ in cases.networks or [own]], cases)
     if cases.networks == [own]:
         cases.networks = []
+    if cases.networks and not cases.runs and not is_input and known is None:
+        # A run that one of them shows stays, whatever the views show later.
+        documents = [s.require_network(id_) for id_ in cases.networks]
+        shown = [(d, s.shown_run(d)) for d in documents]
+        runs = [run for d, run in shown if run and keeping.uses_batch(d, [run])]
+        cases.runs = list(dict.fromkeys(runs))
     if not cases.networks and not cases.runs:
         return None
     if block.chart == "days":
@@ -165,10 +187,11 @@ def settle(s: Session, block: NewBlock, known: KeptChart | None = None) -> Json:
     """The cases that a chart is stored with, and its numbers if it keeps them."""
     cases = to_keep(s, block, known)
     if cases is None:
-        return {"kept": None}
+        return {"cases": without_others(block.cases), "kept": None}
     # The ids of the networks are gone with the session.
     stored = cases.model_copy(update={"networks": [], "reference": None})
-    kept = keep(s, block, cases)
+    with keeping.own_results(s):
+        kept = keep(s, block, cases)
     return {
         "cases": stored.model_dump(mode="json"),
         "kept": kept.model_dump(mode="json"),
@@ -233,7 +256,11 @@ def keep(s: Session, block: NewBlock, cases: Cases) -> KeptChart:
         marks=[mark(s, id_, cases, source == "inputs") for id_ in ids],
         key=keeping.new_id(),
         compares=[name for each in several for name in each],
-        all_runs=set(cases.runs) == set(run_names(s, cases.networks)),
+        runs=cases.runs,
+        # A single one was chosen, or is what the views showed.
+        all_runs=len(cases.runs) > 1
+        and set(cases.runs) == set(run_names(s, cases.networks)),
+        subtracts_run=cases.difference == "run",
         reference=ids.index(reference) if reference in ids else None,
         over=None if info is None else info["title"],
         answer=dumped if over_time is None else shorten(dumped),
@@ -258,11 +285,28 @@ def shorten(value: Any) -> Any:
     return float(f"{value:.{DIGITS}g}") if isinstance(value, float) else value
 
 
+def without_others(cases: Cases | None) -> Json | None:
+    """What a chart that follows each run is stored with."""
+    if cases is None:
+        return None
+    left = cases.model_copy(update={"networks": [], "runs": [], "reference": None})
+    if left.difference in {"network", "run"}:
+        left.difference = None
+    return None if left == Cases() else left.model_dump(mode="json")
+
+
 def check(s: Session, block: NewBlock, cases: Cases | None) -> None:
+    if cases is None:
+        return ask(s, block, block.cases or Cases())
+    with keeping.own_results(s):
+        ask(s, block, cases)
+
+
+def ask(s: Session, block: NewBlock, cases: Cases) -> None:
     names = ("metric", "chart", "group_by", "split_by", "where", "part")
     check_chart(
         s,
         block.components or [],
-        cases=cases or block.cases or Cases(),
+        cases=cases,
         **{name: getattr(block, name) for name in names},
     )
