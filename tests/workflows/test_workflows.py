@@ -328,3 +328,15 @@ def test_power_flow_needs_a_dispatch(n: pypsa.Network) -> None:
         "failed",
         True,
     )
+
+
+def test_a_day_in_yaml_is_all_of_its_hours(n: pypsa.Network) -> None:
+    text = "stages: [{name: a, options: {snapshots: {last: 2030-01-01}}}]"
+    result = Workflow.from_yaml(text).run(n)["a"]
+    assert result.network is not None
+    assert result.network.c.generators.dynamic.p.sum(axis=1).tolist() == [
+        10,
+        20,
+        30,
+        40,
+    ]

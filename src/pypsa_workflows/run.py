@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from datetime import date
 from typing import TYPE_CHECKING, Any, Literal
 
 import pandas as pd
@@ -157,5 +158,8 @@ def _between(n: pypsa.Network, chosen: Any) -> pd.Index:
         raise ValueError(msg)
     index = n.snapshots.get_level_values(-1) if n.has_periods else n.snapshots
     times = index.unique()
-    kept = times[times.slice_indexer(chosen.get("first"), chosen.get("last"))]
+    ends = [chosen.get(end) for end in ("first", "last")]
+    # YAML reads a day as a date, which pandas takes for its first moment only.
+    first, last = (str(end) if type(end) is date else end for end in ends)
+    kept = times[times.slice_indexer(first, last)]
     return n.snapshots[index.isin(kept)]

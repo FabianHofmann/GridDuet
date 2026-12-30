@@ -64,6 +64,7 @@ def test_stages_are_changed_and_taken_back(server: Any, page: Page) -> None:
     page.keyboard.press("Enter")
     window = lambda: stages(server)[2]["options"]["snapshots"]["last"]  # noqa: E731
     eventually(page, window, "2030-06-01T05:00")
+    expect(last.get_by_label("Last snapshot")).to_have_value("2030-06-01T05:00")
     last.get_by_label("What it does").select_option("power_flow")
     expect(last.get_by_label("Generators hold the voltage")).to_be_checked()
     eventually(page, lambda: stages(server)[2]["handover"], {"p": "set"})

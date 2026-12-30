@@ -302,7 +302,12 @@ function Typed(props: { label: string; value: string; type?: string; min?: strin
 /** The snapshots that only this stage optimizes. */
 function Window({ stage, settings, onSave }: { stage: Stage; settings: OptimizationSettings; onSave: (stage: Stage) => Promise<boolean> }) {
   const range = settings.snapshots;
-  const short = (time: string) => (range.are_times ? time.slice(0, 19).replace(/:00$/, "") : time);
+  /** As the field wants it. A day without an hour is all of its hours. */
+  const short = (time: string, end: "first" | "last") => {
+    if (!range.are_times) return time;
+    const whole = time.length > 10 ? time : `${time.slice(0, 10)}T${end === "first" ? "00:00" : "23:59"}`;
+    return whole.slice(0, 19).replace(/(T\d\d:\d\d):00$/, "$1");
+  };
   const now = stage.options?.snapshots;
   const { snapshots: _, ...options } = stage.options ?? {};
   const choice = (
@@ -326,8 +331,8 @@ function Window({ stage, settings, onSave }: { stage: Stage; settings: Optimizat
       {end === "first" ? "From" : "To"}
       <Typed
         label={end === "first" ? "First snapshot" : "Last snapshot"}
-        value={short(now[end] ?? range[end])}
-        {...(range.are_times && { type: "datetime-local", min: short(range.first), max: short(range.last) })}
+        value={short(now[end] ?? range[end], end)}
+        {...(range.are_times && { type: "datetime-local", min: short(range.first, "first"), max: short(range.last, "last") })}
         onSave={(typed) => onSave({ ...stage, options: { ...options, snapshots: { ...now, [end]: typed || range[end] } } })}
       />
     </label>
