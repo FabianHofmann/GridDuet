@@ -189,7 +189,8 @@ def read(file: Path) -> Kept | None:
 
 
 def _read(file: Path) -> Kept | None:
-    # Everything comes through this one handle, and nothing keeps it open for longer.
+    # Everything comes through this one handle. NetCDF crashes the whole process if a
+    # file with texts is opened again while it is still open.
     with netCDF4.Dataset(file) as root:
         if GROUP not in root.groups:
             return None
