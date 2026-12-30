@@ -13,7 +13,7 @@ from gridduet.core.model import ChatModel, Choice, load
 from gridduet.core.registry import ACTIONS
 from gridduet.transport import chat
 from gridduet.transport.chat import Chat
-from gridduet.transport.local import local_command
+from gridduet.transport.local import TAKEN_FOR, local_command
 from gridduet.transport.mcp import EVERYDAY, shorten
 
 
@@ -168,6 +168,8 @@ def test_no_key_reaches_a_local_server() -> None:
     assert "secret" not in json.dumps([options, changed])
     settings = json.loads(options[-1].removeprefix("--settings="))
     assert settings["apiKeyHelper"] == ""
+    # Else many models refuse each message, see TAKEN_FOR.
+    assert settings["modelOverrides"] == {TAKEN_FOR: "qwen"}
     assert "--setting-sources=" in options
     for name in ("BEDROCK", "VERTEX", "FOUNDRY", "MANTLE", "ANTHROPIC_AWS"):
         assert settings["env"][f"CLAUDE_CODE_USE_{name}"] == ""

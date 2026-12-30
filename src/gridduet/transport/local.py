@@ -18,6 +18,11 @@ PLENTY = 64_000
 """Tokens that a model should read at once to have all tools and a conversation."""
 ENOUGH = 16_000
 """The same with few tools."""
+TAKEN_FOR = "claude-sonnet-4-6"
+"""Claude Code gives a model that it does not know the instructions once more, as a
+system message after that of the human. The templates of many models, such as Qwen,
+refuse this with an error 500, and it tries again without an end. It does not do so for
+older models of Claude, up to Opus 4.7."""
 USUAL = 32_000
 """What to expect of a server that does not say it."""
 
@@ -135,11 +140,16 @@ def local_command(
     }
     if is_here(address):
         changes |= without_proxy(kept)
+    settings = {
+        "env": changes,
+        "apiKeyHelper": "",
+        "modelOverrides": {TAKEN_FOR: model},
+    }
     options = [
         f"--model={model}",
         # The settings of the human can name another provider, or a program for keys.
         "--setting-sources=",
         # These win over a login shell, and over settings that still apply.
-        f"--settings={json.dumps({'env': changes, 'apiKeyHelper': ''})}",
+        f"--settings={json.dumps(settings)}",
     ]
     return options, kept | changes

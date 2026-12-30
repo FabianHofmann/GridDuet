@@ -3,6 +3,7 @@
 import time
 from typing import Any
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -164,7 +165,7 @@ def test_create_at_each_bus(call: Any, session: Session, countries: Any) -> None
         assert n.generators.bus[f"{name} pump"] == f"{name} heat"
         place = n.buses.loc[f"{name} heat", ["x", "y"]]
         assert list(place) == list(n.buses.loc[name, ["x", "y"]])
-    assert "for each bus with country 'A'" in session.undo_steps[-1].summary
+    assert "one for each bus with country 'A'" in session.undo_steps[-1].summary
     with pytest.raises(ActionError, match="the name needs"):
         call("create_components", components=[bus | {"name": "heat"}])
 
@@ -415,3 +416,65 @@ def test_a_thousand_are_fast(call: Any, session: Session) -> None:
     call("update_components", components=pairs)
     assert time.monotonic() - start < 10
     assert len(find(session, "Generator", bus="new b*")) == 1000
+
+
+def test_change_by_another_attribute(call: Any, session: Session) -> None:
+    lines = session.network.lines
+    length, s_nom = lines.length.copy(), lines.s_nom.copy()
+    cost = {"type": "Line", "attribute": "capital_cost"}
+    call("change_many", **cost, change="set", value=40, times="length")
+    assert np.allclose(session.network.lines.capital_cost, 40 * length)
+    assert "40 times length" in session.undo_steps[-1].summary
+    call("change_many", **cost, change="add", value=1, times="s_nom")
+    assert np.allclose(session.network.lines.capital_cost, 40 * length + s_nom)
+    for times, message in (("p_set", "no input"), ("bus0", "not a number")):
+        with pytest.raises(ActionError, match=message):
+            call("change_many", **cost, change="set", value=1, times=times)
+    with pytest.raises(ActionError, match="must be a number"):
+        call("change_many", **cost, change="set", value="inf", times="length")
+    with pytest.raises(ActionError, match="over time"):
+        call(
+            "change_many",
+            type="Generator",
+            attribute="p_nom",
+            change="set",
+            value=2,
+            times="p_max_pu",
+        )
+
+
+def test_change_by_another_attribute_in_each_scenario(
+    call: Any, session: Session
+) -> None:
+    call("set_scenarios", weights={"low": 0.5, "high": 0.5})
+    change = {"type": "Line", "attribute": "s_nom", "names": ["Hamburg-Berlin"]}
+    call("change_many", **change, change="set", value=3000, scenario="high")
+    wanted = {**change, "attribute": "s_nom_min"}
+    call("change_many", **wanted, change="set", value=0.5, times="s_nom")
+    found = session.network.lines.s_nom_min
+    assert found["low", "Hamburg-Berlin"] == 750
+    assert found["high", "Hamburg-Berlin"] == 1500
+
+
+def test_the_human_reads_what_changes(call: Any, session: Session) -> None:
+    new = {
+        "type": "Generator",
+        "name": "{bus} pv",
+        "for_each_bus": {"name": ["Hamburg", "Berlin"]},
+        "values": {"bus": "{bus}", "p_nom": 1},
+    }
+    call("create_components", components=[new])
+    summary = session.undo_steps[-1].summary
+    assert "'Hamburg pv' and 1 more, one for each bus" in summary
+    renamed = {"type": "Bus", "name": "Munich", "new_name": "München"}
+    call("update_components", components=[renamed])
+    assert session.undo_steps[-1].summary == "Rename Bus 'Munich' to 'München'"
+    call(
+        "update_components",
+        components=[
+            {**renamed, "name": "München", "new_name": "M", "values": {"x": 1}}
+        ],
+    )
+    assert session.undo_steps[-1].summary == (
+        "Edit Bus 'München'. Rename Bus 'München' to 'M'"
+    )

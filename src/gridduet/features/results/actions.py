@@ -243,6 +243,15 @@ def dimensions(s: Session, source: Source, step: str | None) -> dict[Dimension, 
     return found
 
 
+MetricOverTime = Annotated[
+    Metric,
+    Field(
+        description="Only these have values over time: "
+        + ", ".join(key for key, each in METRICS.items() if each.over_time)
+    ),
+]
+
+
 @action()
 def get_results(
     s: Session,
@@ -469,8 +478,9 @@ def get_snapshot(
 def get_sensitivity(s: Session) -> Sensitivity | None:
     """Compare the runs of the last run_sensitivity. None if there was none.
 
-    `results` has the total cost, the mean price and one capacity for each value, and
-    for a limit what one unit less of it costs. `message` says why a run has no
+    `results` has the total cost, the mean price and the capacity of `technology` for
+    each value. That is the varied one, or else the one that changes most. For a limit,
+    it also has what one unit less of it costs. `message` says why a run has no
     solution. For any other number, use get_analysis with `runs` in `cases`.
     """
     info, batch = s.document.sweep_info(), s.document.batch
@@ -649,7 +659,7 @@ def get_analysis(
 @action()
 def get_analysis_over_time(
     s: Session,
-    metric: Metric,
+    metric: MetricOverTime,
     split_by: GroupBy = "carrier",
     where: Where = None,
     components: Chosen = None,
@@ -693,7 +703,7 @@ def get_analysis_over_time(
 @action()
 def get_day_pattern(
     s: Session,
-    metric: Metric,
+    metric: MetricOverTime,
     split_by: GroupBy = "carrier",
     part: Annotated[
         str | None, Field(description="Key of one part, by default the largest")

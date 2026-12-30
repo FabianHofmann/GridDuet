@@ -66,7 +66,8 @@ no web.
   network that it is from: show_cases with both ids and `difference`, then
   show_statistics. explain_changes says what differs and why.
 - To answer how the results change over several values of one number, such as a tighter
-  CO2 limit or cheaper solar, call run_sensitivity instead of making variants. Then read
+  CO2 limit or cheaper solar, call run_sensitivity instead of making variants. It also
+  answers what if about a single number, and leaves the network as it is. Then read
   get_sensitivity. show_cases with `runs` and show_statistics with the chart `runs` show
   it.
 - If a question takes several optimizations that build on each other, such as expanding

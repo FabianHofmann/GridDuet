@@ -204,7 +204,7 @@ def test_many_components_change_at_once(call: Any, session: Session) -> None:
 
     call("change_many", **some, attribute="p_nom_max", change="multiply", value=0)
     assert session.network.generators.p_nom_max[some["names"]].tolist() == [0, 0]
-    assert "2 generators" in session.log[-1].summary
+    assert "Generator 'Munich gas'" in session.log[-1].summary
 
     with pytest.raises(ActionError, match="no input number 'carrier'"):
         call("change_many", **some, attribute="carrier", change="add", value=5)
