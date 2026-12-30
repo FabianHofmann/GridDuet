@@ -183,6 +183,10 @@ class ViewLink:
     period: int | None
     chosen: Selection
     charted: Selection | None
+    is_selection: bool
+    """Whether it says itself what to select."""
+    seen: list[dict[str, set[Any]]]
+    """For each step, the networks, runs, scenarios and periods that it showed."""
     shows: str = ""
 
     def renamed(self, change: selecting.Rename) -> "ViewLink":
@@ -190,8 +194,35 @@ class ViewLink:
         for each in (chosen, charted):
             if each is not None:
                 selecting.rename(each, change)
-        steps = selecting.rename_in(self.steps, change)
+        steps = [
+            step | {"arguments": rename_arguments(step["arguments"], change)}
+            for step in self.steps
+        ]
         return replace(self, steps=steps, chosen=chosen, charted=charted)
+
+
+def rename_arguments(arguments: Json, change: selecting.Rename) -> Json:
+    """Follow a new name in what an action shows, also if it is the label of a group."""
+    kind, name, new_name = change
+
+    def new(labels: Any) -> Any:
+        if not isinstance(labels, list):
+            return labels
+        return [new_name if label == name else label for label in labels]
+
+    found: Json = selecting.rename_in(arguments, change)
+    if isinstance(where := found.get("where"), dict):
+        found["where"] = {
+            group: new(labels)
+            if kind in (group, groups.BUILT_IN.get(group))
+            else labels
+            for group, labels in where.items()
+        }
+    if kind == "Carrier" and "carriers" in found:
+        found["carriers"] = new(found["carriers"])
+    if kind == groups.COMPOSITE and "open_composites" in found:
+        found["open_composites"] = new(found["open_composites"])
+    return found
 
 
 class SessionState(TypedDict):

@@ -280,7 +280,10 @@ def unsolved(s: Session, documents: Sequence[Document]) -> str:
 @action(
     summary=lambda s, draw=True, **_: (
         "Show what changes on the map" if draw else "Show the results on the map again"
-    )
+    ),
+    shows=lambda draw, before, after: (
+        "compared results" if draw and not (before and after) else None
+    ),
 )
 def show_changes(
     s: Session,

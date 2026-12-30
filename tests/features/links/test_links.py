@@ -201,3 +201,107 @@ def test_a_link_keeps_the_scenario_beside_the_expected_value(
     call("open_link", link="#view-1")
     assert session.shown_in(session.network)[0] == "high"
     assert session.cases.expected
+
+
+def test_a_link_to_another_network_is_about_that_one(call: Any, session: Any) -> None:
+    first = session.document.id
+    call("duplicate_network", name="Another")
+    other = next(d.id for d in session.documents if d.id != first)
+    call("show_cases", networks=[other])
+    call("set_scenarios", weights={"low": 0.5, "high": 0.5})
+    call("show_cases", scenarios=["high"])
+    call("show_cases", networks=[first])
+    go = step("show_cases", networks=[other])
+    look = step("look_at", components=[MUNICH])
+    table = step("show_table", type="Line")
+    call("create_links", links=[[go, look], [go, table]])
+    assert session.document.id == first
+    rename = [MUNICH | {"new_name": "Muc"}]
+    call("update_components", components=rename)
+    call("open_link", link="#view-1")
+    assert session.document.id == other
+    assert session.shown_in(session.network)[0] == "high"
+    call("update_components", components=rename)
+    session.close_network(session.require_network(first))
+    call("open_link", link="#view-1")
+    with pytest.raises(ActionError, match="before the other steps"):
+        call("create_links", links=[[table, go]])
+    # Without the scenario, the table would show other values.
+    for _ in range(2):
+        call("undo")
+    with pytest.raises(ActionError, match="A scenario that it shows"):
+        call("open_link", link="#view-2")
+    call("open_link", link="#view-1")
+
+
+def test_a_link_follows_the_new_name_of_a_carrier(call: Any, session: Any) -> None:
+    call("optimize")
+    call.wait_for_run()
+    wind = step("select", groups=[{"group": "carrier", "label": "wind"}])
+    installed = MAP | {"metric": "installed_capacity"}
+    call(
+        "create_links",
+        links=[
+            [step("show_statistics", **installed)],
+            [wind],
+            [step("look_at", carriers=["AC"])],
+        ],
+    )
+    for old, new in (("wind", "onwind"), ("AC", "power")):
+        renamed = {"type": "Carrier", "name": old, "new_name": new}
+        call("update_components", components=[renamed])
+    call("open_link", link="#view-1")
+    where = session.view_requests[-1]["arguments"]["where"]
+    assert where == {"carrier": ["onwind"]}
+    call("open_link", link="#view-2")
+    assert session.selection == [{"type": "Generator", "name": "Hamburg wind"}]
+    call("open_link", link="#view-3")
+    assert session.view_requests[-1]["arguments"]["carriers"] == ["power"]
+
+
+def test_a_link_keeps_a_scenario_that_only_the_results_have(
+    call: Any, session: Any
+) -> None:
+    call("set_scenarios", weights={"low": 0.5, "high": 0.5})
+    call("optimize")
+    call.wait_for_run()
+    call("undo")
+    call("set_scenarios", weights={"low": 0.5, "mid": 0.5})
+    call("show_cases", scenarios=["high"])
+    demand = step("show_statistics", metric="demand", chart="map")
+    call("create_links", links=[[step("show_overview")], [demand]])
+    call("show_cases", scenarios=["low"])
+    call("open_link", link="#view-1")
+    assert session.shown_in(session.solved)[0] == "high"
+    call("optimize")
+    call.wait_for_run()
+    with pytest.raises(ActionError, match="A scenario that it shows"):
+        call("open_link", link="#view-1")
+    call("open_link", link="#view-2")
+
+
+def test_only_links_to_results_need_the_run(call: Any, session: Any) -> None:
+    sweep: dict[str, Any] = {
+        "type": "Generator",
+        "attribute": "marginal_cost",
+        "names": ["Cologne lignite"],
+        "change": "multiply",
+    }
+    call("run_sensitivity", **sweep, values=[1, 2])
+    call.wait_for_run()
+    names = list(session.document.runs)
+    call("show_cases", runs=[names[-1]])
+    links = [
+        [step("show_statistics", metric="demand")],
+        [step("open_panel", panel="map")],
+        [step("show_overview")],
+        [step("show_shapes", colors="price")],
+    ]
+    call("create_links", links=links)
+    call("run_sensitivity", **sweep, values=[1, 3])
+    call.wait_for_run()
+    call("open_link", link="#view-1")
+    call("open_link", link="#view-2")
+    for link in ("#view-3", "#view-4"):
+        with pytest.raises(ActionError, match="A run that it shows"):
+            call("open_link", link=link)

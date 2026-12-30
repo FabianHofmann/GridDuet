@@ -494,7 +494,7 @@ The code has three layers in the backend and four in the frontend. Each may use 
 
 ### Links in answers
 
-`create_links` in `features/links/actions.py` makes the links that the agent writes into the chat. A link is a list of actions that only change the views, with their arguments. It is tried when it is made, and a `ViewLink` keeps what it leaves out, such as the selection, as it was then. It follows a new name, as the selection does. What only the browser knows, such as the drawing, is not kept. The chat calls `open_link` for a click. If another action only shows something, add it to `ViewName`. The links end with the server, as the conversation does.
+`create_links` in `features/links/actions.py` makes the links that the agent writes into the chat. A link is a list of actions that only change the views, with their arguments. It is tried when it is made, and a `ViewLink` keeps what it leaves out, such as the selection, as it was then. It follows a new name, as the selection does. What only the browser knows, such as the drawing, is not kept. The chat calls `open_link` for a click. If another action only shows something, add it to `ViewName`, and say with `shows` in its `@action` if its numbers depend on the shown cases. The links end with the server, as the conversation does.
 
 ### Few tools for local models
 

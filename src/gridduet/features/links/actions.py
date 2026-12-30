@@ -2,15 +2,15 @@
 
 from collections.abc import Iterator
 from contextlib import contextmanager
+from copy import deepcopy
 from dataclasses import replace
 from typing import Annotated, Any, Literal, TypedDict, get_args
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from gridduet.core import registry, selection
-from gridduet.core.grid import ActionError
-from gridduet.core.panels import DRAWN, RESULTS
-from gridduet.core.parts import Cases
+from gridduet.core.grid import ActionError, Json
+from gridduet.core.panels import CONTENT, DRAWN
 from gridduet.core.registry import action
 from gridduet.core.session import Session, ViewLink
 
@@ -31,6 +31,9 @@ ViewName = Literal[
     "show_cases",
 ]
 """Actions that change nothing but what the human sees."""
+CHOOSING = {"show_cases", "select"}
+SELECTED_IN = CONTENT.keys() - {"components"}
+"""Panels that show only what is selected."""
 VIEWS: tuple[str, ...] = get_args(ViewName)
 PICKED: tuple[Literal["selected_groups", "selected_components"], ...] = (
     "selected_groups",
@@ -78,85 +81,98 @@ def back_after(s: Session, always: bool) -> Iterator[None]:
                 each.results_id = results_id
 
 
-def existing(
-    s: Session, cases: Cases, scenario: str | None, period: int | None
-) -> tuple[Cases, str | None, int | None]:
-    """What there still is of these choices, in the inputs or in any results."""
-    ids = cases.networks or [s.document.id]
-    documents = [d for d in s.documents if d.id in ids]
-    runs = {name for d in documents for name in d.runs}
-    networks = [
-        n
-        for d in documents
-        for n in (d.network, d.solved, *d.runs.values())
-        if n is not None
-    ]
-    scenarios = {x for n in networks if n.has_scenarios for x in n.scenarios}
-    periods = {x for n in networks if n.has_periods for x in n.periods}
-    known = {d.id for d in documents}
-    found = cases.model_copy(
-        update={
-            "networks": [i for i in cases.networks if i in known],
-            "runs": [name for name in cases.runs if name in runs],
-            "scenarios": [name for name in cases.scenarios if name in scenarios],
-            "expected": cases.expected and bool(scenarios),
-            "periods": [year for year in cases.periods if year in periods],
-            "total": cases.total and bool(periods),
-            "reference": cases.reference if cases.reference in known else None,
+def run(s: Session, name: str, arguments: Json) -> str:
+    """Do a step, and say what it shows."""
+    act = registry.ACTIONS[name]
+    try:
+        kwargs = registry.validate(act, arguments)
+        text = act.summary(s, **kwargs) if act.summary else ""
+        act.run(s, **kwargs)
+    except ActionError as error:
+        raise ActionError(f"{name}: {error}") from error
+    return text
+
+
+def content_of(step: Json) -> registry.Content | None:
+    act = registry.ACTIONS[step["action"]]
+    return act.shows(**registry.validate(act, step["arguments"])) if act.shows else None
+
+
+def cases_of(s: Session, step: Json) -> dict[str, set[Any]]:
+    """What a step shows now, out of all networks, runs, scenarios and periods."""
+    content = content_of(step)
+    if content is None:
+        return {}
+    is_input = content.endswith("inputs")
+    found = {d.id: d.network if is_input else s.shown_solved(d) for d in s.documents}
+    networks = {id_: n for id_, n in found.items() if n is not None}
+    shown = networks.get(s.document.id)
+    if shown is None:
+        # The step says that there are no results.
+        return {}
+    if content.startswith("compared"):
+        cases = s.compared_in(networks)
+        extra = {"mean"} if cases.expected else set()
+        return {
+            "network": set(cases.networks),
+            "run": set() if is_input else set(cases.runs),
+            "scenario": set(cases.scenarios) | extra,
+            "period": set(cases.periods) | ({"sum"} if cases.total else set()),
         }
-    )
-    return (
-        found,
-        scenario if scenario in scenarios else None,
-        period if period in periods else None,
-    )
+    scenario, period = s.shown_in(shown)
+    one = {
+        "run": None if is_input else s.shown_run(s.document),
+        "scenario": scenario,
+        "period": period,
+    }
+    return {kind: set() if x is None else {x} for kind, x in one.items()}
 
 
-def shows_results(step: ViewStep) -> bool:
-    """Whether it depends on the cases and on what is selected."""
-    if step.action == "open_panel":
-        return step.arguments.get("panel") in RESULTS | DRAWN | {"input_statistics"}
-    return step.action in {"show_overview", "show_statistics", "show_changes"}
+def selected_for(link: ViewLink) -> list[str]:
+    """Which selections decide what the link shows."""
+    needed = {"chosen"} if link.is_selection else set()
+    for step in link.steps:
+        name, arguments = step["action"], step["arguments"]
+        if name in {"show_overview", "show_statistics"}:
+            if arguments.get("components") is not None:
+                break
+            needed.add("chosen" if name == "show_overview" else "charted")
+        elif name == "open_panel" and arguments["panel"] in SELECTED_IN:
+            is_chart = arguments["panel"] not in DRAWN
+            needed.add("charted" if is_chart else "chosen")
+    if link.charted is None and "charted" in needed:
+        needed = {"chosen"}
+    return sorted(needed)
 
 
-def selects(step: ViewStep) -> bool:
-    """Whether what was selected before makes no difference from here on."""
-    if step.action == "select":
-        has_mode = step.arguments.get("mode", "replace") == "replace"
-        return has_mode and not step.arguments.get("keep_charts")
-    has_own = step.arguments.get("components") is not None
-    return has_own and step.action in {"show_overview", "show_statistics"}
+def make(s: Session, steps: list[ViewStep]) -> ViewLink:
+    """A link that keeps what the views show now, for all that the steps leave out.
 
-
-def needs_selection(steps: list[ViewStep]) -> bool:
-    for step in steps:
-        if selects(step):
-            return False
-        if step.action == "select" or shows_results(step):
-            return True
-    return False
-
-
-def as_now(s: Session, steps: list[ViewStep]) -> ViewLink:
-    """A link that keeps what the views show now, for all that the steps leave out."""
-    cases, solved, network = s.cases, s.shown_solved(s.document), s.network
-    if not cases.runs and (run := s.shown_run(s.document)) is not None:
-        cases = cases.model_copy(update={"runs": [run]})
-    scenario, period = s.shown_in(network)
-    if solved is not None:
-        # They can still have what an undo has taken out of the inputs.
-        of_results = s.shown_in(solved)
-        scenario, period = scenario or of_results[0], period or of_results[1]
-    cases, scenario, period = existing(s, cases, scenario, period)
-    return ViewLink(
-        steps=[step.model_dump() for step in steps],
+    This changes the views. What the first steps choose is kept in the same way.
+    """
+    first = [step.action in CHOOSING for step in steps]
+    count = first.index(False) if False in first else len(steps)
+    if any(first[count:]):
+        raise ActionError("show_cases and select have to come before the other steps.")
+    shows = ""
+    for step in steps[:count]:
+        shows = run(s, step.action, step.arguments)
+    cases, one = s.cases, s.shown_run(s.document)
+    if not cases.runs and one is not None:
+        cases = cases.model_copy(update={"runs": [one]})
+    rest = [step.model_dump() for step in steps[count:]]
+    link = ViewLink(
+        steps=rest,
         network=s.document.id,
         cases=cases,
-        scenario=scenario,
-        period=period,
-        chosen=selection.follow(network, s.chosen),
-        charted=s.charted and selection.follow(network, s.charted),
+        scenario=s.scenario,
+        period=s.period,
+        chosen=deepcopy(s.chosen),
+        charted=deepcopy(s.charted),
+        is_selection=any(step.action == "select" for step in steps[:count]),
+        seen=[cases_of(s, step) for step in rest],
     )
+    return replace(link, shows=follow(s, link) or shows)
 
 
 def bring_back(s: Session, link: ViewLink) -> None:
@@ -164,24 +180,24 @@ def bring_back(s: Session, link: ViewLink) -> None:
 
     What no longer exists is an error only if the link shows something of it.
     """
-    steps = [ViewStep.model_validate(step) for step in link.steps]
-    wanted = link.cases, link.scenario, link.period
     before = s.scenario, s.period, [s.shown_run(d) for d in s.documents]
     s.document = s.require_network(link.network)
-    found = existing(s, *wanted)
-    if found != wanted and any(map(shows_results, steps)):
-        raise ActionError(
-            "A network, run, scenario or period that it shows is not there any more."
-        )
-    s.cases, s.scenario, s.period = found
+    known = {d.id for d in s.documents}
+    networks = [id_ for id_ in link.cases.networks if id_ in known]
+    s.cases = link.cases.model_copy(update={"networks": networks})
+    s.scenario, s.period = link.scenario, link.period
     if (s.scenario, s.period, [s.shown_run(d) for d in s.documents]) != before:
         s.forget_shown_results()
+    for step, seen in zip(link.steps, link.seen, strict=True):
+        now = cases_of(s, step)
+        for kind, names in seen.items():
+            if now and names - now[kind]:
+                raise ActionError(f"A {kind} that it shows is not there any more.")
     s.chosen = selection.follow(s.network, link.chosen)
     s.charted = link.charted and selection.follow(s.network, link.charted)
-    if not needs_selection(steps):
-        return
-    for old, new in ((link.chosen, s.chosen), (link.charted, s.charted)):
-        if old and new and any(old[key] != new[key] for key in PICKED):
+    for name in selected_for(link):
+        old, new = getattr(link, name), getattr(s, name)
+        if any(old[key] != new[key] for key in PICKED):
             raise ActionError("Something that it shows is not in the network any more.")
 
 
@@ -190,13 +206,7 @@ def follow(s: Session, link: ViewLink) -> str:
     bring_back(s, link)
     text = ""
     for step in link.steps:
-        act = registry.ACTIONS[step["action"]]
-        try:
-            kwargs = registry.validate(act, step["arguments"])
-            text = act.summary(s, **kwargs) if act.summary else ""
-            act.run(s, **kwargs)
-        except ActionError as error:
-            raise ActionError(f"{act.name}: {error}") from error
+        text = run(s, step["action"], step["arguments"])
     return text
 
 
@@ -213,7 +223,7 @@ def create_links(
             min_length=1,
             max_length=20,
             description="For each link, what it does, one step after the other. Often "
-            "one step is enough",
+            "one step is enough. show_cases and select come first",
         ),
     ],
 ) -> list[NewLink]:
@@ -232,15 +242,14 @@ def create_links(
     found: list[NewLink] = []
     made: list[ViewLink] = []
     for number, steps in enumerate(links, 1):
-        plan = as_now(s, steps)
         try:
             with back_after(s, always=True):
-                shows = follow(s, plan)
+                one = make(s, steps)
         except ActionError as error:
             raise ActionError(f"Link {number}: {error}") from error
-        made.append(replace(plan, shows=shows))
+        made.append(one)
         link = f"{PREFIX}{len(s.links) + len(made)}"
-        found.append({"link": link, "shows": shows})
+        found.append({"link": link, "shows": one.shows})
     # Only once all of them work, so that none is left over.
     s.links = [*s.links, *made]
     return found
