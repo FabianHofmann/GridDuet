@@ -547,7 +547,7 @@ def test_choose_a_provider_of_pi(server: Any, page: Page) -> None:
 
 def test_links_in_an_answer_open_views(server: Any, page: Page) -> None:
     page.get_by_role("button", name="Optimize", exact=True).click()
-    eventually(page, lambda: server.session.results is not None, True)
+    expect(page.get_by_text("Solved. Objective").first).to_be_visible(timeout=60_000)
     listed(page, "Bus", "Munich").click()
     page.get_by_label("Message to the agent").fill("Show the curtailment")
     page.get_by_role("button", name="Send").click()
