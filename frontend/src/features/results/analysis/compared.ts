@@ -92,7 +92,15 @@ export function byCase<T extends { case: string }>(parts: T[]): [string, T[]][] 
   return [...Map.groupBy(parts, (part) => part.case)];
 }
 
-/** Reports are about one network, and are saved with it. */
+/** What a chart in a report compares, or null for what all views show. Only one of several networks or runs is left out. */
+export function forReport(cases: ShownCases, view: View): ShownCases | null {
+  const isSeveral = cases.networks.length > 1;
+  const isKept = view !== "days" && (isSeveral || cases.runs.length > 1);
+  const found = isKept ? { ...cases, networks: isSeveral ? cases.networks : [] } : ofOneNetwork(cases);
+  return isCompared(found) ? found : null;
+}
+
+/** Without other networks and runs, a chart in a report follows each run of its own network. */
 export const ofOneNetwork = (cases: ShownCases): ShownCases => ({
   ...cases,
   networks: [],

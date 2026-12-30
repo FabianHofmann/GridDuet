@@ -32,8 +32,8 @@ interface Props {
 
 interface Picking {
   onPick: OnPick;
-  /** What a click on a time does. */
-  hint: string;
+  /** What a click on a time does. Nothing without it. */
+  hint: string | null;
   /** After that time is shown. */
   onMoment?: () => void;
 }
@@ -90,7 +90,7 @@ function Chart(props: Picking & {
 }) {
   const { data, splitBy, note, isSorted, hint, onMoment, onPick, onTip } = props;
   const isInput = useSource() === "inputs";
-  const moment = useStore((s) => (isInput ? null : s.moment));
+  const moment = useStore((s) => (isInput || hint === null ? null : s.moment));
   const [hover, setHover] = useState<number | null>(null);
   const marks = useMarks();
   /** The case under the pointer. The numbers beside the chart are of this one. */
@@ -151,7 +151,7 @@ function Chart(props: Picking & {
     });
   };
   const goTo = (index: number) => {
-    if (isInput || (last === 0 && start === 0)) return;
+    if (isInput || hint === null || (last === 0 && start === 0)) return;
     void showMoment(data.positions[index]!);
     onMoment?.();
   };
@@ -167,7 +167,7 @@ function Chart(props: Picking & {
             ? `${unit}, reached or exceeded in this share of the time`
             : isInput
               ? unit
-              : <>{unit}<span data-screen>. {hint}</span></>}
+              : <>{unit}{hint && <span data-screen>. {hint}</span>}</>}
         </span>
         {note && <span className="muted">({note})</span>}
         {each && <span className="muted">Each point is the {each}, so peaks can be higher. Show a shorter time to see them</span>}
@@ -221,7 +221,7 @@ function Chart(props: Picking & {
                         hover={hover}
                         onHover={(index, event) => point(i, index, event)}
                         cursor={cursor}
-                        onPick={isSorted || isInput ? undefined : goTo}
+                        onPick={isSorted || isInput || hint === null ? undefined : goTo}
                       />
                     )}
                   </section>

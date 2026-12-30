@@ -5,11 +5,11 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import { callAction } from "../../../core/api";
 import { askAgent } from "../../../core/ask";
 import { caseChoices } from "../../../core/cases";
-import { comparable, networksOf } from "../../../core/changes";
+import { comparable } from "../../../core/changes";
 import { useCommands } from "../../../core/commands";
 import { withKeys } from "../../../core/keys";
 import { notify } from "../../../core/notice";
-import type { Block, KeptChanges, NewBlock, Report } from "../../../core/generated";
+import type { Block, NewBlock, Report } from "../../../core/generated";
 import { useRequest } from "../../../core/opened";
 import { act, showError, useResultsReady, useStore } from "../../../core/store";
 import { useTold } from "../../../core/view";
@@ -33,6 +33,7 @@ const EMPTY: Omit<Content, "kind"> = {
   split_by: null,
   where: null,
   cases: null,
+  in_groups: null,
   part: null,
   before: null,
   after: null,
@@ -48,7 +49,7 @@ export default function ReportPanel() {
 function useReport() {
   const version = useStore((s) => s.session!.notes_id);
   const results = useStore((s) => s.resultsId);
-  // A comparison with another network says whether that has changed since.
+  // What compares networks or runs says whether they have changed since.
   const networks = useStore((s) => JSON.stringify(s.session!.networks.map(({ id, name, state_id, results_id }) => [id, name, state_id, results_id])));
   const [report, setReport] = useState<{ found: Report | null } | null>(null);
   useEffect(() => {
@@ -228,6 +229,8 @@ function Page({ report }: { report: Report }) {
         key={`form ${key}`}
         block={form.now}
         kept={blocks.find(({ id }) => id === form.id)?.kept ?? null}
+        // Until others are chosen, it compares the same networks and runs as before.
+        keptChart={(isSame(form.now.cases, form.was.cases) && blocks.find(({ id }) => id === form.id)?.kept_chart) || null}
         onChange={(changes) => changeForm(key, changes)}
         onSave={async () => {
           if (isNew) return add(form.now);
@@ -293,7 +296,7 @@ function Page({ report }: { report: Report }) {
           {shown && blocks.some(({ kind }) => kind !== "text" && kind !== "comparison") && (
             <p className="muted">Shows {shown}, where nothing else is said.</p>
           )}
-          {outdated && blocks.some((block) => !isOfInputs(contentOf(block))) && (
+          {outdated && blocks.some((block) => !block.kept_chart && !block.kept && !isOfInputs(contentOf(block))) && (
             <p className="warning" role="note">
               The network has changed since the last run, so its results are outdated.
             </p>
@@ -322,7 +325,8 @@ function Page({ report }: { report: Report }) {
   );
 }
 
-const contentOf = ({ id: _, is_stale: __, at: ___, kept: ____, ...content }: Block): Content => content;
+const isSame = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+const contentOf = ({ id: _, is_stale: __, at: ___, kept: ____, kept_chart: _____, ...content }: Block): Content => content;
 
 function Title({ title }: { title: string }) {
   const [text, setText] = useState<string | null>(null);
@@ -357,7 +361,8 @@ function BlockView(props: {
 }) {
   const { block, onEdit, onUp, onDown } = props;
   const { id, kind, title, text } = block;
-  const name = title || usualTitle(block, block.kept);
+  const fresh = block.kept ?? block.kept_chart;
+  const name = title || usualTitle(block, block.kept, block.kept_chart?.over);
   return (
     <section className="report-block" id={`block-${id}`} aria-label={name} data-kind={kind} data-untitled={!title}>
       <div className="block-tools" data-screen role="group" aria-label={`Change ${name}`}>
@@ -378,14 +383,16 @@ function BlockView(props: {
       {kind !== "text" && (
         <div className="report-shows">
           <Shows
+            id={id}
             block={contentOf(block)}
             kept={block.kept}
+            keptChart={block.kept_chart}
             at={block.at}
             onPart={(part) => act("edit_report", { change: [{ id, part }] })}
           />
         </div>
       )}
-      {block.kept?.is_outdated && <Renew block={block} kept={block.kept} />}
+      {fresh?.is_outdated && <Renew id={id} missing={fresh.missing} />}
       {text && <Prose text={text} />}
       {block.is_stale && (
         <p className="warning" role="note" data-screen>
@@ -405,20 +412,15 @@ function BlockView(props: {
   );
 }
 
-/** Another network is not in this file, so what was said about it stays until somebody renews it. */
-function Renew({ block, kept }: { block: Block; kept: KeptChanges }) {
-  const ids = networksOf(kept, useStore((s) => s.session!));
-  const again = () => {
-    const change = { id: block.id, before: { ...block.before, network: ids![0] }, after: { ...block.after, network: ids![1] } };
-    return act("edit_report", { change: [change] });
-  };
+/** Other networks and runs may be gone, so what was said about them stays until somebody renews it. */
+function Renew({ id, missing }: { id: string; missing: string }) {
   return (
-    <p className="warning" role="note" data-screen>
-      One of both networks has changed since.{" "}
-      {!ids ? (
-        `Open ${kept.networks[1 - kept.own]} to update it.`
+    <p className="warning" role="note">
+      What this compares has changed since.{" "}
+      {missing ? (
+        <span data-screen>{missing}</span>
       ) : (
-        <button data-agent="edit_report.change" onClick={again}>
+        <button data-screen data-agent="edit_report.renew" onClick={() => act("edit_report", { renew: [id] })}>
           Update it
         </button>
       )}

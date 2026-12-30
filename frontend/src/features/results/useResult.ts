@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { callAction, type ActionName, type Arguments } from "../../core/api";
 import type { Actions } from "../../core/generated";
 import { inputsVersion, useStore } from "../../core/store";
-import { useProblem, useSource } from "./source";
+import { useAnswers, useProblem, useSource } from "./source";
 
 /** How many answers the views wait for. A file of the page must not come before them. */
 export const loading = { count: 0 };
@@ -11,6 +11,8 @@ export const loading = { count: 0 };
 export function useResult<N extends ActionName>(name: N, ...args: Arguments<N>) {
   const source = useSource();
   const onProblem = useProblem();
+  const kept = (useAnswers()?.[name] ?? null) as Actions[N]["result"] | null;
+  const isKept = kept !== null;
   const read = useStore((s) =>
     source === "results" ? s.results : `${inputsVersion(s.session!)}/${s.session!.parts.period}`,
   );
@@ -24,6 +26,7 @@ export function useResult<N extends ActionName>(name: N, ...args: Arguments<N>) 
   const [answered, setAnswered] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
+    if (isKept) return;
     let current = true;
     loading.count += 1;
     callAction(name, ...args)
@@ -46,6 +49,7 @@ export function useResult<N extends ActionName>(name: N, ...args: Arguments<N>) 
     return () => {
       current = false;
     };
-  }, [name, asked, read, compared]);
+  }, [name, asked, read, compared, isKept]);
+  if (isKept) return { data: kept, failed: false, isCurrent: true };
   return { data, failed, isCurrent: answered === asked };
 }

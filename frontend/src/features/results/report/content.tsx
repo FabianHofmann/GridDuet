@@ -1,24 +1,24 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ComponentProps, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { visible } from "../../../core/colors";
 import { INPUT_METRICS, type Block, type SetupSummary, type Shown, type ShownCases, type Statistics } from "../../../core/generated";
 import { between } from "../../../core/cases";
-import { namesOf } from "../../../core/changes";
+import { keptNames, namesOf } from "../../../core/changes";
 import { explain } from "../../../core/explained";
 import { useStore } from "../../../core/store";
 import { format, formatShort, readable, shortTime } from "../../../ui/scale";
 import { ChartView } from "../analysis/AnalysisPanel";
 import { Tooltip, type OnTip, type ShownTip, type Tip } from "../analysis/parts";
-import { resolve, setupOf, SetupContext, storeOf } from "../analysis/state";
+import { resolve, setupOf, SetupContext, storeOf, type Resolved } from "../analysis/state";
 import { ChangesAnswer } from "../changes/ChangesAnswer";
 import { nameOf } from "../../../core/chosen";
 import { Answer } from "../explain/Explain";
 import { Figures } from "../Figures";
-import { ProblemContext, SourceContext } from "../source";
+import { AnswersContext, ProblemContext, SourceContext } from "../source";
 import { useResult } from "../useResult";
 
-export type Content = Omit<Block, "id" | "is_stale" | "at" | "kept">;
+export type Content = Omit<Block, "id" | "is_stale" | "at" | "kept" | "kept_chart">;
 
 export const isOfInputs = ({ kind, metric }: Content) =>
   kind === "text" || kind === "setup" || (kind === "chart" && INPUT_METRICS.includes(metric ?? ""));
@@ -26,16 +26,16 @@ export const isOfInputs = ({ kind, metric }: Content) =>
 const placeOf = (components: Shown[] | null) => (components?.length ? nameOf(components) : "the whole network");
 
 /** What a block is called that has no title of its own. */
-export function usualTitle({ kind, metric, components, before, after }: Content, kept: Block["kept"] = null): string {
+export function usualTitle({ kind, metric, components, before, after }: Content, kept: Block["kept"] = null, over: string | null = null): string {
   const place = placeOf(components);
   const statistic = (metric ?? "chart").replaceAll("_", " ");
   return {
     text: "Text",
     setup: "Setup",
     numbers: `Results of ${place}`,
-    chart: `${statistic[0]!.toUpperCase()}${statistic.slice(1)}${components?.length ? ` of ${place}` : ""}`,
+    chart: `${statistic[0]!.toUpperCase()}${statistic.slice(1)}${components?.length ? ` of ${place}` : ""}${over ? ` over ${over}` : ""}`,
     explanation: `What drives ${place}`,
-    comparison: before && after ? `What changes ${between(before, after, kept?.networks ?? namesOf(before, after))}` : "What changes",
+    comparison: before && after ? `What changes ${between(before, after, kept ? keptNames(kept) : namesOf(before, after))}` : "What changes",
   }[kind];
 }
 
@@ -58,9 +58,9 @@ export const Prose = ({ text }: { text: string }) => (
   </div>
 );
 
-/** What a block shows. The numbers are always those of the last run. */
-export function Shows(props: { block: Content; kept: Block["kept"]; at: number | null; onPart: (part: string) => void }) {
-  const { block, kept, at, onPart } = props;
+/** What a block shows. The numbers are those of the last run, unless it keeps some of other networks or runs. */
+export function Shows(props: { id: string; block: Content; kept: Block["kept"]; keptChart: Block["kept_chart"]; at: number | null; onPart: (part: string) => void }) {
+  const { id, block, kept, keptChart, at, onPart } = props;
   const hasResults = useStore((s) => s.results !== null);
   const [problem, setProblem] = useState<string | null>(null);
   const known = JSON.stringify(block);
@@ -71,17 +71,18 @@ export function Shows(props: { block: Content; kept: Block["kept"]; at: number |
     [],
   );
   // Before the first run, a comparison is about the inputs.
-  const isOfAny = isOfInputs(block) || block.kind === "comparison";
+  const isOfAny = isOfInputs(block) || block.kind === "comparison" || keptChart !== null;
   if (!hasResults && !isOfAny) return <p className="muted">Optimize the network to see this.</p>;
   return (
     <ProblemContext value={onProblem}>
       {problem && <p className="warning">This cannot be shown any more. {problem}</p>}
-      <SourceContext value={isOfInputs(block) || !hasResults ? "inputs" : "results"}>
+      <SourceContext value={isOfInputs(block) || (!hasResults && !keptChart) ? "inputs" : "results"}>
         {block.kind === "setup" && <SetupTable />}
         {block.kind === "numbers" && <Numbers components={block.components} />}
-        {block.kind === "chart" && <Chart key={known} block={block} onPart={onPart} />}
+        {block.kind === "chart" &&
+          (keptChart ? <KeptChart key={keptChart.key} id={id} block={block} /> : <Chart key={known} block={block} onPart={onPart} />)}
         {block.kind === "explanation" && <Explained components={block.components} snapshot={at} />}
-        {block.kind === "comparison" && (kept ? <ChangesAnswer {...kept} /> : <Compared before={block.before} after={block.after} />)}
+        {block.kind === "comparison" && (kept ? <ChangesAnswer topics={kept.topics} note={kept.note} /> : <Compared before={block.before} after={block.after} />)}
       </SourceContext>
     </ProblemContext>
   );
@@ -113,21 +114,75 @@ function Compared({ before, after }: Pick<Content, "before" | "after">) {
 /** Nothing in particular, so the scenario and the period that all views show. */
 const SHOWN: ShownCases = { networks: [], runs: [], scenarios: [], expected: false, periods: [], total: false, difference: null, reference: null };
 
-function Chart({ block, onPart }: { block: Content; onPart: (part: string) => void }) {
+/** What a chart draws, and the store for the choices of a click in it. */
+function useSetupOf(block: Content) {
   const { metric, chart, group_by, split_by, where, part } = block;
   const components = block.components?.length ? block.components : null;
   const network = useStore((s) => s.session!.network.id);
-  const source = isOfInputs(block) ? "inputs" : "results";
-  const { data: choices } = useResult("get_analysis_choices", { source });
   const store = useMemo(
     () => storeOf(setupOf(network, { metric: metric!, chart, group_by, split_by, where, part }, components)),
     [],
   );
+  return { store, components };
+}
+
+function Chart({ block, onPart }: { block: Content; onPart: (part: string) => void }) {
+  const { store, components } = useSetupOf(block);
+  const { data: choices } = useResult("get_analysis_choices", { source: isOfInputs(block) ? "inputs" : "results" });
   // A click on another part of a day pattern stays in the report.
   useEffect(
     () => store.subscribe((now, before) => now.part && now.part !== before.part && onPart(now.part.key)),
     [store],
   );
+  if (!choices) return null;
+  const setup = resolve(store.getState(), choices, components);
+  return (
+    <SetupContext value={store}>
+      <Drawing choices={choices} setup={setup} only={components} wanted={block.cases ?? SHOWN} hint="Click a time to see in the overview what drives it" onMoment={explain} />
+    </SetupContext>
+  );
+}
+
+/** About the room that the text above a chart and each of its panes need. */
+const [HEAD, PANE] = [40, 150];
+
+/** It compares networks or runs, and shows the numbers of when it was made. */
+function KeptChart({ id, block }: { id: string; block: Content }) {
+  const { store, components } = useSetupOf(block);
+  const { data } = useResult("get_report", { numbers_of: id });
+  const kept = data?.numbers;
+  if (!kept) return null;
+  const { choices, group_by, split_by, analysis, over_time } = kept;
+  const setup: Resolved = {
+    metric: choices.metrics[0]!,
+    view: block.chart,
+    groupBy: group_by,
+    splitBy: split_by,
+    place: "bus",
+    where: block.where ?? {},
+    filters: 0,
+    carriers: [],
+  };
+  // The page says which scenario and period the others show, but this one stays as it was.
+  const { scenarios, expected, periods, total } = kept.cases;
+  const single = [
+    scenarios.length === 1 && !expected && group_by !== "scenario" && `the scenario ${scenarios[0]}`,
+    periods.length === 1 && !total && group_by !== "period" && `the period ${periods[0]}`,
+  ].filter(Boolean);
+  const count = over_time?.cases.length ?? 1;
+  const rows = Math.ceil(count / (count > 3 ? 2 : 1));
+  return (
+    <SetupContext value={store}>
+      <AnswersContext value={{ get_analysis: analysis ?? undefined, get_analysis_over_time: over_time ?? undefined }}>
+        {single.length > 0 && <p className="muted">Shows {single.join(" and ")}.</p>}
+        <Drawing choices={choices} setup={setup} only={components} wanted={kept.cases} hint={null} kept={kept} height={rows > 1 ? HEAD + rows * PANE : undefined} />
+      </AnswersContext>
+    </SetupContext>
+  );
+}
+
+function Drawing({ height, ...props }: Omit<ComponentProps<typeof ChartView>, "onTip" | "onEmpty"> & { height?: number }) {
+  const { setup, only } = props;
   const [isEmpty, setEmpty] = useState(false);
   const [tip, setTip] = useState<ShownTip | null>(null);
   const onTip = useCallback<OnTip>(
@@ -135,25 +190,14 @@ function Chart({ block, onPart }: { block: Content; onPart: (part: string) => vo
       setTip(event && content ? { ...content, x: event.clientX, y: event.clientY } : null),
     [],
   );
-  if (!choices) return null;
-  const setup = resolve(store.getState(), choices, components);
   return (
-    <SetupContext value={store}>
-      <div className="report-chart" data-view={setup.view}>
-        <ChartView
-          choices={choices}
-          setup={setup}
-          only={components}
-          wanted={block.cases ?? SHOWN}
-          hint="Click a time to see in the overview what drives it"
-          onMoment={explain}
-          onTip={onTip}
-          onEmpty={setEmpty}
-        />
+    <>
+      <div className="report-chart" data-view={setup.view} style={{ height }}>
+        <ChartView {...props} onTip={onTip} onEmpty={setEmpty} />
       </div>
-      {isEmpty && components && <p className="muted">There is nothing of this in {nameOf(components)}.</p>}
+      {isEmpty && only && <p className="muted">There is nothing of this in {nameOf(only)}.</p>}
       <Tooltip tip={tip} />
-    </SetupContext>
+    </>
   );
 }
 

@@ -10,6 +10,7 @@ import pypsa
 from gridduet.core import groups, parts, settings, shapes
 from gridduet.core import selection as selecting
 from gridduet.core.batch import Batch, BatchInfo
+from gridduet.core.digest import digest
 from gridduet.core.grid import Json
 from gridduet.core.proposal import Proposal
 from gridduet.core.runs import Run, RunProcess, StepPlan
@@ -129,6 +130,7 @@ class Document:
         self._members: tuple[pypsa.Network, int, dict[str, groups.Members]] | None = (
             None
         )
+        self._digest: tuple[int | None, str] = (None, "")
         self._inputs: dict[Shown, pypsa.Network] = {}
         self._inputs_of: tuple[pypsa.Network, int] | None = None
         self._results: list[tuple[pypsa.Network, Shown, pypsa.Network]] = []
@@ -218,6 +220,13 @@ class Document:
             "is_apart": self.is_apart,
             "outdated": self.batch_outdated,
         }
+
+    def inputs_digest(self) -> str:
+        """The same for the same inputs, also in another session or in a copy."""
+        state = self._optimized(self.state_id)
+        if self._digest[0] != state:
+            self._digest = (state, digest(self.network))
+        return self._digest[1]
 
     def _optimized(self, state_id: int | None) -> int | None:
         return None if state_id is None else self.same_inputs.get(state_id, state_id)

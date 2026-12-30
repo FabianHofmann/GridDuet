@@ -2,7 +2,6 @@ import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { visible } from "../../../core/colors";
 import type { ShownCases, SweepInfo } from "../../../core/generated";
 import { isAmong, useMarks } from "../../../core/marks";
-import { act } from "../../../core/store";
 import { formatShort, ticks } from "../../../ui/scale";
 import "../../../ui/TimeChart.css";
 import { useResult } from "../useResult";
@@ -25,13 +24,15 @@ interface Props {
   filter: ChartFilter;
   cases: ShownCases;
   sensitivity: SweepInfo;
+  /** What a click on a point does. Nothing if the runs may be gone. */
+  onRun?: (name: string) => void;
   onPick: OnPick;
   onTip: OnTip;
   onEmpty: (isEmpty: boolean) => void;
 }
 
 /** A line for each group, over the value that was varied. */
-export function RunsView({ setup, filter, cases, sensitivity, onPick, onTip, onEmpty }: Props) {
+export function RunsView({ setup, filter, cases, sensitivity, onRun, onPick, onTip, onEmpty }: Props) {
   const { data, isCurrent } = useResult("get_analysis", {
     ...questionOf(setup, filter.components, cases),
     split_by: null,
@@ -67,7 +68,7 @@ export function RunsView({ setup, filter, cases, sensitivity, onPick, onTip, onE
         <h2>{data.label}</h2>
         <RelativeTo name={data.relative_to} />
         <span className="muted">
-          {unit && `${unit} `}for each value of {sensitivity.title}. Click a point to show that run
+          {unit && `${unit} `}for each value of {sensitivity.title}{onRun && ". Click a point to show that run"}
         </span>
         {sensitivity.outdated && <span className="warning">The network has changed since these runs</span>}
         {isNet && <span className="muted">Supply minus withdrawal</span>}
@@ -81,7 +82,7 @@ export function RunsView({ setup, filter, cases, sensitivity, onPick, onTip, onE
         <p className="muted">{data.relative_to !== null ? "No difference." : !filter.components && NOTHING}</p>
       ) : (
         <div className="analysis-body">
-          <Chart title={`${data.label} over ${sensitivity.title}`} lines={lines} runs={runs} sensitivity={sensitivity} unit={unit} focus={focus} onTip={onTip} />
+          <Chart title={`${data.label} over ${sensitivity.title}`} lines={lines} runs={runs} sensitivity={sensitivity} unit={unit} focus={focus} onRun={onRun} onTip={onTip} />
           <Key
             title="Group"
             unit=""
@@ -104,9 +105,10 @@ function Chart(props: {
   sensitivity: SweepInfo;
   unit: string;
   focus: string | null;
+  onRun?: (name: string) => void;
   onTip: OnTip;
 }) {
-  const { title, lines, runs, sensitivity, unit, focus, onTip } = props;
+  const { title, lines, runs, sensitivity, unit, focus, onRun, onTip } = props;
   const box = useRef<HTMLDivElement>(null);
   const [[width, height], setSize] = useState([600, 300]);
   useEffect(() => {
@@ -151,13 +153,12 @@ function Chart(props: {
       .join("");
   };
   const now = sensitivity.outdated ? undefined : runs.find(({ name }) => name === sensitivity.now);
-  const showRun = (name: string) => void act("show_cases", { runs: [name] });
   const axis = [sensitivity.title, sensitivity.unit].filter(Boolean).join(", ") + (sensitivity.change === "set" ? "" : `, compared with ${sensitivity.outdated ? "the value then" : "now"}`);
 
   return (
     <div className="fill" ref={box}>
       <div>
-        <svg width={width} height={height} className="time-chart lines runs" role="group" aria-label={title}>
+        <svg width={width} height={height} className="time-chart lines runs" data-fixed={!onRun} role="group" aria-label={title}>
           {marks.map((mark) => (
             <g key={mark}>
               <line className={mark === 0 ? "zero" : "grid"} x1={LEFT} x2={width - RIGHT} y1={y(mark)} y2={y(mark)} />
@@ -197,7 +198,7 @@ function Chart(props: {
                     data-agent="show_cases.runs"
                     key={`${key} ${name}`}
                     className="point"
-                    role="button"
+                    role={onRun ? "button" : "img"}
                     tabIndex={-1}
                     aria-label={`${label}, ${name}: ${show(value)} ${unit}`}
                     cx={x(values[i]!)}
@@ -212,8 +213,8 @@ function Chart(props: {
                       })
                     }
                     onPointerLeave={() => onTip(null)}
-                    onClick={() => showRun(name)}
-                    onKeyDown={(e: KeyboardEvent) => e.key === "Enter" && showRun(name)}
+                    onClick={() => onRun?.(name)}
+                    onKeyDown={(e: KeyboardEvent) => e.key === "Enter" && onRun?.(name)}
                   />
                 )
               );

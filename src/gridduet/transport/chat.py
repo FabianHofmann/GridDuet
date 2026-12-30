@@ -73,7 +73,7 @@ no web.
   CO2 limit or cheaper solar, call run_sensitivity instead of making variants. It also
   answers what if about a single number, and leaves the network as it is. Then read
   get_sensitivity. show_cases with `runs` and show_statistics with the chart `runs` show
-  it.
+  it. For the report, add a block of the kind `chart` with the chart `runs`.
 - If a question takes several optimizations that build on each other, such as expanding
   the capacities, testing them with another demand and checking the power flow, call
   set_workflow and run_workflow. Then read get_workflow.
@@ -83,7 +83,8 @@ no web.
 - If they ask what a scenario or a period changes, or how two open networks differ,
   call explain_changes and tell them here what differs, the causes first, and what
   follows from it. No panel shows this. Call show_changes, too, if it matters where in
-  the network it changes. If they want to keep it, add a `comparison` to the report.
+  the network it changes. If they want to keep it, add a `comparison` to the report, or
+  a `chart` whose `cases` have both.
 - If they ask for a report, write it into the panel `report`: start_report, then
   edit_report with your text between its blocks, then open_panel. Say there what the
   question is, what the results answer and what drives them. Tell them in one or two

@@ -614,15 +614,17 @@ export type Block = {
   snapshot: number | "highest_price" | null;
   at: number | null;
   metric: "energy_balance" | "net_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "total_cost" | "capital_cost" | "fixed_cost" | "operating_cost" | "revenue" | "market_value" | "price" | "demand" | "available_energy" | "installed_capacity" | "installed_storage" | "expansion_limit" | "availability" | "marginal_cost" | "investment_cost" | "installed_cost" | null;
-  chart: "bars" | "time" | "duration" | "days" | "table";
+  chart: "bars" | "runs" | "time" | "duration" | "days" | "table";
   group_by: string | null;
   split_by: string | null;
   where: Record<string, Array<string>> | null;
   cases: ShownCases | null;
+  in_groups: Array<GroupRef> | null;
   part: string | null;
   before: OneCase | null;
   after: OneCase | null;
   kept: KeptChanges | null;
+  kept_chart: ChartFreshness | null;
   is_stale: boolean;
 };
 
@@ -632,11 +634,12 @@ export type BlockChange = {
   components?: Array<Shown> | null;
   snapshot?: number | "highest_price" | null;
   metric?: "energy_balance" | "net_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "total_cost" | "capital_cost" | "fixed_cost" | "operating_cost" | "revenue" | "market_value" | "price" | "demand" | "available_energy" | "installed_capacity" | "installed_storage" | "expansion_limit" | "availability" | "marginal_cost" | "investment_cost" | "installed_cost" | null;
-  chart?: "bars" | "time" | "duration" | "days" | "table";
+  chart?: "bars" | "runs" | "time" | "duration" | "days" | "table";
   group_by?: string | null;
   split_by?: string | null;
   where?: Record<string, Array<string>> | null;
   cases?: Cases | null;
+  in_groups?: Array<GroupRef> | null;
   part?: string | null;
   before?: OneCase | null;
   after?: OneCase | null;
@@ -714,6 +717,26 @@ export type ChangeManyArgs = {
   where?: Record<string, string | number | boolean | Range | Array<string | number | boolean | null> | null> | null;
   times?: string | null;
   scenario?: string | null;
+};
+
+export type ChartAnswer = {
+  choices: AnalysisChoices;
+  group_by: string;
+  split_by: string | null;
+  cases: ShownCases;
+  sensitivity: SweepInfo | null;
+  analysis: Analysis | null;
+  over_time: AnalysisOverTime | null;
+};
+
+export type ChartFreshness = {
+  networks: Array<string>;
+  ids: Array<number | null>;
+  is_outdated: boolean;
+  missing: string;
+  key: string;
+  compares: Array<string>;
+  over: string | null;
 };
 
 export type ChatUpdate = {
@@ -939,6 +962,7 @@ export type EditReportArgs = {
   position?: number | null;
   change?: Array<BlockChange> | null;
   remove?: Array<string> | null;
+  renew?: Array<string> | null;
   order?: Array<string> | null;
 };
 
@@ -1135,6 +1159,7 @@ export type GetProposalArgs = {
 };
 
 export type GetReportArgs = {
+  numbers_of?: string | null;
 };
 
 export type GetResultsArgs = {
@@ -1303,12 +1328,12 @@ export type Items = {
 };
 
 export type KeptChanges = {
-  networks: [string, string];
-  own: 0 | 1;
+  networks: Array<string>;
+  ids: Array<number | null>;
+  is_outdated: boolean;
+  missing: string;
   topics: Array<TopicChanges>;
   note: string;
-  other: number | null;
-  is_outdated: boolean;
 };
 
 export type KnownWorkflow = {
@@ -1447,11 +1472,12 @@ export type NewBlock = {
   components?: Array<Shown> | null;
   snapshot?: number | "highest_price" | null;
   metric?: "energy_balance" | "net_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "total_cost" | "capital_cost" | "fixed_cost" | "operating_cost" | "revenue" | "market_value" | "price" | "demand" | "available_energy" | "installed_capacity" | "installed_storage" | "expansion_limit" | "availability" | "marginal_cost" | "investment_cost" | "installed_cost" | null;
-  chart?: "bars" | "time" | "duration" | "days" | "table";
+  chart?: "bars" | "runs" | "time" | "duration" | "days" | "table";
   group_by?: string | null;
   split_by?: string | null;
   where?: Record<string, Array<string>> | null;
   cases?: Cases | null;
+  in_groups?: Array<GroupRef> | null;
   part?: string | null;
   before?: OneCase | null;
   after?: OneCase | null;
@@ -1759,6 +1785,7 @@ export type Report = {
   blocks: Array<Block>;
   can_undo: boolean;
   notes_id: number;
+  numbers: ChartAnswer | null;
 };
 
 export type ResultSeries = {

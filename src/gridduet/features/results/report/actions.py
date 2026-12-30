@@ -2,34 +2,34 @@
 
 from typing import Annotated, Any, Literal
 
-from pydantic import Field
+from pydantic import Field, ValidationError
 
 from gridduet.core import settings
 from gridduet.core.grid import ActionError
-from gridduet.core.parts import Cases
 from gridduet.core.registry import action
 from gridduet.core.session import Session, ViewRequest
-from gridduet.features.results.actions import check_chart, require_all, require_moment
+from gridduet.features.results.actions import require_all, require_moment
 from gridduet.features.results.changes.actions import (
     OneCase,
     both_cases,
     explain_changes,
 )
+from gridduet.features.results.report import charts
 from gridduet.features.results.report import report as reports
-from gridduet.features.results.report.report import (
-    BlockChange,
-    NewBlock,
-    Report,
+from gridduet.features.results.report.blocks import BlockChange, NewBlock
+from gridduet.features.results.report.charts import ChartAnswer, KeptChart
+from gridduet.features.results.report.kept import (
+    KeptComparison,
+    new_id,
+    own_results,
+    require,
+    uses_batch,
 )
+from gridduet.features.results.report.report import Report
 from gridduet.features.results.report.setup import SetupSummary, summarize
 from gridduet.features.results.statistics import main_kind
 
-NO_RUNS = (
-    "A report cannot compare the runs of a sensitivity or workflow, because the next "
-    "one replaces them. "
-    "Open a run as a network of its own with duplicate_network, and compare with that."
-)
-ONLY_CHART = ("metric", "group_by", "split_by", "where", "cases", "part")
+ONLY_CHART = ("metric", "group_by", "split_by", "where", "cases", "in_groups", "part")
 
 
 @action()
@@ -39,16 +39,42 @@ def get_setup_summary(s: Session) -> SetupSummary:
 
 
 @action()
-def get_report(s: Session) -> Report | None:
+def get_report(
+    s: Session,
+    numbers_of: Annotated[
+        str | None, Field(description="The id of a block with `kept_chart`")
+    ] = None,
+) -> Report | None:
     """Read the report that the human sees in the panel `report`. None without one.
 
     `is_stale` marks text with numbers that was not written for the last run: compare it
-    with the results and change it. Charts, numbers and explanations always follow the
-    last run, and so does a comparison within the network. One with another network has
-    what it said in `kept`. If that `is_outdated`, renew it: change the block with the
-    same `before` and `after`, each with the id of its `network`.
+    with the results and change it. All else follows the last run, except for charts and
+    comparisons that are about other networks or runs. These keep their numbers, and
+    `kept_chart` or `kept` say so. If one `is_outdated`, renew it with `renew` of
+    edit_report, after you have done what `missing` says. `numbers_of` adds the kept
+    numbers of one chart as `numbers`. For any other chart, use get_analysis or
+    get_analysis_over_time.
     """
-    return reports.read(s)
+    if numbers_of is None:
+        return reports.read(s)
+    numbers = kept_numbers(s, numbers_of)
+    report = reports.read(s)
+    assert report is not None
+    return {**report, "numbers": numbers}
+
+
+def kept_numbers(s: Session, id_: str) -> ChartAnswer:
+    """Those of when the chart was made or renewed."""
+    found = reports.stored(s) or {"blocks": []}
+    block = next((b for b in found["blocks"] if b["id"] == id_), None)
+    if block is None:
+        raise ActionError(f"There is no block '{id_}'. See get_report.")
+    if block["kind"] != "chart" or block["kept"] is None:
+        raise ActionError(f"The block '{id_}' keeps no chart. It follows each run.")
+    try:
+        return charts.ANSWER.validate_python(block["kept"]["answer"])
+    except ValidationError as error:
+        raise ActionError("Its numbers in the file are damaged.") from error
 
 
 def require_text(block: dict[str, Any]) -> None:
@@ -56,8 +82,11 @@ def require_text(block: dict[str, Any]) -> None:
         raise ActionError("A text needs `text`.")
 
 
-def check(s: Session, block: dict[str, Any]) -> None:
-    """Say what is wrong with a block before the human sees it."""
+def check(s: Session, block: dict[str, Any], known: KeptChart | None = None) -> None:
+    """Say what is wrong with a block before the human sees it.
+
+    `known` is what a chart has kept, if it compares the same as before.
+    """
     kind = block["kind"]
     if kind == "text":
         require_text(block)
@@ -72,26 +101,9 @@ def check(s: Session, block: dict[str, Any]) -> None:
     if kind != "explanation" and block["snapshot"] is not None:
         raise ActionError("`snapshot` is only for an explanation.")
     content = NewBlock.model_validate(block)
-    if content.group_by == "network" or (content.cases and content.cases.networks):
-        # Their ids are gone with the session, and the others are not in this file.
-        raise ActionError(
-            "A chart of a report shows one network. Add a `comparison` with another."
-        )
-    if content.group_by == "run" or (content.cases and content.cases.runs):
-        raise ActionError(NO_RUNS)
-    shown = content.components
-    require_all(s, shown)
+    require_all(s, content.components)
     if kind == "chart":
-        if block["metric"] is None:
-            raise ActionError("A chart needs a `metric`, as in show_statistics.")
-        names = ("metric", "chart", "group_by", "split_by", "where")
-        check_chart(
-            s,
-            shown or [],
-            cases=content.cases or Cases(),
-            part=block["part"],
-            **{name: block[name] for name in names},
-        )
+        charts.check(s, content, charts.to_keep(s, content, known))
     elif kind in {"numbers", "explanation"} and s.results is None:
         raise ActionError("There are no results yet. Call optimize first.")
     elif kind == "explanation" and s.results is not None:
@@ -100,44 +112,70 @@ def check(s: Session, block: dict[str, Any]) -> None:
 
 def as_block(s: Session, content: NewBlock) -> dict[str, Any]:
     block = content.model_dump() | {
-        "id": reports.new_id(),
+        "id": new_id(),
         "run": reports.current_run(s),
         "kept": None,
     }
     if content.kind == "comparison":
         block |= settle(s, content.before, content.after)
+    if content.kind == "chart":
+        block |= charts.settle(s, content)
     return block
 
 
 def settle(s: Session, before: OneCase | None, after: OneCase | None) -> dict[str, Any]:
-    """Which cases a comparison has, and what it says if one is in another network."""
+    """Which cases a comparison has, and what it says if it is about another network or
+    about runs, which may be gone later."""
     first, second, _ = both_cases(s, before, after)
     own = s.document.id
-    is_kept = first.network != second.network
-    if (not is_kept and first.run != second.run) or any(
-        case.run != s.require_network(case.network or 0).own_run
-        for case in (first, second)
-        if is_kept or case in (before, after)
-    ):
-        raise ActionError(NO_RUNS)
-    first, second = (c.model_copy(update={"run": None}) for c in (first, second))
+    documents = [s.require_network(case.network or 0) for case in (first, second)]
+    is_other = first.network != second.network
+    is_run = any(
+        given is not None and given.run is not None and uses_batch(document, [case.run])
+        for given, case, document in zip(
+            (before, after), (first, second), documents, strict=True
+        )
+    )
     if own not in {first.network, second.network}:
         raise ActionError(
             "One of both has to be in the network that has this report, "
             f"'{s.names()[own]}'."
         )
+    is_kept = is_other or is_run or first.run != second.run
     # Ids are gone with the session. The report is always about its own network.
-    found: dict[str, Any] = {
-        "before": first.model_dump() | {"network": None},
-        "after": second.model_dump() | {"network": None},
-        "kept": None,
-    }
-    ids = (first.network or 0, second.network or 0)
-    if ids[0] != ids[1]:
+    found: dict[str, Any] = {"kept": None}
+    for key, case, document in zip(
+        ("before", "after"), (first, second), documents, strict=True
+    ):
+        # Two runs are told by their names, also if one is that of the network itself.
+        is_named = is_kept and (not is_other or uses_batch(document, [case.run]))
+        run = case.run if is_named else None
+        found[key] = case.model_dump() | {"network": None, "run": run}
+    if is_kept:
         said = explain_changes(s, first, second, limit=1)
-        kept = reports.keep(s, 0 if ids[0] == own else 1, ids, said)
+        kept = reports.keep(s, (first, second), said)
         found["kept"] = kept.model_dump(mode="json")
     return found
+
+
+def renewed(s: Session, block: dict[str, Any]) -> dict[str, Any]:
+    """What a block says now about the same networks and runs."""
+    if block["kept"] is None:
+        raise ActionError(
+            f"The block '{block['id']}' keeps no numbers, so there is nothing to renew."
+        )
+    content = {k: v for k, v in block.items() if k not in reports.BESIDE}
+    if block["kind"] == "chart":
+        known = KeptChart.model_validate(block["kept"])
+        check(s, content, known)
+        return charts.settle(s, NewBlock.model_validate(content), known)
+    ids = require(s, KeptComparison.model_validate(block["kept"]))
+    sides = []
+    for key, id_ in zip(("before", "after"), ids, strict=True):
+        case = OneCase.model_validate(block[key]).model_copy(update={"network": id_})
+        sides.append(case)
+    with own_results(s):
+        return settle(s, *sides)
 
 
 def require_report(s: Session) -> dict[str, Any]:
@@ -226,11 +264,17 @@ def name_edit(
     add: list[NewBlock] | None = None,
     change: list[BlockChange] | None = None,
     remove: list[str] | None = None,
+    renew: list[str] | None = None,
     **_: object,
 ) -> str:
     parts = [
         f"{word} {len(blocks)}"
-        for word, blocks in (("add", add), ("change", change), ("remove", remove))
+        for word, blocks in (
+            ("add", add),
+            ("change", change),
+            ("remove", remove),
+            ("renew", renew),
+        )
         if blocks
     ]
     return f"Edit the report{': ' if parts else ''}{', '.join(parts)}"
@@ -251,6 +295,13 @@ def edit_report(
     ] = None,
     change: list[BlockChange] | None = None,
     remove: Annotated[list[str] | None, Field(description="Ids of blocks")] = None,
+    renew: Annotated[
+        list[str] | None,
+        Field(
+            description="Ids of blocks with `kept` or `kept_chart`, to give them the "
+            "numbers that the same networks and runs have now"
+        ),
+    ] = None,
     order: Annotated[
         list[str] | None,
         Field(description="Ids of all blocks that stay, in their new order"),
@@ -259,27 +310,42 @@ def edit_report(
     """Change the report. This takes effect at once, also in preview.
 
     It starts an empty report if there is none. A chart keeps what to show and not the
-    numbers, so it follows each run. Write numbers into text only where they matter,
-    because they do not follow. The network itself does not change.
+    numbers, so it follows each run. Only one that compares networks or runs keeps its
+    numbers, for example with the chart `runs` for a sensitivity. Write numbers into
+    text only where they matter, because they do not follow. The network itself does
+    not change.
     """
     found = reports.stored(s) or {"title": s.network.name, "blocks": []}
     blocks: list[dict[str, Any]] = found["blocks"]
     known = {block["id"]: block for block in blocks}
     changed = {item.id for item in change or []}
-    for id_ in [*changed, *(remove or [])]:
+    for id_ in [*changed, *(remove or []), *(renew or [])]:
         if id_ not in known:
             raise ActionError(f"There is no block '{id_}'. See get_report.")
     for item in change or []:
         block = known[item.id]
         given = item.model_dump(include=item.model_fields_set - {"id"})
+        if "components" in given:
+            # Those groups were what was selected before.
+            given = {"in_groups": None} | given
         block |= given
         # What it shows may be gone, but its text can still be corrected.
         if not given.keys() <= {"title", "text"}:
-            check(s, {k: v for k, v in block.items() if k not in reports.BESIDE})
+            content = {k: v for k, v in block.items() if k not in reports.BESIDE}
+            if block["kind"] == "chart":
+                is_same = block["kept"] is not None and "cases" not in given
+                was = KeptChart.model_validate(block["kept"]) if is_same else None
+                check(s, content, was)
+                block |= charts.settle(s, NewBlock.model_validate(content), was)
+            else:
+                check(s, content)
             if block["kind"] == "comparison" and given.keys() & {"before", "after"}:
                 # The block does not say in which network the other case is.
                 sides = [item.before, item.after]
-                if block["kept"] and any(x is None or x.network is None for x in sides):
+                marks = block["kept"]["marks"] if block["kept"] else []
+                if not all(one["is_own"] for one in marks) and any(
+                    side is None or side.network is None for side in sides
+                ):
                     raise ActionError(
                         "Give both `before` and `after`, each with its `network`."
                     )
@@ -292,15 +358,17 @@ def edit_report(
             require_text(block)
         if "text" in given:
             block["run"] = reports.current_run(s)
+    for id_ in renew or []:
+        known[id_] |= renewed(s, known[id_])
     blocks = [block for block in blocks if block["id"] not in set(remove or [])]
     if order is not None:
         if sorted(order) != sorted(block["id"] for block in blocks):
             raise ActionError("`order` must have each block that stays once.")
         blocks = [known[id_] for id_ in order]
     news = []
-    for content in add or []:
-        check(s, content.model_dump())
-        news.append(as_block(s, content))
+    for new in add or []:
+        check(s, new.model_dump())
+        news.append(as_block(s, new))
     at = len(blocks) if position is None else position
     blocks = [*blocks[:at], *news, *blocks[at:]]
     reports.write(s, found["title"] if title is None else title, blocks)

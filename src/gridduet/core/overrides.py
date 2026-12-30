@@ -131,9 +131,14 @@ def columns(n: pypsa.Network) -> dict[str, tuple[str, str]]:
 
     By their name, with the plural of the type and the name of the column.
     """
-    found = {}
     # These say where a component belongs, and have actions of their own.
     managed = {*groups.TAGS, *groups.custom(n)}
+    return {k: v for k, v in all_columns(n).items() if v[1] not in managed}
+
+
+def all_columns(n: pypsa.Network) -> dict[str, tuple[str, str]]:
+    """Also those that say to which group a component belongs."""
+    found = {}
     for patch in patches(n).values():
         for name, entry in (patch.get("parameters") or {}).items():
             if not isinstance(entry, dict):
@@ -146,7 +151,7 @@ def columns(n: pypsa.Network) -> dict[str, tuple[str, str]]:
             if plural is None:
                 continue
             column = name.removeprefix(f"{plural}_").removesuffix("_given")
-            if column not in n.c[plural].defaults.index and column not in managed:
+            if column not in n.c[plural].defaults.index:
                 found[name] = plural, column
     return found
 
