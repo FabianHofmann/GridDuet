@@ -55,7 +55,7 @@ def without_run(n: pypsa.Network, name: str, static: pd.DataFrame) -> pd.DataFra
         static.loc[static["type"] != "", columns] = None
     if name == "Line":
         carriers = n.c.buses.static["carrier"]
-        if n.has_scenarios:
+        if n.has_scenarios and len(carriers):
             carriers = carriers.xs(n.scenarios[0], level="scenario")
         of_bus = static["bus0"].map(carriers)
         static["carrier"] = static["carrier"].where(static["carrier"] != "", of_bus)
@@ -118,7 +118,7 @@ def digest(n: pypsa.Network) -> str:
     if n.has_periods:
         tables.append(n.investment_period_weightings)
     if n.has_scenarios:
-        tables.append(n.scenario_weightings)
+        tables.append(n.scenario_weightings.sort_index())
     for table in tables:
         for column in sorted(table.columns, key=str):
             add(str(column), as_bytes(table[column]))

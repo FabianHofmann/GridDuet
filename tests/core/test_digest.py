@@ -16,7 +16,8 @@ from gridduet.core.session import Session
 def test_a_file_does_not_change_it(session: Session, tmp_path: Path, kind: str) -> None:
     n = session.network
     if kind == "scenarios":
-        n.set_scenarios({"a": 0.5, "b": 0.5})
+        # A file can have them in another order.
+        n.set_scenarios({"low": 0.4, "high": 0.6})
     if kind == "periods":
         n.set_investment_periods([2030, 2040])
     # The file has a carrier for it, too.
