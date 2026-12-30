@@ -173,6 +173,8 @@ class Chat:
         self.status: str | None = None
         self.stopping = False
         self._streamed: Entry | None = None
+        self._unread: list[Entry] = []
+        """Texts that have arrived in parts, but not yet as a whole."""
         self._steps: dict[str, Entry] = {}
         self._proposals: set[int] = set()
         self._decided = self._last_decision()
@@ -351,6 +353,7 @@ class Chat:
             self.task = None
             self.status = None
             self._streamed = None
+            self._unread = []
             for entry in self._steps.values():
                 if entry["status"] == "running":
                     entry["status"] = "failed"
@@ -646,7 +649,12 @@ class Chat:
             self._fail(text or "The agent could not finish.")
 
     def _read_part(self, part: Json) -> None:
-        """Text arrives in small parts first, and then once more as a whole."""
+        """Text arrives in small parts first, and then once more as a whole.
+
+        With llama.cpp, the whole only comes after the parts of the next blocks.
+        """
+        if part["type"] == "message_start":
+            self._unread = []
         if part["type"] == "content_block_start":
             self.status = None
             self._streamed = None
@@ -655,6 +663,7 @@ class Chat:
         if part["type"] == "content_block_delta" and delta.get("type") == "text_delta":
             if self._streamed is None:
                 self._streamed = self._add("agent", "")
+                self._unread.append(self._streamed)
             self._streamed["text"] += delta["text"]
             self._changed(self._streamed)
 
@@ -665,9 +674,12 @@ class Chat:
             self.check()
         elif error:
             self._fail(text)
-        elif self._streamed is not None:
-            self._streamed["text"] = text
-            self._changed(self._streamed)
+        elif self._unread:
+            entry = self._unread.pop(0)
+            entry["text"] = text
+            self._changed(entry)
+            if entry is not self._streamed:
+                return
         elif text.strip():
             self._add("agent", text)
         self._streamed = None

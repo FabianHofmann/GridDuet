@@ -86,6 +86,20 @@ async def answer(prompt: str, tools: Any) -> None:
         names += ["ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN"]
         found = {name: os.environ.get(name) for name in names}
         say(json.dumps(found | {"model": OPTIONS.model}))
+    elif "late" in prompt:
+        # As with llama.cpp, the whole text comes after the start of the next block.
+        text = {"type": "text_delta", "text": "I look."}
+        for event in (
+            {"type": "message_start"},
+            {"type": "content_block_start", "index": 0},
+            {"type": "content_block_delta", "index": 0, "delta": text},
+            {"type": "content_block_start", "index": 1},
+        ):
+            emit(type="stream_event", event=event)
+        content = [{"type": "text", "text": "I look."}]
+        emit(type="assistant", message={"content": content})
+        await use(tools, "get_state")
+        say("There it is.")
     elif "rare" in prompt:
         await use(tools, "find_tools", names=["show_table"])
         wanted = {"name": "show_table", "arguments": '{"type": "Line"}'}

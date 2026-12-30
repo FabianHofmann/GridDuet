@@ -342,9 +342,14 @@ def change_by(
 
     def edit(part: pypsa.Network) -> None:
         c = components(part, type_)
-        if times in c.dynamic and c.dynamic[times].columns.isin(names).any():
+        # One with a series in another scenario has a constant one here.
+        series = c.dynamic.get(times, pd.DataFrame())
+        series = series[series.columns.intersection(names)]
+        if (series.nunique(dropna=False) > 1).any():
             raise ActionError(f"'{times}' changes over time, so it is not one number.")
         numbers = c.static.loc[names, times].astype(float)
+        if len(series):
+            numbers.update(series.iloc[0])
         # Zero times infinity would not be a number.
         amounts = numbers * value if value else numbers.where(numbers.isna(), 0.0)
         if amounts.isna().any():

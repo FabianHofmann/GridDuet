@@ -464,6 +464,24 @@ def test_change_by_another_attribute_in_each_scenario(
     assert (session.network.lines.s_nom_mod.unstack()["Hamburg-Berlin"] == 145).all()
 
 
+def test_a_series_in_another_scenario_only(call: Any, session: Session) -> None:
+    call("set_scenarios", weights={"low": 0.5, "high": 0.5})
+    wind = {"type": "Generator", "names": ["Hamburg wind"], "change": "set"}
+    prices = [float(hour) for hour in range(24)]
+    call(
+        "change_many",
+        **wind,
+        attribute="marginal_cost",
+        value=prices,
+        scenario="high",
+    )
+    wanted = {**wind, "attribute": "capital_cost", "times": "marginal_cost", "value": 2}
+    call("change_many", **wanted, scenario="low")
+    assert session.network.generators.capital_cost["low", "Hamburg wind"] == 1
+    with pytest.raises(ActionError, match="over time"):
+        call("change_many", **wanted, scenario="high")
+
+
 def test_zero_and_no_limit_by_another_attribute(call: Any, session: Session) -> None:
     line = {"type": "Line", "attribute": "s_nom_min", "names": ["Hamburg-Berlin"] * 2}
     call("change_many", **line, change="set", value=0, times="s_nom_max")

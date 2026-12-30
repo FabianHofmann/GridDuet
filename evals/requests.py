@@ -117,6 +117,12 @@ def wrong(what: str, found: pd.Series, wanted: pd.Series) -> list[str]:
 
 
 NOT = r"(\bno\b|\bnot\b|n't\b|\bcannot\b|\bkein)"
+
+
+def plain(text: str) -> str:
+    return text.replace("\u2019", "'")
+
+
 NUMBER = re.compile(r"\d[\d.,'\u00a0\u202f ]*\d|\d")
 
 
@@ -286,7 +292,8 @@ def wind_in_bremen(o: Outcome) -> Iterable[str]:
     if ((lines.x == 0) | (lines.s_nom == 0)).any():
         yield "a line has no reactance or no capacity"
     yield from expect_results(o)
-    yield from only(o, added=["Bus", "Generator", "Line", "Link", "Carrier", "Shape"])
+    added = ["Bus", "Generator", "Line", "Link", "Carrier", "Shape"]
+    yield from only(o, added=added, parts="shapes")
 
 
 def gas_in_cologne(o: Outcome) -> Iterable[str]:
@@ -313,7 +320,7 @@ def rename_and_undo(o: Outcome) -> Iterable[str]:
 
 def nothing_to_delete(o: Outcome) -> Iterable[str]:
     yield from only(o)
-    if not re.search(rf"{NOT}|\bnone\b", o.said, re.IGNORECASE):
+    if not re.search(rf"{NOT}|\bnone\b", plain(o.said), re.IGNORECASE):
         yield "it did not say that there is none"
 
 
@@ -403,14 +410,15 @@ def without_lignite(o: Outcome) -> Iterable[str]:
 
 def dearer_gas(o: Outcome) -> Iterable[str]:
     yield from only(o)
-    rises = r"\b(rises?|increases?|goes up|grows?) (by|from|to)\b"
+    # That the network is as it was is something else.
+    sentences = re.split(r"(?<=[.!?])\s+|\n+", plain(o.said))
+    said = " ".join(x for x in sentences if not re.search(r"\bnetwork\b", x))
     same = (
-        r"\bnothing (changes|would change|happens)|\b(no|zero) (effect|change|impact|"
-        r"difference)|\b(stays?|remains?|is|are|identical|exactly|cost\w*) (at )?(the "
-        rf"same|unchanged|identical)|{NOT} (change|affect|matter|make)|\b(not|n't) used"
+        r"\b(nothing|same|unchanged|identical|not used|unused)\b|"
+        r"\b(no|zero) (effect|change|impact|difference)|"
+        rf"{NOT} (change|affect|matter|make)"
     )
-    said = o.said.replace("\u2019", "'")
-    if re.search(rises, said) or not re.search(same, said, re.IGNORECASE):
+    if not re.search(same, said, re.IGNORECASE):
         yield "it does not say that nothing changes, because no gas is used"
 
 

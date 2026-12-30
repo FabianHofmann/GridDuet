@@ -68,6 +68,12 @@ def test_the_steps_of_a_model_with_few_tools_have_names(
     assert {e["status"] for e in talk.entries.values()} == {None, "done"}
 
 
+def test_a_text_that_comes_late_is_there_once(server: Any) -> None:
+    with talking(server) as talk:
+        answers = talk.ask("Be late")
+    assert [text for _, text in answers] == ["I look.", "Get state", "There it is."]
+
+
 def test_a_missing_model_is_told_and_found_later(
     server: Any, call: Any, session: Any, models: ModelServer, monkeypatch: Any
 ) -> None:
