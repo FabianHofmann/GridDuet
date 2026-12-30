@@ -2,6 +2,8 @@ import { useEffect } from "react";
 import { hasToken } from "../core/api";
 import { useFollowAgent } from "../core/opened";
 import { connect, useStore } from "../core/store";
+import { useTheme } from "../core/theme";
+import { useTold } from "../core/view";
 import { CommandPalette } from "./CommandPalette";
 import { useKeys } from "./useKeys";
 import { BottomPanel } from "./BottomPanel";
@@ -17,6 +19,9 @@ export function App() {
   const { connected, session, error } = useStore();
   useEffect(() => (hasToken ? connect() : undefined), []);
 
+  // Draws the page again, because many colours are not in its style sheets.
+  const { theme, isDark } = useTheme();
+  useTold("theme", { chosen: theme, is_dark: isDark });
   useFollowAgent();
   useKeys();
 

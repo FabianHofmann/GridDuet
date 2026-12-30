@@ -89,3 +89,9 @@ def test_views_of_the_inputs_check_what_they_show(call: Any, session: Any) -> No
 
 def test_the_table_can_be_sorted_by_composite(call: Any) -> None:
     assert call("show_table", type="Store", sort_by="composite")
+
+
+def test_set_theme_knows_three_looks(call: Any) -> None:
+    for theme in ("light", "dark", "system"):
+        assert call("set_theme", theme=theme)["arguments"] == {"theme": theme}
+    refuses(call, "set_theme", {"theme": "pink"}, {})

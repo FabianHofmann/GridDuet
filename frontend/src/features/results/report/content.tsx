@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { visible } from "../../../core/colors";
 import { INPUT_METRICS, type Block, type SetupSummary, type Shown, type ShownCases, type Statistics } from "../../../core/generated";
 import { between } from "../../../core/cases";
 import { namesOf } from "../../../core/changes";
@@ -197,7 +198,7 @@ function SetupTable() {
             {rows.map((row) => (
               <tr key={`${row.type}/${row.carrier}`}>
                 <td>
-                  <i className="dot" style={{ background: row.color }} /> {row.label} <small>{row.type}</small>
+                  <i className="dot" style={{ background: visible(row.color) }} /> {row.label} <small>{row.type}</small>
                 </td>
                 {shown.map(([title, , text]) => (
                   <td key={title} className="number">

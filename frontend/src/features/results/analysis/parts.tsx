@@ -1,4 +1,5 @@
 import { useEffect, type PointerEvent } from "react";
+import { visible } from "../../../core/colors";
 import { Tip as Frame } from "../../../ui/Tip";
 
 /** Select the components of a group, and of one part of it. */
@@ -37,7 +38,7 @@ export function Tooltip({ tip }: { tip: ShownTip | null }) {
       <p>{tip.title}</p>
       {tip.rows.map(({ color, label, value }, i) => (
         <div key={i}>
-          <i style={{ background: color }} />
+          <i style={{ background: visible(color) }} />
           <strong>{value}</strong> {label}
         </div>
       ))}
@@ -117,7 +118,7 @@ export function Key(props: {
                 aria-pressed={marked ? marked.includes(key) : chosen === undefined ? undefined : chosen === key}
                 onClick={(e) => onPick(key, e.ctrlKey || e.metaKey)}
               >
-                <i className="dot" style={{ background: color }} /> {label}
+                <i className="dot" style={{ background: visible(color) }} /> {label}
               </button>
             </td>
             <td className="number">{value}</td>

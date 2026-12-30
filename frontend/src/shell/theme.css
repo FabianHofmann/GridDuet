@@ -1,7 +1,8 @@
-/* The look of the application: change colours, corners and shadows here.
-   Colours that the map draws are in core/colors.ts, those of the component types
+/* The look of the application: change colours, corners and shadows here, for the light and the
+   dark look. Colours that the map draws are in core/colors.ts, those of the component types
    in core/catalogue.py. */
 :root {
+  color-scheme: light;
   --ink: #2c2521;
   --muted: #766a61;
   --line: #ece4da;
@@ -13,6 +14,13 @@
   --accent: #c2491d;
   --accent-hover: #a83c15;
   --accent-soft: #fdeee6;
+  /* Text on the accent, and on the colours of what the agent proposes. */
+  --on-accent: #ffffff;
+  /* Text on a light colour that is the same in the dark, such as that of a technology. */
+  --on-light: #2c2521;
+  /* Behind the schematic, and the lines that have to stand out a little: scroll bars and cards. */
+  --canvas: #fdfbf8;
+  --edge: #dccfc0;
   /* A bus in the schematic; also in core/catalogue.py. */
   --bus: #2f4d6e;
   /* A composite as one element; also in core/catalogue.ts. */
@@ -21,13 +29,50 @@
   --added: #2f7d4f;
   --changed: #a5650c;
   --danger: #b3261e;
+  --danger-soft: #fdecea;
+  --warning: #855006;
+  --notice: #fcebc8;
   /* What is left of what is not selected; also in core/colors.ts. */
   --faded: 0.22;
   --radius: 14px;
   --radius-small: 8px;
   --shadow: 0 1px 2px #5a3a1a0f, 0 6px 20px #5a3a1a0d;
+  --shadow-small: 0 1px 3px #5a3a1a2b;
+  /* The colour of the shadow below what is on top of the page. */
+  --shade: #3a240f33;
+  --backdrop: #2c252152;
   --gap: 10px;
   color: var(--ink);
   background: var(--page);
   font: 14px/1.45 "Figtree Variable", system-ui, sans-serif;
+}
+/* core/theme.ts sets it, also if it follows the system. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --ink: #ece5dc;
+  --muted: #ab9f94;
+  --line: #3d3530;
+  --field: #857a70;
+  --page: #171311;
+  --surface: #231e1b;
+  --soft: #312a26;
+  --accent: #e8713f;
+  --accent-hover: #f39468;
+  --accent-soft: #46291b;
+  --on-accent: #1f130c;
+  --canvas: #1c1815;
+  --edge: #51473f;
+  --bus: #4a78a8;
+  --composite: #e8713f;
+  --added: #5dbb83;
+  --changed: #dd9c42;
+  --danger: #ef7c70;
+  --faded: 0.34;
+  --danger-soft: #47231f;
+  --warning: #e5ab55;
+  --notice: #453617;
+  --shadow: 0 0 0 1px #ffffff0d, 0 6px 20px #0000004d;
+  --shadow-small: 0 1px 3px #00000080;
+  --shade: #000000a6;
+  --backdrop: #00000094;
 }

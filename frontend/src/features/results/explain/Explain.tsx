@@ -1,4 +1,5 @@
 import { ArrowLeft, MessageCircleQuestion } from "lucide-react";
+import { visible } from "../../../core/colors";
 import { askAgent } from "../../../core/ask";
 import type { Explanation, Finding, PriceDrivers, Ref, SelectArgs } from "../../../core/generated";
 import { choose, select, useStore } from "../../../core/store";
@@ -107,9 +108,9 @@ function Price({ price, isMoment }: { price: PriceDrivers; isMoment: boolean }) 
                 <tr key={`${type}/${name}`}>
                   <td>
                     <button data-agent="select" className="link" title={`Select this ${type} (${label})`} onClick={() => go([{ type, name }])}>
-                      <i className="dot" style={{ background: color }} /> {name}
+                      <i className="dot" style={{ background: visible(color) }} /> {name}
                     </button>
-                    <i className="bar" style={{ width: `${(Math.abs(part) / largest) * 100}%`, background: color, opacity: part < 0 ? 0.35 : 1 }} />
+                    <i className="bar" style={{ width: `${(Math.abs(part) / largest) * 100}%`, background: visible(color), opacity: part < 0 ? 0.35 : 1 }} />
                   </td>
                   <td className="number">
                     {isMoment && <small>{format(number(change), 2)} × </small>}

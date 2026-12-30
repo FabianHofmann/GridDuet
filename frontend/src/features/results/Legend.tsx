@@ -1,7 +1,7 @@
 import { X } from "lucide-react";
 import { useArea } from "../../core/area";
 import { drawChanges, useIsDrawing, largest, nameOf, useChanges } from "../../core/changes";
-import { CHANGE_GRADIENT, css, shadeGradient, type Rgb } from "../../core/colors";
+import { carrierColor, css, palette, shadeGradient } from "../../core/colors";
 import { useDrawnCarriers } from "../../core/drawn";
 import { useCarrierColors, useFocus } from "../../core/focus";
 import { movedCarriers } from "../../core/standout";
@@ -13,7 +13,7 @@ import "./results.css";
 
 const MOST_NAMES = 6;
 /** Stands for the colour of any energy carrier. */
-const GREY: Rgb = [92, 86, 80];
+const GREY = "#5c5650";
 
 export function Legend() {
   // The schematic keeps one scale for all energy carriers.
@@ -33,7 +33,7 @@ export function Legend() {
   const colors = named.slice(0, MOST_NAMES).map((name) => [name, colorOf(name)] as const);
   const [only, ...others] = colors;
   /** Lines of a carrier without a colour have the usual ones. */
-  const own = colors.some(([, color]) => color) ? (others.length ? GREY : only![1]) : null;
+  const own = colors.some(([, color]) => color) ? (others.length ? carrierColor(GREY) : only![1]) : null;
   return (
     <span className="legend" data-floats>
       {own &&
@@ -65,11 +65,11 @@ function OfChanges({ data }: { data: ExplainedChanges }) {
       {ends.map(([unit, most]) =>
         unit === null ? (
           <span key="use">
-            Mean use: −{Math.round(most * 100)} <Ramp gradient={CHANGE_GRADIENT} /> +{Math.round(most * 100)} points
+            Mean use: −{Math.round(most * 100)} <Ramp gradient={palette().gradients.change} /> +{Math.round(most * 100)} points
           </span>
         ) : (
           <span key={unit}>
-            Mean price per {unit}: −{most.toFixed(2)} <Ramp gradient={CHANGE_GRADIENT} /> +{most.toFixed(2)}
+            Mean price per {unit}: −{most.toFixed(2)} <Ramp gradient={palette().gradients.change} /> +{most.toFixed(2)}
           </span>
         ),
       )}

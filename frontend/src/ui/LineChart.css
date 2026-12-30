@@ -5,4 +5,4 @@ figure svg text { font-size: 11px; fill: var(--muted); }
 figure svg .grid { stroke: var(--line); }
 figure svg .cursor { stroke: var(--muted); }
 figure svg .series { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
-figure svg circle { fill: var(--accent); stroke: #fff; stroke-width: 2; }
+figure svg circle { fill: var(--accent); stroke: var(--surface); stroke-width: 2; }

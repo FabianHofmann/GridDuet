@@ -19,10 +19,10 @@
 .icon[data-changed="true"] { color: var(--accent); }
 .no-results { flex: 1; display: grid; align-content: center; justify-items: center; gap: 12px; }
 .no-results p { margin: 0; }
-.run.outdated { color: #7a4a08; }
+.run.outdated { color: var(--warning); }
 .run.outdated::before { background: #d0801a; }
 .show-results { font-weight: 600; }
-.old-results { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 0; padding: 6px 14px; background: #fcebc8; }
+.old-results { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 0; padding: 6px 14px; background: var(--notice); }
 .old-results svg { width: 16px; height: 16px; }
 .old-results .link { text-decoration: underline; }
 .failed-run { max-height: 60%; overflow: auto; padding: 14px 18px; }

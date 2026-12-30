@@ -1,3 +1,4 @@
+import { visible } from "../../core/colors";
 import { CATALOGUE, isBusAttribute, refKey } from "../../core/catalogue";
 import { carrierOf } from "../../core/carriers";
 import type { ComponentType, InputSummary, Item, Shown } from "../../core/generated";
@@ -160,7 +161,7 @@ function Technologies({ rows, refs }: { rows: Row[]; refs: Shown[] | null }) {
                 title={`Select these components of the type ${row.type}`}
                 onClick={() => choose(row)}
               >
-                <i className="dot" style={{ background: row.color }} /> {row.label} <small>{row.type}</small>
+                <i className="dot" style={{ background: visible(row.color) }} /> {row.label} <small>{row.type}</small>
               </button>
             </td>
             {shown.map(({ title, value, text }) => {

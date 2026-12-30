@@ -1,5 +1,6 @@
 import { ListFilter } from "lucide-react";
 import { useMemo, useRef } from "react";
+import { visible } from "../core/colors";
 import { countCarriers, withCarriers } from "../core/carriers";
 import { drawCarriers, reveal, useDrawnCarriers } from "../core/drawn";
 import { refKey, useShown } from "../core/preview";
@@ -79,7 +80,7 @@ export function CarrierChoice({ withResults = false }: { withResults?: boolean }
                       drawCarriers(isShown ? shown.filter((n) => n !== name) : [...shown, name])
                     }
                   />
-                  <i className="dot" style={{ background: colors.get(name) || "var(--muted)" }} />
+                  <i className="dot" style={{ background: colors.get(name) ? visible(colors.get(name)!) : "var(--muted)" }} />
                   <span>{nameOf(name)}</span> <small>{count.toLocaleString()}</small>
                 </label>
                 <button

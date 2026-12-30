@@ -17,9 +17,9 @@ button {
 button svg { width: 16px; height: 16px; flex: none; stroke-width: 1.8; }
 button:hover:enabled { background: var(--soft); }
 button:disabled { opacity: 0.4; cursor: default; }
-button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
 button.primary:hover:enabled { background: var(--accent-hover); }
-button.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+button.danger { background: var(--danger); border-color: var(--danger); color: var(--on-accent); }
 button.quiet { border-color: transparent; background: none; }
 button.quiet:hover:enabled { background: var(--soft); }
 button.icon { padding: 5px; }
@@ -50,9 +50,9 @@ header, .banner { grid-column: 1 / -1; display: flex; align-items: center; gap: 
 header { grid-row: 1; padding: 10px 4px 0; }
 header .logo { width: 26px; height: 26px; margin-right: 6px; }
 header strong { font-size: 16px; font-weight: 650; margin-right: 6px; }
-header button.quiet:hover:enabled { background: #efe6da; }
+header button.quiet:hover:enabled { background: color-mix(in srgb, var(--ink) 6%, transparent); }
 header > button:not(.quiet) { margin-left: 8px; padding: 7px 16px; }
-.banner { grid-row: 2; padding: 8px 14px; background: #fcebc8; border-radius: var(--radius-small); justify-content: space-between; }
+.banner { grid-row: 2; padding: 8px 14px; background: var(--notice); border-radius: var(--radius-small); justify-content: space-between; }
 .left, main, .right, footer {
   background: var(--surface);
   border-radius: var(--radius);
@@ -69,7 +69,7 @@ header > button:not(.quiet) { margin-left: 8px; padding: 7px 16px; }
 .app > .left { position: relative; width: min(var(--left, 236px), max(236px, 40vw)); padding: 8px 6px; }
 .app > .left[data-folded="true"] { width: 64px; padding: 6px 4px; }
 /* The cases stay in view, and the lists below them scroll. In a low window, all of it does. */
-.left-lists { display: flex; flex-direction: column; height: 100%; padding: 2px; overflow: auto; scrollbar-width: thin; scrollbar-color: #dccfc0 transparent; }
+.left-lists { display: flex; flex-direction: column; height: 100%; padding: 2px; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--edge) transparent; }
 .left-lists[hidden] { display: none; }
 .left .widen { position: absolute; top: 14px; bottom: 14px; right: -8px; z-index: 1; width: 7px; border-radius: 4px; cursor: col-resize; touch-action: none; }
 .left .widen:hover, .left .widen:focus-visible { background: var(--accent-soft); outline: 2px solid var(--accent); outline-offset: -3px; }
@@ -86,11 +86,11 @@ header > button:not(.quiet) { margin-left: 8px; padding: 7px 16px; }
   header > button.quiet kbd { display: none; }
   header strong, header > span:not(.spacer) { overflow: hidden; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
   .app { grid-template-columns: auto minmax(0, 1fr) 64px; }
-  .right[data-folded="false"] { grid-column: 3; justify-self: end; z-index: 6; box-shadow: 0 8px 30px #3a240f33; }
+  .right[data-folded="false"] { grid-column: 3; justify-self: end; z-index: 6; box-shadow: 0 8px 30px var(--shade); }
 }
 @media (max-width: 739px) {
   .app { grid-template-columns: 64px minmax(0, 1fr) 64px; }
-  .app > .left[data-folded="false"] { z-index: 6; box-shadow: 0 8px 30px #3a240f33; }
+  .app > .left[data-folded="false"] { z-index: 6; box-shadow: 0 8px 30px var(--shade); }
 }
 /* Its height stays, so that a selection does not move the map. */
 .scope-line { display: flex; align-items: center; gap: 5px; flex: none; height: 30px; padding: 0 14px 7px; font-size: 13px; white-space: nowrap; }
@@ -142,7 +142,7 @@ footer.folded { height: auto; }
 .tabs [aria-selected="true"] { background: var(--soft); color: var(--ink); font-weight: 600; }
 .groups { display: flex; gap: 2px; margin-right: 10px; padding: 3px; border-radius: 10px; background: var(--soft); }
 .groups [role="tab"] { background: none; padding: 3px 12px; }
-.groups [aria-selected="true"], .groups [aria-selected="true"]:hover:enabled { background: var(--surface); box-shadow: 0 1px 3px #5a3a1a2b; }
+.groups [aria-selected="true"], .groups [aria-selected="true"]:hover:enabled { background: var(--surface); box-shadow: var(--shadow-small); }
 .groups .new { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
 .groups .warning { font-weight: 500; }
 .group { display: flex; gap: 2px; }
@@ -169,7 +169,7 @@ main > .tabs { flex-wrap: wrap; padding-bottom: 5px; }
 .corner > button span { max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
 /* All in one row, because a second one would hide much of a small map. */
 @container (max-width: 600px) { .corner:has([popovertarget="drawn-shapes"]) > button:not([popovertarget="drawn-carriers"]) span { display: none; } }
-.drawn-carriers { position: fixed; inset: auto; margin: 0; width: 280px; padding: 12px 14px; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: inherit; box-shadow: 0 12px 40px #3a240f2e; }
+.drawn-carriers { position: fixed; inset: auto; margin: 0; width: 280px; padding: 12px 14px; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: inherit; box-shadow: 0 12px 40px var(--shade); }
 .drawn-carriers [aria-disabled="true"] { opacity: 0.5; cursor: default; }
 .drawn-carriers input, .drawn-carriers .dot { flex-shrink: 0; }
 .drawn-carriers ul { list-style: none; margin: 8px 0; padding: 0; }
@@ -186,14 +186,14 @@ main > .tabs { flex-wrap: wrap; padding-bottom: 5px; }
 
 .actions { display: flex; gap: 8px; margin-top: 16px; }
 
-.panel { flex: 1; overflow: auto; padding: 4px 18px 14px; margin: 0; scrollbar-width: thin; scrollbar-color: #dccfc0 transparent; }
+.panel { flex: 1; overflow: auto; padding: 4px 18px 14px; margin: 0; scrollbar-width: thin; scrollbar-color: var(--edge) transparent; }
 table { border-collapse: collapse; }
 th, td { text-align: left; padding: 5px 18px 5px 0; vertical-align: top; }
 tbody tr + tr td { border-top: 1px solid var(--soft); }
 th { color: var(--muted); font-size: 12px; font-weight: 500; position: sticky; top: -4px; background: var(--surface); }
 .number { text-align: right; font-variant-numeric: tabular-nums; }
-.warning { color: #8a5200; }
+.warning { color: var(--warning); }
 
-dialog { color: inherit; border: 0; border-radius: var(--radius); padding: 24px; width: min(460px, 90vw); box-shadow: 0 20px 60px #3a240f40; }
-dialog::backdrop { background: #2c252152; }
+dialog { color: inherit; background: var(--surface); border: 0; border-radius: var(--radius); padding: 24px; width: min(460px, 90vw); box-shadow: 0 20px 60px var(--shade); }
+dialog::backdrop { background: var(--backdrop); }
 dialog form { display: grid; gap: 12px; margin-bottom: 12px; }
