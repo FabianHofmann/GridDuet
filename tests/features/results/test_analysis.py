@@ -148,6 +148,22 @@ def test_series_add_up_to_the_totals(solved: Any, session: Session) -> None:
             assert energy == pytest.approx(whole.get(part["key"], 0), abs=0.1), metric
 
 
+def test_curtailment_over_time_adds_up(solved: Any, session: Session) -> None:
+    n = session.results
+    assert n is not None
+    hours = n.snapshot_weightings.generators.to_numpy()
+    for where in (None, {"carrier": ["wind"]}):
+        ask = {"metric": "curtailment", "where": where}
+        whole = {k: v for k, v in totals(solved("get_analysis", **ask)).items() if v}
+        assert whole
+        found = solved("get_analysis_over_time", **ask, points=100)
+        assert found["unit"] == "MW"
+        assert {part["key"] for part in found["parts"]} == whole.keys()
+        for part in found["parts"]:
+            energy = hours @ np.array(part["values"])
+            assert energy == pytest.approx(whole[part["key"]], abs=0.1)
+
+
 def sides(found: Any) -> dict[tuple[str, str, str], float]:
     """The values of an energy balance by group, part and side."""
     return {

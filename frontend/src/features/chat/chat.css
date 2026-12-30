@@ -19,6 +19,9 @@
 .answer pre { overflow-x: auto; padding: 8px 10px; border-radius: var(--radius-small); background: var(--soft); }
 .answer pre code { padding: 0; }
 .answer a { color: var(--accent); }
+.answer .view-link { display: inline; height: auto; min-height: 0; padding: 0; border: 0; border-radius: 3px; background: none; box-shadow: none; color: var(--accent); font: inherit; text-align: left; white-space: normal; overflow-wrap: anywhere; cursor: pointer; }
+.answer .view-link:hover:enabled { text-decoration: underline; background: none; }
+.answer .view-link svg { width: 13px; height: 13px; margin-right: 4px; vertical-align: -1.5px; }
 .note { color: var(--muted); font-size: 13px; }
 .error { padding: 9px 12px; border-radius: var(--radius-small); background: var(--danger-soft); overflow-wrap: anywhere; }
 .error p { margin: 4px 0 8px; }

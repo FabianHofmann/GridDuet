@@ -255,7 +255,10 @@ def name_shapes(
     return f"Colour {what} by {by}"
 
 
-@action(summary=name_shapes)
+@action(
+    summary=name_shapes,
+    shows=lambda colors, **_: METRICS[colors].source if colors in METRICS else None,
+)
 def show_shapes(
     s: Session,
     layers: Annotated[

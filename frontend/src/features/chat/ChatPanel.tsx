@@ -1,4 +1,4 @@
-import { ArrowUp, Check, LoaderCircle, RotateCw, SquarePen, Square, X } from "lucide-react";
+import { ArrowUp, Check, LoaderCircle, RotateCw, SquareArrowOutUpLeft, SquarePen, Square, X } from "lucide-react";
 import { memo, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -14,6 +14,8 @@ import "./chat.css";
 
 /** Closer to the end than this, new text scrolls into view. */
 const NEAR = 60;
+/** How the address of a link starts that opens a view of the app, see `create_links`. */
+const VIEW_LINK = "#view-";
 
 function ideas(hasResults: boolean, selected: string | undefined): string[] {
   return [
@@ -249,11 +251,17 @@ const Message = memo(function Message({ entry }: { entry: Entry }) {
           remarkPlugins={[remarkGfm]}
           disallowedElements={["img"]}
           components={{
-            a: ({ href, children }) => (
-              <a data-agent="conversation" href={href} target="_blank" rel="noreferrer">
-                {children}
-              </a>
-            ),
+            a: ({ href, children }) =>
+              href?.startsWith(VIEW_LINK) ? (
+                <button data-agent="open_link" className="view-link" onClick={() => act("open_link", { link: href })}>
+                  <SquareArrowOutUpLeft aria-hidden="true" />
+                  {children}
+                </button>
+              ) : (
+                <a data-agent="conversation" href={href} target="_blank" rel="noreferrer">
+                  {children}
+                </a>
+              ),
           }}
         >
           {entry.text}

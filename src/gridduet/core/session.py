@@ -7,7 +7,7 @@ from collections import deque
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from copy import deepcopy
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
 from itertools import count
 from operator import itemgetter
@@ -178,6 +178,60 @@ class ViewRequest(TypedDict):
     arguments: dict[str, Any]
 
 
+@dataclass(frozen=True)
+class ViewLink:
+    """A link in an answer of the agent, with all that its steps leave out."""
+
+    steps: list[Json]
+    """Actions that only change the views, with their arguments."""
+    network: int
+    cases: Cases
+    scenario: str | None
+    period: int | None
+    chosen: Selection
+    charted: Selection | None
+    is_selection: bool
+    """Whether it says itself what to select."""
+    seen: list[dict[str, set[Any]]]
+    """For each step, the networks, runs, scenarios and periods that it showed."""
+    shows: str = ""
+
+    def renamed(self, change: selecting.Rename) -> "ViewLink":
+        chosen, charted = deepcopy((self.chosen, self.charted))
+        for each in (chosen, charted):
+            if each is not None:
+                selecting.rename(each, change)
+        steps = [
+            step | {"arguments": rename_arguments(step["arguments"], change)}
+            for step in self.steps
+        ]
+        return replace(self, steps=steps, chosen=chosen, charted=charted)
+
+
+def rename_arguments(arguments: Json, change: selecting.Rename) -> Json:
+    """Follow a new name in what an action shows, also if it is the label of a group."""
+    kind, name, new_name = change
+
+    def new(labels: Any) -> Any:
+        if not isinstance(labels, list):
+            return labels
+        return [new_name if label == name else label for label in labels]
+
+    found: Json = selecting.rename_in(arguments, change)
+    if isinstance(where := found.get("where"), dict):
+        found["where"] = {
+            group: new(labels)
+            if kind in (group, groups.BUILT_IN.get(group))
+            else labels
+            for group, labels in where.items()
+        }
+    if kind == "Carrier" and "carriers" in found:
+        found["carriers"] = new(found["carriers"])
+    if kind == groups.COMPOSITE and "open_composites" in found:
+        found["open_composites"] = new(found["open_composites"])
+    return found
+
+
 class SessionState(TypedDict):
     state_id: int
     network: NetworkInfo
@@ -233,6 +287,7 @@ class Before:
     notes: Json
     note_steps: dict[str, deque[Any]]
     notes_id: int
+    links: list[ViewLink]
     batch: Batch | None
     batch_ran: Any
     """What `batch` runs. It can wait for its start."""
@@ -323,6 +378,7 @@ class Session:
         default_factory=lambda: deque(maxlen=REQUESTS)
     )
     view: dict[str, Any] = field(default_factory=dict)
+    links: list[ViewLink] = field(default_factory=list)
     scenario: str | None = None
     """What the human or the agent has chosen last. It may not exist any more, or only
     in another network."""
@@ -714,6 +770,7 @@ class Session:
             self.notes,
             self.note_steps,
             self.notes_id,
+            self.links,
             batch,
             None if batch is None else batch.what,
         )
@@ -722,6 +779,7 @@ class Session:
         self.chosen, self.charted = to.chosen, to.charted
         self.notes, self.note_steps = to.notes, to.note_steps
         self.notes_id = to.notes_id
+        self.links = to.links
         if to.batch is not None:
             to.batch.what = to.batch_ran
 
@@ -736,6 +794,10 @@ class Session:
             for chosen in (self.chosen, self.charted):
                 if chosen is not None:
                     selecting.rename(chosen, change)
+            self.links = [
+                link.renamed(change) if link.network == self.document.id else link
+                for link in self.links
+            ]
             renamed = selecting.rename_in(self.notes, change)
             if renamed != self.notes:
                 self.notes = renamed
