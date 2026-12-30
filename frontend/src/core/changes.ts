@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { useMemo } from "react";
-import { caseChoices, runName } from "./cases";
+import { batchOf, caseChoices, runName } from "./cases";
 import { scaleChange, type Rgb } from "./colors";
 import type { ElementChange, ExplainedChanges, KeptChanges, OneCase, Ref, SessionState } from "./generated";
 import { useStore } from "./store";
@@ -45,7 +45,7 @@ export function comparable(session: SessionState): string[] {
   // The values between the ends of a sensitivity follow from both.
   const runs = [...new Set([cases.runs[0], cases.runs.at(-1)])]
     .filter((run) => run !== undefined)
-    .map((run) => runName(session.sensitivity, run));
+    .map((run) => runName(batchOf(session), run));
   return (
     several([named(cases.networks), runs, cases.scenarios, cases.periods.map(String)]) ??
     several([named(session.networks.map(({ id }) => id)), scenarios, periods.map(String)]) ??

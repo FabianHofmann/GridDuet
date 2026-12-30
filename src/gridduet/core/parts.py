@@ -51,7 +51,8 @@ class Cases(BaseModel):
     runs: Annotated[
         list[str],
         Field(
-            description="Names of solved `runs` of `sensitivity` in get_state, by "
+            description="Names of solved `runs` of `sensitivity` or `workflow` in "
+            "get_state, by "
             "default the one that the views show. Inputs have none"
         ),
     ] = []

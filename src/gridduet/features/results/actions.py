@@ -9,6 +9,7 @@ import pypsa
 from pydantic import Field
 
 from gridduet.core import grid, groups, parts, selection
+from gridduet.core import workflow as flows
 from gridduet.core.catalogue import CATALOGUE, ComponentType
 from gridduet.core.document import Document
 from gridduet.core.grid import ActionError
@@ -18,6 +19,7 @@ from gridduet.core.refs import GroupRef, Shown, label
 from gridduet.core.registry import action, later
 from gridduet.core.selection import Selected, Selection
 from gridduet.core.session import Session, ViewRequest, require_cases
+from gridduet.core.sweep import Sweep
 from gridduet.features.results import analysis, choices, metrics, over_time, statistics
 from gridduet.features.results.analysis import Analysis
 from gridduet.features.results.cases import (
@@ -36,6 +38,7 @@ from gridduet.features.results.inputs import input_facts
 from gridduet.features.results.metrics import METRICS, Metric, Source
 from gridduet.features.results.over_time import AnalysisOverTime, DayPattern
 from gridduet.features.results.sensitivity import Sensitivity, sensitivity
+from gridduet.features.results.stages import KnownWorkflow, results_of
 from gridduet.features.results.statistics import (
     Dispatch,
     PreviousNumbers,
@@ -54,7 +57,8 @@ from gridduet.features.results.tables import (
 Step = Annotated[
     str | None,
     Field(
-        description="A run of the sensitivity, or a step of the last optimization. By "
+        description="A run of the sensitivity or workflow, or a step of the last "
+        "optimization. By "
         "default what the views show"
     ),
 ]
@@ -226,16 +230,16 @@ def dimensions(s: Session, source: Source, step: str | None) -> dict[Dimension, 
     """What the shown networks can be compared by, and what to call it."""
     networks = networks_of(s, source, step)
     chosen = s.compared_in(networks).networks
-    sweeps = [d.sweep for d in map(s.require_network, chosen) if d.sweep and d.runs]
+    batches = [d.batch for d in map(s.require_network, chosen) if d.batch and d.runs]
     has: dict[Dimension, bool] = {
         "network": len(networks) > 1,
-        "run": source == "results" and step is None and bool(sweeps),
+        "run": source == "results" and step is None and bool(batches),
         "scenario": any(networks[id_].has_scenarios for id_ in chosen),
         "period": any(networks[id_].has_periods for id_ in chosen),
     }
     found = {key: DIMENSIONS[key] for key, is_there in has.items() if is_there}
     if "run" in found:
-        found["run"] = sweeps[0].title
+        found["run"] = batches[0].title
     return found
 
 
@@ -469,12 +473,33 @@ def get_sensitivity(s: Session) -> Sensitivity | None:
     for a limit what one unit less of it costs. `message` says why a run has no
     solution. For any other number, use get_analysis with `runs` in `cases`.
     """
-    info, sweep = s.document.sweep_info(), s.document.sweep
-    if info is None or sweep is None:
+    info, batch = s.document.sweep_info(), s.document.batch
+    if info is None or not isinstance(batch, Sweep):
         return None
-    solved = {name: (n, s.shown_results(n)) for name, n in sweep.solved.items()}
-    first = next(iter(sweep.solved.values()), s.network)
-    return sensitivity(info, sweep.setup, solved, s.inputs, s.shown_in(first)[1])
+    solved = {name: (n, s.shown_results(n)) for name, n in batch.solved.items()}
+    first = next(iter(batch.solved.values()), s.network)
+    return sensitivity(info, batch.setup, solved, s.inputs, s.shown_in(first)[1])
+
+
+@action()
+def get_workflow(
+    s: Session,
+    results: Annotated[
+        bool, Field(description="Also compare the stages of the last run")
+    ] = True,
+) -> KnownWorkflow:
+    """Get the stages that set_workflow has set, and what came of run_workflow.
+
+    `last` has the total cost, the added capacity and the generation of each stage of
+    the last run, and `message` says why one has no solution. For any other number, use
+    get_analysis with `runs` in `cases`, or get_statistics after show_cases.
+    """
+    known = flows.describe(s.network, s.notes, bool(s.note_steps.get(flows.NOTE)))
+    info, batch = s.document.workflow_info(), s.document.batch
+    if not results or info is None or not isinstance(batch, flows.WorkflowRuns):
+        return {**known, "last": None}
+    solved = {name: s.shown_results(n) for name, n in batch.solved.items()}
+    return {**known, "last": results_of(info, batch.stages, solved, s.inputs)}
 
 
 class Explanation(Head, Explained):
@@ -931,6 +956,11 @@ def check_chart(
         if len(s.document.runs) < 2:
             raise ActionError(
                 "The chart 'runs' needs at least two solved runs. See run_sensitivity."
+            )
+        if not isinstance(s.document.batch, Sweep):
+            raise ActionError(
+                "The chart 'runs' is only for a sensitivity. Stages of a workflow "
+                "have no values between them, so show them as bars."
             )
     by = [group_by] if group_by else []
     rows, _ = compared(s, info.source, None, cases, by=by, single=single)

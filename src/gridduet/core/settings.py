@@ -91,10 +91,10 @@ def changed(n: pypsa.Network) -> dict[str, Any]:
     found = n.meta.get(META)
     if not isinstance(found, dict):
         return {}
-    return {k: found[k] for k in DEFAULTS if k in found and _is_valid(k, found[k])}
+    return {k: found[k] for k in DEFAULTS if k in found and is_valid(k, found[k])}
 
 
-def _is_valid(name: str, value: Any) -> bool:
+def is_valid(name: str, value: Any) -> bool:
     """A file can come from anywhere."""
     try:
         TYPES[name].validate_python(value, strict=True)

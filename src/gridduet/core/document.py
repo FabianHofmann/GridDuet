@@ -9,10 +9,12 @@ import pypsa
 
 from gridduet.core import groups, parts, settings, shapes
 from gridduet.core import selection as selecting
+from gridduet.core.batch import Batch, BatchInfo
 from gridduet.core.grid import Json
 from gridduet.core.proposal import Proposal
 from gridduet.core.runs import Run, RunProcess, StepPlan
 from gridduet.core.sweep import Sweep, SweepInfo
+from gridduet.core.workflow import WorkflowInfo, WorkflowRuns
 
 UNDO_STEPS = 50
 KEPT_CASES = 24
@@ -89,8 +91,8 @@ class Document:
     """Networks that this one is compared with, the most important one first: runs of it
     that were kept, and the network that it is a copy of."""
     step_results: dict[str, pypsa.Network] = field(default_factory=dict)
-    sweep: Sweep | None = None
-    """The last sensitivity. The file does not have its results."""
+    batch: Batch | None = None
+    """The last sensitivity or workflow. The file does not have its results."""
     same_inputs: dict[int, int] = field(default_factory=dict)
     """Of states that differ from an earlier one only in what is not optimized, such as
     shapes: that earlier one."""
@@ -133,67 +135,61 @@ class Document:
         return self._optimized(self.results_state_id) != self._optimized(self.state_id)
 
     @property
-    def sweep_outdated(self) -> bool:
-        if self.sweep is None or (self.is_queued and self.run_is_sweep):
+    def batch_outdated(self) -> bool:
+        if self.batch is None or (self.is_queued and self.run_is_batch):
             # It starts with the inputs of then.
             return False
-        return self._optimized(self.sweep.state_id) != self._optimized(self.state_id)
+        return self._optimized(self.batch.state_id) != self._optimized(
+            self.state_id
+        ) or self.batch.is_changed(self.notes)
 
     @property
-    def run_is_sweep(self) -> bool:
-        """Whether its last run is the one of the sensitivity."""
-        return bool(self.run and self.sweep and self.run.sweep == self.sweep.id)
+    def run_is_batch(self) -> bool:
+        """Whether its last run is the one of the batch."""
+        return bool(self.run and self.batch and self.run.batch == self.batch.id)
 
     @property
     def is_apart(self) -> bool:
-        """Whether its own results are those of no run of the sensitivity."""
-        run_key = None if self.sweep is None else self.sweep.run_key
+        """Whether its own results are those of no run of the batch."""
+        run_key = None if self.batch is None else self.batch.run_key
         return self.solved is not None and (run_key is None or run_key != self.run_key)
 
     @property
     def own_run(self) -> str | None:
-        """The run of the sensitivity with the results of the network itself."""
-        return None if self.sweep is None or self.is_apart else self.sweep.now
+        """The run of the batch with the results of the network itself."""
+        return None if self.batch is None or self.is_apart else self.batch.now
 
     @property
     def runs(self) -> dict[str, pypsa.Network]:
-        """The results of the last sensitivity, by the name of the run."""
-        return {} if self.sweep is None else self.sweep.solved
+        """The results of the last batch, by the name of the run."""
+        return {} if self.batch is None else self.batch.solved
 
     def results_in(self, run: str | None) -> pypsa.Network | None:
-        """Those of a run of the sensitivity, or its own."""
+        """Those of a run of the batch, or its own."""
         return self.solved if run is None else self.runs.get(run)
 
     def is_outdated(self, run: str | None) -> bool:
-        return self.results_outdated if run is None else self.sweep_outdated
+        return self.results_outdated if run is None else self.batch_outdated
 
     def sweep_info(self) -> SweepInfo | None:
-        sweep = self.sweep
-        if sweep is None:
+        found = self.batch
+        return found.info(self._batch_info(found)) if isinstance(found, Sweep) else None
+
+    def workflow_info(self) -> WorkflowInfo | None:
+        found = self.batch
+        if not isinstance(found, WorkflowRuns):
             return None
-        if self.is_queued and self.run_is_sweep:
-            sweep.follow(self.network)
+        return found.info(self._batch_info(found))
+
+    def _batch_info(self, batch: Batch) -> BatchInfo:
+        if self.is_queued and self.run_is_batch:
+            batch.follow(self.network)
         return {
-            "id": sweep.id,
-            "title": sweep.title,
-            "unit": sweep.unit,
-            "type": sweep.setup.type,
-            "attribute": sweep.setup.attribute,
-            "change": sweep.setup.change,
-            "names": sweep.setup.names,
-            "scenario": sweep.setup.scenario,
-            "runs": [
-                {
-                    "name": run.name,
-                    "value": run.value,
-                    "status": run.step.status,
-                    "message": run.step.message,
-                }
-                for run in sweep.runs
-            ],
-            "now": sweep.now,
+            "id": batch.id,
+            "title": batch.title,
+            "now": batch.now,
             "is_apart": self.is_apart,
-            "outdated": self.sweep_outdated,
+            "outdated": self.batch_outdated,
         }
 
     def _optimized(self, state_id: int | None) -> int | None:
@@ -225,7 +221,7 @@ class Document:
 
     def _carry_to_runs(self) -> bool:
         is_changed = False
-        for run in self.sweep.runs if self.sweep and not self.sweep_outdated else []:
+        for run in self.batch.runs if self.batch and not self.batch_outdated else []:
             if run.solved is None or run.carried_state_id == self.state_id:
                 continue
             run.solved = parts.copy_network(run.solved)

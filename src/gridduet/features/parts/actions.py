@@ -58,7 +58,8 @@ def show_cases(
     runs: Annotated[
         list[str] | None,
         Field(
-            description="Names of solved `runs` of `sensitivity` in get_state. The "
+            description="Names of solved `runs` of `sensitivity` or `workflow` in "
+            "get_state. The "
             "first one is shown everywhere and is the reference. An empty list shows "
             "the results of the network itself"
         ),

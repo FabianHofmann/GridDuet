@@ -1,5 +1,5 @@
-import { countOf, runName, solvedRuns } from "../../../core/cases";
-import type { Analysis, AnalysisChoices, OpenNetwork, ShownCases, SweepInfo } from "../../../core/generated";
+import { countOf, runName, solvedRuns, type Batch } from "../../../core/cases";
+import type { Analysis, AnalysisChoices, OpenNetwork, ShownCases } from "../../../core/generated";
 import type { View } from "./state";
 
 type MetricChoice = AnalysisChoices["metrics"][number];
@@ -8,7 +8,7 @@ const OVER_TIME: View[] = ["time", "duration", "days"];
 const SINGLE: View[] = ["days", "map", "runs"];
 
 /** What a chart can show of the chosen cases, and what it must say about the others. */
-export function casesOf(cases: ShownCases, view: View, metric: MetricChoice, networks: OpenNetwork[] = [], sensitivity: SweepInfo | null = null) {
+export function casesOf(cases: ShownCases, view: View, metric: MetricChoice, networks: OpenNetwork[] = [], batch: Batch | null = null) {
   const isOverTime = OVER_TIME.includes(view);
   let next = cases;
   let note: string | null = null;
@@ -26,7 +26,7 @@ export function casesOf(cases: ShownCases, view: View, metric: MetricChoice, net
   const isOverRuns = view === "runs";
   // The axis has all of them, unless some were chosen.
   if (isOverRuns && next.runs.length < 2) {
-    const all = solvedRuns(sensitivity);
+    const all = solvedRuns(batch);
     next = { ...next, runs: [...next.runs, ...all.filter((run) => !next.runs.includes(run))] };
   }
   if (SINGLE.includes(view) && Object.entries(countOf(next)).some(([key, count]) => count > 1 && !(isOverRuns && key === "run"))) {
@@ -67,12 +67,12 @@ export const namesOf = (
 ];
 
 /** What the values can be subtracted from: the network of reference, the first run, scenario and the first period. */
-export function references(cases: ShownCases, networks: OpenNetwork[] = [], sensitivity: SweepInfo | null = null) {
+export function references(cases: ShownCases, networks: OpenNetwork[] = [], batch: Batch | null = null) {
   const count = countOf(cases);
   const found: { key: NonNullable<ShownCases["difference"]>; name: string }[] = [];
   if (count.network > 1)
     found.push({ key: "network", name: networks.find(({ id }) => id === (cases.reference ?? cases.networks[0]))?.name ?? "the first network" });
-  if (count.run > 1) found.push({ key: "run", name: runName(sensitivity, cases.runs[0]!) });
+  if (count.run > 1) found.push({ key: "run", name: runName(batch, cases.runs[0]!) });
   if (count.scenario > 1) found.push({ key: "scenario", name: cases.scenarios[0] ?? "Expected" });
   if (count.period > 1) found.push({ key: "period", name: String(cases.periods[0] ?? "All periods") });
   return found;

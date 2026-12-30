@@ -25,7 +25,8 @@ from gridduet.features.results.report.setup import SetupSummary, summarize
 from gridduet.features.results.statistics import main_kind
 
 NO_RUNS = (
-    "A file does not keep the runs of a sensitivity, so a report cannot compare them. "
+    "A file does not keep the runs of a sensitivity or workflow, so a report cannot "
+    "compare them. "
     "Open a run as a network of its own with duplicate_network, and compare with that."
 )
 ONLY_CHART = ("metric", "group_by", "split_by", "where", "cases", "part")

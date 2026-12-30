@@ -17,6 +17,7 @@ dependencies = [
     "fastmcp>=4.2,<5",
     "httpx",
     "pydantic>=2.14",
+    "pyyaml",
     "uvicorn[standard]>=0.58",
 ]
 
@@ -44,7 +45,7 @@ dev = [
 pypsa = { git = "https://github.com/PyPSA/PyPSA.git", rev = "ac2161aaf6c6f3315b45cba55982a2262e6b251a" }
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/gridduet"]
+packages = ["src/gridduet", "src/pypsa_workflows"]
 artifacts = ["src/gridduet/static"]
 
 [tool.pytest.ini_options]
@@ -59,12 +60,12 @@ select = ["E", "F", "I", "UP", "B", "ANN", "SIM", "RUF"]
 ignore = ["ANN401"]
 
 [tool.mypy]
-packages = ["gridduet"]
+packages = ["gridduet", "pypsa_workflows"]
 mypy_path = "src"
 ignore_missing_imports = true
 
 [tool.importlinter]
-root_package = "gridduet"
+root_packages = ["gridduet", "pypsa_workflows"]
 
 [[tool.importlinter.contracts]]
 name = "Layers"
@@ -79,3 +80,9 @@ layers = [
 name = "Features do not use each other"
 type = "independence"
 modules = ["gridduet.features.*"]
+
+[[tool.importlinter.contracts]]
+name = "Workflows can move into PyPSA: they know nothing of the application"
+type = "forbidden"
+source_modules = ["pypsa_workflows"]
+forbidden_modules = ["gridduet"]

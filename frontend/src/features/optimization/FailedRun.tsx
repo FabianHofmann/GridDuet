@@ -1,4 +1,4 @@
-import { MessageCircleQuestion, Repeat, ScrollText, Zap } from "lucide-react";
+import { MessageCircleQuestion, Repeat, ScrollText, Workflow, Zap } from "lucide-react";
 import { askAgent } from "../../core/ask";
 import { openPanel } from "../../core/opened";
 import { useStore } from "../../core/store";
@@ -12,7 +12,7 @@ import "./optimization.css";
 /** What went wrong, what may be the cause and what to do next. */
 export function FailedRun({ children }: { children?: React.ReactNode }) {
   const message = useStore((s) => s.session!.optimization?.message);
-  const isSweep = useStore((s) => s.session!.optimization?.sweep != null);
+  const kind = useStore((s) => s.session!.optimization?.kind);
   const check = useCheck();
   return (
     <section className="failed-run" aria-label="The last run failed">
@@ -32,9 +32,9 @@ export function FailedRun({ children }: { children?: React.ReactNode }) {
         <button data-agent="open_panel.panel" onClick={() => openPanel("solver")}>
           <ScrollText /> Solver log
         </button>
-        {isSweep ? (
-          <button data-agent="show_optimization.part" className="primary" onClick={() => openPage("sensitivity")}>
-            <Repeat /> Change the sensitivity
+        {kind === "sensitivity" || kind === "workflow" ? (
+          <button data-agent="show_optimization.part" className="primary" onClick={() => openPage(kind)}>
+            {kind === "workflow" ? <Workflow /> : <Repeat />} Change the {kind}
           </button>
         ) : (
           <button data-agent="optimize" className="primary" onClick={optimize}>

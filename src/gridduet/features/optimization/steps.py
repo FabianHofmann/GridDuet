@@ -25,10 +25,14 @@ def optimize(
     n: pypsa.Network,
     solver: str = "highs",
     options: dict[str, Any] | None = None,
+    overrides: list[dict[str, Any]] | None = None,
 ) -> str:
-    """Minimize the total cost, with the settings of the network."""
+    """Minimize the total cost, with the settings of the network.
+
+    `overrides` count only for this run, beside those of the network.
+    """
     n.sanitize()
-    custom = list(n.optimize.overrides)
+    custom = [*n.optimize.overrides, *(["those of the stage"] if overrides else [])]
     names = ", ".join(custom)
     try:
         status, condition = n.optimize(
@@ -36,6 +40,7 @@ def optimize(
             solver_options=options or {},
             **settings.arguments(n),
             multi_investment_periods=n.has_periods,
+            overrides=overrides,
         )
     except KeyError as error:
         # Linopy looks for a solution that is not there.

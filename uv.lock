@@ -887,6 +887,7 @@ dependencies = [
     { name = "httpx" },
     { name = "pydantic" },
     { name = "pypsa" },
+    { name = "pyyaml" },
     { name = "uvicorn", extra = ["standard"] },
 ]
 
@@ -919,6 +920,7 @@ requires-dist = [
     { name = "num2words", marker = "extra == 'voice'", specifier = ">=0.5.14" },
     { name = "pydantic", specifier = ">=2.14" },
     { name = "pypsa", git = "https://github.com/PyPSA/PyPSA.git?rev=ac2161aaf6c6f3315b45cba55982a2262e6b251a" },
+    { name = "pyyaml" },
     { name = "sherpa-onnx", marker = "extra == 'voice'", specifier = ">=2.0.4,<3" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.58" },
 ]

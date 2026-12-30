@@ -497,6 +497,7 @@ export const READ_ONLY: ReadonlySet<string> = new Set([
   "get_solver_log",
   "get_state",
   "get_statistics",
+  "get_workflow",
   "list_files",
   "list_presets",
   "read_geojson"
@@ -596,6 +597,12 @@ export type Attribute = {
   time_series: boolean;
   own: "always" | "with a length" | "never";
   description: string;
+};
+
+export type BatchRun = {
+  name: string;
+  status: "waiting" | "running" | "solved" | "failed" | "cancelled";
+  message: string;
 };
 
 export type Block = {
@@ -1167,6 +1174,10 @@ export type GetStatisticsArgs = {
   source?: "results" | "inputs";
 };
 
+export type GetWorkflowArgs = {
+  results?: boolean;
+};
+
 export type GroupInfo = {
   name: string;
   type: ComponentType | null;
@@ -1293,6 +1304,15 @@ export type KeptChanges = {
   note: string;
   other: number | null;
   is_outdated: boolean;
+};
+
+export type KnownWorkflow = {
+  stages: Array<Record<string, unknown>>;
+  yaml: string;
+  starts_from: Array<string | null>;
+  problem: string | null;
+  can_undo: boolean;
+  last: WorkflowResults | null;
 };
 
 export type Label = {
@@ -1683,6 +1703,14 @@ export type ReadGeojsonArgs = {
   geojson?: string | null;
 };
 
+export type Recipe = {
+  stages: Array<Record<string, unknown>>;
+  yaml: string;
+  starts_from: Array<string | null>;
+  problem: string | null;
+  can_undo: boolean;
+};
+
 export type RedoArgs = {
 };
 
@@ -1747,14 +1775,15 @@ export type Run = {
   status: "queued" | "running" | "solved" | "failed" | "cancelled";
   message: string;
   finished: string | null;
-  sweep: number | null;
+  kind: "optimization" | "sensitivity" | "workflow";
+  batch: number | null;
 };
 
 export type RunNumbers = {
   name: string;
-  value: number;
   status: "waiting" | "running" | "solved" | "failed" | "cancelled";
   message: string;
+  value: number;
   total_cost: number | "inf" | "-inf" | null;
   price: number | "inf" | "-inf" | null;
   shadow_price: number | "inf" | "-inf" | null;
@@ -1770,6 +1799,11 @@ export type RunSensitivityArgs = {
   names?: Array<string> | null;
   where?: Record<string, string | number | boolean | Range | Array<string | number | boolean | null> | null> | null;
   scenario?: string | null;
+  solver?: string;
+  options?: Record<string, string | number | boolean> | null;
+};
+
+export type RunWorkflowArgs = {
   solver?: string;
   options?: Record<string, string | number | boolean> | null;
 };
@@ -1822,6 +1856,9 @@ export type Selection = {
 export type Sensitivity = {
   id: number;
   title: string;
+  now: string | null;
+  is_apart: boolean;
+  outdated: boolean;
   unit: string;
   type: ComponentType;
   attribute: string;
@@ -1829,9 +1866,6 @@ export type Sensitivity = {
   names: Array<string> | null;
   scenario: string | null;
   runs: Array<SweepRun>;
-  now: string | null;
-  is_apart: boolean;
-  outdated: boolean;
   results: Array<RunNumbers>;
   price_of: string | null;
   price_unit: string;
@@ -1861,6 +1895,7 @@ export type SessionState = {
   charted: Selection | null;
   optimization: Run | null;
   sensitivity: SweepInfo | null;
+  workflow: WorkflowInfo | null;
   results: ResultsInfo | null;
   waiting_for_confirmation: Array<Pending>;
   chat_model: ModelState;
@@ -1933,6 +1968,12 @@ export type SetVoiceArgs = {
   voice?: "F1" | "F2" | "F3" | "F4" | "F5" | "M1" | "M2" | "M3" | "M4" | "M5" | null;
   speed?: number | null;
   interrupt?: boolean | null;
+};
+
+export type SetWorkflowArgs = {
+  stages?: Array<StageInput> | null;
+  yaml?: string | null;
+  undo?: boolean;
 };
 
 export type Setter = {
@@ -2046,7 +2087,7 @@ export type ShowChangesArgs = {
 };
 
 export type ShowOptimizationArgs = {
-  part?: "settings" | "sensitivity" | "formulation" | null;
+  part?: "settings" | "sensitivity" | "workflow" | "formulation" | null;
   override?: string | null;
   search?: string;
   kind?: "constraints" | "objective" | "variables" | "expressions" | "parameters" | "conditions" | "mappings" | "dimensions" | "piecewise" | "assumptions" | "macros" | null;
@@ -2137,6 +2178,30 @@ export type SolverLog = {
   total: number;
 };
 
+export type StageInput = {
+  name: string;
+  run?: "optimize" | "power_flow";
+  after?: string | null;
+  handover?: Record<string, "set" | "min" | "max" | Array<ComponentType>>;
+  scale?: Record<ComponentType, Record<string, number | boolean | string | Array<number> | Record<string, number | boolean | string | Array<number>>>>;
+  inputs?: Record<ComponentType, Record<string, number | boolean | string | Array<number> | Record<string, number | boolean | string | Array<number>>>>;
+  overrides?: Array<Record<string, unknown>>;
+  options?: Record<string, unknown>;
+};
+
+export type StageNumbers = {
+  name: string;
+  status: "waiting" | "running" | "solved" | "failed" | "cancelled";
+  message: string;
+  run: string;
+  hours: number | "inf" | "-inf" | null;
+  total_cost: number | "inf" | "-inf" | null;
+  capacity_added: number | "inf" | "-inf" | null;
+  generation: number | "inf" | "-inf" | null;
+  demand: number | "inf" | "-inf" | null;
+  price: number | "inf" | "-inf" | null;
+};
+
 export type StartReportArgs = {
   template?: "summary" | "empty";
   title?: string | null;
@@ -2168,6 +2233,9 @@ export type Suggestion = {
 export type SweepInfo = {
   id: number;
   title: string;
+  now: string | null;
+  is_apart: boolean;
+  outdated: boolean;
   unit: string;
   type: ComponentType;
   attribute: string;
@@ -2175,16 +2243,13 @@ export type SweepInfo = {
   names: Array<string> | null;
   scenario: string | null;
   runs: Array<SweepRun>;
-  now: string | null;
-  is_apart: boolean;
-  outdated: boolean;
 };
 
 export type SweepRun = {
   name: string;
-  value: number;
   status: "waiting" | "running" | "solved" | "failed" | "cancelled";
   message: string;
+  value: number;
 };
 
 export type Table = {
@@ -2285,6 +2350,27 @@ export type Window = {
   last?: string | null;
 };
 
+export type WorkflowInfo = {
+  id: number;
+  title: string;
+  now: string | null;
+  is_apart: boolean;
+  outdated: boolean;
+  runs: Array<BatchRun>;
+};
+
+export type WorkflowResults = {
+  id: number;
+  title: string;
+  now: string | null;
+  is_apart: boolean;
+  outdated: boolean;
+  runs: Array<BatchRun>;
+  results: Array<StageNumbers>;
+  price_of: string | null;
+  price_unit: string;
+};
+
 export type gridduet__features__groups__actions__Column = {
   name: string;
   types: Array<ComponentType>;
@@ -2342,6 +2428,7 @@ export interface Actions {
   get_solver_log: { arguments: GetSolverLogArgs; result: SolverLog };
   get_state: { arguments: GetStateArgs; result: SessionState };
   get_statistics: { arguments: GetStatisticsArgs; result: Statistics | InputSummary };
+  get_workflow: { arguments: GetWorkflowArgs; result: KnownWorkflow };
   import_shapes: { arguments: ImportShapesArgs; result: ImportedShapes | Waiting };
   import_time_series: { arguments: ImportTimeSeriesArgs; result: Imported };
   list_files: { arguments: ListFilesArgs; result: Array<string> };
@@ -2361,6 +2448,7 @@ export interface Actions {
   remove_override: { arguments: RemoveOverrideArgs; result: Record<string, unknown> };
   rename_network: { arguments: RenameNetworkArgs; result: OpenNetwork };
   run_sensitivity: { arguments: RunSensitivityArgs; result: Run };
+  run_workflow: { arguments: RunWorkflowArgs; result: Run };
   save_network: { arguments: SaveNetworkArgs; result: Record<string, unknown> | Waiting };
   select: { arguments: SelectArgs; result: SelectResult };
   set_chat_model: { arguments: SetChatModelArgs; result: ModelInfo | Waiting };
@@ -2372,6 +2460,7 @@ export interface Actions {
   set_scenarios: { arguments: SetScenariosArgs; result: Parts };
   set_solver_settings: { arguments: SetSolverSettingsArgs; result: ViewRequest };
   set_voice: { arguments: SetVoiceArgs; result: ViewRequest | Waiting };
+  set_workflow: { arguments: SetWorkflowArgs; result: Recipe };
   show_cases: { arguments: ShowCasesArgs; result: Parts };
   show_changes: { arguments: ShowChangesArgs; result: ViewRequest };
   show_optimization: { arguments: ShowOptimizationArgs; result: ViewRequest };
