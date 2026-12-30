@@ -543,3 +543,30 @@ def test_choose_a_provider_of_pi(server: Any, page: Page) -> None:
     settings.get_by_label("Program that runs it").select_option("claude_code")
     eventually(page, lambda: server.session.model.choice.agent, "claude_code")
     assert server.session.model.choice.local
+
+
+def test_links_in_an_answer_open_views(server: Any, page: Page) -> None:
+    page.get_by_role("button", name="Optimize", exact=True).click()
+    eventually(page, lambda: server.session.results is not None, True)
+    listed(page, "Bus", "Munich").click()
+    page.get_by_label("Message to the agent").fill("Show the curtailment")
+    page.get_by_role("button", name="Send").click()
+    chat = page.get_by_role("log", name="Conversation")
+    link = chat.get_by_role("button", name="On the map")
+    expect(link).to_be_visible()
+    expect(title(page)).to_have_text("Munich")
+
+    def told() -> Any:
+        told = server.session.view["statistics"]
+        return told["metric"], told["chart"], told["where"], told["components"]
+
+    where = {"carrier": ["wind"]}
+    link.click()
+    eventually(page, told, ("curtailment", "map", where, None))
+    chat.get_by_role("button", name="Over time").click()
+    eventually(page, told, ("curtailment", "time", where, None))
+    chat.get_by_role("button", name="Gone").click()
+    expect(page.get_by_text("There is no link '#view-9'")).to_be_visible()
+    # The agent opens them as well.
+    in_thread(use_tool, server, "open_link", link="#view-1")
+    eventually(page, told, ("curtailment", "map", where, None))

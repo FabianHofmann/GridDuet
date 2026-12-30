@@ -86,6 +86,13 @@ async def answer(prompt: str, tools: Any) -> None:
         names += ["ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN"]
         found = {name: os.environ.get(name) for name in names}
         say(json.dumps(found | {"model": OPTIONS.model}))
+    elif "curtailment" in prompt:
+        chosen = {"metric": "curtailment", "where": {"carrier": ["wind"]}}
+        chosen["components"] = []
+        charts = [{"chart": "map"}, {"chart": "time"}]
+        steps = [{"action": "show_statistics", "arguments": chosen | c} for c in charts]
+        await use(tools, "create_links", links=[[step] for step in steps])
+        say("- [On the map](#view-1)\n- [Over time](#view-2)\n- [Gone](#view-9)")
     elif "rare" in prompt:
         await use(tools, "find_tools", names=["show_table"])
         wanted = {"name": "show_table", "arguments": '{"type": "Line"}'}

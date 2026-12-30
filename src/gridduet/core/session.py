@@ -171,6 +171,15 @@ class ViewRequest(TypedDict):
     arguments: dict[str, Any]
 
 
+@dataclass(frozen=True)
+class ViewLink:
+    """A link in an answer of the agent."""
+
+    shows: str
+    steps: list[tuple[str, Json]]
+    """Actions that only change the views, with their arguments."""
+
+
 class SessionState(TypedDict):
     state_id: int
     network: NetworkInfo
@@ -316,6 +325,7 @@ class Session:
         default_factory=lambda: deque(maxlen=REQUESTS)
     )
     view: dict[str, Any] = field(default_factory=dict)
+    links: list[ViewLink] = field(default_factory=list)
     scenario: str | None = None
     """What the human or the agent has chosen last. It may not exist any more, or only
     in another network."""
