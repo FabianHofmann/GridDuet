@@ -24,6 +24,7 @@ The browser opens with an example network of six German cities. The GUI can open
 | `file` | Network to open, relative to the workspace |
 | `--workspace` | Folder for network files, by default the current one |
 | `--port` | Port, by default 8765; 0 picks a free one |
+| `--any-port` | Pick a free port if this one is used; the desktop app uses it |
 | `--terminal` | Command that the terminal runs |
 | `--claude` | Claude Code for the chat, by default `claude`; for example `'claude --model sonnet'` |
 | `--pi` | Pi for the chat, by default `pi` |
@@ -597,7 +598,7 @@ PyPSA has no workflows yet, only two proposals: [a chain of stages](https://gith
 
 The app adds only three things. `core/workflow.py` keeps the recipe as a note beside the network. `features/optimization/workflow.py` has the actions, and runs each optimization with the settings and messages of a single one. And `core/batch.py` keeps the results of the stages as cases, as it does for a sensitivity. Change how stages work in the package, not in the app.
 
-The desktop app in `desktop` adds no functions. It starts the Python server on a free port, shows its page in a window, and stops it at the end. The page gets no access to Tauri commands.
+The desktop app in `desktop` adds no functions. It starts the Python server, always on the same port if that is free, because the page keeps its settings for one address. It shows its page in a window, and stops it at the end. The page gets no access to Tauri commands.
 
 ## Develop
 
@@ -645,7 +646,7 @@ Use the browser for daily work. To check the desktop window without building an 
 - The voice has been tested with recorded speech only, not yet with a real microphone and loudspeaker. In the desktop app for macOS, it has not been tried at all.
 - The log ends when the server stops.
 - Reloading the page ends the terminal session.
-- What stays in the browser, such as the dark look, is forgotten when the desktop app closes, because each start has another port.
+- A second window of the desktop app, open at the same time, does not know what the first one keeps, such as the dark look, because it has another port.
 - The map background comes from [OpenFreeMap](https://openfreemap.org) and needs internet. Without it, the background is plain.
 
 ## Licence
