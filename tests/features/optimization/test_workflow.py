@@ -298,3 +298,42 @@ def test_a_report_knows_that_a_stage_was_another_one(
     run(small, EXPAND, {**TEST, "scale": {"Load": {"p_set": 1.2}}})
     small("show_cases", runs=["test"])
     assert current_run(session) != before
+
+
+def test_a_file_has_the_results_of_the_stages(small: Any, session: Session) -> None:
+    before = run(small, EXPAND, TEST, FLOW)
+    small("show_cases", runs=["test"])
+    key = current_run(session)
+    small("save_network", path="stages.nc")
+    other = type(small)(Session(session.workspace))
+    other("load_network", path="stages.nc")
+    found = other("get_workflow")["last"]
+    assert {each["name"]: each for each in found["results"]} == before
+    assert (found["now"], found["is_apart"], found["outdated"]) == (
+        "plan",
+        False,
+        False,
+    )
+    # A report knows that what it says of a stage is still about the same results.
+    other("show_cases", runs=["test"])
+    assert current_run(other.session) == key
+    other("set_workflow", stages=[EXPAND])
+    assert other("get_workflow")["last"]["outdated"]
+
+
+def test_stages_from_a_file_get_labels_when_they_fit_again(
+    small: Any, session: Session
+) -> None:
+    run(small, EXPAND, TEST)
+    small("set_workflow", stages=[EXPAND])
+    small("save_network", path="stages.nc")
+    other = type(small)(Session(session.workspace))
+    other("load_network", path="stages.nc")
+    batch = other.session.document.batch
+    assert batch is not None
+    assert all(one.carried_state_id is None for one in batch.runs)
+    other("set_workflow", stages=[EXPAND, TEST])
+    with other.session.lock:
+        other.session.carry_shapes(other.session.document)
+    state_id = other.session.state_id
+    assert all(one.carried_state_id == state_id for one in batch.runs)

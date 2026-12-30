@@ -462,7 +462,7 @@ function Controls(props: { choices: AnalysisChoices; setup: Resolved; only: Show
               : cases.networks.length > 1 || group === "network"
                 ? "The report is about one network. Show only that one"
                 : view === "runs" || cases.runs.length > 1 || group === "run"
-                  ? "A file does not keep the runs. Show only one, or open it as a network of its own"
+                  ? "The next sensitivity or workflow replaces the runs. Show only one, or open it as a network of its own"
                   : undefined
           }
           block={{

@@ -183,19 +183,15 @@ def test_a_limit_for_co2_is_easy_to_find(server: Any, page: Page) -> None:
     expect(form.get_by_label("lignite")).to_have_value("0.407")
     form.get_by_label("gas").fill("0.2")
     form.get_by_role("button", name="Add the limit").click()
+    limits = lambda: server.session.network.global_constraints  # noqa: E731
 
-    def limits() -> Any:
-        # A new one has no values yet while the action still runs.
-        with server.session.lock:
-            return server.session.network.global_constraints.copy()
+    def limit() -> tuple[Any, ...]:
+        row = limits().loc["CO2 limit"]
+        return row.sense, row.constant, row.carrier_attribute
 
-    eventually(page, lambda: list(limits().index), ["CO2 limit"])
-    row = limits().loc["CO2 limit"]
-    assert (row.sense, row.constant, row.carrier_attribute) == (
-        "<=",
-        5000,
-        "co2_emissions",
-    )
+    # PyPSA adds the row first, and then its values.
+    eventually(page, limit, ("<=", 5000, "co2_emissions"))
+    assert list(limits().index) == ["CO2 limit"]
 
     def factors() -> dict[str, float]:
         found = server.session.network.carriers.co2_emissions
