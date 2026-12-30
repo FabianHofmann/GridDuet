@@ -1,11 +1,12 @@
 """Whether two networks have the same inputs."""
 
 from pathlib import Path
+from typing import Any
 
 import pypsa
 import pytest
 
-from gridduet.core import parts
+from gridduet.core import parts, registry
 from gridduet.core.digest import digest
 from gridduet.core.session import Session
 
@@ -54,4 +55,24 @@ def test_what_only_limits_read(session: Session, tmp_path: Path) -> None:
     before = digest(n)
     n.c.carriers.static.loc[carrier, "so2"] = 2.0
     assert digest(n) != before
+    assert digest(reloaded(n, tmp_path / "a.nc")) == digest(n)
+
+
+def test_the_example_with_a_run(session: Session, call: Any, tmp_path: Path) -> None:
+    before = digest(session.network)
+    call("optimize")
+    call.wait_for_run()
+    call("save_network", path="a.nc")
+    again = Session(session.workspace)
+    registry.call(again, "load_network", {"path": "a.nc"}, "human")
+    assert digest(again.network) == before == digest(session.network)
+    storage = {"name": "Hamburg storage", "type": "hydrogen_storage"}
+    call("edit_composite", **storage, values={"min_hours": 200})
+    assert digest(session.network) != before
+
+
+def test_a_series_without_values(session: Session, tmp_path: Path) -> None:
+    n = session.network
+    name = n.c.generators.static.index[0]
+    n.c.generators.dynamic["p_set"][name] = float("nan")
     assert digest(reloaded(n, tmp_path / "a.nc")) == digest(n)

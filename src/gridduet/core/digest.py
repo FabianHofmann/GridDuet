@@ -14,6 +14,8 @@ from gridduet.core.overrides import all_columns
 NO_INPUTS = {"Shape", "SubNetwork"}
 """Components that the optimization does not use."""
 LOOKS = {"color", "nice_name"}
+BY_RUNS = {"control"}
+"""An input that each run sets, only for the power flow."""
 
 
 def as_bytes(values: pd.Series | pd.DataFrame) -> bytes:
@@ -45,7 +47,7 @@ def without_steady(
     """
     if series.empty:
         return series
-    is_steady = (series == series.iloc[0]).all()
+    is_steady = (series == series.iloc[0]).all() | series.isna().all()
     steady = series.iloc[0][is_steady]
     if attribute in static and len(steady):
         static[attribute] = steady.combine_first(static[attribute]).reindex(
@@ -55,10 +57,15 @@ def without_steady(
 
 
 def read_by_constraints(n: pypsa.Network) -> dict[str, set[str]]:
-    """Columns that PyPSA does not know, but that limits and overrides use."""
+    """Columns that PyPSA does not know, but limits, overrides and composites do."""
     found: dict[str, set[str]] = {}
     for plural, column in all_columns(n).values():
         found.setdefault(str(n.c[plural].name), set()).add(column)
+    prefixes = tuple(f"{name}_" for name in n.composites)
+    for c in n.components:
+        columns = {str(name) for name in [*c.static.columns, *c.dynamic]}
+        own = {name for name in columns if name.startswith(prefixes)}
+        found.setdefault(str(c.name), set()).update(own)
     limits = n.c.global_constraints.static
     found.setdefault("Carrier", set()).update(limits["carrier_attribute"].map(str))
     return found
@@ -90,7 +97,9 @@ def digest(n: pypsa.Network) -> str:
             static = static[is_set(static, c.defaults["default"])]
         add(str(c.name), json.dumps([str(name) for name in static.index]).encode())
         inputs = set(c.defaults.index[c.defaults.status.str.startswith("Input")])
-        for attribute in sorted((inputs | own_columns.get(c.name, set())) - LOOKS):
+        for attribute in sorted(
+            (inputs | own_columns.get(c.name, set())) - LOOKS - BY_RUNS
+        ):
             series = c.dynamic.get(attribute)
             if series is not None:
                 series = without_steady(static, series, attribute)
@@ -101,7 +110,9 @@ def digest(n: pypsa.Network) -> str:
                 add(f"{attribute} of", names.encode())
                 add(f"{attribute} over time", as_bytes(series))
     overrides: Any = n.optimize.overrides
+    composites = {str(name): n.composites[name].definition for name in n.composites}
     own = {
+        "composites": composites,
         "settings": settings.changed(n),
         "overrides": {str(name): overrides[name] for name in overrides},
     }
