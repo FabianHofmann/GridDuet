@@ -203,7 +203,8 @@ def check_options(n: pypsa.Network, stage: Stage) -> None:
     for name, value in options.items():
         if is_flow and name != "snapshots":
             kind = FLOW_OPTIONS[name]
-            if not isinstance(value, (float, int) if kind is float else kind):
+            is_number = type(value) in (float, int) and value > 0
+            if not (is_number if kind is float else isinstance(value, kind)):
                 raise ActionError(f"'{name}' cannot be '{value}'.")
         elif not settings.is_valid(name, value):
             raise ActionError(f"'{name}' cannot be '{value}'.")

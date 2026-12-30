@@ -77,6 +77,10 @@ def power_flow(
         name: n.components[name].dynamic["p_set"]
         for name in ("Generator", "StorageUnit", "Store", "Link", "Process")
     }
+    if "p" in stage.handover.rules and not wanted.isin(snapshots).all():
+        first = wanted[~wanted.isin(snapshots)][0]
+        msg = f"The stage before has no dispatch at {first} to hand over."
+        raise StageFailed(msg)
     _fill_set_points(n, given, wanted)
     helpers, weights = _slack(n, wanted)
     if options["distribute_slack"]:
@@ -118,10 +122,13 @@ def _fill_set_points(
 
     PyPSA says so with NaN, which would spread to the results.
     """
-    dispatch = n.get_switchable_as_dense("Generator", "p_set").loc[snapshots]
-    if (idle := dispatch.isna().all(axis=1)).any():
+    idle = pd.Series(True, snapshots)
+    for component in given:
+        dispatch = n.get_switchable_as_dense(component, "p_set").loc[snapshots]
+        idle &= dispatch.isna().all(axis=1)
+    if idle.any():
         msg = (
-            f"No generator has a dispatch at {idle.index[idle][0]}. Hand over `p` from "
+            f"Nothing has a dispatch at {idle.index[idle][0]}. Hand over `p` from "
             "an optimization of all these snapshots."
         )
         raise StageFailed(msg)

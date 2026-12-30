@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { capacitiesOf, changesOf, freeName, holdsVoltage, keepsDispatch, renamed, startsFrom, toArguments, without, withCapacities, withChange, withKind, withoutChange, type Change, type Stage } from "../src/features/optimization/workflow.ts";
+import { capacitiesOf, changesOf, freeName, holdsVoltage, keepsDispatch, keysOf, renamed, renamedIn, startsFrom, toArguments, without, withCapacities, withChange, withKind, withoutChange, type Change, type Stage } from "../src/features/optimization/workflow.ts";
 
 const double: Change = { how: "scale", type: "Load", attribute: "p_set", names: null, value: 2 };
 
@@ -53,4 +53,13 @@ test("stages keep what they start from when one is renamed or removed", () => {
     ["d", undefined, undefined],
   ]);
   assert.equal(freeName([{ name: "stage 2" }]), "stage 3");
+});
+
+test("a stage keeps its key when it gets a new name", () => {
+  const [a, b, c] = ["a", "b", "c"].map((name): Stage => ({ name }));
+  assert.deepEqual(renamedIn([a, b], [a, c]), ["b", "c"]);
+  assert.equal(renamedIn([a, b], [b, a]), null);
+  assert.equal(renamedIn([a, b], [a]), null);
+  assert.deepEqual(keysOf([a, c], { c: "b" }), ["a", "b"]);
+  assert.deepEqual(keysOf([c, b], { c: "b" }), ["b", "b'"]);
 });

@@ -324,7 +324,7 @@ def test_power_flow_with_a_bus_that_has_no_generator(n: pypsa.Network) -> None:
 def test_power_flow_needs_a_dispatch(n: pypsa.Network) -> None:
     stages = [{"name": "plan"}, {"name": "flow", "run": "power_flow"}]
     flow = Workflow.from_dict({"stages": stages}).run(n)["flow"]
-    assert (flow.status, "No generator has a dispatch" in flow.message) == (
+    assert (flow.status, "Nothing has a dispatch" in flow.message) == (
         "failed",
         True,
     )
@@ -410,7 +410,10 @@ def test_power_flow_in_grids_without_a_generator(n: pypsa.Network) -> None:
 
 def test_power_flow_says_what_it_cannot_do(n: pypsa.Network) -> None:
     message = flow_of(n, snapshots={"last": "2030-01-01 03:00"}).message
-    assert message.startswith("No generator has a dispatch at 2030-01-01 03:00:00")
+    assert message.startswith("The stage before has no dispatch at 2030-01-01 03:00")
+    flow = Workflow.from_dict({"stages": [{"name": "flow", "run": "power_flow"}]})
+    message = flow.run(n)["flow"].message
+    assert message.startswith("Nothing has a dispatch at 2030-01-01 00:00:00")
     # Far too much for such a line in the last snapshots.
     n.c.lines.static["x"] = 4000.0
     result = flow_of(n)
@@ -433,3 +436,20 @@ def test_power_flow_has_no_prices_and_no_infinite_slack(n: pypsa.Network) -> Non
     assert not found.c.generators.dynamic.p.iloc[:3].isna().any(axis=None)
     assert found.c.generators.dynamic.p["unserved"].abs().max() < 1e-6
     assert found.c.buses.dynamic.marginal_price.isna().all(axis=None)
+
+
+def test_power_flow_with_only_a_storage(n: pypsa.Network) -> None:
+    n.remove("Generator", n.c.generators.static.index)
+    n.c.loads.dynamic.p_set = n.c.loads.dynamic.p_set * 0.1
+    n.add(
+        "StorageUnit",
+        "battery",
+        bus="a",
+        p_nom=99,
+        state_of_charge_initial=999,
+        max_hours=20,
+    )
+    n.c.lines.static["s_nom"] = 99.0
+    result = flow_of(n)
+    assert result.status == "ok"
+    assert result.network.c.storage_units.dynamic.p["battery"].iloc[0] > 0

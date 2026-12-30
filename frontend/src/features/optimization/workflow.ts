@@ -173,3 +173,21 @@ export function without(stages: Stage[], at: number): Stage[] {
 export function freeName(stages: Stage[]): string {
   for (let i = stages.length + 1; ; i++) if (!stages.some(({ name }) => name === `stage ${i}`)) return `stage ${i}`;
 }
+
+/** The old and the new name, if exactly one stage has got another one. */
+export function renamedIn(before: Stage[], after: Stage[]): [string, string] | null {
+  if (before.length !== after.length) return null;
+  const names = after.flatMap(({ name }, i): [string, string][] => (name === before[i]!.name ? [] : [[before[i]!.name, name]]));
+  return names.length === 1 ? names[0]! : null;
+}
+
+/** A key for each stage that outlives a new name. It is unique, even if another stage takes the old name. */
+export function keysOf(stages: Stage[], firstNames: Record<string, string>): string[] {
+  const keys: string[] = [];
+  for (const { name } of stages) {
+    let key = firstNames[name] ?? name;
+    while (keys.includes(key)) key += "'";
+    keys.push(key);
+  }
+  return keys;
+}

@@ -65,6 +65,17 @@ def test_stages_are_changed_and_taken_back(server: Any, page: Page) -> None:
     window = lambda: stages(server)[2]["options"]["snapshots"]["last"]  # noqa: E731
     eventually(page, window, "2030-06-01T05:00")
     expect(last.get_by_label("Last snapshot")).to_have_value("2030-06-01T05:00")
+
+    # A click into the card counts while it gets its new name, and what is typed stays.
+    last.get_by_label("Name of the stage").fill("year")
+    last.get_by_role("button", name="Change an input").click()
+    last = page.get_by_role("listitem", name="year")
+    last.get_by_label("Value").fill("7")
+    last.get_by_label("Name of the stage").fill("stage 3")
+    page.keyboard.press("Enter")
+    last = page.get_by_role("listitem", name="stage 3")
+    expect(last.get_by_label("Value")).to_have_value("7")
+    last.get_by_role("button", name="Cancel").click()
     last.get_by_label("What it does").select_option("power_flow")
     expect(last.get_by_label("Generators hold the voltage")).to_be_checked()
     eventually(page, lambda: stages(server)[2]["handover"], {"p": "set"})
@@ -87,6 +98,14 @@ def test_stages_are_changed_and_taken_back(server: Any, page: Page) -> None:
     text.fill("stages: [{name: only}]")
     page.get_by_role("button", name="Save", exact=True).last.click()
     eventually(page, lambda: stages(server), [{"name": "only"}])
+    # What is typed stays when the agent changes the recipe, and the page says so.
+    expect(text).to_have_value("stages:\n- name: only\n")
+    text.fill("stages: [{name: mine}]")
+    in_thread(use_tool, server, "set_workflow", stages=[{"name": "other"}])
+    expect(page.get_by_text("The workflow has changed since")).to_be_visible()
+    expect(text).to_have_value("stages: [{name: mine}]")
+    page.get_by_role("button", name="Discard").click()
+    expect(text).to_have_value("stages:\n- name: other\n")
     page.get_by_role("button", name="Show the stages").click()
     expect(page.get_by_role("button", name="Run 1 stage")).to_be_enabled()
 

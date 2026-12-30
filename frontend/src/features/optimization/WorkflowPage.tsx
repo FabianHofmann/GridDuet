@@ -29,6 +29,8 @@ import {
   without,
   withoutChange,
   withVoltage,
+  keysOf,
+  renamedIn,
   type Capacities,
   type Change,
   type Stage,
@@ -46,6 +48,8 @@ export function WorkflowPage() {
   const saving = useRef(0);
   /** Whether the last change was saved. A run waits for it, so that it is never one of an older recipe. */
   const lastSave = useRef(Promise.resolve(true));
+  /** The first name of each renamed stage. Its card stays the same, with the focus and what is typed there. */
+  const [firstNames, setFirstNames] = useState<Record<string, string>>({});
   const [isText, setText] = useState(false);
   useEffect(() => {
     let isCurrent = true;
@@ -65,6 +69,8 @@ export function WorkflowPage() {
   /** The page shows it at once, so that the next change starts from it. The calls keep their order. */
   const save = async (next: Stage[]): Promise<boolean> => {
     const given = toArguments(next);
+    const names = renamedIn(stages, next);
+    if (names) setFirstNames({ ...firstNames, [names[1]]: firstNames[names[0]] ?? names[0] });
     setRecipe({ ...recipe, stages: given.stages as unknown as Recipe["stages"] });
     saving.current++;
     let found: Recipe | null = null;
@@ -80,6 +86,7 @@ export function WorkflowPage() {
     else callAction("get_workflow", { results: false }).then((kept) => saving.current === 0 && setRecipe(kept), showError);
     return isSaved;
   };
+  const keys = keysOf(stages, firstNames);
   const isBusy = ["queued", "running"].includes(run?.status ?? "");
   const isOwnRun = isBusy && run?.kind === "workflow";
   const isRefused = run?.status === "failed" && run.kind === "workflow" && run.batch !== last?.id;
@@ -109,8 +116,8 @@ export function WorkflowPage() {
       ) : (
         <>
           <ol className="stages">
-            {stages.map(({ name }, i) => (
-              <StageCard key={name} stages={stages} at={i} onSave={save} />
+            {stages.map((_, i) => (
+              <StageCard key={keys[i]} stages={stages} at={i} onSave={save} />
             ))}
           </ol>
           <button
@@ -499,6 +506,9 @@ function Text({ yaml }: { yaml: string }) {
   const [typed, setText] = useState<string | null>(null);
   const text = typed ?? yaml;
   const isChanged = text !== yaml;
+  /** The recipe that the typed text started from. */
+  const [start, setStart] = useState(yaml);
+  const isOutdated = isChanged && typed !== null && start !== yaml;
   return (
     <div className="recipe">
       <textarea
@@ -508,11 +518,15 @@ function Text({ yaml }: { yaml: string }) {
         rows={Math.max(12, text.split("\n").length + 1)}
         placeholder={"stages:\n  - name: expansion\n  - name: dispatch\n    handover: {p_nom: set}"}
         value={text}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => {
+          if (!isChanged) setStart(yaml);
+          setText(e.target.value);
+        }}
       />
+      {isOutdated && <p className="failed">The workflow has changed since you started to type. Save replaces it, Discard shows it.</p>}
       <div className="buttons">
         <button data-agent="set_workflow.yaml" className="primary" disabled={!isChanged} onClick={async () => {
-            if (await act("set_workflow", { yaml: text })) setText(null);
+            if (await act("set_workflow", { yaml: text })) setText((now) => (now === text ? null : now));
           }}>
           Save
         </button>
