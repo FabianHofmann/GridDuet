@@ -110,5 +110,6 @@
 .runs .now line { stroke: var(--accent); stroke-dasharray: 3 3; }
 .runs .now text { fill: var(--accent-hover); }
 .runs .point { stroke: var(--surface); stroke-width: 1.5; cursor: pointer; }
+.runs[data-fixed="true"] .point { cursor: default; }
 .runs .point:hover { stroke: var(--ink); }
 .runs :is(.point, .line)[data-dimmed="true"] { opacity: 0.2; }

@@ -171,7 +171,7 @@ def test_a_comparison_in_the_report(server: Any, page: Page) -> None:
     show("update_components", components=[{**wind, "values": {"p_nom": 9500}}])
     show("optimize")
     show("get_state", wait=50)
-    expect(block).to_contain_text("One of both networks has changed since")
+    expect(block).to_contain_text("What this compares has changed since")
     expect(block).to_contain_text(said)
     block.get_by_role("button", name="Update it").click()
     expect(block).to_contain_text("from 6,000 to 9,500", timeout=60_000)
@@ -188,7 +188,7 @@ def test_a_comparison_in_the_report(server: Any, page: Page) -> None:
 
     block.hover()
     block.get_by_role("button", name="Edit").click()
-    expect(report).to_contain_text(f"Open {base.name} to compare it again")
+    expect(report).to_contain_text("Then you can choose other cases")
     expect(report.get_by_label("From", exact=True)).to_have_count(0)
     report.get_by_role("button", name="Cancel").click()
 
@@ -206,6 +206,84 @@ def test_a_comparison_in_the_report(server: Any, page: Page) -> None:
     first = report.get_by_label("From", exact=True)
     expect(first).to_have_value("0", timeout=60_000)
     assert server.session.document is copy
+
+
+def test_charts_of_runs_and_networks(server: Any, page: Page, tmp_path: Any) -> None:
+    show = partial(in_thread, use_tool, server)
+    names = {"type": "Generator", "attribute": "p_nom", "names": ["Hamburg wind"]}
+
+    def sweep(*values: int) -> None:
+        show("run_sensitivity", **names, change="set", values=list(values))
+        show("get_state", wait=50)
+
+    sweep(6000, 3000)
+    base = server.session.document
+    show("show_statistics", metric="supply", chart="runs")
+    statistics = page.get_by_role("region", name="Statistics", exact=True)
+    statistics.get_by_role("button", name="Add to report").click()
+    statistics.get_by_role("button", name="Added. Open the report").click()
+    report = page.get_by_role("region", name="Report", exact=True)
+    over = "Supply over p_nom of Hamburg wind"
+    chart = report.get_by_role("region", name=over)
+    # The same points as in the statistics, but the runs may be gone.
+    expect(chart.get_by_role("img", name="wind, 3,000")).to_be_visible()
+    expect(chart.get_by_role("button", name="wind, 3,000")).to_have_count(0)
+
+    # New runs do not change it until somebody asks for that.
+    sweep(6000, 9000)
+    expect(chart).to_contain_text("What this compares has changed since")
+    expect(chart.get_by_role("img", name="wind, 3,000")).to_be_visible()
+    chart.get_by_role("button", name="Update it").click()
+    expect(chart.get_by_role("img", name="wind, 9,000")).to_be_visible()
+    expect(chart).not_to_contain_text("has changed since")
+
+    # The form offers the runs, too.
+    tools = page.get_by_role("toolbar", name="Report")
+    tools.get_by_role("button", name="Chart").click()
+    report.get_by_label("Chart", exact=True).select_option("runs")
+    report.get_by_label("Title", exact=True).fill("By hand")
+    report.get_by_role("button", name="Save", exact=True).click()
+    by_hand = report.get_by_role("region", name="By hand")
+    expect(by_hand.get_by_role("img", name="wind, 9,000").first).to_be_visible()
+
+    # Two networks side by side, over time, chosen in the form.
+    show("duplicate_network", name="More wind")
+    wind = {"type": "Generator", "name": "Hamburg wind", "values": {"p_nom": 12000}}
+    show("update_components", components=[wind])
+    show("optimize")
+    show("get_state", wait=50)
+    show("show_cases", networks=[server.session.document.id, base.id])
+    show("open_panel", panel="report")
+    tools.get_by_role("button", name="Chart").click()
+    report.get_by_role("button", name=f"Compare {base.name}, More wind").click()
+    report.get_by_label("Chart", exact=True).select_option("time")
+    report.get_by_label("Title", exact=True).fill("Both")
+    report.get_by_role("button", name="Save", exact=True).click()
+    both = report.get_by_role("region", name="Both", exact=True)
+    panes = both.get_by_role("img", name="over time")
+    expect(panes).to_have_count(2)
+
+    # Everything is still there without the other network and the runs.
+    show("close_network", network=base.id)
+    page.get_by_role("button", name="Confirm").click()
+    show("select", components=[])
+    both.hover()
+    both.get_by_role("button", name="Edit").click()
+    expect(report).to_contain_text(f"Open {base.name} to update it")
+    report.get_by_role("button", name="Cancel").click()
+    expect(panes).to_have_count(2)
+    with page.expect_download() as download:
+        show("export_report", format="html")
+    file = tmp_path / "report.html"
+    download.value.save_as(file)
+    assert page.context.browser
+    alone = page.context.browser.new_page()
+    alone.goto(file.as_uri())
+    points = alone.get_by_role("region", name=over).locator("circle")
+    expect(points.first).to_be_visible()
+    expect(alone.get_by_role("img", name="over time")).to_have_count(2)
+    expect(alone.get_by_text("has changed since")).to_have_count(0)
+    alone.close()
 
 
 def test_the_keys_undo_what_is_looked_at(server: Any, page: Page) -> None:

@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { callAction } from "../../../core/api";
-import { INPUT_METRICS, type AnalysisChoices, type GroupRef, type Ref, type SessionState, type Shown, type ShownCases, type ShowStatisticsArgs } from "../../../core/generated";
+import { INPUT_METRICS, type AnalysisChoices, type ChartAnswer, type GroupRef, type Ref, type SessionState, type Shown, type ShownCases, type ShowStatisticsArgs } from "../../../core/generated";
 import { batchOf, caseChoices } from "../../../core/cases";
 import { refKey } from "../../../core/catalogue";
 import { setPlaying, showMoment } from "../../../core/moment";
@@ -14,7 +14,7 @@ import { TimeBar } from "../TimeBar";
 import { RunsView } from "./RunsView";
 import { useResult } from "../useResult";
 import { BarChart } from "./BarChart";
-import { casesOf, isSame, ofOneNetwork, references, isCompared } from "./compared";
+import { casesOf, forReport, isSame, references } from "./compared";
 import { DayPatternView, TimeView } from "./TimeViews";
 import { Filter } from "./Filter";
 import { number, scaleOf, show } from "./numbers";
@@ -146,7 +146,7 @@ function Analysis({ choices, only }: { choices: AnalysisChoices; only: Shown[] |
     <>
       <Metrics choices={choices} current={setup.metric.key} />
       <div className="analysis-main">
-        <Controls choices={choices} setup={setup} only={only} cases={cases} />
+        <Controls choices={choices} setup={setup} only={only} cases={cases} inGroups={inGroups} />
         {!isUnknown && isEmpty && <EmptyNote setup={setup} />}
         {note && !isUnknown && <p className="muted" role="note" aria-label="Cases">{note}.</p>}
         <ChartView
@@ -202,17 +202,22 @@ export function ChartView(props: {
   wanted: ShownCases;
   /** What is selected as a whole, which can have other members in another network. */
   inGroups?: GroupRef[] | null;
-  /** What a click on a time does. */
-  hint: string;
+  /** What a click on a time does. Nothing without it. */
+  hint: string | null;
   onMoment?: () => void;
+  /** What a report has kept of other networks or runs, which may be gone. */
+  kept?: ChartAnswer;
   onTip: OnTip;
   onEmpty: (isEmpty: boolean) => void;
 }) {
-  const { choices, setup, only, wanted, inGroups = null, hint, onMoment, onTip, onEmpty } = props;
+  const { choices, setup, only, wanted, inGroups = null, hint, onMoment, kept, onTip, onEmpty } = props;
   const { view } = setup;
+  const hasResults = useStore((s) => s.results !== null);
+  const isInput = useSource() === "inputs";
   const batch = useStore((s) => batchOf(s.session!));
-  const sensitivity = useStore((s) => s.session!.sensitivity);
-  const { cases, problem } = casesOf(wanted, view, setup.metric, [], batch);
+  const last = useStore((s) => s.session!.sensitivity);
+  const sensitivity = kept ? kept.sensitivity : last;
+  const { cases, problem } = kept ? { cases: kept.cases, problem: null } : casesOf(wanted, view, setup.metric, [], batch);
   const filter = { where: setup.where, components: only, in_groups: inGroups };
 
   /** Select the components behind a mark. The rest of the small groups has no name. */
@@ -222,7 +227,9 @@ export function ChartView(props: {
       if (group !== null) groups[groupBy] = [group].flat();
       if (part !== null && splitBy) groups[splitBy] = [part];
       if (Object.values(groups).flat().includes(OTHER)) return;
-      const question = { metric: setup.metric.key, ...filter, cases: { ...cases, difference: null }, groups };
+      // Of what was kept, only the components can still be there.
+      if (kept && (CASES.some((key) => key in groups) || !(hasResults || isInput))) return;
+      const question = { metric: setup.metric.key, ...filter, cases: kept ? null : { ...cases, difference: null }, groups };
       const labels = Object.entries(groups).map(([by, keys]) => {
         const known = choices.groupings.find(({ key }) => key === by)?.values;
         const names = keys.map((key) => known?.find((value) => value.key === key)?.label || key || "no name");
@@ -256,6 +263,7 @@ export function ChartView(props: {
         filter={filter}
         cases={cases}
         sensitivity={sensitivity}
+        onRun={kept ? undefined : (name) => void act("show_cases", { runs: [name] })}
         onPick={pickBy(setup.groupBy, null)}
         onTip={onTip}
         onEmpty={onEmpty}
@@ -275,6 +283,9 @@ export function ChartView(props: {
     );
   return <Comparison setup={setup} filter={filter} cases={cases} pickBy={pickBy} onTip={onTip} onEmpty={onEmpty} />;
 }
+
+/** Groups that are a case and no components. */
+const CASES = ["network", "run", "scenario", "period"];
 
 /** The key that the server gives to what it sums up. */
 const OTHER = "\0other";
@@ -305,8 +316,8 @@ function Metrics({ choices, current }: { choices: AnalysisChoices; current: stri
   );
 }
 
-function Controls(props: { choices: AnalysisChoices; setup: Resolved; only: Shown[] | null; cases: ShownCases }) {
-  const { choices, setup, only, cases } = props;
+function Controls(props: { choices: AnalysisChoices; setup: Resolved; only: Shown[] | null; cases: ShownCases; inGroups: GroupRef[] | null }) {
+  const { choices, setup, only, cases, inGroups } = props;
   const change = useChange();
   const chosen = useSetup();
   const { span } = chosen;
@@ -456,24 +467,17 @@ function Controls(props: { choices: AnalysisChoices; setup: Resolved; only: Show
           </label>
         )}
         <AddToReport
-          disabled={
-            isMap
-              ? "The report has no maps yet. Choose another chart"
-              : cases.networks.length > 1 || group === "network"
-                ? "The report is about one network. Show only that one"
-                : view === "runs" || cases.runs.length > 1 || group === "run"
-                  ? "The next sensitivity or workflow replaces the runs. Show only one, or open it as a network of its own"
-                  : undefined
-          }
+          disabled={isMap ? "The report has no maps yet. Choose another chart" : undefined}
           block={{
             kind: "chart",
             metric: metric.key,
-            chart: view === "map" || view === "runs" ? "bars" : view,
+            chart: view === "map" ? "bars" : view,
             group_by: group,
             split_by: canSplit && !isMap && setup.splitBy !== group ? setup.splitBy : null,
             where: setup.where,
             components: only,
-            cases: isCompared({ ...cases, runs: [] }) ? ofOneNetwork(cases) : null,
+            cases: forReport(cases, view),
+            in_groups: inGroups,
             part: view === "days" ? partOf(chosen, only) : null,
           }}
         />

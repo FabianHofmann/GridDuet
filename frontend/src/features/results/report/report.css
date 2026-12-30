@@ -32,7 +32,7 @@ input.report-title:hover, input.report-title:focus { border-color: var(--line); 
 .report-page .explain th { white-space: nowrap; }
 
 .report-chart { display: flex; }
-.report-chart[data-view="time"], .report-chart[data-view="duration"], .report-chart[data-view="days"] { height: 300px; }
+.report-chart[data-view="time"], .report-chart[data-view="duration"], .report-chart[data-view="runs"], .report-chart[data-view="days"] { height: 300px; }
 .report-chart .analysis-chart > header h2 { font-size: 13px; }
 .report-block[data-untitled="true"] .analysis-chart > header h2 { display: none; }
 .report-chart .bars, .report-chart .analysis-table, .report-chart .analysis-key { overflow: visible; max-height: none; }

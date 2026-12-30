@@ -1,0 +1,208 @@
+"""What a report says about other networks and about runs, which may be gone later.
+
+The file of a network has no other network, and the next sensitivity or workflow
+replaces the runs. So a block about them keeps what it said when it was made, with a
+mark of each source. The marks tell whether a source has changed since, and find it to
+renew the block.
+"""
+
+import json
+from collections.abc import Sequence
+from hashlib import blake2b
+from typing import Any, Literal, Self, TypedDict
+from uuid import uuid4
+
+from pydantic import BaseModel, Field, model_validator
+
+from gridduet.core.batch import PROCESS, Batch
+from gridduet.core.document import Document
+from gridduet.core.grid import ActionError
+from gridduet.core.session import Session
+from gridduet.core.sweep import Sweep
+from gridduet.features.results.changes.changes import TopicChanges
+
+
+class Mark(BaseModel):
+    """One network that a block is about, as it was then."""
+
+    name: str
+    is_own: bool
+    """It has the report. In a copy of the network, that is the copy."""
+    of: Literal["inputs", "results", "runs"]
+    id: int
+    state: int
+    """Of the inputs. This and the id hold only as long as the process."""
+    run: str | None = None
+    """Of its own results, or None before the first run."""
+    batch: str | None = None
+    """Tells its runs from those of another sensitivity or workflow."""
+    batch_name: str | None = None
+    """Another one with this name takes its place."""
+
+
+class Kept(BaseModel):
+    process: str
+    marks: list[Mark] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def has_own(self) -> Self:
+        if not any(mark.is_own for mark in self.marks):
+            raise ValueError("the network of the report is missing")
+        return self
+
+
+class KeptComparison(Kept):
+    """What explain_changes said about two cases."""
+
+    marks: list[Mark] = Field(min_length=2, max_length=2)
+    topics: list[TopicChanges]
+    note: str
+
+    @model_validator(mode="before")
+    @classmethod
+    def from_older(cls, found: Any) -> Any:
+        """Files had only comparisons of two networks at first."""
+        if not isinstance(found, dict) or "networks" not in found:
+            return found
+        sides = zip(
+            found["networks"], found["ids"], found["states"], found["runs"], strict=True
+        )
+        marks = [
+            {
+                "name": name,
+                "is_own": i == found["own"],
+                "of": "results",
+                "id": id_,
+                "state": state,
+                "run": run,
+            }
+            for i, (name, id_, state, run) in enumerate(sides)
+        ]
+        return {k: found.get(k) for k in ("process", "topics", "note")} | {
+            "marks": marks
+        }
+
+
+class Freshness(TypedDict):
+    networks: list[str]
+    """Their names, in the order of the block."""
+    ids: list[int | None]
+    """Null for one that is not open."""
+    is_outdated: bool
+    """Something that it is about has changed since. Renew it with `renew` of
+    edit_report."""
+    missing: str
+    """What has to be done before it can be renewed, or empty."""
+
+
+def new_id() -> str:
+    return uuid4().hex[:6]
+
+
+def run_of(document: Document) -> str | None:
+    return None if document.solved is None else document.run_key
+
+
+def state_of(document: Document, state_id: int | None = None) -> int:
+    """Changes with the inputs, and undo brings the last one back."""
+    state_id = document.state_id if state_id is None else state_id
+    return document.same_inputs.get(state_id, state_id)
+
+
+def name_of(batch: Batch) -> str:
+    return batch.title if isinstance(batch, Sweep) else batch.kind
+
+
+def mark_of(batch: Batch) -> str:
+    """Another one if they were run again, also in another session."""
+    solved = [[run.name, run.solved_at] for run in batch.runs if run.solved is not None]
+    about = json.dumps([batch.results_key, batch.key, solved])
+    return blake2b(about.encode(), digest_size=12).hexdigest()
+
+
+def is_busy(batch: Batch) -> bool:
+    return any(run.step.status in {"waiting", "running"} for run in batch.runs)
+
+
+def uses_batch(document: Document, runs: Sequence[str | None]) -> bool:
+    """Whether some of these runs are not the results of the network itself."""
+    return any(run in document.runs and run != document.own_run for run in runs)
+
+
+def mark(
+    s: Session, document: Document, of: Literal["inputs", "results", "runs"]
+) -> Mark:
+    found = Mark(
+        name=s.names()[document.id],
+        is_own=document is s.document,
+        of=of,
+        id=document.id,
+        state=state_of(document),
+        run=run_of(document) if of == "results" else None,
+    )
+    if of == "runs" and (batch := document.batch) is not None:
+        found.state = state_of(document, batch.state_id)
+        found.batch, found.batch_name = mark_of(batch), name_of(batch)
+    return found
+
+
+def find(s: Session, kept: Kept, mark: Mark) -> Document | None:
+    """The network of a mark, if it is open: by its id, or else by its name."""
+    if mark.is_own:
+        return s.document
+    others = {d.id: d for d in s.documents if d is not s.document}
+    if kept.process == PROCESS and mark.id in others:
+        return others[mark.id]
+    return next((d for i, d in others.items() if s.names()[i] == mark.name), None)
+
+
+def has_changed(kept: Kept, mark: Mark, document: Document) -> bool:
+    # Another process, or another copy of the network, has other states.
+    is_known = kept.process == PROCESS and mark.id == document.id
+    has_other_inputs = is_known and mark.state != state_of(document)
+    if mark.of == "inputs":
+        return has_other_inputs
+    if mark.of == "results":
+        run = run_of(document)
+        return has_other_inputs if run is None is mark.run else run != mark.run
+    batch = document.batch
+    if batch is None or is_busy(batch) or name_of(batch) != mark.batch_name:
+        # A report can have the charts of several sensitivities, one after the other.
+        return has_other_inputs
+    return has_other_inputs or document.batch_outdated or mark_of(batch) != mark.batch
+
+
+def missing_for(mark: Mark, document: Document | None) -> str:
+    """What has to be done before a block can be renewed."""
+    if document is None:
+        return f"Open {mark.name} to update it."
+    if mark.of != "runs":
+        return ""
+    batch, name = document.batch, mark.batch_name or ""
+    what = "workflow" if name == "workflow" else f"sensitivity of {name}"
+    where = "" if mark.is_own else f" of {mark.name}"
+    is_same = batch is not None and name_of(batch) == name
+    if batch is not None and is_same and is_busy(batch):
+        return f"The {what}{where} still runs. Update it after that."
+    if batch is None or not is_same or not batch.solved or document.batch_outdated:
+        return f"Run the {what}{where} again to update it."
+    return ""
+
+
+def freshness(s: Session, kept: Kept) -> Freshness:
+    found = [(mark, find(s, kept, mark)) for mark in kept.marks]
+    names = s.names()
+    return {
+        "networks": [mark.name if d is None else names[d.id] for mark, d in found],
+        "ids": [None if d is None else d.id for _, d in found],
+        "is_outdated": any(d and has_changed(kept, mark, d) for mark, d in found),
+        "missing": next((text for m, d in found if (text := missing_for(m, d))), ""),
+    }
+
+
+def require(s: Session, kept: Kept) -> list[int]:
+    """The ids of its networks, to ask them again."""
+    found = freshness(s, kept)
+    if found["missing"]:
+        raise ActionError(found["missing"])
+    return [id_ for id_ in found["ids"] if id_ is not None]

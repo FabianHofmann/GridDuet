@@ -294,7 +294,8 @@ def test_a_comparison_of_networks_is_kept(
     call.wait_for_run()
     block = comparison(call, before=before, after=after)
     kept = block["kept"]
-    assert (*kept["networks"], kept["own"]) == ("Base", "More wind", 1)
+    assert kept["networks"] == ["Base", "More wind"]
+    assert kept["ids"] == [first, second]
     assert "p_nom of Hamburg wind rises from 6,000 to 9,000" in said(block)
     assert not kept["is_outdated"]
     # Ids are gone with the session.
@@ -384,7 +385,7 @@ def test_a_comparison_of_inputs_only_gets_old_with_an_edit(call: Any) -> None:
     comparison(call, before={"network": first}, after={"network": second})
     kept = lambda: call("get_report")["blocks"][-1]["kept"]  # noqa: E731
     assert not kept()["is_outdated"]
-    assert kept()["other"] == first
+    assert kept()["ids"] == [first, second]
     wind = {"type": "Generator", "name": "Hamburg wind", "values": {"p_nom": 100}}
     call("update_components", components=[wind])
     assert kept()["is_outdated"]

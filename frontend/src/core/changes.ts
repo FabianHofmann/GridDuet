@@ -54,9 +54,8 @@ export function comparable(session: SessionState): string[] {
   );
 }
 
-/** The ids of the two networks of a comparison that a report keeps, or null while the other one is not open. */
-export const networksOf = (kept: KeptChanges, { network }: SessionState) =>
-  kept.other === null ? null : kept.networks.map((_, i) => (i === kept.own ? network.id : kept.other)) as [number, number];
+/** The names of the networks of a comparison that a report keeps, or null if it is one network. */
+export const keptNames = ({ networks }: KeptChanges) => (networks[0] === networks[1] ? null : (networks as [string, string]));
 
 /** The names of the networks of two cases, or null if it is one network. */
 export function namesOf(before: OneCase, after: OneCase): [string, string] | null {

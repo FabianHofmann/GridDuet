@@ -1,29 +1,31 @@
 import { useEffect, useState } from "react";
 import { caseChoices } from "../../../core/cases";
-import { comparable, nameOf as nameOfCase, networksOf } from "../../../core/changes";
-import type { AnalysisChoices, Block, OneCase } from "../../../core/generated";
+import { comparable, nameOf as nameOfCase } from "../../../core/changes";
+import type { AnalysisChoices, Block, OneCase, ShownCases } from "../../../core/generated";
 import { useStore } from "../../../core/store";
 import { shortTime } from "../../../ui/scale";
 import { comparesComposites, groupingsOf, VIEWS, type Metric } from "../analysis/state";
 import { usualGroups } from "../analysis/usual";
-import { isCompared, namesOf, ofOneNetwork } from "../analysis/compared";
+import { forReport, namesOf } from "../analysis/compared";
 import { nameOf } from "../../../core/chosen";
 import { useChosen } from "../../../core/useChosen";
 import { useResult } from "../useResult";
 import { isOfInputs, usualTitle, type Content } from "./content";
 
-const CHARTS = ["bars", "time", "duration", "days", "table"] as const;
+const CHARTS = ["bars", "runs", "time", "duration", "days", "table"] as const;
 
 /** Change a block, or write a new one. */
 export function BlockForm(props: {
   block: Content;
   /** What a comparison with another network said, which has the name of that. */
   kept: Block["kept"];
+  /** The networks and runs of a chart that keeps its numbers. */
+  keptChart: Block["kept_chart"];
   onChange: (changes: Partial<Content>) => void;
   onSave: () => Promise<boolean>;
   onClose: () => void;
 }) {
-  const { block, kept, onChange: change, onSave, onClose } = props;
+  const { block, kept, keptChart, onChange: change, onSave, onClose } = props;
   const [isSaving, setSaving] = useState(false);
   const { kind } = block;
   const isText = kind === "text";
@@ -51,12 +53,12 @@ export function BlockForm(props: {
         <input
           data-agent="step"
           value={block.title}
-          placeholder={isText ? "None" : usualTitle(block, kept)}
+          placeholder={isText ? "None" : usualTitle(block, kept, block.chart === "runs" ? keptChart?.over : null)}
           onChange={(e) => change({ title: e.target.value })}
         />
       </label>
       {kind === "chart" && <ChartFields block={block} change={change} />}
-      {kind === "chart" && <Compares block={block} change={change} />}
+      {kind === "chart" && <Compares block={block} keptChart={keptChart} change={change} />}
       {kind === "comparison" && <Pair block={block} kept={kept} change={change} />}
       {["numbers", "chart", "explanation"].includes(kind) && <Scope block={block} change={change} />}
       <label>
@@ -103,7 +105,14 @@ function WithResults({ inputs, ...props }: FieldsProps & { inputs: AnalysisChoic
 function Fields({ block, change, all }: FieldsProps & { all: AnalysisChoices[] }) {
   const choices = all.find(({ metrics }) => metrics.some(({ key }) => key === block.metric)) ?? all[0]!;
   const metric = choices.metrics.find(({ key }) => key === block.metric) ?? choices.metrics[0]!;
-  const groups = groupingsOf(metric, choices);
+  // The inputs come last, and are the only ones without results.
+  const isResult = choices !== all.at(-1);
+  const inputs = new Set(all.at(-1)!.metrics.map(({ key }) => key));
+  const isCase = choices.groupings.some(({ key, is_case }) => is_case && key === block.group_by);
+  const sensitivity = useStore((s) => s.session!.sensitivity);
+  const charts = CHARTS.filter((key) => key !== "runs" || sensitivity || block.chart === "runs");
+  // The runs are on the axis already, and a day pattern shows one case.
+  const groups = groupingsOf(metric, choices).filter(({ is_case }) => !is_case || !["days", "runs"].includes(block.chart));
   const areComposites = comparesComposites(metric, choices, block.components);
   const { groupBy: group, splitBy } = usualGroups(metric, block.chart, block.group_by, block.split_by, areComposites);
   const kinds = choices.groupings.find(({ key }) => key === "bus_carrier")?.values ?? [];
@@ -122,7 +131,7 @@ function Fields({ block, change, all }: FieldsProps & { all: AnalysisChoices[] }
             // Another statistic may not have what the last one was grouped by.
             change({
               metric: next.key as Metric,
-              chart: isTime && !next.over_time ? "bars" : block.chart,
+              chart: (isTime && !next.over_time) || (block.chart === "runs" && inputs.has(next.key)) ? "bars" : block.chart,
               group_by: null,
               split_by: null,
               where: null,
@@ -145,12 +154,20 @@ function Fields({ block, change, all }: FieldsProps & { all: AnalysisChoices[] }
         Chart
         <select
           data-agent="step"
+          aria-label="Chart"
           value={block.chart}
-          onChange={(e) => change({ chart: e.target.value as Content["chart"], split_by: null, part: null })}
+          onChange={(e) =>
+            change({
+              chart: e.target.value as Content["chart"],
+              split_by: null,
+              part: null,
+              ...(isCase && ["days", "runs"].includes(e.target.value) ? { group_by: null } : {}),
+            })
+          }
         >
-          {CHARTS.map((key) => (
-            <option key={key} value={key} disabled={["time", "duration", "days"].includes(key) && !metric.over_time}>
-              {VIEWS[key]}
+          {charts.map((key) => (
+            <option key={key} value={key} disabled={(["time", "duration", "days"].includes(key) && !metric.over_time) || (key === "runs" && !isResult)}>
+              {key === "runs" && sensitivity ? `Over ${sensitivity.title}` : VIEWS[key]}
             </option>
           ))}
         </select>
@@ -216,24 +233,28 @@ const whenOf = (snapshot: Content["snapshot"]) =>
       ? "where the price is highest"
       : `at snapshot ${snapshot + 1}`;
 
-/** Which scenarios and periods a chart compares: one, or what the statistics compare now. */
-function Compares({ block, change }: FieldsProps) {
-  const chosen = caseChoices(useStore((s) => s.session!), !isOfInputs(block)).cases;
-  const cases = ofOneNetwork(chosen);
+/** What a chart compares: nothing, what it did before, or what the statistics compare now. */
+function Compares({ block, keptChart, change }: FieldsProps & { keptChart: Block["kept_chart"] }) {
+  const session = useStore((s) => s.session!);
+  const cases = forReport(caseChoices(session, !isOfInputs(block)).cases, block.chart);
+  const names = (all: ShownCases) => namesOf(all, session.networks).join(", ");
   const isSame = JSON.stringify(block.cases) === JSON.stringify(cases);
-  const isSeveral = isCompared(cases);
-  if (!block.cases && !isSeveral) return null;
+  // This chart always has the runs of the network, by default all of them.
+  const isOverRuns = block.chart === "runs";
+  if (isOverRuns ? !keptChart : !block.cases && !cases) return null;
+  const now = keptChart ? keptChart.compares.join(", ") : block.cases ? names(block.cases) : "the scenario and period that all views show";
   return (
     <div className="block-scope">
       <span>
-        Shows <strong>{block.cases ? namesOf(block.cases).join(", ") : "the scenario and period that all views show"}</strong>
+        Shows <strong>{now}</strong>
       </span>
-      {isSeveral && !isSame && (
+      {keptChart?.missing && <span className="muted">{keptChart.missing}</span>}
+      {!isOverRuns && cases && !isSame && names(cases) !== now && (
         <button data-agent="step" type="button" onClick={() => change({ cases })}>
-          Compare {namesOf(cases).join(", ")}
+          Compare {names(cases)}
         </button>
       )}
-      {block.cases && (
+      {!isOverRuns && block.cases && (
         <button data-agent="step" type="button" onClick={() => change({ cases: null })}>
           Only what is shown
         </button>
@@ -246,8 +267,7 @@ function Compares({ block, change }: FieldsProps) {
 function Pair(props: FieldsProps & { kept: Block["kept"] }) {
   const { kept } = props;
   const canCompare = useStore((s) => comparable(s.session!).length > 1);
-  if (kept && kept.other === null)
-    return <p className="muted">Open {kept.networks[1 - kept.own]} to compare it again, or to choose other cases.</p>;
+  if (kept?.ids.includes(null)) return <p className="muted">{kept.missing} Then you can choose other cases, too.</p>;
   if (!canCompare) return <p className="muted">There is only one case now, so there are no others to choose.</p>;
   return <PairFields {...props} />;
 }
@@ -262,12 +282,12 @@ function PairFields({ block, kept, change }: FieldsProps & { kept: Block["kept"]
   if (!data) return null;
   /** The report names no network, because its ids last only as long as the app is open. */
   const full = (one: OneCase | null, i: 0 | 1): OneCase => {
-    const usual = kept ? networksOf(kept, session)?.[i] : session.network.id;
+    const usual = kept ? kept.ids[i] : session.network.id;
     return { ...one, network: one?.network ?? usual };
   };
   const chosen = [full(block.before, 0), full(block.after, 1)] as const;
   const isSame = (a: OneCase, b: OneCase) =>
-    a.network === b.network && (a.scenario ?? null) === (b.scenario ?? null) && (a.period ?? null) === (b.period ?? null);
+    a.network === b.network && (!a.run || !b.run || a.run === b.run) && (a.scenario ?? null) === (b.scenario ?? null) && (a.period ?? null) === (b.period ?? null);
   const choose = (i: 0 | 1, next: OneCase) => {
     // Both, because one of them can be in a network that the report does not name.
     const [before, after] = i === 0 ? [next, chosen[1]] : [chosen[0], next];

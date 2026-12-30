@@ -1,0 +1,95 @@
+"""What a block of a report shows. Each kind has only some of the fields."""
+
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from gridduet.core.parts import Cases
+from gridduet.core.refs import GroupRef, Shown
+from gridduet.features.results.changes.actions import OneCase
+from gridduet.features.results.metrics import Metric
+
+MOST_TEXT = 50_000
+
+Kind = Literal["text", "setup", "numbers", "chart", "explanation", "comparison"]
+KINDS = {
+    "text": "Markdown in `text`",
+    "setup": "the inputs: time, demand, technologies and limits",
+    "numbers": "costs, prices and demand of the results",
+    "chart": "a chart of a statistic, with the arguments of show_statistics",
+    "explanation": "what drives a result, as explain_result says it",
+    "comparison": "what differs between two scenarios, periods, runs or open networks, "
+    "and why, as explain_changes says it. With another network or a run it stays as it "
+    "is now, until you `renew` it",
+}
+ReportChart = Literal["bars", "runs", "time", "duration", "days", "table"]
+
+
+class BlockContent(BaseModel):
+    """What a block shows. Each kind has only some of these."""
+
+    model_config = ConfigDict(extra="forbid")
+    title: Annotated[str, Field(max_length=300)] = ""
+    text: Annotated[
+        str,
+        Field(max_length=MOST_TEXT, description="Of another kind: a note below it"),
+    ] = ""
+    components: Annotated[
+        list[Shown] | None,
+        Field(
+            description="For numbers, chart and explanation: only these, by default "
+            "the whole network"
+        ),
+    ] = None
+    snapshot: Annotated[
+        Annotated[int, Field(ge=0)] | Literal["highest_price"] | None,
+        Field(
+            description="For explanation: number of a snapshot, or highest_price for "
+            "the one where each run has it. By default the whole period"
+        ),
+    ] = None
+    metric: Annotated[
+        Metric | None, Field(description="For chart, and needed there")
+    ] = None
+    chart: ReportChart = "bars"
+    group_by: str | None = None
+    split_by: Annotated[str | None, Field(description="Only for bars and table")] = None
+    where: Annotated[
+        dict[str, list[str]] | None,
+        Field(
+            description="As in get_analysis. Name one `bus_carrier` for energy, "
+            "because different ones are added up"
+        ),
+    ] = None
+    cases: Annotated[
+        Cases | None,
+        Field(
+            description="For chart. By default the scenario and period shown now. With "
+            "`networks` or `runs` it keeps its numbers, because these may be gone "
+            "later, until you `renew` it. The chart `runs` takes all of them by default"
+        ),
+    ] = None
+    in_groups: Annotated[
+        list[GroupRef] | None,
+        Field(description="For chart, as in get_analysis with several networks"),
+    ] = None
+    part: Annotated[
+        str | None, Field(description="Only for days, as in show_statistics")
+    ] = None
+    before: Annotated[
+        OneCase | None,
+        Field(description="For comparison. The defaults are those of explain_changes"),
+    ] = None
+    after: OneCase | None = None
+
+
+class NewBlock(BlockContent):
+    kind: Kind = Field(
+        description="; ".join(f"{kind}: {text}" for kind, text in KINDS.items())
+    )
+
+
+class BlockChange(BlockContent):
+    """What is not given stays."""
+
+    id: str

@@ -350,15 +350,16 @@ Press **What changes?** under *Cases* to ask the agent what differs between the 
 
 The agent can also colour the map or the schematic in the *Overview*: where the mean price and the mean use of the branches rise, in red, or fall, in blue. The × in the legend brings back the results, and so does a click on a time. The colours are drawn on the network that is shown, and what the other one does not have is pale.
 
-To keep a comparison, or to read one without the agent, press **Comparison** in the *Report* and choose both cases. That of two scenarios or periods follows each run. That of two networks stays as it was, because the file has only one of them. The report says when one of both has changed since, and **Update it** renews it while both are open.
+To keep a comparison, or to read one without the agent, press **Comparison** in the *Report* and choose both cases. That of two scenarios or periods follows each run. That of two networks or two runs of a sensitivity stays as it was, because they may be gone later. The report says when one of both has changed since, and **Update it** renews it while both are there.
 
 ### Write a report
 
 The tab **Report** in *Output* holds a report about the network. Let the agent write it, start with a summary, or put it together on your own.
 
-- **Add** text, a chart, numbers, an explanation, a comparison or the setup with the buttons above the page. **Add to report** beside a chart in *Statistics* and in an explanation takes what you see there, also several scenarios or periods side by side.
+- **Add** text, a chart, numbers, an explanation, a comparison or the setup with the buttons above the page. **Add to report** beside a chart in *Statistics* and in an explanation takes what you see there, also several networks, scenarios, periods or runs side by side, and the chart over the values of a [sensitivity](#sensitivity-to-one-value). Only maps are missing.
 - **Edit** what the pointer is on: change it, move it or remove it. You and the agent work on the same report. What you have typed stays while the agent works on the rest. The report has its own undo.
-- **Charts and numbers follow each run.** Text does not, and neither does a comparison with another network. If its numbers were not written for the last run, the report says so, and the agent can correct them.
+- **Charts and numbers follow each run.** Text does not. If its numbers were not written for the last run, the report says so, and the agent can correct them.
+- **What compares networks or runs keeps its numbers**, as a chart or a comparison. It is still there without the other network, and after the next sensitivity. So a report can have the charts of several sensitivities. If something has changed since, the report says so, and **Update it** takes the new numbers. Or ask the agent: *Update the charts in the report*.
 - **Click a time in a chart** to see what drives that moment.
 - **Save it** as an HTML file that opens in any browser, or as PDF. The report is also part of the network file.
 
@@ -548,7 +549,7 @@ An explanation is calculated, not written by a model, so the user and the agent 
 
 ### The report
 
-A report is a list of blocks, see `features/results/report/report.py`. A block keeps what to show and not its numbers. Only a comparison with another network keeps its sentences, as `Kept`, because the file has only one of both. It is no part of the network, but a *note* beside it: `Session.note` keeps something in the network file without making the results outdated.
+A report is a list of blocks, see `features/results/report/report.py`. A block keeps what to show and not its numbers. Only what is about other networks or runs keeps its numbers or sentences, because these may be gone, see `kept.py` there. Each has a mark of its sources, which tells whether they have changed. A kept chart is drawn by the same views as in *Statistics*: `AnswersContext` gives them the answer that they would ask for. It is no part of the network, but a *note* beside it: `Session.note` keeps something in the network file without making the results outdated.
 
 ### Add a feature
 
@@ -642,7 +643,7 @@ Use the browser for daily work. To check the desktop window without building an 
 - The GUI does not offer new storage units, because PyPSA is going to replace them with stores. Existing ones can be edited.
 - A link or process gets a third bus only through the agent, with `bus2`. After that, the table shows it too.
 - Scenarios and investment periods cannot be added or removed one by one. Only undo takes them all away again.
-- Only *Statistics*, the agent and a comparison in the *Report* compare networks. Only they and the charts of a report compare scenarios and investment periods. All other views show one of each.
+- Only *Statistics*, the agent and the *Report* compare networks. Only they and the charts of a report compare scenarios and investment periods. All other views show one of each.
 - One optimization runs at a time, also with several open networks.
 - Custom constraints lose comments in their YAML. Python code for linopy (`extra_functionality`) is not supported.
 - An explanation cannot trace transmission losses. With them, it often finds nothing that sets a price, and says so.
@@ -651,7 +652,7 @@ Use the browser for daily work. To check the desktop window without building an 
 - The other ways of PyPSA to optimize, such as a rolling horizon, are not in the settings.
 - A number that a custom constraint reads from a component is the same in all scenarios.
 - The results do not show the shadow price of a custom constraint yet. An explanation counts its effect as part of the cost of a unit.
-- A report is about one network and has no maps yet. Only its charts compare scenarios and investment periods.
+- A report has no maps yet. If you save a network, change it in another session and its runs are gone, the report cannot tell that a chart of them is outdated.
 - Undo goes back 50 steps. A new change ends redo.
 - Solver options that could write files are refused. Options are supported for HiGHS and Gurobi.
 - The conversation with the agent ends when the server stops.

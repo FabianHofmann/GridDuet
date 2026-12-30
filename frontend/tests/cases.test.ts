@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { between, caseChoices, pickCase } from "../src/core/cases";
 import type { AnalysisChoices, OpenNetwork, SessionState, ShownCases, SweepInfo } from "../src/core/generated";
-import { byCase, casesOf, isSame, ofOneNetwork, references } from "../src/features/results/analysis/compared";
+import { byCase, casesOf, forReport, isSame, ofOneNetwork, references } from "../src/features/results/analysis/compared";
 
 type Metric = AnalysisChoices["metrics"][number];
 const supply = { label: "Supply", adds_up_over_periods: true } as Metric;
@@ -102,4 +102,16 @@ test("the chart over the runs has all of them, unless some were chosen", () => {
   assert.deepEqual(casesOf(alone, "map", supply, [], sweep).cases.runs, ["20"]);
   assert.deepEqual(references(alone, [], sweep), [{ key: "run", name: "CO2 limit 20" }]);
   assert.deepEqual(ofOneNetwork(alone).runs, []);
+});
+
+test("a chart in a report keeps several networks or runs, and else follows each run", () => {
+  const none = { networks: [1], runs: ["20"], scenarios: ["a"], expected: false, periods: [], total: false, difference: null, reference: null };
+  assert.equal(forReport(none, "bars"), null);
+  const runs = { ...none, runs: ["20", "10"], difference: "run" as const };
+  assert.deepEqual(forReport(runs, "runs"), { ...runs, networks: [] });
+  const networks = { ...none, networks: [1, 2], reference: 2, difference: "network" as const };
+  // One of them can show a run.
+  assert.deepEqual(forReport(networks, "time"), networks);
+  assert.equal(forReport(networks, "days"), null);
+  assert.deepEqual(forReport({ ...none, scenarios: ["a", "b"] }, "bars")!.networks, []);
 });
