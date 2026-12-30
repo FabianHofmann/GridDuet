@@ -15,6 +15,7 @@ from typing import Annotated, Any, Literal, TypedDict, cast
 import numpy as np
 import pandas as pd
 import pypsa
+import xarray as xr
 from pydantic import BaseModel, ConfigDict, Field
 
 from gridduet.core.catalogue import CATALOGUE, ComponentType
@@ -309,10 +310,12 @@ FILES = threading.RLock()
 lock of the session, because others wait for this one while they hold that."""
 
 
-def save(n: pypsa.Network, file: Path, compress: bool = True) -> None:
+def save(n: pypsa.Network, file: Path, compress: bool = True) -> xr.Dataset:
     """Without compression, a file is larger, but written about ten times faster."""
     with FILES:
-        n.export_to_netcdf(file, compression=None if compress else {"zlib": False})
+        return n.export_to_netcdf(
+            file, compression=None if compress else {"zlib": False}
+        )
 
 
 def load(file: Path) -> pypsa.Network:

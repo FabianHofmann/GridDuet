@@ -160,7 +160,7 @@ How do cost and capacities change with a tighter CO2 limit, or with cheaper sola
 - **Compare the runs**: the table has the cost, the mean price and more for each run. *Cases*, at the top left, lists the runs below their network. A click shows one in all views, and Ctrl or ⌘ compares several. *Statistics* then also has the chart **Over** the value.
 - **Go on with a run**: the button beside the list in *Cases* opens the shown run as a network of its own, to edit or save it.
 
-The runs stay in memory until the next sensitivity of this network, or until you close it. They are not in the saved file. Or ask the agent: *How do the costs change if the CO2 limit falls to zero?*
+**Save** keeps the runs in the file of the network, and they are there again when you open it. The next sensitivity or workflow of this network replaces them. See [what is in the file](#runs-in-the-file). Or ask the agent: *How do the costs change if the CO2 limit falls to zero?*
 
 ### A workflow of several stages
 
@@ -172,7 +172,15 @@ Often one optimization is not enough: first choose the capacities, then test the
 - **Your network stays as it is.** If a stage has no solution, those that build on it do not run, and the table says so. Only a first stage without changes does the same as **Optimize**, so its results are also those of the network.
 - **Compare the stages** in the table, or as cases like the runs of a sensitivity.
 
-The file keeps the stages, but not their results. **Edit as YAML** shows all of them as text, with what the page has no field for: custom constraints for one stage, series as inputs, and capacities of one type only. **Undo** on the page takes back the last change there. Or ask the agent: *Would the grid still hold if we built these capacities and the demand grew by 10 %?*
+The file keeps the stages and [their results](#runs-in-the-file). **Edit as YAML** shows all of them as text, with what the page has no field for: custom constraints for one stage, series as inputs, and capacities of one type only. **Undo** on the page takes back the last change there. Or ask the agent: *Would the grid still hold if we built these capacities and the demand grew by 10 %?*
+
+### Runs in the file
+
+**Save** writes the runs of the last sensitivity or workflow into the file of the network, also if the network has changed since. PyPSA opens such a file as usual and sees only the network.
+
+What the runs have in common, such as the time series of the inputs, is in the file only once. But each run adds its results: next to nothing in a small network, and about as much as the network with its results in a large one. To leave them out, clear the box in **Save as**. **Save** then does so too, until you open the network again. Or ask the agent: *Save it without the runs*.
+
+A file saved while the runs still go on has those that are complete.
 
 ### Custom constraints
 
@@ -584,6 +592,10 @@ PyPSA has no list of technologies, only the names that the author of a network h
 ### Add a step to a run
 
 A run is a list of steps, each with its own status and result. **Optimize** starts one with a single step, `optimize`. A sensitivity has a step for each value, and a workflow one for each stage. The steps of a sensitivity are `apart`: each starts from the inputs of the run, not from the step before, and goes on if another one fails. `core/batch.py` keeps what they found. Register another kind with `@step` in a feature, see `features/optimization/steps.py`. If steps depend on each other in another way, register one function for the whole plan with `@whole_plan`, as a workflow does.
+
+### Runs in a file
+
+`core/kept.py` puts the runs of a batch into groups of the NetCDF file, `gridduet_runs/0` and so on, which PyPSA does not read. `gridduet_runs` has a text that says what was run, and for each run where its variables are: in its own group, in that of an earlier run, or in the network itself. Raise `VERSION` if an older app could not read what you change. If the runs cannot be read, the network opens without them, and the log says why.
 
 ### Workflows
 

@@ -7,7 +7,7 @@ import pandas as pd
 import pypsa
 from pydantic import Field
 
-from gridduet.core import parts
+from gridduet.core import kept, parts
 from gridduet.core.document import Document
 from gridduet.core.example import build_example
 from gridduet.core.grid import ActionError, Json
@@ -164,7 +164,7 @@ def losses(document: Document) -> str | None:
         lost = ["what is still being saved, if that fails"]
     if document.solved is not None and document.run_key != document.saved_run:
         lost.append("results that are in no file")
-    if document.runs:
+    if document.runs and document.batch_version != document.saved_batch:
         is_flow = document.workflow_info() is not None
         lost.append(f"the runs of the {'workflow' if is_flow else 'sensitivity'}")
     if document.proposal is not None:
@@ -213,7 +213,8 @@ def load_network(s: Session, path: str) -> NetworkInfo:
     """Open a network file from the workspace folder and show it.
 
     The other networks stay open, see show_cases. A file that is open already is read
-    again, and the human may have to confirm that.
+    again, and the human may have to confirm that. If it has the runs of a sensitivity
+    or a workflow, `sensitivity` or `workflow` in get_state has them.
     """
     file = s.file(path)
     if file in s.writing:
@@ -221,13 +222,21 @@ def load_network(s: Session, path: str) -> NetworkInfo:
     if not file.is_file():
         raise ActionError(f"The file '{path}' does not exist.")
     network = parts.load(file)
+    problem = None
+    try:
+        runs = kept.read(file)
+    except OSError as error:
+        # The network counts more than its runs.
+        runs, problem = None, str(error)
     document = opened(s, path)
     path = str(file.relative_to(s.workspace))
     if document is None:
-        s.add_network(network, path)
+        s.add_network(network, path, runs)
     else:
         s.show_network(document)
-        s.replace_network(network, path)
+        s.replace_network(network, path, runs)
+    if problem is not None:
+        s.record("load_network", "failed", f"Read the runs in '{path}': {problem}")
     return s.summary(0)["network"]
 
 
@@ -409,13 +418,24 @@ def save_network(
             "and `save_problem` why it failed"
         ),
     ] = True,
+    runs: Annotated[
+        bool | None,
+        Field(
+            description="Whether the file gets the runs of the last sensitivity or "
+            "workflow. Each adds its results, which are large in a large network. By "
+            "default as before, see `network.saves_runs`, and at first yes"
+        ),
+    ] = None,
 ) -> Json:
     """Save the network to a file in the workspace folder, by default to its own.
 
-    Results are saved too if they are up to date, and so is the report. The human has to
-    confirm that you overwrite a file.
+    Results are saved too if they are up to date, and so are the report and the runs of
+    the last sensitivity or workflow. The human has to confirm that you overwrite a
+    file.
     """
     file = s.file(save_path(s, path))
+    if runs is not None:
+        s.document.saves_runs = runs
     file.parent.mkdir(parents=True, exist_ok=True)
     saving = s.save(file)
     answer: Json = {"path": s.path}

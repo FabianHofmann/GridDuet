@@ -1420,6 +1420,7 @@ export type NetworkInfo = {
   path: string | null;
   unsaved_changes: boolean;
   saving: boolean;
+  saves_runs: boolean;
   counts: Record<ComponentType, number>;
   other_components: Record<string, number>;
   snapshots: Snapshots;
@@ -1811,6 +1812,7 @@ export type RunWorkflowArgs = {
 export type SaveNetworkArgs = {
   path?: string | null;
   wait?: boolean;
+  runs?: boolean | null;
 };
 
 export type SaveProblem = {

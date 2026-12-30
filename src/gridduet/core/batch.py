@@ -5,11 +5,15 @@ A sensitivity and a workflow are both one. Their results are kept beside the net
 
 from dataclasses import dataclass, replace
 from typing import Any, ClassVar, Literal, TypedDict
+from uuid import uuid4
 
 import pypsa
 
 from gridduet.core.grid import Json
 from gridduet.core.runs import RunKind, Step, StepPlan
+
+PROCESS = uuid4().hex
+"""Tells the ids of this process from those of others."""
 
 
 class BatchRun(TypedDict):
@@ -58,6 +62,8 @@ class Batch:
     now: str | None = None
     run_key: str | None = None
     """Of the run `now`, whose results the network got, too."""
+    origin: str | None = None
+    """The `results_key` that it had in the file that it is from."""
     before: "Batch | None" = None
     """Only while it waits: the one to go back to if it never starts."""
 
@@ -70,6 +76,11 @@ class Batch:
     def key(self) -> str:
         """Tells what it runs from what others do with the same network."""
         return self.title
+
+    @property
+    def results_key(self) -> str:
+        """Tells its inputs from others, also in another session."""
+        return self.origin or f"{PROCESS[:12]} {self.state_id}"
 
     @property
     def solved(self) -> dict[str, pypsa.Network]:

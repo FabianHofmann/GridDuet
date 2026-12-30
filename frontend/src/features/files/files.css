@@ -1,5 +1,7 @@
 .files { list-style: none; padding: 0; max-height: 40vh; overflow: auto; }
 .files button { width: 100%; justify-content: flex-start; margin-bottom: 4px; }
+.with-runs { display: flex; align-items: start; gap: 8px; margin: 12px 0; }
+.with-runs small { display: block; }
 .incoming { font-variant-numeric: tabular-nums; }
 .incoming progress { width: 60px; }
 .incoming progress, .presets progress { accent-color: var(--accent); }

@@ -13,6 +13,7 @@ import numpy as np
 import pypsa
 from pydantic import BaseModel, ConfigDict, Field
 
+from gridduet.core.batch import PROCESS
 from gridduet.core.document import Document
 from gridduet.core.grid import ActionError
 from gridduet.core.parts import Cases, ShownCases
@@ -27,7 +28,6 @@ NAME = "report"
 """Of the notes that hold the report."""
 BESIDE = {"id", "run", "kept"}
 """What a block has besides its content."""
-PROCESS = uuid4().hex
 MOST_BLOCKS = 200
 MOST_TEXT = 50_000
 
@@ -210,7 +210,7 @@ def current_run(s: Session) -> str | None:
     document, shown = s.document, s.shown_run(s.document)
     if shown is None or shown == document.own_run or document.batch is None:
         return run_of(document)
-    return f"{document.batch.state_id}: {document.batch.key} {shown}"
+    return f"{document.batch.results_key}: {document.batch.key} {shown}"
 
 
 def state_of(document: Document) -> int:

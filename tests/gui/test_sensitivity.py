@@ -128,3 +128,41 @@ def test_a_failed_sensitivity_leads_back_to_its_page(
     page.get_by_role("button", name="Change the sensitivity").click()
     expect(page.get_by_role("heading", name="Sensitivity")).to_be_visible()
     expect(page.get_by_label("To", exact=True)).to_have_value("-2")
+
+
+def test_the_file_keeps_the_runs(server: Any, limited: Page) -> None:
+    page, session = limited, server.session
+    in_thread(use_tool, server, "run_sensitivity", **LIMIT, values=[60000, 40000])
+    chips = page.get_by_role("group", name="CO2 limit")
+    expect(chips.get_by_role("button", name="40,000")).to_be_visible(timeout=60_000)
+
+    def save(path: str) -> None:
+        page.get_by_role("button", name="Save as").click()
+        dialog.get_by_label("File name").fill(path)
+
+    dialog = page.get_by_role("dialog", name="Save as")
+    box = dialog.get_by_role("checkbox", name="With the results of the sensitivity")
+    save("without")
+    expect(box).to_be_checked()
+    box.uncheck()
+    dialog.get_by_role("button", name="Save", exact=True).click()
+    eventually(page, lambda: session.document.written_path, "without.nc")
+    save("with")
+    # It is as one has left it.
+    expect(box).not_to_be_checked()
+    box.check()
+    dialog.get_by_role("button", name="Save", exact=True).click()
+    eventually(page, lambda: session.document.written_path, "with.nc")
+
+    def load(path: str) -> None:
+        page.get_by_role("button", name="Open", exact=True).click()
+        page.get_by_role("button", name=path, exact=True).click()
+
+    load("without.nc")
+    eventually(page, lambda: session.path, "without.nc")
+    expect(chips).to_have_count(0)
+    # The file has them, so that nobody has to confirm it.
+    in_thread(use_tool, server, "close_network", network=session.documents[0].id)
+    load("with.nc")
+    chips.get_by_role("button", name="40,000").click()
+    eventually(page, lambda: session.shown_run(session.document), "40,000")
