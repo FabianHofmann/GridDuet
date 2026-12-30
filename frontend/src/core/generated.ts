@@ -808,6 +808,10 @@ export type CreateComponentsArgs = {
   updates?: Array<Update> | null;
 };
 
+export type CreateLinksArgs = {
+  links: Array<Array<ViewStep>>;
+};
+
 export type Created = {
   created: Array<string>;
   notes: Array<string>;
@@ -1453,6 +1457,11 @@ export type NewBlock = {
   kind: "text" | "setup" | "numbers" | "chart" | "explanation" | "comparison";
 };
 
+export type NewLink = {
+  link: string;
+  shows: string;
+};
+
 export type NewNetworkArgs = {
   template?: "empty" | "example";
   start?: string;
@@ -1479,6 +1488,10 @@ export type OneComposite = {
   values?: Record<string, unknown>;
 };
 
+export type OpenLinkArgs = {
+  link: string;
+};
+
 export type OpenNetwork = {
   id: number;
   name: string;
@@ -1501,6 +1514,11 @@ export type OpenPanelArgs = {
 
 export type OpenPresetArgs = {
   preset: string;
+};
+
+export type OpenedLink = {
+  shows: string;
+  network: number;
 };
 
 export type OptimizationSettings = {
@@ -2334,6 +2352,11 @@ export type ViewRequest = {
   arguments: Record<string, unknown>;
 };
 
+export type ViewStep = {
+  action: "show_overview" | "show_statistics" | "show_shapes" | "show_changes" | "show_table" | "show_time_series" | "show_optimization" | "open_panel" | "look_at" | "select" | "show_cases";
+  arguments?: Record<string, unknown>;
+};
+
 export type VoiceUpdate = {
   status: "no_package" | "no_models" | "downloading" | "loading" | "ready" | "failed";
   problem: string | null;
@@ -2402,6 +2425,7 @@ export interface Actions {
   close_network: { arguments: CloseNetworkArgs; result: Array<OpenNetwork> | Waiting };
   create_areas: { arguments: CreateAreasArgs; result: CreatedAreas | Waiting };
   create_components: { arguments: CreateComponentsArgs; result: Created };
+  create_links: { arguments: CreateLinksArgs; result: Array<NewLink> };
   define_composite: { arguments: DefineCompositeArgs; result: Record<string, unknown> };
   delete_components: { arguments: DeleteComponentsArgs; result: Record<string, unknown> | Waiting };
   delete_shapes: { arguments: DeleteShapesArgs; result: Record<string, unknown> | Waiting };
@@ -2444,6 +2468,7 @@ export interface Actions {
   load_network: { arguments: LoadNetworkArgs; result: NetworkInfo | Waiting };
   look_at: { arguments: LookAtArgs; result: ViewRequest };
   new_network: { arguments: NewNetworkArgs; result: NetworkInfo };
+  open_link: { arguments: OpenLinkArgs; result: OpenedLink };
   open_panel: { arguments: OpenPanelArgs; result: ViewRequest };
   open_preset: { arguments: OpenPresetArgs; result: Download };
   optimize: { arguments: OptimizeArgs; result: Run };

@@ -27,6 +27,8 @@ from gridduet.core.selection import reverse
 from gridduet.core.session import Pending, Session, now
 
 Confirm = Callable[..., str | None]
+Content = Literal["inputs", "compared inputs", "results", "compared results"]
+"""What a view has its numbers from: one case, or all that are compared."""
 
 
 class Waiting(TypedDict):
@@ -57,6 +59,7 @@ class Action:
     uses_web: bool
     keeps_results: Callable[..., bool] | None
     settle: Callable[..., Json] | None
+    shows: Callable[..., Content | None] | None
 
     @property
     def read_only(self) -> bool:
@@ -110,6 +113,7 @@ def action(
     uses_web: bool = False,
     keeps_results: Callable[..., bool] | None = None,
     settle: Callable[..., Json] | None = None,
+    shows: Callable[..., Content | None] | None = None,
 ) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
     """Register a function as an action.
 
@@ -127,6 +131,7 @@ def action(
     `uses_web` tells agents that it reaches beyond this computer.
     `keeps_results` says if an edit changes nothing that is optimized, so that the
     results stay up to date. It is asked before the edit.
+    `shows` says what the view that it opens depends on, for links to it.
     `wait` runs first, and does not keep others from using the session meanwhile.
     """
 
@@ -159,6 +164,7 @@ def action(
             uses_web=uses_web,
             keeps_results=keeps_results,
             settle=settle,
+            shows=shows,
         )
         return fn
 

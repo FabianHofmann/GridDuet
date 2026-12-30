@@ -16,7 +16,7 @@ from gridduet.core.grid import ActionError
 from gridduet.core.panels import Drawing
 from gridduet.core.parts import Cases, Dimension
 from gridduet.core.refs import GroupRef, Shown, label
-from gridduet.core.registry import action, later
+from gridduet.core.registry import Content, action, later
 from gridduet.core.selection import Selected, Selection
 from gridduet.core.session import Session, ViewRequest, require_cases
 from gridduet.core.sweep import Sweep
@@ -665,7 +665,9 @@ def get_analysis_over_time(
     cases: ToCompare = None,
     step: Step = None,
 ) -> AnalysisOverTime:
-    """Follow energy_balance, supply, withdrawal, stored_energy or price over time.
+    """Follow energy_balance, supply, withdrawal, stored_energy, curtailment or price.
+
+    It gives their values over time.
 
     energy_balance has an entry for each `side` of a part, and net_balance their sum.
     Or of the inputs, without a run: demand, available_energy, availability or
@@ -796,7 +798,7 @@ def name_overview(
     return f"Show the overview of {label(components) or 'the whole network'}"
 
 
-@action(summary=name_overview)
+@action(summary=name_overview, shows=lambda **_: "results")
 def show_overview(
     s: Session,
     components: Annotated[
@@ -1021,10 +1023,18 @@ def check_chart(
             raise ActionError("A pattern needs at least two days. Use time.")
 
 
+def content_of(metric: Metric, chart: Chart, **_: object) -> Content:
+    source = METRICS[metric].source
+    if chart in {"map", "days"}:
+        return source
+    return "compared inputs" if source == "inputs" else "compared results"
+
+
 @action(
     summary=lambda s, metric, chart="bars", **_: (
         f"Show {METRICS[metric].label.lower()} ({chart})"
-    )
+    ),
+    shows=content_of,
 )
 def show_statistics(
     s: Session,
