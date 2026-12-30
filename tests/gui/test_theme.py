@@ -118,3 +118,13 @@ def test_the_file_of_a_report_is_light(server: Any, page: Page, tmp_path: Path) 
     choose(page, "Dark")
     assert export("dark.html") == light
     expect(page.locator("html")).to_have_attribute("data-theme", "dark")
+
+
+def test_the_browser_asks_for_the_page_again_after_an_update(
+    server: Any, page: Page
+) -> None:
+    for path in ("/", "/theme.js"):
+        answer = page.request.get(server.url + path)
+        assert answer.headers["cache-control"] == "no-cache"
+        same = {"If-None-Match": answer.headers["etag"]}
+        assert page.request.get(server.url + path, headers=same).status == 304

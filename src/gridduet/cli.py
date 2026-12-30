@@ -89,12 +89,12 @@ def listen(port: int, or_any: bool = False) -> socket.socket:
     listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     try:
         listener.bind((HOST, port))
+        listener.listen()
     except OSError as error:
         if or_any:
             listener.close()
             return listen(0)
         raise SystemExit(f"Cannot use port {port}: {error.strerror}.") from error
-    listener.listen()
     return listener
 
 

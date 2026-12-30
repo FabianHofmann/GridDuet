@@ -406,7 +406,7 @@ uv sync --extra voice
 Press **Talk** below the chat. The first time, it offers to download the speech models, 618 MB. They need 780 MB in `~/.cache/gridduet/speech`, and about 1 GB of memory from then on until you stop the app.
 
 - **Just talk.** After a short pause, what you said appears in the chat and goes to the agent. What you say while it works waits until it is done.
-- **Interrupt it by talking.** It then stops speaking, but goes on with its work. Say *Stop* to stop that, too. If it hears itself through your loudspeaker, use headphones or turn this off in the settings beside **Talk**. The microphone then pauses while the agent speaks. The desktop app on Linux cannot take out this echo, so this is off there. With headphones, you can turn it on, again after each start.
+- **Interrupt it by talking.** It then stops speaking, but goes on with its work. Say *Stop* to stop that, too. If it hears itself through your loudspeaker, use headphones or turn this off in the settings beside **Talk**. The microphone then pauses while the agent speaks. The desktop app on Linux cannot take out this echo, so this is off there. With headphones, you can turn it on. It stays on, so turn it off again before you use the loudspeaker.
 - **Applying its changes stays a click**, because speech can be misheard. Keep *Preview changes first* on, and watch names and numbers in the chat.
 - **Your voice stays on your computer.** Only the text goes to the model of the chat, like any other message.
 
@@ -646,7 +646,7 @@ Use the browser for daily work. To check the desktop window without building an 
 - The voice has been tested with recorded speech only, not yet with a real microphone and loudspeaker. In the desktop app for macOS, it has not been tried at all.
 - The log ends when the server stops.
 - Reloading the page ends the terminal session.
-- A second window of the desktop app, open at the same time, does not know what the first one keeps, such as the dark look, because it has another port.
+- The desktop app keeps its settings, such as the dark look, for its usual port, 28765. While something else uses that, such as a second window of the app, it takes another one and starts without them.
 - The map background comes from [OpenFreeMap](https://openfreemap.org) and needs internet. Without it, the background is plain.
 
 ## Licence
