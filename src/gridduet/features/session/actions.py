@@ -15,6 +15,9 @@ from gridduet.core.registry import action
 from gridduet.core.selection import Mode, Selected, reverse
 from gridduet.core.session import Session, SessionState
 
+LONGEST_WAIT = 50
+"""Seconds. Agents give up a call that takes longer than a minute."""
+
 
 def busy_with(s: Session) -> set[str]:
     """The optimization and the presets that are not ready yet."""
@@ -25,7 +28,7 @@ def busy_with(s: Session) -> set[str]:
 
 def wait_for_run(s: Session, wait: int, **_: Any) -> None:
     """Until one of them is ready, so that the agent can go on with it."""
-    end = time.monotonic() + wait
+    end = time.monotonic() + min(wait, LONGEST_WAIT)
     before = busy_with(s)
     while before and before <= busy_with(s) and time.monotonic() < end:
         time.sleep(0.1)
@@ -39,8 +42,8 @@ def get_state(
         int,
         Field(
             ge=0,
-            le=50,
-            description="Seconds to wait for an optimization or a preset to be ready",
+            description="Seconds to wait for an optimization or a preset to be ready, "
+            "at most 50 in one call",
         ),
     ] = 0,
 ) -> SessionState:
@@ -166,7 +169,8 @@ def undo_proposed(s: Session) -> Json:
 def undo(s: Session) -> Json:
     """Take back the last change of the network, whoever made it.
 
-    While your changes wait as a proposal, this takes back your last one.
+    While your changes wait as a proposal, this takes back your last one. If the human
+    previews your changes, they must confirm any other undo in the GUI.
     """
     if not s.undo_steps:
         raise ActionError("There is nothing to undo.")

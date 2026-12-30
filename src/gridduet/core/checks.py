@@ -683,7 +683,9 @@ def output_of_stores(n: pypsa.Network, hours: pd.Index) -> np.ndarray:
     empty = np.minimum(0.0, times(size, extreme(n, "Store", "e_min_pu", "min")))
     output = (full - empty) / length + over_time(n, "Store", "inflow", hours)
     slowest = stores.max_hours.replace(0.0, np.inf).to_numpy(float)
-    power = times(size / slowest, extreme(n, "Store", "p_max_pu", "max"))
+    # Without a limit of the size and the power, this is unknown and not used below.
+    with np.errstate(invalid="ignore"):
+        power = times(size / slowest, extreme(n, "Store", "p_max_pu", "max"))
     output = np.where(np.isfinite(slowest), np.minimum(output, power), output)
     sign = stores["sign"].to_numpy(float)
     # With a negative sign it gives what it charges, which its losses can increase.

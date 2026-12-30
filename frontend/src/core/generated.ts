@@ -715,6 +715,7 @@ export type ChangeManyArgs = {
   value: unknown;
   names?: Array<string> | null;
   where?: Record<string, string | number | boolean | Range | Array<string | number | boolean | null> | null> | null;
+  times?: string | null;
   scenario?: string | null;
 };
 

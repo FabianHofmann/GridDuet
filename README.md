@@ -397,7 +397,7 @@ A model on your own computer can answer instead of Claude. What you write and wh
 - **Models with `cloud` in their name are not local.** Ollama lists them beside the others, but runs them on its own servers. GridDuet never picks one by itself, and the agent has to ask you.
 - Your sign-ins and keys are not sent to that server, and your own settings of Claude Code or Pi do not count for a local model. The choice is kept in `~/.config/gridduet/model.json`.
 
-Anthropic does not support other models in Claude Code, so an update can break this. Both programs have been tested with a scripted server, not yet with a real local model.
+Anthropic does not support other models in Claude Code, so an update can break this. Claude Code was tested with Qwen3.5 9B in llama.cpp, see [Try the agent on real requests](#try-the-agent-on-real-requests). Pi was tested with a scripted server only.
 
 ### Use ChatGPT or another provider
 
@@ -638,6 +638,23 @@ npm --prefix frontend run dev
 ```
 
 Then open the printed address with port 5173 instead of 8765.
+
+### Try the agent on real requests
+
+The tests play the agent with a script, so they cannot tell if a real one understands its tools. `evals` can: it sends 24 typical requests, such as *double all solar in Germany*, through the chat to the real agent. It plays the human too, who applies what is proposed, and then looks at the network, the results and the views. Do this after a change of the tools or of the prompt. It needs a model, so CI does not run it.
+
+```bash
+uv run python -m evals.run --jobs 4 --save claude.json
+uv run python -m evals.run --local http://localhost:11434 --compare claude.json
+uv run python -m evals.run double-solar question --repeat 3
+```
+
+- The first one uses Claude Code with your sign-in, and so your plan. `--claude 'claude --model sonnet'` takes another model.
+- `--local` takes the address of a local model, `--model` its name, and `--with-pi` runs it with Pi. On a computer without a graphics card, a request can take 10 minutes, so also raise `--timeout`.
+- Words choose requests by their name or tag, such as `many`, `few`, `limit`, `question` and `view`.
+- `--save` keeps each call with its arguments and errors. Look at the errors also if a request went well: each one is a tool that the agent has misunderstood.
+
+To add a request, write it into `evals/requests.py` as a person would say it, with a check of what should be different. A check must fail if the agent does nothing, which a test makes sure of for the example network.
 
 Use the browser for daily work. To check the desktop window without building an installer, run `npm --prefix desktop run dev` with a built frontend. It uses the Python of this repository.
 

@@ -3,6 +3,7 @@
 import time
 from typing import Any
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -164,7 +165,7 @@ def test_create_at_each_bus(call: Any, session: Session, countries: Any) -> None
         assert n.generators.bus[f"{name} pump"] == f"{name} heat"
         place = n.buses.loc[f"{name} heat", ["x", "y"]]
         assert list(place) == list(n.buses.loc[name, ["x", "y"]])
-    assert "for each bus with country 'A'" in session.undo_steps[-1].summary
+    assert "one for each bus with country 'A'" in session.undo_steps[-1].summary
     with pytest.raises(ActionError, match="the name needs"):
         call("create_components", components=[bus | {"name": "heat"}])
 
@@ -415,3 +416,151 @@ def test_a_thousand_are_fast(call: Any, session: Session) -> None:
     call("update_components", components=pairs)
     assert time.monotonic() - start < 10
     assert len(find(session, "Generator", bus="new b*")) == 1000
+
+
+def test_change_by_another_attribute(call: Any, session: Session) -> None:
+    lines = session.network.lines
+    length, s_nom = lines.length.copy(), lines.s_nom.copy()
+    cost = {"type": "Line", "attribute": "capital_cost"}
+    call("change_many", **cost, change="set", value=40, times="length")
+    assert np.allclose(session.network.lines.capital_cost, 40 * length)
+    assert "40 times length" in session.undo_steps[-1].summary
+    call("change_many", **cost, change="add", value=1, times="s_nom")
+    assert np.allclose(session.network.lines.capital_cost, 40 * length + s_nom)
+    for times, message in (("p_set", "no input"), ("bus0", "no input")):
+        with pytest.raises(ActionError, match=message):
+            call("change_many", **cost, change="set", value=1, times=times)
+    with pytest.raises(ActionError, match="must be a number"):
+        call("change_many", **cost, change="set", value="inf", times="length")
+    with pytest.raises(ActionError, match="over time"):
+        call(
+            "change_many",
+            type="Generator",
+            attribute="p_nom",
+            change="set",
+            value=2,
+            times="p_max_pu",
+        )
+
+
+def test_change_by_another_attribute_in_each_scenario(
+    call: Any, session: Session
+) -> None:
+    call("set_scenarios", weights={"low": 0.5, "high": 0.5})
+    change = {"type": "Line", "attribute": "s_nom", "names": ["Hamburg-Berlin"]}
+    call("change_many", **change, change="set", value=3000, scenario="high")
+    wanted = {**change, "attribute": "s_nom_min"}
+    call("change_many", **wanted, change="set", value=0.5, times="s_nom")
+    found = session.network.lines.s_nom_min
+    assert found["low", "Hamburg-Berlin"] == 750
+    assert found["high", "Hamburg-Berlin"] == 1500
+    call("change_many", **wanted, change="add", value=1, times="s_nom")
+    assert session.network.lines.s_nom_min["high", "Hamburg-Berlin"] == 4500
+    # Some attributes must be the same in all scenarios.
+    step = {**change, "attribute": "s_nom_mod", "change": "set", "value": 0.5}
+    with pytest.raises(ActionError, match="'s_nom' differs"):
+        call("change_many", **step, times="s_nom")
+    call("change_many", **step, times="length")
+    assert (session.network.lines.s_nom_mod.unstack()["Hamburg-Berlin"] == 145).all()
+
+
+def test_a_series_in_another_scenario_only(call: Any, session: Session) -> None:
+    call("set_scenarios", weights={"low": 0.5, "high": 0.5})
+    wind = {"type": "Generator", "names": ["Hamburg wind"], "change": "set"}
+    prices = [float(hour) for hour in range(24)]
+    call(
+        "change_many",
+        **wind,
+        attribute="marginal_cost",
+        value=prices,
+        scenario="high",
+    )
+    wanted = {**wind, "attribute": "capital_cost", "times": "marginal_cost", "value": 2}
+    call("change_many", **wanted, scenario="low")
+    assert session.network.generators.capital_cost["low", "Hamburg wind"] == 1
+    with pytest.raises(ActionError, match="over time"):
+        call("change_many", **wanted, scenario="high")
+
+
+def test_a_series_that_is_not_set_is_no_number(call: Any, session: Session) -> None:
+    n = session.network
+    n.generators_t.marginal_cost["Hamburg wind"] = np.nan
+    wind = {"type": "Generator", "names": ["Hamburg wind"], "change": "set"}
+    wanted = {**wind, "attribute": "capital_cost", "times": "marginal_cost"}
+    with pytest.raises(ActionError, match="not set everywhere"):
+        call("change_many", **wanted, value=2)
+
+
+def test_zero_and_no_limit_by_another_attribute(call: Any, session: Session) -> None:
+    line = {"type": "Line", "attribute": "s_nom_min", "names": ["Hamburg-Berlin"] * 2}
+    call("change_many", **line, change="set", value=0, times="s_nom_max")
+    call("change_many", **line, change="add", value=1, times="s_nom")
+    assert session.network.lines.s_nom_min["Hamburg-Berlin"] == 1500
+    with pytest.raises(ActionError, match="no limit"):
+        call("change_many", **line, change="add", value=1, times="s_nom_max")
+    call("change_many", **line, change="multiply", value=0, times="s_nom_max")
+    assert session.network.lines.s_nom_min["Hamburg-Berlin"] == 0
+
+
+def test_a_series_by_another_attribute(call: Any, session: Session) -> None:
+    before = session.network.loads_t.p_set.copy()
+    call("change_many", type="Load", attribute="sign", change="set", value=-2)
+    load = {"type": "Load", "attribute": "p_set", "names": ["Munich load"]}
+    call("change_many", **load, change="multiply", value=-1, times="sign")
+    after = session.network.loads_t.p_set
+    assert np.allclose(after["Munich load"], 2 * before["Munich load"])
+    assert np.allclose(after["Berlin load"], before["Berlin load"])
+
+
+def test_a_proposal_reads_the_other_attribute_again(
+    call: Any, session: Session
+) -> None:
+    session.preview = True
+    line = {"type": "Line", "names": ["Hamburg-Berlin"]}
+    wanted = {**line, "attribute": "s_nom_min", "value": 1, "times": "s_nom"}
+    call("change_many", actor="agent", **wanted, change="set")
+    call("change_many", **line, attribute="s_nom", change="set", value=2000)
+    assert session.proposal is not None
+    assert session.proposal.network.lines.s_nom_min["Hamburg-Berlin"] == 2000
+
+
+def test_many_by_another_attribute_are_fast(call: Any, session: Session) -> None:
+    names = [f"line {i}" for i in range(1000)]
+    ends = {"bus0": "Berlin", "bus1": "Munich", "x": 1}
+    session.network.add("Line", names, **ends, length=np.arange(1000) + 0.5)
+    call("set_scenarios", weights={"low": 0.5, "high": 0.5})
+    start = time.monotonic()
+    change = {"type": "Line", "attribute": "capital_cost", "change": "add"}
+    call("change_many", **change, value=2, times="length")
+    assert time.monotonic() - start < 15
+    assert session.network.lines.capital_cost["high", "line 999"] == 1999
+
+
+def test_where_a_new_name_goes_is_told(call: Any) -> None:
+    bus = {"type": "Bus", "name": "Munich", "values": {"name": "M"}}
+    with pytest.raises(ActionError, match="`new_name`"):
+        call("update_components", components=[bus])
+
+
+def test_the_human_reads_what_changes(call: Any, session: Session) -> None:
+    new = {
+        "type": "Generator",
+        "name": "{bus} pv",
+        "for_each_bus": {"name": ["Hamburg", "Berlin"]},
+        "values": {"bus": "{bus}", "p_nom": 1},
+    }
+    call("create_components", components=[new])
+    summary = session.undo_steps[-1].summary
+    assert "'Hamburg pv' and 1 more, one for each bus" in summary
+    renamed = {"type": "Bus", "name": "Munich", "new_name": "München"}
+    call("update_components", components=[renamed])
+    assert session.undo_steps[-1].summary == "Rename Bus 'Munich' to 'München'"
+    call(
+        "update_components",
+        components=[
+            {**renamed, "name": "München", "new_name": "M", "values": {"x": 1}}
+        ],
+    )
+    assert session.undo_steps[-1].summary == (
+        "Edit Bus 'München'. Rename Bus 'München' to 'M'"
+    )

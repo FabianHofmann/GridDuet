@@ -50,7 +50,7 @@ artifacts = ["src/gridduet/static"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["tests"]
+pythonpath = ["tests", "."]
 # So that files in different folders can have the same name.
 addopts = "-n auto --import-mode=importlib"
 markers = ["e2e: needs the built frontend and Chromium"]

@@ -38,14 +38,18 @@ def crowd(
 ) -> str:
     if where is not None:
         return label_many([Many(type=type_, where=where)])
-    if names is not None and len(names) == 1:
-        return f"{type_} '{names[0]}'"
+    if names is not None and len(names) <= 3:
+        return ", ".join(f"{type_} '{name}'" for name in names)
     count = "all" if names is None else len(names)
     return f"{count} {CATALOGUE[type_].plural.replace('_', ' ')}"
 
 
 def briefly(value: Any) -> Any:
     return f"{len(value)} values over time" if isinstance(value, list) else value
+
+
+def by(times: str | None) -> str:
+    return "" if times is None else f" times {times}"
 
 
 def within(scenario: str | None) -> str:
@@ -146,14 +150,29 @@ def expand(n: pypsa.Network, components: list[New]) -> list[New]:
     return found
 
 
-def name_new(components: list[New]) -> str:
-    """One that is repeated has the pattern of its names."""
+def name_new(n: pypsa.Network, components: list[New]) -> str:
+    """Of those that are repeated, only the first has its name there."""
     repeated = [c for c in components if c.for_each_bus is not None]
     single = [c for c in components if c.for_each_bus is None]
     parts = [label(single)] if single else []
     for c in repeated:
-        parts.append(f"{c.type} '{c.name}' for {each_bus(c.for_each_bus or {})}")
+        where = c.for_each_bus or {}
+        buses = buses_for(n, c.name, where)
+        more = f" and {len(buses) - 1} more" if len(buses) > 1 else ""
+        first = repeat(c.name, buses[0])
+        parts.append(f"{c.type} '{first}'{more}, one for {each_bus(where)}")
     return " and ".join(parts)
+
+
+def name_updates(components: list[Update]) -> str:
+    renamed = [c for c in components if c.new_name not in {None, c.name}]
+    edited = [c for c in components if c.values or c not in renamed]
+    texts = [f"Edit {label(edited)}"] if edited else []
+    if renamed:
+        pairs = [f"{c.type} '{c.name}' to '{c.new_name}'" for c in renamed[:5]]
+        more = f" and {len(renamed) - 5} more" if len(renamed) > 5 else ""
+        texts.append(f"Rename {', '.join(pairs)}{more}")
+    return ". ".join(texts)
 
 
 @action()
@@ -212,8 +231,8 @@ def get_components(
 
 @action(
     summary=lambda s, components, updates=(): (
-        f"Create {name_new(components)}"
-        + (f" and edit {label(updates)}" if updates else "")
+        f"Create {name_new(s.network, components)}"
+        + (f". {name_updates(updates)}" if updates else "")
     ),
     edits_network=True,
 )
@@ -255,7 +274,7 @@ def create_components(
 
 @action(
     summary=lambda s, components, scenario=None: (
-        f"Edit {label(components)}{within(scenario)}"
+        f"{name_updates(components)}{within(scenario)}"
     ),
     edits_network=True,
 )
@@ -285,6 +304,8 @@ def apply(s: Session, components: list[Update], scenario: str | None = None) -> 
         # A component can be listed twice. Its last value counts.
         changes.setdefault(c.type, {}).setdefault(c.name, {}).update(c.values)
     for c in components:
+        if "name" in c.values:
+            raise ActionError("Give a new name as `new_name`, beside `values`.")
         refuse_groups(s, c.type, set(c.values))
     with groups.following_buses(s.network):
         for type_, values in changes.items():
@@ -308,7 +329,7 @@ def apply(s: Session, components: list[Update], scenario: str | None = None) -> 
 @action(
     summary=lambda s, type, attribute, change, value, names=None, where=None, **more: (
         f"{change.capitalize()} {attribute} of {crowd(type, names, where)}: "
-        f"{briefly(value)}{within(more.get('scenario'))}"
+        f"{briefly(value)}{by(more.get('times'))}{within(more.get('scenario'))}"
     ),
     edits_network=True,
 )
@@ -324,6 +345,14 @@ def change_many(
     where: Annotated[
         Where | None,
         Field(description="Only those that fit, instead of `names`"),
+    ] = None,
+    times: Annotated[
+        str | None,
+        Field(
+            description="An attribute of each component that `value` is multiplied "
+            "with. For example, 40 per km for the capital_cost of lines is value 40 "
+            "times `length`, and to set s_nom_min to s_nom is value 1 times `s_nom`"
+        ),
     ] = None,
     scenario: Scenario = None,
 ) -> Json:
@@ -341,6 +370,13 @@ def change_many(
         grid.require(s.network, type, name)
     if not changed:
         raise ActionError(f"There is no {type}.")
+    if times is not None:
+        if isinstance(value, bool) or not isinstance(value, int | float):
+            raise ActionError("With `times`, `value` must be a number.")
+        grid.change_by(
+            s.network, type, attribute, changed, change, value, times, scenario
+        )
+        return {"changed": len(changed)}
     with groups.following_buses(s.network) if change == "set" else nullcontext():
         grid.change_values(s.network, type, attribute, changed, change, value, scenario)
     return {"changed": len(changed)}
