@@ -25,6 +25,10 @@ Shown = tuple[str | None, int | None]
 Status = Literal["queued", "running", "solved", "outdated", "unsolved"]
 
 
+SavedBatch = tuple[int, tuple[str, ...]]
+"""The `id` of a batch and its runs that have a solution."""
+
+
 @dataclass
 class UndoStep:
     summary: str
@@ -43,6 +47,8 @@ class Saving:
     network: int
     version: tuple[int, int, str]
     run: str | None
+    batch: SavedBatch | None
+    leaves_out_runs: bool
     done: threading.Event = field(default_factory=threading.Event)
     problem: str | None = None
 
@@ -92,7 +98,9 @@ class Document:
     that were kept, and the network that it is a copy of."""
     step_results: dict[str, pypsa.Network] = field(default_factory=dict)
     batch: Batch | None = None
-    """The last sensitivity or workflow. The file does not have its results."""
+    """The last sensitivity or workflow."""
+    saves_runs: bool = True
+    """Whether its file gets the results of the batch, too."""
     same_inputs: dict[int, int] = field(default_factory=dict)
     """Of states that differ from an earlier one only in what is not optimized, such as
     shapes: that earlier one."""
@@ -108,6 +116,10 @@ class Document:
     """What the file has, see `version`. None if it was never in a file."""
     saved_run: str | None = None
     """The run whose results are in the file, see `run_key`."""
+    unread_runs: str | None = None
+    """Why the runs in its file could not be read, until it is saved."""
+    saved_batch: SavedBatch | None = None
+    """The runs that are in the file, see `batch_version`."""
     saving: Saving | None = None
     written_path: str | None = None
     """The last file that was complete. `path` can be one that is still being saved."""
@@ -139,9 +151,24 @@ class Document:
         if self.batch is None or (self.is_queued and self.run_is_batch):
             # It starts with the inputs of then.
             return False
-        return self._optimized(self.batch.state_id) != self._optimized(
-            self.state_id
-        ) or self.batch.is_changed(self.notes)
+        return self.has_other_inputs(self.batch) or self.batch.is_changed(self.notes)
+
+    def has_other_inputs(self, batch: Batch) -> bool:
+        """Whether the network has changed since the batch started."""
+        return self._optimized(batch.state_id) != self._optimized(self.state_id)
+
+    @property
+    def batch_to_save(self) -> Batch | None:
+        """The last one with results. One that waits may never start."""
+        found = self.batch
+        if found is not None and self.is_queued and self.run_is_batch:
+            found = found.before
+        return found if found is not None and found.solved else None
+
+    @property
+    def batch_version(self) -> SavedBatch | None:
+        found = self.batch_to_save
+        return None if found is None else (found.id, tuple(found.solved))
 
     @property
     def run_is_batch(self) -> bool:

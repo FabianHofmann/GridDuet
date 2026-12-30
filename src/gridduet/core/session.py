@@ -17,7 +17,7 @@ from uuid import uuid4
 
 import pypsa
 
-from gridduet.core import grid, groups, parts
+from gridduet.core import grid, groups, kept, parts
 from gridduet.core import selection as selecting
 from gridduet.core import sweep as sweeping
 from gridduet.core import workflow as flows
@@ -104,6 +104,13 @@ class NetworkInfo(TypedDict):
     unsaved_changes: bool
     saving: bool
     """Its file is being written. Changes since then are not in it."""
+    saves_runs: bool
+    """Its file gets the results of the last sensitivity or workflow, too. The argument
+    `runs` of save_network changes it."""
+    runs_to_save: int
+    """How many there are for its file."""
+    unread_runs: str | None
+    """Why the runs in its file could not be read. The next save replaces them."""
     counts: dict[ComponentType, int]
     other_components: dict[str, int]
     snapshots: Snapshots
@@ -544,6 +551,8 @@ class Session:
     def save(self, file: Path) -> Saving:
         """Write the network with its notes, and its results if they are up to date.
 
+        The runs of the last batch belong to it, unless the document says otherwise.
+
         A thread writes a copy, so that a large network keeps nobody waiting. Needs
         the lock.
         """
@@ -552,16 +561,36 @@ class Session:
         n = self.network if current is None else current
         n = parts.copy_network(n)
         n.name = document.name
-        if self.notes:
+        batch = document.batch_to_save if document.saves_runs else None
+        if self.notes or batch is not None:
             run = {} if current is None else {RUN: self.run_key}
             n.meta = {**n.meta, NOTES: self.notes | run}
         run_key = None if current is None else self.run_key
-        saving = Saving(document.id, document.version, run_key)
+        about, solved = None, {}
+        if batch is not None:
+            outdated = document.has_other_inputs(batch)
+            about, solved = kept.describe(batch, outdated), batch.solved
+        saving = Saving(
+            document.id,
+            document.version,
+            run_key,
+            None if batch is None else document.batch_version,
+            batch is None and document.batch_to_save is not None,
+        )
         # One after the other, so that the last one is what the file has in the end. The
         # interpreter waits for it at its end, so that no file is lost.
         threading.Thread(
             target=self._write,
-            args=(n, file, document, saving, self._last_saving, self.actor),
+            args=(
+                n,
+                about,
+                solved,
+                file,
+                document,
+                saving,
+                self._last_saving,
+                self.actor,
+            ),
         ).start()
         # It cannot end before this, as that needs the lock.
         document.saving = self.writing[file] = self._last_saving = saving
@@ -571,6 +600,8 @@ class Session:
     def _write(
         self,
         n: pypsa.Network,
+        about: kept.About | None,
+        solved: dict[str, pypsa.Network],
         file: Path,
         document: Document,
         saving: Saving,
@@ -582,7 +613,9 @@ class Session:
         partial = file.with_name(f".{file.stem}.partial.nc")
         try:
             try:
-                parts.save(n, partial)
+                written = parts.save(n, partial)
+                if about is not None:
+                    kept.write(partial, written, about, solved)
                 os.replace(partial, file)
             finally:
                 partial.unlink(missing_ok=True)
@@ -607,6 +640,8 @@ class Session:
         problem = self.save_problem
         if saving.problem is None:
             document.saved, document.saved_run = saving.version, saving.run
+            document.saved_batch = saving.batch
+            document.unread_runs = None
             document.written_path = path
             still_open = {d.id for d in self.documents if d is not document}
             if problem is not None and problem["network"] not in still_open:
@@ -623,8 +658,11 @@ class Session:
         shown, by = self.document, self.actor
         self.document, self.actor = document, actor
         why = f": {saving.problem}" if saving.problem else ""
+        without = ", without the runs" if saving.leaves_out_runs else ""
         self.record(
-            "save_network", "failed" if why else "done", f"Save as '{path}'{why}"
+            "save_network",
+            "failed" if why else "done",
+            f"Save as '{path}'{without}{why}",
         )
         self.document, self.actor = shown, by
 
@@ -757,8 +795,10 @@ class Session:
             proposal.network, proposal.state_id = self.network, self.state_id
             self.network, self.state_id = real
 
-    def _as_document(self, network: pypsa.Network, path: str | None) -> Document:
-        """A network with the notes and results that it brings."""
+    def _as_document(
+        self, network: pypsa.Network, path: str | None, runs: kept.Kept | None = None
+    ) -> Document:
+        """A network with the notes, results and runs that it brings."""
         notes = network.meta.get(NOTES)
         notes = dict(notes) if isinstance(notes, dict) else {}
         run = notes.pop(RUN, None)
@@ -780,17 +820,25 @@ class Session:
             grid.drop_results(document.network)
             document.results_state_id = document.state_id
             document.saved_run = document.run_key
+        if runs is not None:
+            # No other state is like the one of runs that are outdated already.
+            is_old = runs.about.outdated
+            state_id = next(self._state_ids) if is_old else document.state_id
+            document.batch = runs.batch(next(self._batch_ids), state_id)
+            document.saved_batch = document.batch_version
         document.saved = document.version
         return document
 
-    def add_network(self, network: pypsa.Network, path: str | None) -> Document:
+    def add_network(
+        self, network: pypsa.Network, path: str | None, runs: kept.Kept | None = None
+    ) -> Document:
         """Open a network beside the others and show it.
 
         The example of the start goes, unless someone has done something with it.
         """
         if self.document.is_untouched:
-            return self.replace_network(network, path)
-        document = self._as_document(network, path)
+            return self.replace_network(network, path, runs)
+        document = self._as_document(network, path, runs)
         self.documents.append(document)
         self._start_with(document)
         return document
@@ -801,9 +849,11 @@ class Session:
         self.documents.append(document)
         return document
 
-    def replace_network(self, network: pypsa.Network, path: str | None) -> Document:
+    def replace_network(
+        self, network: pypsa.Network, path: str | None, runs: kept.Kept | None = None
+    ) -> Document:
         """Open a network in the place of the shown one."""
-        old, document = self.document, self._as_document(network, path)
+        old, document = self.document, self._as_document(network, path, runs)
         self.documents[self.documents.index(old)] = document
         self._end(old)
         self._start_with(document)
@@ -1265,6 +1315,7 @@ class Session:
         solved = {id_: each for id_, each in found.items() if each is not None}
         whole, run = solved.get(self.document.id), self.shown_run(self.document)
         scenario, period = self.shown_in(n)
+        to_save = self.document.batch_to_save
         others = {
             c.name: len(c.names)
             for c in n.components
@@ -1280,6 +1331,9 @@ class Session:
                 "path": self.path,
                 "unsaved_changes": self.dirty,
                 "saving": self.document.saving is not None,
+                "saves_runs": self.document.saves_runs,
+                "runs_to_save": len(to_save.solved) if to_save else 0,
+                "unread_runs": self.document.unread_runs,
                 "counts": {t: len(grid.names(n, t)) for t in CATALOGUE},
                 "other_components": others,
                 "snapshots": snapshots(self.network),

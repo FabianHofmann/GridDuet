@@ -14,12 +14,17 @@ export const FILES = { new: "new-network", open: "open-network" };
 
 const TITLES = { new: "New network", open: "Open a network", save: "Save as" };
 
+/** The networks whose unread runs the user knows of. */
+const told = new Set<number>();
+
 export function FileButtons() {
   const { network, workspace, downloads, save_problem } = useStore((s) => s.session)!;
+  const runs = network.runs_to_save;
   const all = Object.values(downloads);
   const incoming = all.find(({ status }) => status !== "failed") ?? all[0];
   const dialog = useRef<HTMLDialogElement>(null);
   const [mode, setMode] = useState<"new" | "open" | "save">("open");
+  const [opened, setOpened] = useState(0);
   const [files, setFiles] = useState<string[]>([]);
 
   // The file is written while one goes on working, so this comes later than the answer.
@@ -27,10 +32,17 @@ export function FileButtons() {
     if (save_problem) showError(`'${save_problem.path}' was not saved: ${save_problem.problem}`);
   }, [save_problem?.id]);
 
+  useEffect(() => {
+    if (!network.unread_runs || told.has(network.id)) return;
+    told.add(network.id);
+    showError(`The network opened without the runs in its file: ${network.unread_runs}`);
+  }, [network.id]);
+
   const show = async (next: typeof mode) => {
     try {
       if (next === "open") setFiles(await callAction("list_files"));
       setMode(next);
+      setOpened((count) => count + 1);
       dialog.current?.showModal();
     } catch (error) {
       showError(error);
@@ -44,9 +56,12 @@ export function FileButtons() {
   };
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const path = String(new FormData(event.currentTarget).get("path"));
+    const form = new FormData(event.currentTarget);
+    const path = String(form.get("path"));
+    // Without any runs, nobody was asked.
+    const choice = runs > 0 ? { runs: form.has("runs") } : {};
     dialog.current?.close();
-    withUnsaved("Save the network", () => run("save_network", { path: path.endsWith(".nc") ? path : `${path}.nc`, wait: false }));
+    withUnsaved("Save the network", () => run("save_network", { path: path.endsWith(".nc") ? path : `${path}.nc`, wait: false, ...choice }));
   };
 
   const save = async () => {
@@ -122,12 +137,21 @@ export function FileButtons() {
         ) : mode === "new" ? (
           <NewNetwork run={run} close={() => dialog.current?.close()} />
         ) : (
-          <form data-agent="save_network.path" onSubmit={submit}>
+          <form key={opened} data-agent="save_network.path" onSubmit={submit}>
             <h2>Save as</h2>
             <label>
               File name
               <input name="path" required defaultValue={network.path ?? "network.nc"} />
             </label>
+            {runs > 0 && (
+              <label className="with-runs">
+                <input data-agent="save_network.runs" name="runs" type="checkbox" defaultChecked={network.saves_runs} />
+                <span>
+                  With the results of {runs === 1 ? "the last run" : `the last ${runs} runs`}
+                  <small className="muted">Each run makes the file larger.</small>
+                </span>
+              </label>
+            )}
             <button className="primary">Save</button>
           </form>
         )}

@@ -333,8 +333,8 @@ def run_sensitivity(
     not stop the others. If another network is being optimized, it is `queued`.
     Call get_state with `wait` as after optimize, and then
     get_sensitivity. Each run is a case: show_cases chooses which `runs` the views show
-    and compare, and show_statistics has the chart `runs`. A new sensitivity replaces
-    the one before, and a file has no runs: keep one with duplicate_network.
+    and compare, and show_statistics has the chart `runs`. save_network keeps them. A
+    new sensitivity or workflow replaces them: keep one run with duplicate_network.
     """
     settings.window(s.network)
     if scenario is not None and scenario not in s.network.scenarios:
