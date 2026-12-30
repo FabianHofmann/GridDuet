@@ -35,7 +35,7 @@ for result in workflow.iterate(n):  # or workflow.run(n)
 | --- | --- |
 | `name` | Names the stage and its result |
 | `run` | `optimize` (default), `power_flow`, or a key of your own `runners` |
-| `after` | The stage it starts from. By default the one before it; `null` for the network itself |
+| `after` | The earlier stage it starts from. By default the one before it. The first one starts from the network itself |
 | `handover` | What it takes from the solution of that stage, see below |
 | `inputs` | New values of inputs: one for all components, or by name. A list is a series |
 | `scale` | Factors for inputs, in the same layout |

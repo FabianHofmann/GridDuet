@@ -7,7 +7,7 @@ from collections import deque
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from copy import deepcopy
-from dataclasses import asdict, dataclass, field, replace
+from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from itertools import count
 from operator import itemgetter
@@ -20,6 +20,8 @@ import pypsa
 from gridduet.core import grid, groups, parts
 from gridduet.core import selection as selecting
 from gridduet.core import sweep as sweeping
+from gridduet.core import workflow as flows
+from gridduet.core.batch import Batch, OneRun
 from gridduet.core.catalogue import CATALOGUE, ComponentType
 from gridduet.core.document import (
     UNDO_STEPS,
@@ -36,9 +38,18 @@ from gridduet.core.groups import Member
 from gridduet.core.model import ChatModel, ModelState
 from gridduet.core.parts import Cases, Parts, ShownCases
 from gridduet.core.proposal import Decision, Proposal, ProposalInfo
-from gridduet.core.runs import Actor, Event, Run, RunProcess, Step, StepPlan
+from gridduet.core.runs import (
+    Actor,
+    Event,
+    Run,
+    RunKind,
+    RunProcess,
+    Step,
+    StepPlan,
+)
 from gridduet.core.selection import Selected, SelectedGroup, Selection
-from gridduet.core.sweep import OneRun, Setup, Sweep, SweepInfo
+from gridduet.core.sweep import Setup, Sweep, SweepInfo
+from gridduet.core.workflow import WorkflowInfo, WorkflowRuns
 
 REQUESTS = 10
 NOTES = "pypsa_gui"  # The old name of the app. Saved networks have it.
@@ -125,8 +136,8 @@ class ResultsInfo(TypedDict):
     scenarios: list[str]
     periods: list[int]
     run: str | None
-    """The run of the sensitivity that all results show. None for those of the network
-    itself."""
+    """The run of the sensitivity or the workflow that all results show. None for those
+    of the network itself."""
     scenario: str | None
     """The one that all results show, like the period."""
     period: int | None
@@ -183,6 +194,9 @@ class SessionState(TypedDict):
     By default they show the selection."""
     optimization: Run | None
     sensitivity: SweepInfo | None
+    """The last batch of runs, if it was one."""
+    workflow: WorkflowInfo | None
+    """The last batch of runs, if it was one. Its stages are in get_workflow."""
     results: ResultsInfo | None
     waiting_for_confirmation: list[Pending]
     chat_model: ModelState
@@ -212,9 +226,9 @@ class Before:
     notes: Json
     note_steps: dict[str, deque[Any]]
     notes_id: int
-    sweep: Sweep | None
-    varied: list[str] | None
-    """The names in `sweep`, which can wait for its start."""
+    batch: Batch | None
+    batch_ran: Any
+    """What `batch` runs. It can wait for its start."""
 
 
 def same(one: float | None, other: float | None) -> bool:
@@ -226,7 +240,7 @@ def require_runs(documents: Sequence[Document], cases: Cases) -> None:
     known = dict.fromkeys(name for d in documents for name in d.runs)
     for name in cases.runs:
         if name not in known:
-            others = ", ".join(known) or "none, see run_sensitivity"
+            others = ", ".join(known) or "none, see run_sensitivity and run_workflow"
             raise ActionError(f"There is no solved run '{name}'. Those are: {others}.")
 
 
@@ -347,7 +361,7 @@ class Session:
         self._results_ids = count(1)
         self._notes_ids = count(1)
         self._problem_ids = count(1)
-        self._sweep_ids = count(1)
+        self._batch_ids = count(1)
         self._last_saving: Saving | None = None
         self.document = self._as_document(build_example(), None)
         self.document.is_start = True
@@ -374,7 +388,7 @@ class Session:
         return None if n is None else self.shown_results(n)
 
     def shown_run(self, document: Document) -> str | None:
-        """The run of the sensitivity that the views show, or None for its own results.
+        """The run of the batch that the views show, or None for its own results.
 
         Without results of its own, there is always one if any was solved.
         """
@@ -382,7 +396,7 @@ class Session:
         chosen = next((name for name in self.cases.runs if name in solved), None)
         if chosen is not None or document.solved is not None or not solved:
             return chosen
-        now = document.sweep.now if document.sweep else None
+        now = document.batch.now if document.batch else None
         return now if now in solved else next(iter(solved))
 
     def shown_solved(self, document: Document) -> pypsa.Network | None:
@@ -655,31 +669,31 @@ class Session:
 
     def before_renames(self) -> Before:
         """Keep it safe from an action that may rename what is selected."""
-        sweep = self.document.sweep
+        batch = self.document.batch
         return Before(
             deepcopy(self.chosen),
             deepcopy(self.charted),
             self.notes,
             self.note_steps,
             self.notes_id,
-            sweep,
-            None if sweep is None else sweep.setup.names,
+            batch,
+            None if batch is None else batch.what,
         )
 
     def go_back(self, to: Before) -> None:
         self.chosen, self.charted = to.chosen, to.charted
         self.notes, self.note_steps = to.notes, to.note_steps
         self.notes_id = to.notes_id
-        if to.sweep is not None:
-            to.sweep.setup.names = to.varied
+        if to.batch is not None:
+            to.batch.what = to.batch_ran
 
     def follow_renames(self, renames: list[selecting.Rename]) -> None:
         """Keep selected what an action has renamed, and mentioned in the notes."""
         self.renames = [*self.renames, *renames]
-        if self.document.is_queued and self.document.run_is_sweep:
-            assert self.document.sweep is not None
+        if self.document.is_queued and self.document.run_is_batch:
+            assert self.document.batch is not None
             for change in renames:
-                self.document.sweep.rename(*change)
+                self.document.batch.rename(*change)
         for change in renames:
             for chosen in (self.chosen, self.charted):
                 if chosen is not None:
@@ -811,7 +825,7 @@ class Session:
         """Another network like the shown one, or like it was in its last run.
 
         With `as_previous`, it is like in the run before that one, and with `of_run`
-        like in that run of the sensitivity.
+        like in that run of the batch.
         """
         old = self.document
         as_solved = as_solved or as_previous or of_run is not None
@@ -820,8 +834,8 @@ class Session:
         )
         if as_previous:
             run = old.previous
-        if of_run is not None and old.sweep is not None:
-            one = next(one for one in old.sweep.runs if one.name == of_run)
+        if of_run is not None and old.batch is not None:
+            one = next(one for one in old.batch.runs if one.name == of_run)
             run = PreviousRun(old.runs[of_run], uuid4().hex[:12], one.solved_at)
         n = run.solved if as_solved and run is not None else old.network
         document = Document(
@@ -939,7 +953,7 @@ class Session:
 
     def start_sweep(self, setup: Setup, options: Json) -> Run:
         """Optimize once for each value, and keep all results beside the network."""
-        document = self.document
+        n = self.network
         plan = [
             StepPlan(
                 "sensitivity",
@@ -949,38 +963,57 @@ class Session:
             )
             for value in setup.values
         ]
-        run = self.start_run(plan)
-        run.sweep = next(self._sweep_ids)
+        return self._start_batch(
+            plan,
+            Sweep,
+            title=sweeping.title(n, setup),
+            now=sweeping.run_now(n, setup),
+            setup=setup,
+            unit=sweeping.unit(n, setup),
+        )
+
+    def start_workflow(self, options: Json) -> Run:
+        """Run all stages, and keep the results of each one beside the network."""
+        stages = flows.read(self.notes)
+        first = flows.check(self.network, stages).stages[0]
+        return self._start_batch(
+            flows.plan(stages, options),
+            WorkflowRuns,
+            title="Stage",
+            now=first.name if flows.is_plain(first) else None,
+            stages=stages,
+            options=options,
+        )
+
+    def _start_batch(self, plan: list[StepPlan], of: type[Batch], **what: Any) -> Run:
+        document = self.document
+        run = self.start_run(plan, of.kind)
+        run.batch = next(self._batch_ids)
         if run.status == "failed":
             return run
-        shown, before = self.shown_run(document), document.sweep
-        document.sweep = Sweep(
-            run.sweep,
-            setup,
-            sweeping.title(document.network, setup),
-            sweeping.unit(document.network, setup),
-            sweeping.run_now(document.network, setup),
-            document.state_id,
-            [
-                OneRun(step.name, value, step)
-                for step, value in zip(run.steps, setup.values, strict=True)
-            ],
+        shown, before = self.shown_run(document), document.batch
+        document.batch = of(
+            **what,
+            id=run.batch,
+            state_id=document.state_id,
+            runs=[OneRun(step.name, step) for step in run.steps],
             before=before if run.status == "queued" else None,
         )
-        # What was chosen are runs of the sensitivity before.
+        # What was chosen are runs of the batch before.
         self._show_no_runs()
         if shown is not None:
-            # The results of the sensitivity before are gone, or wait with it.
+            # The results of the batch before are gone, or wait with it.
             document.results_id = next(self._results_ids)
         return run
 
-    def start_run(self, plan: list[StepPlan]) -> Run:
+    def start_run(self, plan: list[StepPlan], kind: RunKind = "optimization") -> Run:
         """Start it now, or when those of the other networks have ended."""
         document = self.document
         if document.is_running or document.is_queued:
             raise ActionError("An optimization is running already.")
         steps = [Step(planned.name) for planned in plan]
         run = Run(next(self._run_ids), self.actor, document.state_id, now(), steps)
+        run.kind = kind
         run.status = "queued"
         document.run, document.plan = run, plan
         self._start_next()
@@ -1001,7 +1034,7 @@ class Session:
                 run.status, run.finished = "failed", now()
                 why = "" if isinstance(error, ActionError) else type(error).__name__
                 run.message = f"It could not start. {why and f'{why}: '}{error}"
-                self._forget_waiting_sweep(document, run)
+                self._forget_waiting_batch(document, run)
         # Each one that still waits says for how long.
         running = [d for d in self.documents if d.is_running]
         waiting = [run for _, _, run in queued if run.status == "queued"]
@@ -1013,19 +1046,13 @@ class Session:
                 run.message += f" {before} more before it."
 
     def _start(self, document: Document, run: Run) -> None:
-        if (sweep := self._sweep_of(document, run)) is not None:
+        if (batch := self._batch_of(document, run)) is not None:
             # The network can have changed while it waited.
-            sweeping.check(document.network, sweep.setup)
-            sweep.follow(document.network)
-            sweep.state_id = document.state_id
-            names = {"names": sweep.setup.names}
-            document.plan = [
-                replace(step, options={**step.options, **names})
-                for step in document.plan
-            ]
+            document.plan = batch.start(document.network, document.plan)
+            batch.state_id = document.state_id
         document.process = RunProcess(document.network, document.plan)
-        if sweep is not None:
-            sweep.before = None
+        if batch is not None:
+            batch.before = None
         # Its inputs are those of now.
         run.state_id, run.started = document.state_id, now()
         run.status, run.message = "running", "Optimization is running."
@@ -1040,27 +1067,27 @@ class Session:
         if self.run is None or self.run.status not in {"queued", "running"}:
             raise ActionError("No optimization is running.")
         if self.run.status == "queued":
-            self._forget_waiting_sweep(self.document, self.run)
+            self._forget_waiting_batch(self.document, self.run)
         for step in self.run.steps:
             if step.status == "running":
                 step.status, step.message = "cancelled", "Cancelled."
         self.run.status, self.run.message = "cancelled", "Optimization cancelled."
         self.run.finished = now()
         self.document.stop_run()
-        if (sweep := self._sweep_of(self.document, self.run)) is not None:
-            left = self._finish_sweep(self.document, sweep, is_shown=True)
+        if (batch := self._batch_of(self.document, self.run)) is not None:
+            left = self._finish_batch(self.document, batch, is_shown=True)
             self.run.message = f"Cancelled. {left}"
         self._start_next()
 
-    def _sweep_of(self, document: Document, run: Run) -> Sweep | None:
-        """The sensitivity that this run is for."""
-        sweep = document.sweep
-        return sweep if sweep is not None and sweep.id == run.sweep else None
+    def _batch_of(self, document: Document, run: Run) -> Batch | None:
+        """The sensitivity or the workflow that this run is for."""
+        batch = document.batch
+        return batch if batch is not None and batch.id == run.batch else None
 
-    def _forget_waiting_sweep(self, document: Document, run: Run) -> None:
-        """It never started, so the sensitivity before comes back."""
-        if (sweep := self._sweep_of(document, run)) is not None:
-            document.sweep = sweep.before
+    def _forget_waiting_batch(self, document: Document, run: Run) -> None:
+        """It never started, so the batch before comes back."""
+        if (batch := self._batch_of(document, run)) is not None:
+            document.batch = batch.before
             # Shapes and labels can have come meanwhile.
             self.carry_shapes(document)
             document.results_id = next(self._results_ids)
@@ -1070,17 +1097,17 @@ class Session:
             update={"runs": [], "difference": self._other_difference("run")}
         )
 
-    def _finish_sweep(self, document: Document, sweep: Sweep, is_shown: bool) -> str:
+    def _finish_batch(self, document: Document, batch: Batch, is_shown: bool) -> str:
         """Compare all runs that have a solution, and say how many have.
 
         If some were chosen while others were still to come, they stay.
         """
-        for one in sweep.runs:
+        for one in batch.runs:
             if one.step.status in {"waiting", "running"}:
-                one.step.status, one.step.message = "cancelled", "Not optimized."
-        solved = list(sweep.solved)
+                one.step.status, one.step.message = "cancelled", "Not run."
+        solved = list(batch.solved)
         if is_shown and solved and not self.cases.runs:
-            first = sweep.now if sweep.now in solved else solved[0]
+            first = batch.now if batch.now in solved else solved[0]
             wanted = self.cases.model_copy(
                 update={"runs": [first, *(name for name in solved if name != first)]}
             )
@@ -1090,13 +1117,13 @@ class Session:
                 wanted.runs = [first]
             self.cases = wanted
         document.results_id = next(self._results_ids)
-        failed = sum(one.step.status == "failed" for one in sweep.runs)
+        failed = sum(one.step.status == "failed" for one in batch.runs)
         every = f"All {len(solved)} solved."
         without = f", {failed} without a solution" if failed else ""
         return (
             every
-            if len(solved) == len(sweep.runs)
-            else f"{len(solved)} of {len(sweep.runs)} solved{without}."
+            if len(solved) == len(batch.runs)
+            else f"{len(solved)} of {len(batch.runs)} solved{without}."
         )
 
     def solver_log(self) -> str:
@@ -1162,15 +1189,15 @@ class Session:
         step.status, step.message = event.status, event.message
         if result is None:
             return
-        sweep = self._sweep_of(document, run)
-        if sweep is None:
+        batch = self._batch_of(document, run)
+        if batch is None:
             # The new results are those to look at, unless another network is shown.
             if document is self.document:
                 self._show_no_runs()
         else:
-            one = sweep.runs[event.step]
+            one = batch.runs[event.step]
             one.solved, one.solved_at = result, now()
-            if one.name != sweep.now:
+            if one.name != batch.now:
                 document.results_id = next(self._results_ids)
                 self.carry_shapes(document)
                 return
@@ -1184,8 +1211,8 @@ class Session:
                     document.solved, document.run_key, document.solved_at
                 )
             document.run_key = uuid4().hex[:12]
-        if sweep is not None:
-            sweep.run_key = document.run_key
+        if batch is not None:
+            batch.run_key = document.run_key
         document.solved_at = now()
         document.step_results[step.name] = document.solved = result
         document.forget_results()
@@ -1195,27 +1222,27 @@ class Session:
         # Shapes can have come while it ran.
         self.carry_shapes(document)
 
-    def _end_sweep(
-        self, run: Run, sweep: Sweep, last_output: str, is_shown: bool
+    def _end_batch(
+        self, run: Run, batch: Batch, last_output: str, is_shown: bool
     ) -> None:
         unfinished = [s for s in run.steps if s.status in {"waiting", "running"}]
         if unfinished:
             unfinished[0].status = "failed"
             unfinished[0].message = f"The solver process failed: {last_output}"
-        said = self._finish_sweep(self.document, sweep, is_shown)
-        run.message = f"{sweep.title}: {said}"
-        run.status, run.finished = "solved" if sweep.solved else "failed", now()
+        said = self._finish_batch(self.document, batch, is_shown)
+        run.message = f"{batch.title}: {said}"
+        run.status, run.finished = "solved" if batch.solved else "failed", now()
         if run.status == "failed":
             failed = [step for step in run.steps if step.status == "failed"]
             run.message += f" {failed[0].message}"
         self.actor = run.actor
-        outcome: Outcome = "done" if sweep.solved else "failed"
-        self.record("run_sensitivity", outcome, run.message)
+        outcome: Outcome = "done" if batch.solved else "failed"
+        self.record(batch.action, outcome, run.message)
 
     def _end_run(self, run: Run, last_output: str, is_shown: bool) -> None:
         """The document is that of the run, also if another network is shown."""
-        if (sweep := self._sweep_of(self.document, run)) is not None:
-            return self._end_sweep(run, sweep, last_output, is_shown)
+        if (batch := self._batch_of(self.document, run)) is not None:
+            return self._end_batch(run, batch, last_output, is_shown)
         unfinished = [step for step in run.steps if step.status != "solved"]
         if not unfinished:
             run.status, run.message = "solved", run.steps[-1].message
@@ -1286,6 +1313,7 @@ class Session:
             "charted": self.charted,
             "optimization": self.run,
             "sensitivity": self.document.sweep_info(),
+            "workflow": self.document.workflow_info(),
             "results": None
             if whole is None or results is None
             else {

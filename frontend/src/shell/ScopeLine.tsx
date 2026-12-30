@@ -1,7 +1,7 @@
 import { ChevronRight, GitCompareArrows, X } from "lucide-react";
 import { useRef } from "react";
 import { useArea } from "../core/area";
-import { caseChoices } from "../core/cases";
+import { batchOf, caseChoices } from "../core/cases";
 import type { SessionState } from "../core/generated";
 import { listOf } from "../core/chosen";
 import { useMarkedNames } from "../core/marks";
@@ -15,11 +15,12 @@ function casesOf(session: SessionState, isOutput: boolean) {
   const { scenarios, periods, scenario, period, run, cases } = caseChoices(session, isOutput);
   const nameOf = (id: number) => session.networks.find((network) => network.id === id)?.name || "Unnamed network";
   const { id } = session.network;
+  const batch = batchOf(session);
   const networks = (cases.networks.length > 0 ? cases.networks : [id]).map(nameOf);
   const chosen = [
     networks,
-    cases.runs.length > 1 && session.sensitivity
-      ? [`${session.sensitivity.title}, ${cases.runs.length} runs`]
+    cases.runs.length > 1 && batch
+      ? [session.workflow ? `${cases.runs.length} stages` : `${batch.title}, ${cases.runs.length} runs`]
       : run === null ? [] : [run],
     [...(scenarios.length > 0 ? cases.scenarios : []), ...(cases.expected ? ["Expected"] : [])],
     [...(periods.length > 0 ? cases.periods.map(String) : []), ...(cases.total ? ["All periods"] : [])],

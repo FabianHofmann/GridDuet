@@ -11,7 +11,13 @@ import pypsa
 import yaml
 
 from pypsa_workflows.handover import Handover, apply_handover, solved_snapshots
-from pypsa_workflows.inputs import Patch, apply_inputs, apply_scale, attributes_of
+from pypsa_workflows.inputs import (
+    Patch,
+    apply_inputs,
+    apply_scale,
+    check_inputs,
+    check_scale,
+)
 from pypsa_workflows.run import RUNNERS, Runner, StageFailed, StageResult
 
 
@@ -94,7 +100,7 @@ class Stage:
 
     def check(self, n: pypsa.Network) -> None:
         """Find what does not fit the network, before anything runs."""
-        written = attributes_of(n, self.inputs) | attributes_of(n, self.scale)
+        written = check_inputs(n, self.inputs) | check_scale(n, self.scale)
         received = {(c, attribute) for c, _, attribute in self.handover.destinations(n)}
         if both := sorted(written & received):
             component, attribute = both[0]
@@ -266,7 +272,10 @@ def _run(
     stage: Stage, n: pypsa.Network, snapshots: pd.Index, runner: Runner
 ) -> tuple[StageResult, pd.Index]:
     try:
-        stage.prepare(n, snapshots)
+        try:
+            stage.prepare(n, snapshots)
+        except ValueError as error:
+            raise StageFailed(str(error)) from error
         message = runner(n, stage, snapshots)
     except StageFailed as error:
         return StageResult(stage, "failed", str(error)), snapshots

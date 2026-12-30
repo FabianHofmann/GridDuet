@@ -69,6 +69,9 @@ no web.
   CO2 limit or cheaper solar, call run_sensitivity instead of making variants. Then read
   get_sensitivity. show_cases with `runs` and show_statistics with the chart `runs` show
   it.
+- If a question takes several optimizations that build on each other, such as expanding
+  the capacities, testing them with another demand and checking the power flow, call
+  set_workflow and run_workflow. Then read get_workflow.
 - To combine energy carriers, such as all kinds of heat, make one call of edit_group
   with `energy_carriers`. The results stay up to date and have the group once it is
   applied, so say in `then` what you want to show by it.

@@ -8,7 +8,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from gridduet.core import parts
-from gridduet.core.runs import INPUT, PLAN, STEPS, Event, StepFailed
+from gridduet.core.runs import INPUT, PLAN, PLANS, STEPS, Event, StepFailed
 from gridduet.features import load_features
 
 
@@ -22,7 +22,22 @@ def main(folder: Path) -> None:
 
         load_features()
         start = n = parts.load(folder / INPUT)
-        for i, planned in enumerate(json.loads((folder / PLAN).read_text())):
+        plan = json.loads((folder / PLAN).read_text())
+
+        def begin(i: int) -> None:
+            print(f"\n=== {plan[i]['name']} ===", file=sys.stderr, flush=True)
+            report(Event(i, "running"))
+
+        if plan[0]["kind"] in PLANS:
+            options = [planned["options"] for planned in plan]
+            for i, done in enumerate(PLANS[plan[0]["kind"]](start, options, begin)):
+                file = None
+                if done.n is not None:
+                    file = f"step-{i}.nc"
+                    parts.save(done.n, folder / file, compress=False)
+                report(Event(i, done.status, done.message, file))
+            return
+        for i, planned in enumerate(plan):
             report(Event(i, "running"))
             is_apart = planned["apart"]
             if is_apart:

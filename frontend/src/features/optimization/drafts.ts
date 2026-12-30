@@ -13,8 +13,8 @@ export interface Draft {
   base: string | null;
 }
 
-/** The part that is open: the settings, which come first, the sensitivity, a constraint, a draft of a new one, the examples, or all of PyPSA. */
-export type Open = { override: string } | { draft: string } | "new" | "settings" | "sensitivity" | "formulation" | null;
+/** The part that is open: the settings, which come first, the sensitivity, the workflow, a constraint, a draft of a new one, the examples, or all of PyPSA. */
+export type Open = { override: string } | { draft: string } | "new" | "settings" | "sensitivity" | "workflow" | "formulation" | null;
 export type Kind = NonNullable<ShowOptimizationArgs["kind"]>;
 
 interface Constraints {
@@ -98,7 +98,7 @@ export const enter = (network: number) => {
 
 export const show = (open: Open) => useConstraints.setState({ open });
 
-export function openPage(page: "settings" | "sensitivity") {
+export function openPage(page: "settings" | "sensitivity" | "workflow") {
   enter(useStore.getState().session!.network.id);
   show(page);
   openPanel("optimization");

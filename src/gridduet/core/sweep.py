@@ -3,34 +3,29 @@
 import math
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Literal, TypedDict
+from typing import Any
 
 import pandas as pd
 import pypsa
 
 from gridduet.core import grid, parts
+from gridduet.core.batch import Batch, BatchInfo, BatchRun, with_options
 from gridduet.core.catalogue import CATALOGUE, ComponentType
 from gridduet.core.grid import ActionError, Change
-from gridduet.core.runs import Step
+from gridduet.core.runs import StepPlan
 
 MOST_VALUES = 25
 """All of the results stay in memory."""
 
 
-class SweepRun(TypedDict):
-    name: str
-    """The value as text. It says which run to show, see show_cases."""
+class SweepRun(BatchRun):
     value: float
-    status: Literal["waiting", "running", "solved", "failed", "cancelled"]
-    message: str
 
 
-class SweepInfo(TypedDict):
-    """One optimization for each of several values, see run_sensitivity."""
+class SweepInfo(BatchInfo):
+    """One optimization for each of several values, see run_sensitivity. The `title` is
+    what was changed, such as the name of a limit, and the names are the values."""
 
-    id: int
-    title: str
-    """What was changed, such as the name of a limit."""
     unit: str
     type: ComponentType
     attribute: str
@@ -38,13 +33,6 @@ class SweepInfo(TypedDict):
     names: list[str] | None
     scenario: str | None
     runs: list[SweepRun]
-    now: str | None
-    """The run with the value that the network had when they were started. Its results
-    became those of the network."""
-    is_apart: bool
-    """The network has results of its own, which are those of no run."""
-    outdated: bool
-    """The network has changed since."""
 
 
 @dataclass
@@ -59,30 +47,13 @@ class Setup:
     scenario: str | None = None
 
 
-@dataclass
-class OneRun:
-    name: str
-    value: float
-    step: Step
-    solved: pypsa.Network | None = None
-    solved_at: str | None = None
-    carried_state_id: int | None = None
-    """The state whose shapes and labels its results have."""
+@dataclass(kw_only=True)
+class Sweep(Batch):
+    kind = "sensitivity"
+    action = "run_sensitivity"
 
-
-@dataclass
-class Sweep:
-    id: int
     setup: Setup
-    title: str
     unit: str
-    now: str | None
-    state_id: int
-    runs: list[OneRun]
-    run_key: str | None = None
-    """Of the run `now`, whose results the network got, too."""
-    before: "Sweep | None" = None
-    """Only while it waits: the one to go back to if it never starts."""
 
     def follow(self, n: pypsa.Network) -> None:
         """Say what is varied as the network is now, unless a part of that is gone."""
@@ -97,9 +68,34 @@ class Sweep:
             names = [new if name == old else name for name in self.setup.names]
             self.setup.names = names
 
+    def start(self, n: pypsa.Network, plan: list[StepPlan]) -> list[StepPlan]:
+        check(n, self.setup)
+        self.follow(n)
+        return with_options(plan, names=self.setup.names)
+
     @property
-    def solved(self) -> dict[str, pypsa.Network]:
-        return {run.name: run.solved for run in self.runs if run.solved is not None}
+    def what(self) -> Any:
+        return self.setup.names
+
+    @what.setter
+    def what(self, what: Any) -> None:
+        self.setup.names = what
+
+    def info(self, state: BatchInfo) -> SweepInfo:
+        setup = self.setup
+        return {
+            **state,
+            "unit": self.unit,
+            "type": setup.type,
+            "attribute": setup.attribute,
+            "change": setup.change,
+            "names": setup.names,
+            "scenario": setup.scenario,
+            "runs": [
+                {**run.info(), "value": value}
+                for run, value in zip(self.runs, setup.values, strict=True)
+            ],
+        }
 
 
 def name_of(change: Change, value: float) -> str:

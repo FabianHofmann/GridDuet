@@ -2,7 +2,8 @@
 
 A run is a list of steps. Each step continues with the network that the step before
 it left, and has its own status and result. Steps that are `apart` do not: each of them
-starts with the input, and the next one also runs if it fails.
+starts with the input, and the next one also runs if it fails. A `whole_plan` decides
+by itself how its steps depend on each other.
 """
 
 import json
@@ -24,6 +25,7 @@ from pydantic import ConfigDict
 from gridduet.core import parts
 
 Actor = Literal["human", "agent"]
+RunKind = Literal["optimization", "sensitivity", "workflow"]
 INPUT = "input.nc"
 PLAN = "plan.json"
 OUTCOMES = "gridduet_limits"
@@ -60,8 +62,9 @@ class Run:
     status: Literal["queued", "running", "solved", "failed", "cancelled"] = "running"
     message: str = "Optimization is running."
     finished: str | None = None
-    sweep: int | None = None
-    """The `id` of the sensitivity that it is for."""
+    kind: RunKind = "optimization"
+    batch: int | None = None
+    """The `id` of the sensitivity or the workflow that it is for."""
 
 
 class StepFailed(Exception):
@@ -83,11 +86,37 @@ def step(kind: str) -> Callable[[StepFunction], StepFunction]:
 
 
 @dataclass(frozen=True)
+class StepDone:
+    """What came of a step in a plan that runs as a whole. Only a solved one has `n`."""
+
+    status: Literal["solved", "failed", "cancelled"]
+    message: str
+    n: pypsa.Network | None = None
+
+
+PlanFunction = Callable[
+    [pypsa.Network, list[dict[str, Any]], Callable[[int], None]], Iterator[StepDone]
+]
+"""Gets the network, the options of all steps, and what to call when one starts."""
+PLANS: dict[str, PlanFunction] = {}
+
+
+def whole_plan(kind: str) -> Callable[[PlanFunction], PlanFunction]:
+    """Register a function that runs all steps of a plan, which depend on each other."""
+
+    def register(fn: PlanFunction) -> PlanFunction:
+        PLANS[kind] = fn
+        return fn
+
+    return register
+
+
+@dataclass(frozen=True)
 class Event:
     """A step that started or ended. `file` holds the network if it was solved."""
 
     step: int
-    status: Literal["running", "solved", "failed"]
+    status: Literal["running", "solved", "failed", "cancelled"]
     message: str = ""
     file: str | None = None
 

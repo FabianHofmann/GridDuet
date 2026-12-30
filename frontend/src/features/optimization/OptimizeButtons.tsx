@@ -60,6 +60,12 @@ export function OptimizeButtons() {
       words: "sweep several optimizations runs vary limit cost parameter",
       run: () => openPage("sensitivity"),
     },
+    {
+      title: "Workflow of several stages",
+      section: "Network",
+      words: "multi stage chain expansion dispatch power flow handover steps",
+      run: () => openPage("workflow"),
+    },
   ]);
   const isNew = useFresh((s) => s.isNew) && !isBusy;
   return (

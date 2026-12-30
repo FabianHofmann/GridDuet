@@ -165,7 +165,8 @@ def losses(document: Document) -> str | None:
     if document.solved is not None and document.run_key != document.saved_run:
         lost.append("results that are in no file")
     if document.runs:
-        lost.append("the runs of the sensitivity")
+        is_flow = document.workflow_info() is not None
+        lost.append(f"the runs of the {'workflow' if is_flow else 'sensitivity'}")
     if document.proposal is not None:
         lost.append("the changes that the agent proposes")
     if document.is_running:
@@ -286,7 +287,8 @@ def duplicate_network(
     run: Annotated[
         str | None,
         Field(
-            description="Name of a solved run of the sensitivity: copy its inputs, "
+            description="Name of a solved run of the sensitivity or workflow: copy its "
+            "inputs, "
             "with the changed value, and its results, to edit or save them"
         ),
     ] = None,
@@ -302,8 +304,8 @@ def duplicate_network(
             raise ActionError("Give only one of `run`, `last_run` and `previous_run`.")
         require_runs([s.document], Cases(runs=[run]))
         info = s.document.sweep_info()
-        title = info["title"] if info else ""
-        copy = s.copy_shown(name or f"{own}, {title} {run}", of_run=run)
+        title = f"{info['title']} " if info else ""
+        copy = s.copy_shown(name or f"{own}, {title}{run}", of_run=run)
         s.show_network(copy)
     elif previous_run:
         if last_run:

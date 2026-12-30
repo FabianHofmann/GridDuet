@@ -1,4 +1,4 @@
-import type { OneCase, OpenNetwork, SessionState, ShownCases, SweepInfo } from "./generated";
+import type { OneCase, OpenNetwork, SessionState, ShownCases, SweepInfo, WorkflowInfo } from "./generated";
 
 /** What there is to compare in the chosen networks, and what is chosen of it. */
 export interface CaseChoices {
@@ -7,20 +7,27 @@ export interface CaseChoices {
   /** The ones that all other views show. */
   scenario: string | null;
   period: number | null;
-  /** The run of the sensitivity in words, such as `CO2 limit 40,000`, or null for the network itself. */
+  /** The run of the sensitivity or workflow in words, such as `CO2 limit 40,000`, or null for the network itself. */
   run: string | null;
   cases: ShownCases;
 }
 
+/** Runs that belong together: of a sensitivity or of a workflow. */
+export type Batch = SweepInfo | WorkflowInfo;
+
+/** The last ones of the shown network. */
+export const batchOf = ({ sensitivity, workflow }: SessionState): Batch | null => sensitivity ?? workflow;
+
 /** The runs that have results, in their order. */
-export const solvedRuns = (sensitivity: SweepInfo | null) =>
-  (sensitivity?.runs ?? []).filter(({ status }) => status === "solved").map(({ name }) => name);
+export const solvedRuns = (batch: Batch | null) =>
+  (batch?.runs ?? []).filter(({ status }) => status === "solved").map(({ name }) => name);
 
 /** A run in words, such as `CO2 limit 40,000`. */
-export const runName = (sensitivity: SweepInfo | null, run: string) => `${sensitivity ? `${sensitivity.title} ` : ""}${run}`;
+export const runName = (batch: Batch | null, run: string) => `${batch ? `${batch.title} ` : ""}${run}`;
 
 /** After undo, the results can still have scenarios and periods that the network has not. */
-export function caseChoices({ parts, results, network, networks, sensitivity }: SessionState, isOutput: boolean): CaseChoices {
+export function caseChoices(session: SessionState, isOutput: boolean): CaseChoices {
+  const { parts, results, network, networks } = session;
   const known = isOutput && results ? results.cases : parts.cases;
   const others = networks.filter(({ id }) => id !== network.id && known.networks.includes(id));
   // A network without results stays chosen. The statistics say that it has none.
@@ -40,7 +47,7 @@ export function caseChoices({ parts, results, network, networks, sensitivity }: 
       periods: all(results.periods, (other) => other.periods).sort((a, b) => a - b),
       scenario: results.scenario,
       period: results.period,
-      run: results.run === null ? null : runName(sensitivity, results.run),
+      run: results.run === null ? null : runName(batchOf(session), results.run),
       cases,
     };
   return {

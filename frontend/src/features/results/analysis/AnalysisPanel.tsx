@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { callAction } from "../../../core/api";
 import { INPUT_METRICS, type AnalysisChoices, type GroupRef, type Ref, type SessionState, type Shown, type ShownCases, type ShowStatisticsArgs } from "../../../core/generated";
-import { caseChoices } from "../../../core/cases";
+import { batchOf, caseChoices } from "../../../core/cases";
 import { refKey } from "../../../core/catalogue";
 import { setPlaying, showMoment } from "../../../core/moment";
 import { useRequest } from "../../../core/opened";
@@ -114,7 +114,7 @@ function Analysis({ choices, only }: { choices: AnalysisChoices; only: Shown[] |
   const known = useKnownCarriers(isApart(resolved) ? questionOf(byCarrier, only, casesOf(wanted, "map", resolved.metric).cases, true) : null);
   const setup = onOneCarrier(resolved, only, items, known);
   const networks = useStore((s) => s.session!.networks);
-  const { cases, note } = casesOf(wanted, setup.view, setup.metric, networks, session.sensitivity);
+  const { cases, note } = casesOf(wanted, setup.view, setup.metric, networks, batchOf(session));
   const inGroups = groupsIn(session, only, cases);
   const [tip, setTip] = useState<ShownTip | null>(null);
   const onTip = useCallback<OnTip>(
@@ -210,8 +210,9 @@ export function ChartView(props: {
 }) {
   const { choices, setup, only, wanted, inGroups = null, hint, onMoment, onTip, onEmpty } = props;
   const { view } = setup;
+  const batch = useStore((s) => batchOf(s.session!));
   const sensitivity = useStore((s) => s.session!.sensitivity);
-  const { cases, problem } = casesOf(wanted, view, setup.metric, [], sensitivity);
+  const { cases, problem } = casesOf(wanted, view, setup.metric, [], batch);
   const filter = { where: setup.where, components: only, in_groups: inGroups };
 
   /** Select the components behind a mark. The rest of the small groups has no name. */
@@ -314,9 +315,11 @@ function Controls(props: { choices: AnalysisChoices; setup: Resolved; only: Show
   const isMap = view === "map";
   const options = groupingsOf(metric, choices).filter(({ is_place, is_case }) => is_place || (!isMap && !(is_case && ["days", "runs"].includes(view))));
   const networks = useStore((s) => s.session!.networks);
-  const sensitivity = useStore((s) => s.session!.sensitivity);
-  const subtracted = references(cases, networks, sensitivity);
-  const hasRuns = choices.groupings.some(({ key }) => key === "run");
+  const batch = useStore((s) => batchOf(s.session!));
+  const isSweep = useStore((s) => s.session!.sensitivity !== null);
+  const subtracted = references(cases, networks, batch);
+  // The stages of a workflow have no values between them.
+  const hasRuns = isSweep && choices.groupings.some(({ key }) => key === "run");
   const canSplit = metric.is_sum && ["bars", "table", "map"].includes(view);
   const group = isMap ? setup.place : setup.groupBy;
   const names = spans(snapshots).map(([name]) => name);
@@ -340,7 +343,7 @@ function Controls(props: { choices: AnalysisChoices; setup: Resolved; only: Show
                 value={key}
                 disabled={["time", "duration", "days"].includes(key) && !metric.over_time}
               >
-                {key === "runs" && sensitivity ? `Over ${sensitivity.title}` : VIEWS[key]}
+                {key === "runs" && batch ? `Over ${batch.title}` : VIEWS[key]}
               </option>
             ))}
           </select>

@@ -46,36 +46,50 @@ def attributes_of(n: pypsa.Network, patch: Patch) -> set[tuple[str, str]]:
     return found
 
 
+def check_inputs(n: pypsa.Network, inputs: Patch) -> set[tuple[str, str]]:
+    """Return what `apply_inputs` would change. Raises ValueError if it cannot."""
+    found = attributes_of(n, inputs)
+    for component, attribute in found:
+        value = inputs[component][attribute]
+        for _, one in _by_name(n, component, attribute, value):
+            _check_value(n, component, attribute, one)
+    return found
+
+
+def check_scale(n: pypsa.Network, scale: Patch) -> set[tuple[str, str]]:
+    """Return what `apply_scale` would change. Raises ValueError if it cannot."""
+    found = attributes_of(n, scale)
+    for component, attribute in found:
+        if n.components[component].defaults.typ[attribute] is not float:
+            msg = f"'{attribute}' of {component} is no number to scale."
+            raise ValueError(msg)
+        value = scale[component][attribute]
+        for _, factor in _by_name(n, component, attribute, value):
+            if not _is_number(factor):
+                msg = f"The factor of '{attribute}' of {component} is no number."
+                raise ValueError(msg)
+    return found
+
+
 def apply_inputs(n: pypsa.Network, inputs: Patch) -> None:
     """Set inputs, in place."""
-    attributes_of(n, inputs)
-    for component, entries in inputs.items():
-        for attribute, value in entries.items():
-            for names, one in _by_name(n, component, attribute, value):
-                _set(n, component, attribute, names, one)
+    for component, attribute in check_inputs(n, inputs):
+        value = inputs[component][attribute]
+        for names, one in _by_name(n, component, attribute, value):
+            _set(n, component, attribute, names, one)
 
 
 def apply_scale(n: pypsa.Network, scale: Patch) -> None:
     """Multiply inputs, constants and series alike, in place."""
-    attributes_of(n, scale)
-    for component, entries in scale.items():
-        c = n.components[component]
-        for attribute, value in entries.items():
-            if c.defaults.typ[attribute] is not float:
-                msg = f"'{attribute}' of {component} is no number to scale."
-                raise ValueError(msg)
-            for names, factor in _by_name(n, component, attribute, value):
-                if not _is_number(factor):
-                    msg = f"The factor of '{attribute}' of {component} is no number."
-                    raise ValueError(msg)
-                rows = _rows(c.static.index, names)
-                c.static.loc[rows, attribute] *= float(factor)
-                if attribute in c.dynamic:
-                    series = c.dynamic[attribute]
-                    columns = _rows(series.columns, names)
-                    changed = series.copy()
-                    changed[columns] = series[columns] * float(factor)
-                    c.dynamic[attribute] = changed
+    for component, attribute in check_scale(n, scale):
+        c, value = n.components[component], scale[component][attribute]
+        for names, factor in _by_name(n, component, attribute, value):
+            c.static.loc[_rows(c.static.index, names), attribute] *= float(factor)
+            if attribute in c.dynamic:
+                series = c.dynamic[attribute].copy()
+                columns = _rows(series.columns, names)
+                series[columns] = series[columns] * float(factor)
+                c.dynamic[attribute] = series
 
 
 def _is_number(value: Any) -> bool:
@@ -108,23 +122,22 @@ def _by_name(
     return found + [(names, one) for (_, one), names in constants.items()]
 
 
-def _set(
-    n: pypsa.Network, component: str, attribute: str, names: list[str], value: Any
-) -> None:
+def _is_series(value: Any) -> bool:
+    return isinstance(value, list | tuple | np.ndarray)
+
+
+def _check_value(n: pypsa.Network, component: str, attribute: str, value: Any) -> None:
     c = n.components[component]
-    rows = _rows(c.static.index, names)
-    is_series = isinstance(value, list | tuple | np.ndarray)
-    if is_series and attribute not in c.dynamic:
-        msg = f"'{attribute}' of {component} cannot be a time series."
-        raise ValueError(msg)
-    if is_series:
+    if _is_series(value):
+        if attribute not in c.dynamic:
+            msg = f"'{attribute}' of {component} cannot be a time series."
+            raise ValueError(msg)
         if len(value) != len(n.snapshots):
             msg = f"'{attribute}' needs {len(n.snapshots)} values, not {len(value)}."
             raise ValueError(msg)
-        series = c.dynamic[attribute].copy()
-        for row in rows:
-            series[row] = np.asarray(value, dtype=float)
-        c.dynamic[attribute] = series
+        if not all(_is_number(one) for one in value):
+            msg = f"The time series of '{attribute}' has something else than numbers."
+            raise ValueError(msg)
         return
     kind = c.static[attribute].dtype.kind
     if kind == "b" and not isinstance(value, bool):
@@ -136,6 +149,19 @@ def _set(
     if kind == "i" and int(value) != value:
         msg = f"'{attribute}' of {component} needs a whole number, not {value!r}."
         raise ValueError(msg)
+
+
+def _set(
+    n: pypsa.Network, component: str, attribute: str, names: list[str], value: Any
+) -> None:
+    c = n.components[component]
+    rows = _rows(c.static.index, names)
+    if _is_series(value):
+        series = c.dynamic[attribute].copy()
+        for row in rows:
+            series[row] = np.asarray(value, dtype=float)
+        c.dynamic[attribute] = series
+        return
     c.static.loc[rows, attribute] = value
     if attribute in c.dynamic:
         # A series would hide the constant.

@@ -177,7 +177,18 @@ def rename_in(value: Any, change: Rename) -> Any:
     of_kind = groups.COMPOSITE_TYPE if kind == groups.COMPOSITE else kind
     if (value.get("type"), value.get("name")) == (of_kind, name):
         return value | {"name": new_name}
-    return {key: rename_in(one, change) for key, one in value.items()}
+    found = {key: rename_in(one, change) for key, one in value.items()}
+    if isinstance(patch := found.get(kind), dict):
+        # A stage of a workflow has values by component, attribute and name.
+        found[kind] = {
+            attribute: {
+                new_name if key == name else key: one for key, one in by.items()
+            }
+            if isinstance(by, dict)
+            else by
+            for attribute, by in patch.items()
+        }
+    return found
 
 
 def reverse(renames: list[Rename]) -> list[Rename]:

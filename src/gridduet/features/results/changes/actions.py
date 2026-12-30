@@ -28,7 +28,7 @@ class OneCase(BaseModel):
     run: Annotated[
         str | None,
         Field(
-            description="Name of a solved run of its sensitivity, by default the one "
+            description="Name of a solved run of its batch, by default the one "
             "that the views show"
         ),
     ] = None

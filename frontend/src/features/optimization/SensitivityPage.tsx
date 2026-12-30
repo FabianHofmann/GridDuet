@@ -89,9 +89,9 @@ export function SensitivityPage() {
     });
   const lastForm = sensitivity && formOf(sensitivity, subjects, items);
   const isAgain = Boolean(form && lastForm && isSameRun(form, lastForm));
-  const isOwnRun = isRunning && run?.sweep === sensitivity?.id && sensitivity !== null;
+  const isOwnRun = isRunning && run?.batch === sensitivity?.id && sensitivity !== null;
   /** One that could not start has left no runs to say so. */
-  const isRefused = run?.status === "failed" && run.sweep !== null && run.sweep !== sensitivity?.id;
+  const isRefused = run?.status === "failed" && run.kind === "sensitivity" && run.batch !== sensitivity?.id;
   const count = form?.values.length ?? 0;
   const problem = count < 2 ? "Give at least two values." : count > MOST_VALUES ? `At most ${MOST_VALUES} values.` : null;
 

@@ -377,9 +377,9 @@ def test_a_sensitivity_of_what_fits(call: Any, session: Session) -> None:
         values=[1, 2],
         where={"carrier": "wind"},
     )
-    sweep = session.document.sweep
-    assert sweep is not None
-    assert set(sweep.setup.names or []) == find(session, "Generator", carrier="wind")
+    batch = session.document.batch
+    assert batch is not None
+    assert set(batch.setup.names or []) == find(session, "Generator", carrier="wind")
     call.wait_for_run()
 
 

@@ -172,9 +172,9 @@ def test_it_needs_a_sensitivity(small: Any) -> None:
 
 def test_a_run_becomes_a_network(swept: Any, session: Session) -> None:
     first = session.document
-    assert first.sweep is not None
+    assert first.batch is not None
     times = ["2030-01-01T00:00:00", "2030-01-01T00:01:00"]
-    first.sweep.runs[1].solved_at, first.solved_at = times
+    first.batch.runs[1].solved_at, first.solved_at = times
     copy = swept("duplicate_network", run="10")
     assert session.document.solved_at == times[0]
     assert copy["name"].endswith("CO2 limit 10")
@@ -282,7 +282,7 @@ def test_what_does_not_work_starts_no_run(
     with pytest.raises(ActionError, match=message):
         small("run_sensitivity", **{**LIMIT, "values": [15, 10], **changes})
     assert session.run is None
-    assert session.document.sweep is None
+    assert session.document.batch is None
 
 
 def test_cancel_keeps_what_is_solved(small: Any, session: Session) -> None:
@@ -346,11 +346,11 @@ def test_runs_chosen_before_the_last_one_stay_chosen(
     swept: Any, session: Session
 ) -> None:
     document = session.document
-    assert document.sweep is not None
+    assert document.batch is not None
     assert session.cases.runs == ["15", "10", "6"]
     swept("show_cases", runs=["10"])
     # As if the last value were still to come.
-    session._finish_sweep(document, document.sweep, is_shown=True)
+    session._finish_batch(document, document.batch, is_shown=True)
     assert session.cases.runs == ["10"]
     # The next sensitivity has other runs, even if some have the same name.
     swept("run_sensitivity", **LIMIT, values=[15, 10])
@@ -479,12 +479,12 @@ def test_a_sensitivity_that_waits_has_the_inputs_of_its_start(
     session.network.remove("GlobalConstraint", "CO2 limit")
     for document in (first, second, third, fourth):
         wait_for(document)
-    assert second.sweep is not None
-    assert (second.sweep.now, second.sweep_outdated) == ("10", False)
+    assert second.batch is not None
+    assert (second.batch.now, second.batch_outdated) == ("10", False)
     assert second.solved.objective == pytest.approx(550)
     assert third.run.status == "failed"
     assert "There is no GlobalConstraint" in third.run.message
-    assert third.sweep is None and fourth.sweep is None
+    assert third.batch is None and fourth.batch is None
 
 
 def test_a_sensitivity_that_waits_follows_names_and_keeps_the_one_before(
@@ -495,7 +495,7 @@ def test_a_sensitivity_that_waits_follows_names_and_keeps_the_one_before(
     small("duplicate_network")
     small("run_sensitivity", **LIMIT, values=[12, 10])
     small.wait_for_run()
-    earlier = session.document.sweep
+    earlier = session.document.batch
     small("show_cases", networks=[first.id])
     small("optimize")
     second_id = session.documents[1].id
@@ -503,7 +503,7 @@ def test_a_sensitivity_that_waits_follows_names_and_keeps_the_one_before(
     small("run_sensitivity", **LIMIT, values=[15, 11], names=["CO2 limit"])
     assert small("get_state")["results"] is None
     small("cancel_optimization")
-    assert session.document.sweep is earlier
+    assert session.document.batch is earlier
     assert small("get_sensitivity")["results"][0]["status"] == "solved"
 
     small("run_sensitivity", **LIMIT, values=[15, 11], names=["CO2 limit"])
@@ -514,8 +514,8 @@ def test_a_sensitivity_that_waits_follows_names_and_keeps_the_one_before(
     assert (info["title"], info["now"]) == ("Cap", "11")
     small.wait_for_run()
     assert session.run is not None and session.run.status == "solved"
-    assert session.document.sweep is not None
-    assert session.document.sweep.before is None
+    assert session.document.batch is not None
+    assert session.document.batch.before is None
     assert session.document.solved.global_constraints.constant["Cap"] == 11
 
 
@@ -552,14 +552,14 @@ def test_only_a_name_that_counts_is_followed(waiting: Any, session: Session) -> 
     taken = {"type": "Generator", "name": "cheap", "new_name": "dear"}
     with pytest.raises(ActionError):
         waiting("update_components", components=[limit, taken])
-    sweep = session.document.sweep
-    assert sweep is not None and sweep.setup.names == ["CO2 limit"]
+    batch = session.document.batch
+    assert batch is not None and batch.setup.names == ["CO2 limit"]
     # The human has not applied this one.
     session.preview = True
     waiting("get_state", actor="agent")
     waiting("update_components", actor="agent", components=[limit])
     assert session.proposal is not None
-    assert sweep.setup.names == ["CO2 limit"]
+    assert batch.setup.names == ["CO2 limit"]
     waiting.wait_for_run()
     assert session.run is not None and session.run.status == "solved"
-    assert sweep.title == "CO2 limit"
+    assert batch.title == "CO2 limit"
