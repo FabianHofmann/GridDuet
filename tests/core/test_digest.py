@@ -3,11 +3,12 @@
 from pathlib import Path
 from typing import Any
 
+import pandas as pd
 import pypsa
 import pytest
 
 from gridduet.core import parts, registry
-from gridduet.core.digest import digest
+from gridduet.core.digest import as_bytes, digest
 from gridduet.core.session import Session
 
 
@@ -76,3 +77,43 @@ def test_a_series_without_values(session: Session, tmp_path: Path) -> None:
     name = n.c.generators.static.index[0]
     n.c.generators.dynamic["p_set"][name] = float("nan")
     assert digest(reloaded(n, tmp_path / "a.nc")) == digest(n)
+
+
+def test_a_series_without_values_counts_instead_of_the_constant(
+    session: Session,
+) -> None:
+    n = session.network
+    name = n.c.generators.static.index[0]
+    n.c.generators.static.loc[name, "p_set"] = 100.0
+    before = digest(n)
+    n.c.generators.dynamic["p_set"][name] = float("nan")
+    assert digest(n) != before
+
+
+def test_what_a_run_writes_into_the_inputs(session: Session, tmp_path: Path) -> None:
+    n = session.network
+    line = n.c.lines.static.index[0]
+    n.c.lines.static.loc[line, "type"] = "Al/St 240/40 4-bundle 380.0"
+    n.c.lines.static.loc[line, "carrier"] = ""
+    ends = {"bus0": n.c.lines.static.bus0[line], "bus1": n.c.lines.static.bus1[line]}
+    n.add("Transformer", "t", **ends, type="160 MVA 380/110 kV")
+    before = digest(n)
+    solved = n.copy()
+    solved.determine_network_topology()
+    solved.calculate_dependent_values()
+    for sub_network in solved.sub_networks.obj:
+        sub_network.find_bus_controls()
+    assert (solved.c.generators.static.control == "Slack").any()
+    assert digest(solved) == before
+    assert digest(reloaded(solved, tmp_path / "a.nc")) == before
+    # But this is what a person sets for the power flow.
+    n.c.generators.static["control"] = "PV"
+    assert digest(n) != before
+
+
+def test_yes_and_no() -> None:
+    # A column of which most components have neither, before and after a file.
+    before = pd.Series(["", True, False], dtype=object)
+    after = pd.Series([float("nan"), 1.0, 0.0])
+    assert as_bytes(before) == as_bytes(after)
+    assert as_bytes(before) != as_bytes(pd.Series(["", True, True], dtype=object))
