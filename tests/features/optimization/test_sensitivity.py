@@ -333,13 +333,14 @@ def test_labels_and_shapes_reach_the_runs(swept: Any) -> None:
     assert [group["label"] for group in found["groups"]] == ["north"]
 
 
-def test_a_report_does_not_compare_runs(swept: Any) -> None:
+def test_a_report_compares_runs(swept: Any) -> None:
     chart = {"kind": "chart", "metric": "supply", "cases": {"runs": ["15", "10"]}}
     swept("start_report")
-    with pytest.raises(ActionError, match="cannot compare the runs"):
-        swept("edit_report", add=[chart])
-    with pytest.raises(ActionError, match="cannot compare the runs"):
-        swept("edit_report", add=[{"kind": "comparison"}])
+    found = swept("edit_report", add=[chart, {"kind": "comparison"}])
+    of_chart, in_words = found["blocks"][-2:]
+    assert of_chart["kept_chart"]["compares"] == ["15", "10"]
+    # Without a choice, it is about the runs that the views compare.
+    assert [in_words[side]["run"] for side in ("before", "after")] == ["15", "10"]
 
 
 def test_closing_a_network_with_runs_asks(swept: Any, session: Session) -> None:

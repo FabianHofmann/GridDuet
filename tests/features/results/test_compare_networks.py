@@ -308,8 +308,8 @@ def test_a_report_stays_with_its_network(both: Any) -> None:
         chart | {"cases": {"networks": [base, exit_]}},
         chart | {"group_by": "network"},
     ]:
-        with pytest.raises(ActionError, match="one network"):
-            call("edit_report", add=[block])
+        added = call("edit_report", add=[block])["blocks"][-1]
+        assert len(added["kept_chart"]["networks"]) == 2
     call("show_cases", networks=[base])
     assert call("get_report") is None
 
