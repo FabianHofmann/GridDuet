@@ -110,8 +110,9 @@ class Trial:
             for message in self.request.say:
                 known = len(self.entries)
                 page.send(json.dumps({"send": message}))
-                while len(self.entries) == known and time.monotonic() < deadline:
-                    self._update(page, 5)
+                while len(self.entries) == known:
+                    check_time(deadline, "the chat does not answer")
+                    self._update(page, 1)
                 self._read(page, deadline)
                 self._answer_as_human(page, session, deadline)
             said = [e["text"] for e in self.entries.values() if e["kind"] == "agent"]
@@ -147,6 +148,13 @@ class Trial:
                 self._update(page, SECONDS_TO_GO_ON / 4)
             self._read(page, deadline)
         raise TimeoutError(f"the agent asked more than {MOST_ANSWERS} times")
+
+
+def check_time(deadline: float, late: str) -> None:
+    if STOPPED.is_set():
+        raise TimeoutError("stopped")
+    if time.monotonic() > deadline:
+        raise TimeoutError(late)
 
 
 RECORDS: dict[int, list[Json]] = {}
@@ -194,8 +202,9 @@ def open_preset(session: Session, deadline: float) -> None:
     registry.call(session, "open_preset", {"preset": PRESET}, "human")
     while session.downloads:
         problem = session.downloads.get(PRESET, {}).get("problem")
-        if problem or time.monotonic() > deadline:
-            raise TimeoutError(f"cannot open the network: {problem or 'no time left'}")
+        if problem:
+            raise TimeoutError(f"cannot open the network: {problem}")
+        check_time(deadline, "the network did not open in time")
         time.sleep(0.1)
 
 
@@ -224,8 +233,7 @@ def wait_for_runs(session: Session, deadline: float) -> None:
         return any(run.status in {"queued", "running"} for run in runs)
 
     while is_running() or any(d.saving for d in session.documents):
-        if time.monotonic() > deadline:
-            raise TimeoutError("the optimization did not end")
+        check_time(deadline, "the optimization did not end")
         time.sleep(0.1)
 
 

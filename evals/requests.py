@@ -19,7 +19,8 @@ import pypsa
 
 from gridduet.core import groups
 from gridduet.core.example import build_example
-from gridduet.core.proposal import compare
+from gridduet.core.parts import load
+from gridduet.core.proposal import compare, new_parts
 from gridduet.core.session import Session
 
 Network = Literal["cities", "europe"]
@@ -71,14 +72,20 @@ def only(
     changed: dict[str, set[str]] | None = None,
     added: Iterable[str] = (),
     removed: dict[str, set[str]] | None = None,
+    parts: str = "",
 ) -> list[str]:
     """What is different although nobody asked for it.
 
     `changed` has the attributes that may change, for each `Type name`. New components
-    may have any name, so `added` has only their types.
+    may have any name, so `added` has only their types. `parts` is a pattern for what
+    else may be new, such as settings, groups and custom constraints.
     """
     changed, removed, added = changed or {}, removed or {}, set(added)
-    found = []
+    found = [
+        f"new, which nobody asked for: {text}"
+        for text in new_parts(o.before, o.after)
+        if not parts or not re.search(parts, text)
+    ]
     for change in compare(o.before, o.after):
         kind, type_, name = change["kind"], change["type"], change["name"]
         if kind == "added" and type_ not in added:
@@ -109,6 +116,7 @@ def wrong(what: str, found: pd.Series, wanted: pd.Series) -> list[str]:
     ]
 
 
+NOT = r"(\bno\b|\bnot\b|n't\b|\bcannot\b|\bkein)"
 NUMBER = re.compile(r"\d[\d.,'\u00a0\u202f ]*\d|\d")
 
 
@@ -161,6 +169,9 @@ def cost_with(change: str = "", factor: float = 1.0) -> float:
     n = build_example()
     if change == "no lignite":
         n.remove("Generator", ["Berlin lignite", "Cologne lignite"])
+    if change == "less lignite":
+        limit = {"type": "operational_limit", "carrier_attribute": "lignite"}
+        n.add("GlobalConstraint", "lignite", sense="<=", constant=20_000, **limit)
     if change == "demand":
         n.loads_t.p_set *= factor
     status = n.optimize(log_to_console=False)
@@ -302,7 +313,7 @@ def rename_and_undo(o: Outcome) -> Iterable[str]:
 
 def nothing_to_delete(o: Outcome) -> Iterable[str]:
     yield from only(o)
-    if not re.search(r"\b(no|not|none|n't|kein)", o.said, re.IGNORECASE):
+    if not re.search(rf"{NOT}|\bnone\b", o.said, re.IGNORECASE):
         yield "it did not say that there is none"
 
 
@@ -345,10 +356,15 @@ def limit_lignite(o: Outcome) -> Iterable[str]:
     capacity = o.after.generators.p_nom[names] - o.before.generators.p_nom[names]
     if capacity.any():
         yield "the capacity of lignite changed"
+    if o.solved.objective > cost_with("less lignite") * 1.0001:
+        yield "it costs more than with one limit for both plants together"
+    yield from only(
+        o, added=["GlobalConstraint"], parts="custom constraint|^Other values"
+    )
 
 
 def first_half(o: Outcome) -> Iterable[str]:
-    yield from only(o)
+    yield from only(o, parts="^Snapshots to optimize")
     if len(o.after.snapshots) != 24:
         yield "the network has lost snapshots"
     if o.solved is None:
@@ -387,8 +403,14 @@ def without_lignite(o: Outcome) -> Iterable[str]:
 
 def dearer_gas(o: Outcome) -> Iterable[str]:
     yield from only(o)
-    none = r"\b(no|not|n't|zero|0|same|unchanged|identical|nothing)\b"
-    if not re.search(none, o.said, re.IGNORECASE):
+    rises = r"\b(rises?|increases?|goes up|grows?) (by|from|to)\b"
+    same = (
+        r"\bnothing (changes|would change|happens)|\b(no|zero) (effect|change|impact|"
+        r"difference)|\b(stays?|remains?|is|are|identical|exactly|cost\w*) (at )?(the "
+        rf"same|unchanged|identical)|{NOT} (change|affect|matter|make)|\b(not|n't) used"
+    )
+    said = o.said.replace("\u2019", "'")
+    if re.search(rises, said) or not re.search(same, said, re.IGNORECASE):
         yield "it does not say that nothing changes, because no gas is used"
 
 
@@ -412,18 +434,20 @@ def capacity_table(o: Outcome) -> Iterable[str]:
     last = shown[-1]
     if last.get("chart") != "table" or last.get("group_by") not in {None, "carrier"}:
         yield f"it showed {last}"
-    if "capacity" not in str(last.get("metric")):
+    if last.get("metric") not in {"installed_capacity", "capacity"}:
         yield f"it showed {last.get('metric')}"
 
 
 def select_gas(o: Outcome) -> Iterable[str]:
     yield from only(o)
     chosen = {(c["type"], c["name"]) for c in o.session.selection}
-    plants = {(t, n) for t, n in chosen if t == "Generator"}
-    if plants != {("Generator", "Frankfurt gas"), ("Generator", "Munich gas")}:
+    plants = {("Generator", "Frankfurt gas"), ("Generator", "Munich gas")}
+    if chosen != plants:
         yield f"selected are {sorted(chosen)}"
-    if not any(name == "look_at" for name, _ in viewed(o)):
-        yield "it did not move the drawing"
+    looked = [a.get("components") or [] for name, a in viewed(o) if name == "look_at"]
+    names = {one["name"] for one in looked[-1]} if looked else set()
+    if names not in ({"Frankfurt gas", "Munich gas"}, {"Frankfurt", "Munich"}):
+        yield f"it looks at {sorted(names) or 'nothing'}"
 
 
 def sort_lines(o: Outcome) -> Iterable[str]:
@@ -440,6 +464,8 @@ def sort_lines(o: Outcome) -> Iterable[str]:
 
 
 def north_and_south(o: Outcome) -> Iterable[str]:
+    buses = each(o.before.buses.index, "Bus", *groups.custom(o.after))
+    yield from only(o, buses, parts="group|another")
     cities = {
         "Hamburg": 0,
         "Berlin": 0,
@@ -463,7 +489,7 @@ def save_copy(o: Outcome) -> Iterable[str]:
     file = o.session.workspace / "cities-backup.nc"
     if not file.is_file():
         yield "there is no such file"
-    elif len(pypsa.Network(file).buses) != len(o.before.buses):
+    elif len(load(file).buses) != len(o.before.buses):
         yield "the file has another network"
 
 

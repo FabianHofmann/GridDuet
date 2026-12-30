@@ -9,7 +9,8 @@ from typing import Any
 import pytest
 
 from evals import run
-from evals.requests import REQUESTS, Outcome, Request, says
+from evals.requests import REQUESTS, Outcome, Request, dearer_gas, only, says
+from gridduet.core.example import build_example
 from gridduet.core.parts import copy_network
 from gridduet.core.session import Session
 
@@ -49,6 +50,34 @@ def test_doing_nothing_is_never_right(request_: Request, session: Session) -> No
     before = copy_network(session.network)
     outcome = Outcome(session, before, "", session.document.id)
     assert list(request_.check(outcome))
+
+
+def outcome_of(session: Session, said: str = "") -> Outcome:
+    return Outcome(session, build_example(), said, session.document.id)
+
+
+@pytest.mark.parametrize(
+    "said, is_right",
+    [
+        ("Nothing changes, because no gas is used.", True),
+        ("The cost doesn\u2019t change, because the gas plants don\u2019t run.", True),
+        ("The cost stays the same.", True),
+        ("The total cost rises by 12 %. Your network was not changed.", False),
+        ("The cost is 0.5 % higher. I did not touch your network.", False),
+    ],
+)
+def test_words_of_an_answer(session: Session, said: str, is_right: bool) -> None:
+    assert (list(dearer_gas(outcome_of(session, said))) == []) == is_right
+
+
+def test_what_else_has_changed_is_told(session: Session, call: Any) -> None:
+    assert only(outcome_of(session)) == []
+    call("set_optimization_settings", snapshots={"last": "2030-06-01T11:00"})
+    [told] = only(outcome_of(session))
+    assert "Snapshots to optimize" in told
+    assert only(outcome_of(session), parts="^Snapshots") == []
+    call("set_scenarios", weights={"low": 0.5, "high": 0.5})
+    assert len(only(outcome_of(session), parts="^Snapshots")) == 1
 
 
 def test_numbers_in_an_answer() -> None:

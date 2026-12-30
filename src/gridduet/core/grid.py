@@ -293,17 +293,75 @@ def shift_in_part(
     amount = coerce(attr, "number", value)
     if not math.isfinite(amount):
         raise ActionError("Give a finite number.")
+    shift_each(c, attr, change, pd.Series(amount, index=dict.fromkeys(names)))
 
-    def shifted(table: Any) -> Any:
+
+def shift_each(
+    c: Any, attr: str, change: Literal["multiply", "add"], amounts: pd.Series
+) -> None:
+    """Multiply or add to numbers, with an amount for each component."""
+
+    def shifted(table: Any, amounts: Any) -> np.ndarray:
+        old = table.to_numpy(float)
         if change == "add":
-            return table + amount
+            return old + amounts
         # Zero times infinity would not be a number.
-        return table * amount if amount else table.where(table.isna(), 0.0)
+        with np.errstate(invalid="ignore"):
+            return np.where((amounts == 0) & ~np.isnan(old), 0.0, old * amounts)
 
-    c.static.loc[names, attr] = shifted(c.static.loc[names, attr])
-    if attrs.at[attr, "varying"]:
-        varying = c.dynamic[attr].columns.intersection(names)
-        c.dynamic[attr] = c.dynamic[attr].assign(**shifted(c.dynamic[attr][varying]))
+    names = amounts.index
+    c.static.loc[names, attr] = shifted(c.static.loc[names, attr], amounts.to_numpy())
+    if c.defaults.at[attr, "varying"]:
+        table = c.dynamic[attr]
+        varying = table.columns.intersection(names)
+        values = shifted(table[varying], amounts[varying].to_numpy())
+        new = pd.DataFrame(values, table.index, varying)
+        c.dynamic[attr] = table.assign(**new)
+
+
+def change_by(
+    n: pypsa.Network,
+    type_: ComponentType,
+    attr: str,
+    names: list[str],
+    change: Change,
+    value: float,
+    times: str,
+    scenario: str | None = None,
+) -> None:
+    """Change each component by `value` times another attribute of it."""
+    check_scenario({attr}, scenario)
+    attrs = inputs(n, type_)
+    for each in (attr, times):
+        if each not in attrs.index or value_kind(attrs.at[each, "dtype"]) != "number":
+            raise ActionError(
+                f"{type_} has no input number '{each}'. See describe_type."
+            )
+    names = list(dict.fromkeys(names))
+    found: list[pd.Series] = []
+
+    def edit(part: pypsa.Network) -> None:
+        c = components(part, type_)
+        if times in c.dynamic and c.dynamic[times].columns.isin(names).any():
+            raise ActionError(f"'{times}' changes over time, so it is not one number.")
+        numbers = c.static.loc[names, times].astype(float)
+        # Zero times infinity would not be a number.
+        amounts = numbers * value if value else numbers.where(numbers.isna(), 0.0)
+        if amounts.isna().any():
+            raise ActionError(f"'{times}' of a {type_} is not set everywhere.")
+        found.append(amounts)
+        if RE_INVARIANT_ATTRS.fullmatch(attr) and not amounts.equals(found[0]):
+            raise ActionError(
+                f"'{attr}' must be the same in all scenarios, but '{times}' differs."
+            )
+        if change == "set":
+            set_in_part(part, type_, {x: {attr: float(amounts[x])} for x in names})
+        elif np.isfinite(amounts).all():
+            shift_each(c, attr, change, amounts)
+        else:
+            raise ActionError(f"'{times}' of a {type_} has no limit, so it is no sum.")
+
+    parts.change(n, type_, scenario, edit)
 
 
 def check_series(

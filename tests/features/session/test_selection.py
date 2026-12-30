@@ -191,3 +191,7 @@ def test_a_composite_type_is_all_of_its_composites(call: Any, session: Session) 
     assert len(session.selection) == 7
     with pytest.raises(ActionError, match="no composite type 'Nope'"):
         call("select", groups=[{"group": "composite_type", "label": "Nope"}])
+
+
+def test_a_long_wait_is_no_error(call: Any) -> None:
+    assert call("get_state", wait=500)["optimization"] is None

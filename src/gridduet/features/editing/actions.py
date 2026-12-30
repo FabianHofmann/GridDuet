@@ -3,7 +3,6 @@
 from contextlib import nullcontext
 from typing import Annotated, Any, Literal, NotRequired, TypedDict
 
-import pandas as pd
 import pypsa
 from pydantic import Field
 
@@ -370,46 +369,15 @@ def change_many(
     if not changed:
         raise ActionError(f"There is no {type}.")
     if times is not None:
-        change_by(s, type, attribute, change, value, changed, times, scenario)
+        if isinstance(value, bool) or not isinstance(value, int | float):
+            raise ActionError("With `times`, `value` must be a number.")
+        grid.change_by(
+            s.network, type, attribute, changed, change, value, times, scenario
+        )
         return {"changed": len(changed)}
     with groups.following_buses(s.network) if change == "set" else nullcontext():
         grid.change_values(s.network, type, attribute, changed, change, value, scenario)
     return {"changed": len(changed)}
-
-
-def change_by(
-    s: Session,
-    type_: ComponentType,
-    attribute: str,
-    change: Change,
-    value: Any,
-    names: list[str],
-    times: str,
-    scenario: str | None,
-) -> None:
-    """Change each component by a number of its own."""
-    if isinstance(value, bool) or not isinstance(value, int | float):
-        raise ActionError("With `times`, `value` must be a number.")
-    n = s.network
-    every = [scenario] if scenario or not n.has_scenarios else [*n.scenarios]
-    for one in every:
-        c = grid.components(parts.one_scenario(n, one) if one else n, type_)
-        if times not in grid.inputs(n, type_).index or times not in c.static:
-            raise ActionError(f"{type_} has no input '{times}'. See describe_type.")
-        if not c.dynamic.get(times, pd.DataFrame()).columns.intersection(names).empty:
-            raise ActionError(f"'{times}' changes over time, so it is not one number.")
-        numbers = pd.to_numeric(c.static.loc[names, times], errors="coerce") * value
-        if numbers.isna().any():
-            raise ActionError(f"'{times}' of {type_} is not a number everywhere.")
-        if change == "set":
-            wanted = {name: {attribute: float(numbers[name])} for name in names}
-            grid.set_values(n, type_, wanted, one)
-            continue
-        # Many often have the same one.
-        for amount, same in numbers.groupby(numbers):
-            grid.change_values(
-                n, type_, attribute, [*same.index], change, float(amount), one
-            )
 
 
 @action(

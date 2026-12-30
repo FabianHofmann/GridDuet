@@ -427,7 +427,7 @@ def test_change_by_another_attribute(call: Any, session: Session) -> None:
     assert "40 times length" in session.undo_steps[-1].summary
     call("change_many", **cost, change="add", value=1, times="s_nom")
     assert np.allclose(session.network.lines.capital_cost, 40 * length + s_nom)
-    for times, message in (("p_set", "no input"), ("bus0", "not a number")):
+    for times, message in (("p_set", "no input"), ("bus0", "no input")):
         with pytest.raises(ActionError, match=message):
             call("change_many", **cost, change="set", value=1, times=times)
     with pytest.raises(ActionError, match="must be a number"):
@@ -454,6 +454,59 @@ def test_change_by_another_attribute_in_each_scenario(
     found = session.network.lines.s_nom_min
     assert found["low", "Hamburg-Berlin"] == 750
     assert found["high", "Hamburg-Berlin"] == 1500
+    call("change_many", **wanted, change="add", value=1, times="s_nom")
+    assert session.network.lines.s_nom_min["high", "Hamburg-Berlin"] == 4500
+    # Some attributes must be the same in all scenarios.
+    step = {**change, "attribute": "s_nom_mod", "change": "set", "value": 0.5}
+    with pytest.raises(ActionError, match="'s_nom' differs"):
+        call("change_many", **step, times="s_nom")
+    call("change_many", **step, times="length")
+    assert (session.network.lines.s_nom_mod.unstack()["Hamburg-Berlin"] == 145).all()
+
+
+def test_zero_and_no_limit_by_another_attribute(call: Any, session: Session) -> None:
+    line = {"type": "Line", "attribute": "s_nom_min", "names": ["Hamburg-Berlin"] * 2}
+    call("change_many", **line, change="set", value=0, times="s_nom_max")
+    call("change_many", **line, change="add", value=1, times="s_nom")
+    assert session.network.lines.s_nom_min["Hamburg-Berlin"] == 1500
+    with pytest.raises(ActionError, match="no limit"):
+        call("change_many", **line, change="add", value=1, times="s_nom_max")
+    call("change_many", **line, change="multiply", value=0, times="s_nom_max")
+    assert session.network.lines.s_nom_min["Hamburg-Berlin"] == 0
+
+
+def test_a_series_by_another_attribute(call: Any, session: Session) -> None:
+    before = session.network.loads_t.p_set.copy()
+    call("change_many", type="Load", attribute="sign", change="set", value=-2)
+    load = {"type": "Load", "attribute": "p_set", "names": ["Munich load"]}
+    call("change_many", **load, change="multiply", value=-1, times="sign")
+    after = session.network.loads_t.p_set
+    assert np.allclose(after["Munich load"], 2 * before["Munich load"])
+    assert np.allclose(after["Berlin load"], before["Berlin load"])
+
+
+def test_a_proposal_reads_the_other_attribute_again(
+    call: Any, session: Session
+) -> None:
+    session.preview = True
+    line = {"type": "Line", "names": ["Hamburg-Berlin"]}
+    wanted = {**line, "attribute": "s_nom_min", "value": 1, "times": "s_nom"}
+    call("change_many", actor="agent", **wanted, change="set")
+    call("change_many", **line, attribute="s_nom", change="set", value=2000)
+    assert session.proposal is not None
+    assert session.proposal.network.lines.s_nom_min["Hamburg-Berlin"] == 2000
+
+
+def test_many_by_another_attribute_are_fast(call: Any, session: Session) -> None:
+    names = [f"line {i}" for i in range(1000)]
+    ends = {"bus0": "Berlin", "bus1": "Munich", "x": 1}
+    session.network.add("Line", names, **ends, length=np.arange(1000) + 0.5)
+    call("set_scenarios", weights={"low": 0.5, "high": 0.5})
+    start = time.monotonic()
+    change = {"type": "Line", "attribute": "capital_cost", "change": "add"}
+    call("change_many", **change, value=2, times="length")
+    assert time.monotonic() - start < 15
+    assert session.network.lines.capital_cost["high", "line 999"] == 1999
 
 
 def test_the_human_reads_what_changes(call: Any, session: Session) -> None:
