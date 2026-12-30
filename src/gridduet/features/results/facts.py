@@ -38,6 +38,7 @@ Quantity = Literal[
     "power",
     "price",
     "stored",
+    "curtailment",
     "demand",
     "available",
     "availability",
@@ -408,18 +409,28 @@ class Facts(Rows):
         """
         n, found = self.n, []
         for type_ in CATALOGUE:
-            c = components(n, type_)
-            if "p_max_pu" not in c.dynamic or "p" not in c.dynamic:
+            unused = self._unused(type_)
+            if unused.empty:
                 continue
-            names = c.dynamic["p_max_pu"].columns.intersection(active(c))
-            if names.empty:
-                continue
-            available = c.dynamic["p_max_pu"][names].to_numpy()
-            available = available * c.static.p_nom_opt[names].to_numpy()
-            unused = np.clip(available - c.dynamic["p"][names].to_numpy(), 0, None)
             hours = n.snapshot_weightings.generators.to_numpy()
-            found.append(self._at_first_port(type_, names, hours @ unused))
+            energy = hours @ unused.to_numpy()
+            found.append(self._at_first_port(type_, unused.columns, energy))
         return self._joined(found)
+
+    def _unused(self, type_: str, among: pd.Index | None = None) -> pd.DataFrame:
+        """The curtailed power over time, of those that can have any."""
+        c = components(self.n, type_)
+        if "p_max_pu" not in c.dynamic or "p" not in c.dynamic:
+            return pd.DataFrame(index=self.n.snapshots)
+        names = c.dynamic["p_max_pu"].columns.intersection(active(c))
+        if among is not None:
+            names = names.intersection(among)
+        if names.empty:
+            return pd.DataFrame(index=self.n.snapshots)
+        available = c.dynamic["p_max_pu"][names].to_numpy()
+        available = available * c.static.p_nom_opt[names].to_numpy()
+        unused = np.clip(available - c.dynamic["p"][names].to_numpy(), 0, None)
+        return pd.DataFrame(unused, index=self.n.snapshots, columns=names)
 
     @cached_property
     def price(self) -> pd.Series:
@@ -456,6 +467,15 @@ class Facts(Rows):
         ports = index.get_level_values(2).to_numpy()
         for type_, port in dict.fromkeys(zip(types, ports, strict=True)):
             chosen = np.flatnonzero((types == type_) & (ports == port))
+            if quantity == "curtailment":
+                if port != first_port(n, type_):
+                    continue
+                members = index.get_level_values(1)[chosen]
+                unused = self._unused(type_, members)
+                at = members.get_indexer(unused.columns)
+                values = np.nan_to_num(unused.to_numpy())
+                total += series_product(values, codes[chosen][at], len(names))
+                continue
             attr = f"p{port}" if quantity == "power" else SERIES[quantity].get(type_)
             c = components(n, type_)
             if attr is None or attr not in c.dynamic:

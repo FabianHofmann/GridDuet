@@ -9,6 +9,7 @@ from gridduet.core.catalogue import CATALOGUE, ComponentType
 from gridduet.core.grid import ActionError
 from gridduet.core.panels import (
     BOTTOM,
+    CONTENT,
     DRAWN,
     FOLDED,
     LEFT,
@@ -24,7 +25,10 @@ from gridduet.core.session import Session, ViewRequest
 CHOICES = "; ".join(f"{name}: {text}" for name, text in PANELS.items())
 
 
-@action(summary=lambda s, panel, **_: f"Open the panel '{panel}'")
+@action(
+    summary=lambda s, panel, **_: f"Open the panel '{panel}'",
+    shows=lambda panel, **_: CONTENT.get(panel),
+)
 def open_panel(
     s: Session,
     panel: Annotated[PanelName, Field(description=CHOICES)],
@@ -120,7 +124,10 @@ def require_drawn_composite(s: Session, name: str) -> None:
         groups.require_composite(s.network, name)
 
 
-@action(summary=lambda s, type, **_: f"Show the table of {CATALOGUE[type].plural}")
+@action(
+    summary=lambda s, type, **_: f"Show the table of {CATALOGUE[type].plural}",
+    shows=lambda **_: "inputs",
+)
 def show_table(
     s: Session,
     type: ComponentType,
@@ -156,7 +163,10 @@ def show_table(
     )
 
 
-@action(summary=lambda s, type, name, attribute: f"Show {attribute} of {type} '{name}'")
+@action(
+    summary=lambda s, type, name, attribute: f"Show {attribute} of {type} '{name}'",
+    shows=lambda **_: "inputs",
+)
 def show_time_series(
     s: Session, type: ComponentType, name: str, attribute: str
 ) -> ViewRequest:

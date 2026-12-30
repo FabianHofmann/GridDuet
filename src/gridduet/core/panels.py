@@ -44,6 +44,16 @@ RESULTS = {"overview", "statistics"}
 BOTTOM = {"log", "solver", "terminal"}
 #: They draw the network above the numbers.
 DRAWN = {"map", "schematic", "overview"}
+#: What the numbers in a panel come from, see `Content` in `registry.py`.
+CONTENT: dict[str, Literal["inputs", "compared inputs", "results", "compared results"]]
+CONTENT = {
+    "schematic": "inputs",
+    "map": "inputs",
+    "components": "inputs",
+    "input_statistics": "compared inputs",
+    "overview": "results",
+    "statistics": "compared results",
+}
 #: What the panel on the left shows.
 LEFT = {"cases", "groups", "component_lists"}
 

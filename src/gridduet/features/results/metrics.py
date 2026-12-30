@@ -114,7 +114,13 @@ METRICS: dict[str, MetricInfo] = {
         without=GRID,
         over_time=("power", "withdrawal"),
     ),
-    "curtailment": MetricInfo("Curtailment", "Energy", "MWh", "curtailment"),
+    "curtailment": MetricInfo(
+        "Curtailment",
+        "Energy",
+        "MWh",
+        "curtailment",
+        over_time=("curtailment", "both"),
+    ),
     "stored_energy": MetricInfo(
         "Stored energy",
         "Energy",
@@ -299,5 +305,6 @@ def scale_of(info: MetricInfo) -> float:
 
 
 def time_unit(info: MetricInfo) -> str:
-    is_power = info.over_time and info.over_time[0] in {"power", "demand", "available"}
+    powers = {"power", "demand", "available", "curtailment"}
+    is_power = info.over_time and info.over_time[0] in powers
     return "MW" if is_power else info.unit
