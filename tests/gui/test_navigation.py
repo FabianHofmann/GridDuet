@@ -183,7 +183,12 @@ def test_a_limit_for_co2_is_easy_to_find(server: Any, page: Page) -> None:
     expect(form.get_by_label("lignite")).to_have_value("0.407")
     form.get_by_label("gas").fill("0.2")
     form.get_by_role("button", name="Add the limit").click()
-    limits = lambda: server.session.network.global_constraints  # noqa: E731
+
+    def limits() -> Any:
+        # A new one has no values yet while the action still runs.
+        with server.session.lock:
+            return server.session.network.global_constraints.copy()
+
     eventually(page, lambda: list(limits().index), ["CO2 limit"])
     row = limits().loc["CO2 limit"]
     assert (row.sense, row.constant, row.carrier_attribute) == (
