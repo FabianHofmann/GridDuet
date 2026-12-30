@@ -55,7 +55,8 @@ def ask(process: str, tool: str, **arguments: Any) -> Any:
 
     async def call() -> Any:
         async with Client(json.loads(config)) as client:
-            return (await client.call_tool(tool, arguments)).structured_content
+            result = await client.call_tool(tool, arguments)
+            return json.loads(result.content[0].text)
 
     return asyncio.run(call())
 
