@@ -12,6 +12,8 @@ from fastapi import FastAPI, HTTPException, WebSocket
 from fastapi.staticfiles import StaticFiles
 from fastmcp.utilities.lifespan import combine_lifespans
 from pydantic import BaseModel
+from starlette.responses import Response
+from starlette.types import Scope
 from starlette.websockets import WebSocketDisconnect
 
 from gridduet.core import registry
@@ -106,8 +108,19 @@ def build_app(
     app.mount("/mcp/small", small_mcp_app)
     app.mount("/mcp", mcp_app)
     if FRONTEND.is_dir():
-        app.mount("/", StaticFiles(directory=FRONTEND, html=True))
+        app.mount("/", Page(directory=FRONTEND, html=True))
     return app
+
+
+class Page(StaticFiles):
+    """The built frontend. After an update, the browser must not show the old one."""
+
+    async def get_response(self, path: str, scope: Scope) -> Response:
+        response = await super().get_response(path, scope)
+        # The names of the assets change with their content.
+        if not path.startswith("assets/"):
+            response.headers["Cache-Control"] = "no-cache"
+        return response
 
 
 def read_view(session: Session, text: str) -> None:

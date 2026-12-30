@@ -4,12 +4,13 @@ import { chooseDrawing } from "./area";
 import { partsByComposite } from "./composites";
 import { drawChanges } from "./changes";
 import { drawCarriers, openAround, openComposites, reveal } from "./drawn";
-import { INPUT_METRICS, type Actions, type LookAtArgs, type OpenPanelArgs, type PanelName, type PlaceInSchematicArgs, type PlayResultsArgs, type Ref, type ShowChangesArgs, type ShowShapesArgs, type Shown, type ViewRequest } from "./generated";
+import { INPUT_METRICS, type Actions, type LookAtArgs, type OpenPanelArgs, type PanelName, type PlaceInSchematicArgs, type PlayResultsArgs, type Ref, type ShowChangesArgs, type SetThemeArgs, type ShowShapesArgs, type Shown, type ViewRequest } from "./generated";
 import { drawShapes, isOfResults } from "./shapes";
 import { widenLeft } from "./left";
 import { moveFlows } from "./motion";
 import { setSplit } from "./split";
 import { inputsVersion, showError, useStore } from "./store";
+import { setTheme } from "./theme";
 
 /** The actions of the agent that change only what the views show. */
 type ViewAction = {
@@ -132,6 +133,7 @@ function follow({ action, arguments: asked }: Omit<ViewRequest, "id">) {
     if (left_width != null) widenLeft(left_width === "usual" ? null : left_width);
     return openPanel(panel, size);
   }
+  if (name === "set_theme") return setTheme((given as unknown as SetThemeArgs).theme);
   if (name === "play_results") {
     // The arrows alone are no reason to leave another panel.
     const { playing, moving_arrows } = given as unknown as PlayResultsArgs;

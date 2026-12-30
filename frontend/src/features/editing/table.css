@@ -6,7 +6,7 @@
 .table-bar .note { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .table-bar > .muted { flex: none; }
 .table-bar button { white-space: nowrap; }
-.grid-box { flex: 1; overflow: auto; margin-top: 10px; border-top: 1px solid var(--line); scrollbar-width: thin; scrollbar-color: #dccfc0 transparent; }
+.grid-box { flex: 1; overflow: auto; margin-top: 10px; border-top: 1px solid var(--line); scrollbar-width: thin; scrollbar-color: var(--edge) transparent; }
 .grid-box > p { padding: 0 14px; }
 .grid-head, .grid-row { display: grid; grid-template-columns: 28px 200px; grid-auto-flow: column; grid-auto-columns: 148px; }
 .grid-head { position: sticky; top: 0; z-index: 2; background: var(--surface); border-bottom: 1px solid var(--line); }
@@ -17,7 +17,7 @@
 .grid-head button.number small { text-align: right; }
 .grid-head svg { width: 13px; height: 13px; }
 .grid-row { position: absolute; left: 0; height: 32px; border-bottom: 1px solid var(--soft); background: var(--surface); }
-.grid-row:hover { background: #fdfaf6; }
+.grid-row:hover { background: color-mix(in srgb, var(--soft) 50%, var(--surface)); }
 .grid-row[data-selected="true"] { background: var(--accent-soft); }
 .grid-row > * { display: flex; align-items: center; }
 .grid-row > * { padding: 0 9px; }
@@ -39,7 +39,7 @@
 .grid-row [data-attribute="name"] { position: sticky; }
 .grid-row .start { position: absolute; left: 2px; display: none; padding: 0 7px; }
 .grid-row:hover .start, .grid-row :focus-within > .start, .grid-row > :focus-within > .start { display: inline; }
-.grid-row input[aria-invalid="true"], .grid-row input[aria-invalid="true"]:hover { border-color: var(--danger); background: #fdeceb; color: var(--danger); }
+.grid-row input[aria-invalid="true"], .grid-row input[aria-invalid="true"]:hover { border-color: var(--danger); background: var(--danger-soft); color: var(--danger); }
 /* What the agent proposes. The sign tells the kinds apart without the colour. */
 .grid-row[data-proposed="added"] { --kind: var(--added); }
 .grid-row[data-proposed="changed"] { --kind: var(--changed); }

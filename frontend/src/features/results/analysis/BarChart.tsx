@@ -1,4 +1,5 @@
 import type { CSSProperties } from "react";
+import { visible } from "../../../core/colors";
 import type { Analysis } from "../../../core/generated";
 import { format, ticks } from "../../../ui/scale";
 import { extent, number, scaleOf, show } from "./numbers";
@@ -108,7 +109,7 @@ export function BarChart({ data, isSplit, plain, focus, isMarked, onPick, onTip 
                 style={{
                   left: `${at(from)}%`,
                   width: `${(size / (last - first)) * 100}%`,
-                  background: color,
+                  background: visible(color),
                 }}
                 onPointerMove={(e) =>
                   onTip(e, {

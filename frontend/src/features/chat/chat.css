@@ -1,6 +1,6 @@
 /* What is below gives way, before the messages get less room than this. */
 .chat { flex: 1 0 auto; display: flex; flex-direction: column; }
-.messages { flex: 1 1 84px; min-height: 0; overflow: auto; padding: 4px 14px 10px; scrollbar-width: thin; scrollbar-color: #dccfc0 transparent; }
+.messages { flex: 1 1 84px; min-height: 0; overflow: auto; padding: 4px 14px 10px; scrollbar-width: thin; scrollbar-color: var(--edge) transparent; }
 .messages > * + * { margin-top: 12px; }
 .welcome { height: 100%; display: flex; flex-direction: column; justify-content: center; gap: 8px; }
 .welcome p { margin: 0 0 6px; color: var(--muted); text-align: center; }
@@ -20,7 +20,7 @@
 .answer pre code { padding: 0; }
 .answer a { color: var(--accent); }
 .note { color: var(--muted); font-size: 13px; }
-.error { padding: 9px 12px; border-radius: var(--radius-small); background: #fdecea; overflow-wrap: anywhere; }
+.error { padding: 9px 12px; border-radius: var(--radius-small); background: var(--danger-soft); overflow-wrap: anywhere; }
 .error p { margin: 4px 0 8px; }
 .steps { font-size: 13px; color: var(--muted); }
 .steps summary { cursor: pointer; }

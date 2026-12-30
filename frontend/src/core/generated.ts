@@ -1965,6 +1965,10 @@ export type SetSolverSettingsArgs = {
   options?: Record<string, string | number | boolean> | null;
 };
 
+export type SetThemeArgs = {
+  theme: "light" | "dark" | "system";
+};
+
 export type SetVoiceArgs = {
   listening?: boolean | null;
   download?: boolean | null;
@@ -2463,6 +2467,7 @@ export interface Actions {
   set_preview: { arguments: SetPreviewArgs; result: Record<string, unknown> | Waiting };
   set_scenarios: { arguments: SetScenariosArgs; result: Parts };
   set_solver_settings: { arguments: SetSolverSettingsArgs; result: ViewRequest };
+  set_theme: { arguments: SetThemeArgs; result: ViewRequest };
   set_voice: { arguments: SetVoiceArgs; result: ViewRequest | Waiting };
   set_workflow: { arguments: SetWorkflowArgs; result: Recipe };
   show_cases: { arguments: ShowCasesArgs; result: Parts };

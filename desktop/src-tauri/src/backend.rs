@@ -11,6 +11,10 @@ use tauri::{AppHandle, Manager, Url};
 /// Python first finishes a file that it is saving, which takes a while for a large network.
 const TIME_TO_STOP: Duration = Duration::from_secs(90);
 
+/// The page keeps the look and the folded panels for its address, so the port has to stay the
+/// same. If something else uses it, Python picks another one. No system gives it out by itself.
+const PORT: &str = "28765";
+
 #[derive(Default)]
 struct State {
     process: Option<Child>,
@@ -60,8 +64,9 @@ impl Backend {
             .args([
                 "--no-browser",
                 "--stop-with-stdin",
+                "--any-port",
                 "--port",
-                "0",
+                PORT,
                 "--workspace",
             ])
             .arg(workspace(app)?)

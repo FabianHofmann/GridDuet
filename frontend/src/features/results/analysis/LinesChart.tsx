@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
+import { visible } from "../../../core/colors";
 import { format, shortEnds, ticks } from "../../../ui/scale";
 import "../../../ui/TimeChart.css";
 
@@ -103,7 +104,7 @@ export function LinesChart(props: Props) {
         <path
           key={id}
           className="line"
-          style={{ stroke: color }}
+          style={{ stroke: visible(color) }}
           data-dimmed={focus !== null && focus !== key}
           d={path(values)}
         />

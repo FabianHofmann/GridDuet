@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from gridduet.cli import terminal_command
+from gridduet.cli import listen, terminal_command
 
 
 @pytest.mark.parametrize("stop", ["signal", "stdin"])
@@ -59,6 +59,15 @@ def test_a_used_port_is_reported(tmp_path: Path) -> None:
         result = subprocess.run(command, cwd=tmp_path, capture_output=True, text=True)
     assert result.returncode == 1
     assert f"Cannot use port {port}" in result.stderr
+
+
+def test_another_port_is_used_if_that_is_fine() -> None:
+    with listen(0) as other:
+        port = other.getsockname()[1]
+        with listen(port, or_any=True) as free:
+            assert free.getsockname()[1] not in {0, port}
+    with listen(port, or_any=True) as same:
+        assert same.getsockname()[1] == port
 
 
 def test_terminal_finds_a_command_only_the_login_shell_knows(

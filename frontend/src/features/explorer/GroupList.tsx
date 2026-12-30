@@ -1,5 +1,6 @@
 import { Boxes, ChevronRight, FolderInput, FolderOutput, Pencil, Tag } from "lucide-react";
 import { useMemo, type CSSProperties, type ReactNode, type Ref as ElementRef } from "react";
+import { visible } from "../../core/colors";
 import { refKey } from "../../core/catalogue";
 import { partsByComposite } from "../../core/composites";
 import { useKept } from "../../core/kept";
@@ -201,7 +202,7 @@ function Branch(props: {
           ) : group === "composite_type" ? (
             <TypeDot type="Composite" />
           ) : (
-            <i className="swatch" style={{ background: label.color || undefined }} />
+            <i className="swatch" style={{ background: label.color ? visible(label.color) : undefined }} />
           )}
           <span className="name">{name}</span>
           {unit && <span className="unit">{unit}</span>}

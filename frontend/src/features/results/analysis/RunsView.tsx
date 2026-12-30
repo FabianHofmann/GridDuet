@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { visible } from "../../../core/colors";
 import type { ShownCases, SweepInfo } from "../../../core/generated";
 import { isAmong, useMarks } from "../../../core/marks";
 import { act } from "../../../core/store";
@@ -185,7 +186,7 @@ function Chart(props: {
             </g>
           )}
           {lines.map(({ key, color, values: line }) => (
-            <path key={key} className="line" style={{ stroke: color }} data-dimmed={focus !== null && focus !== key} d={path(line)} />
+            <path key={key} className="line" style={{ stroke: visible(color) }} data-dimmed={focus !== null && focus !== key} d={path(line)} />
           ))}
           {lines.map(({ key, label, color, values: line }) =>
             line.map((value, i) => {
@@ -202,7 +203,7 @@ function Chart(props: {
                     cx={x(values[i]!)}
                     cy={y(value)}
                     r={5}
-                    style={{ fill: color }}
+                    style={{ fill: visible(color) }}
                     data-dimmed={focus !== null && focus !== key}
                     onPointerMove={(e) =>
                       onTip(e, {

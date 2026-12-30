@@ -14,6 +14,8 @@ pytestmark = pytest.mark.e2e
 
 
 def test_what_changes_between_two_scenarios(server: Any, page: Page) -> None:
+    # In a lower one, the network is so small that a bus shows only its name.
+    page.set_viewport_size({"width": 1500, "height": 1200})
     in_thread(use_tool, server, "set_scenarios", weights={"calm": 0.5, "wind": 0.5})
     more = {
         "type": "Generator",

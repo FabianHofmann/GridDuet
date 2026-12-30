@@ -1,4 +1,5 @@
 import { Download } from "lucide-react";
+import { visible } from "../../../core/colors";
 import type { Analysis } from "../../../core/generated";
 import { byCase } from "./compared";
 import { number, scaleOf, show, toCsv } from "./numbers";
@@ -74,7 +75,7 @@ export function AnalysisTable({ data, isSplit, isWaiting, isMarked, onPick }: Pr
             {hasParts &&
               data.parts.map((part) => (
                 <th key={idOf(part)} className="number">
-                  {isSplit && <i className="dot" style={{ background: part.color }} />} {isSplit ? nameOf(part) : part.label}
+                  {isSplit && <i className="dot" style={{ background: visible(part.color) }} />} {isSplit ? nameOf(part) : part.label}
                 </th>
               ))}
             {!cases && <th className="number">{isSided ? "Net" : isSplit ? "Total" : data.label}</th>}
