@@ -124,3 +124,80 @@ def test_links_of_scenarios(call: Any, session: Any) -> None:
     assert session.shown_in(session.network)[0] == "high"
     assert session.cases.scenarios == cases.scenarios
     assert session.cases.difference == "scenario"
+
+
+def test_a_link_follows_a_new_name(call: Any, session: Any) -> None:
+    call("select", components=[MUNICH])
+    table = [step("open_panel", panel="map")]
+    look = [step("look_at", components=[MUNICH])]
+    call("create_links", links=[table, look])
+    rename = [MUNICH | {"new_name": "Muc"}]
+    session.preview = True
+    call("update_components", actor="agent", components=rename)
+    # It is only proposed.
+    call("open_link", link="#view-1")
+    assert session.selection == [MUNICH]
+    call("discard_proposal")
+    call("select", components=[BERLIN])
+    call("update_components", components=rename)
+    call("open_link", link="#view-1")
+    assert session.selection == [MUNICH | {"name": "Muc"}]
+    call("open_link", link="#view-2")
+    call("undo")
+    call("open_link", link="#view-1")
+    assert session.selection == [MUNICH]
+
+
+def test_a_link_keeps_the_charts_after_a_click_on_a_mark(
+    call: Any, session: Any
+) -> None:
+    call("optimize")
+    call.wait_for_run()
+    call("select", components=[BERLIN], keep_charts=True)
+    call("create_links", links=[[step("show_statistics", metric="supply")]])
+    call("select", components=[MUNICH])
+    call("open_link", link="#view-1")
+    assert session.view_requests[-1]["arguments"]["components"] == []
+    assert session.selection == [BERLIN]
+
+
+def test_a_link_needs_only_what_it_shows(call: Any, session: Any) -> None:
+    first = session.document.id
+    bremen = {"type": "Bus", "name": "Bremen"}
+    call("duplicate_network", name="Another")
+    other = next(d.id for d in session.documents if d.id != first)
+    call("show_cases", networks=[first, other])
+    call("create_components", components=[bremen])
+    call("select", components=[bremen])
+    lines, chart = step("show_table", type="Line"), {"metric": "demand"}
+    call(
+        "create_links",
+        links=[
+            [lines],
+            [step("show_statistics", **chart)],
+            [step("show_statistics", **chart, components=[])],
+        ],
+    )
+    call("undo")
+    call("open_link", link="#view-1")
+    assert session.view_requests[-1]["action"] == "show_table"
+    call("open_link", link="#view-3")
+    with pytest.raises(ActionError, match="not in the network any more"):
+        call("open_link", link="#view-2")
+    session.close_network(session.require_network(other))
+    call("open_link", link="#view-1")
+    with pytest.raises(ActionError, match="not there any more"):
+        call("open_link", link="#view-3")
+
+
+def test_a_link_keeps_the_scenario_beside_the_expected_value(
+    call: Any, session: Any
+) -> None:
+    call("set_scenarios", weights={"low": 0.5, "high": 0.5})
+    call("show_cases", scenarios=["high"])
+    call("show_cases", scenarios=[], expected=True)
+    call("create_links", links=[[step("open_panel", panel="map")]])
+    call("show_cases", scenarios=["low"])
+    call("open_link", link="#view-1")
+    assert session.shown_in(session.network)[0] == "high"
+    assert session.cases.expected

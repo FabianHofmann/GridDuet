@@ -665,7 +665,9 @@ def get_analysis_over_time(
     cases: ToCompare = None,
     step: Step = None,
 ) -> AnalysisOverTime:
-    """Follow energy_balance, supply, withdrawal, stored_energy or price over time.
+    """Follow energy_balance, supply, withdrawal, stored_energy, curtailment or price.
+
+    It gives their values over time.
 
     energy_balance has an entry for each `side` of a part, and net_balance their sum.
     Or of the inputs, without a run: demand, available_energy, availability or

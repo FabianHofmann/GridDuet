@@ -361,7 +361,7 @@ The agent is always on the right. Write what you want. For example:
 - Without **Preview changes first**, its changes happen at once. You can undo them.
 - If an answer breaks off, **Try again** sends your message once more.
 - It sees what you have selected, and can do everything in the GUI that you can do. For example: *Show the results on the map*, *Select Munich and zoom in*, *Show the costs by country as a table and save it*, or *Sort the lines by length*.
-- **It can link to views in its answer.** For example: *I want a map of the curtailment of wind, and how it changes over time*. A click on such a link opens exactly this chart, map or table, with the network and the selection that belong to it. It shows the results that are there when you click, and says so if something in it no longer exists.
+- **It can link to views in its answer.** For example: *I want a map of the curtailment of wind, and how it changes over time*. A click on such a link opens this chart, map or table, with the network and the selection that belong to it. It shows the results that are there when you click, and says so if what it shows no longer exists.
 - It changes many components in one step, also thousands. For example: *Double the capacity of all solar in Germany*, *Add a battery at every AC bus*, or *Delete all lines below 100 MVA*.
 - What is yours to decide stays yours: it can ask to apply its changes or to turn the preview off, but you confirm it.
 - The log shows who did what and when.
@@ -494,7 +494,7 @@ The code has three layers in the backend and four in the frontend. Each may use 
 
 ### Links in answers
 
-`create_links` in `features/links/actions.py` makes the links that the agent writes into the chat. A link is a list of actions that only change the views, with their arguments. It is tried when it is made, and what it leaves out, such as the selection, is kept as it was then. The chat calls `open_link` for a click. If another action only shows something, add it to `ViewName`. The links end with the server, as the conversation does.
+`create_links` in `features/links/actions.py` makes the links that the agent writes into the chat. A link is a list of actions that only change the views, with their arguments. It is tried when it is made, and a `ViewLink` keeps what it leaves out, such as the selection, as it was then. It follows a new name, as the selection does. What only the browser knows, such as the drawing, is not kept. The chat calls `open_link` for a click. If another action only shows something, add it to `ViewName`. The links end with the server, as the conversation does.
 
 ### Few tools for local models
 
