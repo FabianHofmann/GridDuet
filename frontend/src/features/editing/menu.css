@@ -1,4 +1,4 @@
-.selection-menu { position: fixed; z-index: 30; width: 250px; max-height: calc(100vh - 16px); overflow-y: auto; padding: 6px; border-radius: 10px; background: var(--surface); box-shadow: 0 8px 30px #3a240f33; }
+.selection-menu { position: fixed; z-index: 30; width: 250px; max-height: calc(100vh - 16px); overflow-y: auto; padding: 6px; border-radius: 10px; background: var(--surface); box-shadow: 0 8px 30px var(--shade); }
 .selection-menu:focus { outline: 0; }
 .selection-menu h2 { margin: 4px 8px 6px; font-size: 14px; }
 .selection-menu h3 { margin: 6px 8px 2px; font-size: 12px; font-weight: 500; color: var(--muted); }

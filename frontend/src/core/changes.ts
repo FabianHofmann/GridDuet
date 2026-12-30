@@ -4,6 +4,7 @@ import { batchOf, caseChoices, runName } from "./cases";
 import { scaleChange, type Rgb } from "./colors";
 import type { ElementChange, ExplainedChanges, KeptChanges, OneCase, Ref, SessionState } from "./generated";
 import { useStore } from "./store";
+import { useTheme } from "./theme";
 
 /** The two cases whose difference the overview has in its colours, chosen by the agent. */
 export const useChanges = create<{
@@ -96,6 +97,7 @@ const inWords = (one: ElementChange, value: number) =>
 export function useDrawnChanges(withResults = true): ((ref: Pick<Ref, "name"> & { type: string }) => DrawnChange | null) | null {
   const data = useChanges((s) => s.data);
   const isShown = useIsDrawing();
+  const { isDark } = useTheme();
   return useMemo(() => {
     if (!withResults || !isShown || !data) return null;
     const most = largest(data.elements);
@@ -112,5 +114,5 @@ export function useDrawnChanges(withResults = true): ((ref: Pick<Ref, "name"> & 
       });
     }
     return ({ type, name }) => known.get(`${type}/${name}`) ?? null;
-  }, [data, isShown, withResults]);
+  }, [data, isShown, withResults, isDark]);
 }

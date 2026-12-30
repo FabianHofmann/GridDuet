@@ -113,6 +113,10 @@ Press **Ctrl+K** for the command palette, a small window that finds all commands
 
 The terminal keeps its own keys. On Linux, leave it with Ctrl+Shift+P. In the browser, these keys replace those of the browser, for example to go to another tab.
 
+## Light or dark
+
+The page follows your system at first. The button beside **Help** makes it light or dark, or lets it follow the system again. Your choice stays in this browser. Or ask the agent: *Make it dark*. A report that you save or print is always light.
+
 ## Groups and composites
 
 The panel on the left has the cases at the top, and below them either the **Groups** or the **Components**. A line opens to show what is in it, and **+** adds something. The field above the lists looks in both. A dot at the other list says that something in it is selected. Drag the right edge of the panel to make it wider, and double-click it for the usual width. **«** folds the panel to a narrow strip, for more room. The agent on the right folds the same way, and goes on working. In a narrow window, both start folded. Or ask the agent: *Fold the panel on the left*.
@@ -565,6 +569,8 @@ Offer a button in the command palette, too, with `useCommands([{ title: "Scale l
 
 The look is in `shell/theme.css`: colours, corners and shadows. Colours on the map are in `core/colors.ts`, and those of the component types in the catalogue.
 
+Each colour has a light and a dark value. In a style sheet, use a variable of `theme.css` instead of a colour. In code, read `palette()` while you draw. What is kept between two drawings, such as in `useMemo`, also depends on `isDark` of `useTheme()`. A colour that comes from the server or the network, such as that of a technology, goes through `visible(…)`, so that black coal can be seen in the dark. The file of a report is always light.
+
 A network can have scenarios and investment periods. `core/parts.py` takes one of them out as a simple network, so a feature does not have to know them: read inputs from `s.inputs` and results from `s.results`. To change values, use the functions in `core/grid.py`, which work in one scenario or in all.
 
 ### Remove the voice
@@ -639,6 +645,7 @@ Use the browser for daily work. To check the desktop window without building an 
 - The voice has been tested with recorded speech only, not yet with a real microphone and loudspeaker. In the desktop app for macOS, it has not been tried at all.
 - The log ends when the server stops.
 - Reloading the page ends the terminal session.
+- What stays in the browser, such as the dark look, is forgotten when the desktop app closes, because each start has another port.
 - The map background comes from [OpenFreeMap](https://openfreemap.org) and needs internet. Without it, the background is plain.
 
 ## Licence

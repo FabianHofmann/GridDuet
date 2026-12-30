@@ -3,3 +3,11 @@
 :is(.drawing:has(.map), .pie-map) { --credit: 34px; }
 /* There, the credit reaches the left edge. */
 @container (max-width: 420px) { .maplibregl-ctrl-bottom-left { bottom: calc(var(--credit) - 8px); } }
+/* What the library has only for a light page. */
+:root[data-theme="dark"] {
+  & .maplibregl-ctrl-group { background: var(--surface); }
+  & .maplibregl-ctrl-group button + button { border-top-color: var(--line); }
+  & .maplibregl-ctrl button .maplibregl-ctrl-icon, & .maplibregl-ctrl-attrib-button { filter: invert(0.9); }
+  & .maplibregl-ctrl.maplibregl-ctrl-attrib { background: color-mix(in srgb, var(--surface) 70%, transparent); color: var(--muted); }
+  & .maplibregl-ctrl-attrib a { color: var(--muted); }
+}

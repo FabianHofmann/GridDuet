@@ -1,7 +1,7 @@
 import type { Map as MapLibre } from "maplibre-gl";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { connections, isBranch } from "../../../core/catalogue";
-import { css, scaleColor } from "../../../core/colors";
+import { css, scaleColor, visible } from "../../../core/colors";
 import type { Analysis } from "../../../core/generated";
 import { busesOf } from "../../../core/look";
 import { useRequest } from "../../../core/opened";
@@ -223,7 +223,7 @@ export default function PieMap({ data, withLines, focus, isMarked, onPick, onTip
                       <path
                         key={part}
                         d={slice(radius, from, to)}
-                        fill={data.parts[part]!.color}
+                        fill={visible(data.parts[part]!.color)}
                         data-dimmed={focus !== null && focus !== data.parts[part]!.key}
                       />
                     ))

@@ -1,5 +1,5 @@
 import { markOf, refKey, type Element } from "../core/catalogue";
-import { css, isLight } from "../core/colors";
+import { css, isLight, palette } from "../core/colors";
 import { useTechnologyColors } from "../core/focus";
 import type { Item } from "../core/generated";
 import { useStore } from "../core/store";
@@ -29,9 +29,9 @@ export function TypeDot({ type, symbol = false, of }: Props) {
   const mark = markOf(type);
   const colorOf = useTechnologyColors();
   const carrier = useStore((s) => (of && type !== "Bus" && type !== "Load" ? sharedTechnology(s.items, type, of) : null));
-  const color = carrier ? colorOf(carrier) : null;
+  const color = (carrier && colorOf(carrier)) || palette().types[type];
   return (
-    <i className="dot" style={{ background: color ? css(color) : mark.color, color: color && isLight(color) ? "var(--ink)" : undefined }}>
+    <i className="dot" style={{ background: css(color), color: isLight(color) ? "var(--on-light)" : undefined }}>
       {symbol && mark.symbol}
     </i>
   );

@@ -1,9 +1,9 @@
 nav { flex: 1 0 220px; min-height: 0; display: flex; flex-direction: column; }
-nav .entries-box { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; scrollbar-color: #dccfc0 transparent; }
+nav .entries-box { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--edge) transparent; }
 nav .lists { display: flex; align-items: center; gap: 4px; margin-bottom: 8px; }
 nav .lists .switch { flex: 1; background: var(--soft); box-shadow: none; }
 nav .lists .switch button { flex: 1; padding: 2px 4px; }
-nav .lists .switch button[aria-pressed="true"] { background: var(--surface); box-shadow: 0 1px 3px #5a3a1a2b; }
+nav .lists .switch button[aria-pressed="true"] { background: var(--surface); box-shadow: var(--shadow-small); }
 nav .lists .new { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
 nav h3 { margin: 0; padding: 4px 6px 2px; font-size: 11px; font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
 /* Nothing was found in this list. */

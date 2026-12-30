@@ -7,7 +7,7 @@
   padding: 5px;
   border-radius: 10px;
   background: var(--surface);
-  box-shadow: 0 8px 30px #3a240f33;
+  box-shadow: 0 8px 30px var(--shade);
 }
 .menu-list button {
   display: flex;

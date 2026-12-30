@@ -1,5 +1,6 @@
 import { ListFilter } from "lucide-react";
 import { useRef } from "react";
+import { visible } from "../../../core/colors";
 import type { AnalysisChoices } from "../../../core/generated";
 import { useChange, type Resolved, type Where } from "./state";
 
@@ -54,7 +55,7 @@ export function Filter({ choices, setup }: { choices: AnalysisChoices; setup: Re
                     onChange={() => toggle(key, value.key)}
                   />
                   {(key === "carrier" || key === "type") && (
-                    <i className="dot" style={{ background: value.color }} />
+                    <i className="dot" style={{ background: visible(value.color) }} />
                   )}
                   {value.label} <small>{value.components.toLocaleString()}</small>
                 </label>
