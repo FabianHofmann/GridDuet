@@ -1,24 +1,18 @@
 import { useEffect, useMemo, useRef } from "react";
-import { type Rgb, css, scaleColor } from "../../../core/colors";
+import { css, scaleColor, scaleSigned } from "../../../core/colors";
 import type { DayPattern } from "../../../core/generated";
+import { useTheme } from "../../../core/theme";
 import { number, scaleOf, show } from "./numbers";
 import type { OnTip } from "./parts";
 
-const WARM: Rgb = [194, 73, 29];
-const COLD: Rgb = [27, 100, 190];
-const MIDDLE: Rgb = [239, 239, 239];
-
-const between = (a: Rgb, b: Rgb, share: number) =>
-  a.map((from, i) => Math.round(from + (b[i]! - from) * share)) as Rgb;
-
-/** Light to dark, or two colours with grey at zero if values have both signs. */
+/** Light to dark, or dark to light on a dark page, or two colours with grey at zero if values have both signs. */
 function painter(low: number, high: number) {
   if (low < 0 && high > 0) {
     const most = Math.max(-low, high);
-    return (v: number) => between(MIDDLE, v < 0 ? COLD : WARM, Math.abs(v) / most);
+    return (v: number) => scaleSigned(v / most);
   }
   const span = high - low || 1;
-  // Dark is much, also for withdrawals, which are negative.
+  // The strongest colour is much, also for withdrawals, which are negative.
   return (v: number) => scaleColor((high <= 0 ? high - v : v - low) / span);
 }
 
@@ -34,6 +28,7 @@ export function Heatmap({ data, label, onTip }: { data: DayPattern; label: strin
     };
   }, [grid]);
   const { factor, unit } = scaleOf([low, high], data.unit);
+  const { isDark } = useTheme();
   const paint = painter(low, high);
   const [rows, columns] = [data.hours.length, data.days.length];
 
@@ -48,7 +43,7 @@ export function Heatmap({ data, label, onTip }: { data: DayPattern; label: strin
       }),
     );
     context.putImageData(image, 0, 0);
-  }, [grid]);
+  }, [grid, isDark]);
 
   if (rows === 0 || low === Infinity) return <p className="muted">There are no values to show.</p>;
   const every = Math.max(1, Math.ceil(rows / 8));

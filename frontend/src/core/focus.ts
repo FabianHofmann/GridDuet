@@ -8,30 +8,38 @@ import type { Sketch } from "./sketch";
 import { FEW, focusOf, networkOf } from "./standout";
 import { useStore } from "./store";
 import { find } from "./technology";
+import { useTheme } from "./theme";
 
-const colorsOf = new WeakMap<Item[], Map<string, Rgb | null>>();
+type Colors = Map<string, Rgb | null>;
+/** For each look of the page. */
+const perLook = <T>(make: () => T) => ({ light: make(), dark: make() });
+const colorsOf = perLook(() => new WeakMap<Item[], Colors>());
 
 /** The colours of energy carriers and of technologies, as in the panel on the left. */
 export function useCarrierColors(): (carrier: string) => Rgb | null {
   const items = useStore((s) => s.items);
+  const { isDark } = useTheme();
   return useMemo(() => {
     // Each dot in a long list asks for them.
-    let colors = colorsOf.get(items);
+    const known = colorsOf[isDark ? "dark" : "light"];
+    let colors = known.get(items);
     if (!colors) {
       colors = new Map(
         items.flatMap(({ type, name, values }) => (type === "Carrier" ? [[name, carrierColor(values.color)] as const] : [])),
       );
-      colorsOf.set(items, colors);
+      known.set(items, colors);
     }
     return (carrier) => colors.get(carrier) ?? null;
-  }, [items]);
+  }, [items, isDark]);
 }
 
-const byName = new Map<string, Rgb | null>();
+const names = perLook((): Colors => new Map());
 
 /** Also of technologies without a colour in the network, as the charts have them. */
 export function useTechnologyColors(): (technology: string) => Rgb | null {
   const colorOf = useCarrierColors();
+  const { isDark } = useTheme();
+  const byName = names[isDark ? "dark" : "light"];
   return (technology) => {
     const own = colorOf(technology);
     if (own) return own;

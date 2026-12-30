@@ -13,7 +13,7 @@ import "@xyflow/react/dist/style.css";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { isBranch, type Element } from "../../core/catalogue";
 import { useDrawnChanges } from "../../core/changes";
-import { ACCENT, css } from "../../core/colors";
+import { css, palette } from "../../core/colors";
 import { keep, recall } from "../../core/kept";
 import { useFlows } from "../../core/moment";
 import type { PanelProps } from "../../core/panels";
@@ -254,7 +254,7 @@ function Canvas({ of, choice, isArranged, network, arranged, withResults }: Canv
         }}
         nodesConnectable={!far && !withResults}
         connectionMode={ConnectionMode.Loose}
-        connectionLineStyle={{ stroke: css(ACCENT), strokeWidth: 3 }}
+        connectionLineStyle={{ stroke: css(palette().accent), strokeWidth: 3 }}
         onConnectStart={(_, { nodeId }) => {
           start.current = nodeId;
           canvas.current!.dataset.connecting = "true";

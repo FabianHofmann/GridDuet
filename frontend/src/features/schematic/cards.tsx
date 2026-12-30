@@ -2,7 +2,7 @@ import { Handle, Position, type NodeProps } from "@xyflow/react";
 import { createContext, useContext } from "react";
 import type { Element } from "../../core/catalogue";
 import type { useDrawnChanges } from "../../core/changes";
-import { UNCOMPARED, css, isLight } from "../../core/colors";
+import { css, isLight, palette } from "../../core/colors";
 import type { Exchange, Ref } from "../../core/generated";
 import { draftBuses, pickDrawn } from "../../core/draft";
 import { openComposite } from "../../core/drawn";
@@ -57,8 +57,8 @@ function BusCard({ data: { spot, assets, kinds } }: NodeProps<BusNode>) {
   const exchanges = useContext(Exchanges);
   const changed = useContext(Changed);
   const change = isBus && !isDrafted ? changed?.(element) : null;
-  const color = change?.color ?? UNCOMPARED;
-  const colored = changed && !isDrafted ? { background: css(color), color: isLight(color) ? "inherit" : undefined } : undefined;
+  const color = change?.color ?? palette().uncompared;
+  const colored = changed && !isDrafted ? { background: css(color), color: isLight(color) ? "var(--on-light)" : undefined } : undefined;
   const exchangeOf = (elements: Element[]) =>
     onlyComposite(elements) ? (exchanges.get(elements[0]!.name) ?? []) : [];
   /** The selection keeps its colours, and so does what the agent proposes. */
@@ -80,7 +80,7 @@ function BusCard({ data: { spot, assets, kinds } }: NodeProps<BusNode>) {
     >
       <Handle id="in" type="target" position={Position.Top} isConnectable={isBus} />
       {far ? (
-        <div className="far-name" style={changed && !isDrafted ? asStyle({ "--fill": css(color), "--text": isLight(color) ? "var(--ink)" : "#fff" }) : undefined}>{element.name}</div>
+        <div className="far-name" style={changed && !isDrafted ? asStyle({ "--fill": css(color), "--text": isLight(color) ? "var(--on-light)" : "#fff" }) : undefined}>{element.name}</div>
       ) : (
         <>
           <div

@@ -2,7 +2,7 @@
 .report-tools { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 16px; }
 .report-tools .space { flex: 1; }
 .report-tools > button { padding: 5px 9px; }
-.report-scroll { flex: 1; min-height: 0; overflow: auto; padding: 4px 16px 40px; background: var(--page); scrollbar-width: thin; scrollbar-color: #dccfc0 transparent; }
+.report-scroll { flex: 1; min-height: 0; overflow: auto; padding: 4px 16px 40px; background: var(--page); scrollbar-width: thin; scrollbar-color: var(--edge) transparent; }
 .report-page { max-width: 860px; margin: 12px auto; padding: 28px 36px 36px; border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); }
 .report-title { display: block; width: 100%; margin: 0 0 18px; font-size: 26px; font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
 input.report-title { margin-left: -9px; padding: 2px 8px; border-color: transparent; background: none; }

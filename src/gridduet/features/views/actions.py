@@ -84,6 +84,27 @@ def open_panel(
     )
 
 
+@action(
+    summary=lambda s, theme: (
+        "Follow the system in light or dark"
+        if theme == "system"
+        else f"Make the GUI {theme}"
+    )
+)
+def set_theme(
+    s: Session,
+    theme: Annotated[
+        Literal["light", "dark", "system"],
+        Field(description="`system` follows the computer of the human"),
+    ],
+) -> ViewRequest:
+    """Make the GUI of the human light or dark. This changes only its colours.
+
+    `theme` in the view of get_state is what is chosen, and if the GUI is dark now.
+    """
+    return s.show("set_theme", theme=theme)
+
+
 def require_attributes(s: Session, type: ComponentType, names: list[str]) -> None:
     known = {attribute["name"] for attribute in grid.describe(s.network, type)}
     unknown = [name for name in names if name not in known]
