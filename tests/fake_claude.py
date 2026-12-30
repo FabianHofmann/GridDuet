@@ -96,11 +96,12 @@ async def answer(prompt: str, tools: Any) -> None:
             {"type": "content_block_start", "index": 0},
             {"type": "content_block_delta", "index": 0, "delta": blank},
             {"type": "content_block_start", "index": 1},
+            {"type": "content_block_delta", "index": 1, "delta": blank},
             {"type": "content_block_delta", "index": 1, "delta": text},
             {"type": "content_block_start", "index": 2},
         ):
             emit(type="stream_event", event=event)
-        content = [{"type": "text", "text": "I look."}]
+        content = [{"type": "text", "text": "\n\nI look."}]
         emit(type="assistant", message={"content": content})
         await use(tools, "get_state")
         say("There it is.")

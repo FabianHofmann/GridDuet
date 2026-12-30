@@ -661,12 +661,15 @@ class Chat:
             self._changed()
         delta = part.get("delta", {})
         if part["type"] == "content_block_delta" and delta.get("type") == "text_delta":
+            text = delta["text"]
             if self._streamed is None:
-                if not delta["text"].strip():
-                    return  # A blank text may never come as a whole.
+                # A blank text may never come as a whole.
+                text = text.lstrip()
+                if not text:
+                    return
                 self._streamed = self._add("agent", "")
                 self._unread.append(self._streamed)
-            self._streamed["text"] += delta["text"]
+            self._streamed["text"] += text
             self._changed(self._streamed)
 
     def _read_text(self, text: str, error: str | None) -> None:
@@ -680,12 +683,13 @@ class Chat:
             return
         elif self._unread:
             entry = self._unread.pop(0)
-            entry["text"] = text
+            # The voice counts on the same start as in the parts.
+            entry["text"] = text.lstrip()
             self._changed(entry)
             if entry is not self._streamed:
                 return
         else:
-            self._add("agent", text)
+            self._add("agent", text.lstrip())
         self._streamed = None
 
     async def _read_step(self, block: Json) -> None:
