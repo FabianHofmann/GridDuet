@@ -111,6 +111,9 @@ def _by_name(
     if missing := sorted(set(value).difference(known)):
         msg = f"There is no {component} {', '.join(map(repr, missing))}."
         raise ValueError(msg)
+    if any(isinstance(one, Mapping | set) for one in value.values()):
+        msg = f"'{attribute}' of {component} maps names to values, not to more."
+        raise ValueError(msg)
     # Those with the same constant at once, because there can be thousands.
     constants: dict[Any, list[str]] = {}
     found: list[tuple[list[str], Any]] = []

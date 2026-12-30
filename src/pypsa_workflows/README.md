@@ -42,8 +42,12 @@ for result in workflow.iterate(n):  # or workflow.run(n)
 | `overrides` | Custom constraints and objectives in PyPSA's math, for this stage only |
 | `options` | Arguments of `n.optimize` or `n.pf`. `snapshots` can also be `{first, last}` |
 
-The changes of a stage hold for those that build on it. Its overrides and its options do
-not. A stage without a solution stops only those that build on it.
+The changes of a stage hold for those that build on it. What it has received by its
+handover, its overrides and its options do not. A stage without a solution stops only
+those that build on it.
+
+`options` go to PyPSA as they are, and some of them can write files. So run only recipes
+that you trust, or check their options first.
 
 ## The handover
 
@@ -69,5 +73,7 @@ stay as they are.
 - `options` belong to a stage, so that one can solve a few weeks and the next one a year.
 - No loops (`over`) and no rule to stop one, no rolling horizon and no revisions yet.
 - `status_set` and other set points that PyPSA does not have raise an error.
+- `power_flow` fails if a snapshot does not converge, and with scenarios, investment
+  periods or DC grids with lines, for which `n.pf` has no right answer.
 - `power_flow` adds a slack generator for a moment to each grid without a generator,
   because `n.pf` fails there. That belongs into `n.pf`.

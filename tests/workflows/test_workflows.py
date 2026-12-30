@@ -180,9 +180,9 @@ def test_power_flow_uses_the_dispatch(n: pypsa.Network) -> None:
 def test_an_override_holds_for_its_stage_only(n: pypsa.Network) -> None:
     seen: list[Any] = []
 
-    def runner(n: pypsa.Network, stage: Stage, snapshots: pd.Index) -> str:
+    def runner(n: pypsa.Network, stage: Stage, snapshots: pd.Index) -> Any:
         seen.append(list(stage.overrides))
-        return ""
+        return "", snapshots
 
     stages = [Stage("one", overrides=["a.yaml"]), Stage("two")]
     list(Workflow(stages).iterate(n, {"optimize": runner}))
@@ -190,10 +190,10 @@ def test_an_override_holds_for_its_stage_only(n: pypsa.Network) -> None:
 
 
 def test_an_external_tool_is_a_runner(n: pypsa.Network) -> None:
-    def tool(n: pypsa.Network, stage: Stage, snapshots: pd.Index) -> str:
+    def tool(n: pypsa.Network, stage: Stage, snapshots: pd.Index) -> Any:
         if stage.options["fails"]:
             raise StageFailed("The tool found nothing.")
-        return "Done"
+        return "Done", snapshots
 
     stages = [
         Stage("good", run="tool", options={"fails": False}),
@@ -340,3 +340,96 @@ def test_a_day_in_yaml_is_all_of_its_hours(n: pypsa.Network) -> None:
         30,
         40,
     ]
+
+
+def test_what_a_stage_received_does_not_hold_for_the_next_one(n: pypsa.Network) -> None:
+    more = {"scale": {"Load": {"p_set": 1.3}}}
+    stages = [
+        {"name": "plan"},
+        {"name": "kept", "handover": {"p_nom": "set"}},
+        {"name": "again"} | more,
+        {"name": "least", "after": "kept", "handover": {"p_nom": "min"}} | more,
+        {
+            "name": "flow",
+            "run": "power_flow",
+            "after": "kept",
+            "handover": {"p": "set"},
+        },
+        {"name": "after flow"} | more,
+    ]
+    results = Workflow.from_dict({"stages": stages}).run(n)
+    assert {name: r.status for name, r in results.items()} == dict.fromkeys(
+        results, "ok"
+    )
+    found = {name: r.network for name, r in results.items() if r.network is not None}
+    capacity = {
+        name: each.c.generators.static.p_nom_opt[["gas", "coal"]].sum()
+        for name, each in found.items()
+    }
+    assert capacity["kept"] == pytest.approx(capacity["plan"])
+    assert capacity["again"] > capacity["kept"] + 1
+    assert capacity["least"] == pytest.approx(capacity["again"])
+    assert capacity["after flow"] == pytest.approx(capacity["again"])
+    # The result itself says what it was optimised with.
+    assert found["kept"].c.generators.static.p_nom_set["gas"] >= 0
+
+
+def test_a_solved_network_can_be_the_start(n: pypsa.Network) -> None:
+    solve(n)
+    model = n.model
+    assert Workflow.from_yaml("stages: [{name: a}]").run(n)["a"].status == "ok"
+    assert n.model is model
+
+
+def test_a_recipe_names_no_files() -> None:
+    for overrides in (["secret.yaml"], "secret.yaml", 5):
+        with pytest.raises(ValueError, match="list of mappings"):
+            Stage.from_dict({"name": "a", "overrides": overrides})
+
+
+def flow_of(n: pypsa.Network, **options: Any) -> Any:
+    kept: Any = {"s_nom": "set", "p": "set"}
+    stage = {"name": "flow", "run": "power_flow", "handover": kept, "options": options}
+    first = {"name": "plan", "options": {"snapshots": {"last": "2030-01-01 02:00"}}}
+    return Workflow.from_dict({"stages": [first, stage]}).run(n)["flow"]
+
+
+def test_power_flow_in_grids_without_a_generator(n: pypsa.Network) -> None:
+    n.add("Bus", ["c", "d"], v_nom=380)
+    n.add("Line", "cd", bus0="c", bus1="d", x=1, r=0.1, s_nom=50)
+    n.add("Load", "island", bus="d", p_set=2)
+    n.add("Link", "cable", bus0="b", bus1="c", p_nom=9)
+    result = flow_of(n)
+    assert result.status == "ok"
+    # The losses of the island are nowhere produced, but tiny.
+    assert result.network.c.lines.dynamic.p0["cd"].iloc[0] == pytest.approx(2, abs=0.01)
+    n.c.buses.static.loc[["c", "d"], "carrier"] = "DC"
+    result = flow_of(n)
+    assert (result.status, "DC grid" in result.message) == ("failed", True)
+
+
+def test_power_flow_says_what_it_cannot_do(n: pypsa.Network) -> None:
+    message = flow_of(n, snapshots={"last": "2030-01-01 03:00"}).message
+    assert message.startswith("No generator has a dispatch at 2030-01-01 03:00:00")
+    # Far too much for such a line in the last snapshots.
+    n.c.lines.static["x"] = 4000.0
+    result = flow_of(n)
+    assert result.status == "failed"
+    assert "of 3 snapshots only" in result.message
+    n.c.lines.static["x"] = 1.0
+    n.set_investment_periods([2030, 2040])
+    flow = {"name": "flow", "run": "power_flow"}
+    result = Workflow.from_dict({"stages": [{"name": "plan"}, flow]}).run(n)["flow"]
+    assert "no power flow with investment periods" in result.message
+
+
+def test_power_flow_has_no_prices_and_no_infinite_slack(n: pypsa.Network) -> None:
+    n.add("Generator", "unserved", bus="b", p_nom=math.inf, marginal_cost=1e4)
+    demand = n.c.loads.dynamic.p_set
+    demand.iloc[0] = 0.0
+    result = flow_of(n)
+    assert result.status == "ok"
+    found = result.network
+    assert not found.c.generators.dynamic.p.iloc[:3].isna().any(axis=None)
+    assert found.c.generators.dynamic.p["unserved"].abs().max() < 1e-6
+    assert found.c.buses.dynamic.marginal_price.isna().all(axis=None)

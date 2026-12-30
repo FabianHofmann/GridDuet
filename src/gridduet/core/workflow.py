@@ -4,13 +4,17 @@ Its recipe is a note beside the network. The package `pypsa_workflows` reads and
 it.
 """
 
+import json
+import math
 from dataclasses import dataclass
-from typing import Any, TypedDict
+from typing import Any, Literal, Self, TypedDict
 
 import pypsa
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from gridduet.core import settings
 from gridduet.core.batch import Batch, BatchInfo, BatchRun
+from gridduet.core.catalogue import ComponentType
 from gridduet.core.grid import ActionError, Json
 from gridduet.core.runs import StepPlan
 from gridduet.core.selection import rename_in
@@ -24,6 +28,79 @@ FLOW_OPTIONS: dict[str, type] = {
     "x_tol": float,
 }
 """The arguments of the power flow that a stage can have."""
+
+
+Value = float | bool | str | list[float]
+Patch = dict[ComponentType, dict[str, Value | dict[str, Value]]]
+
+
+class StageInput(BaseModel):
+    """One optimization or power flow of the workflow."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=60, description="Unique, such as plan")
+    run: Literal["optimize", "power_flow"] = "optimize"
+    after: str | None = Field(
+        None,
+        description="The earlier stage that it starts from. By default the one before "
+        "it. The first one starts from the network",
+    )
+    handover: dict[str, Literal["set", "min", "max"] | list[ComponentType]] = Field(
+        default_factory=dict,
+        description="What it takes from the solution of that stage: `p_nom`, `s_nom` "
+        "and `e_nom` are capacities, with 'set' to keep them, 'min' for at least and "
+        "'max' for at most. {p: 'set'} keeps the dispatch, which a power flow needs. "
+        "`components` limits all that to some types",
+    )
+    scale: Patch = Field(
+        default_factory=dict,
+        description="Factors for inputs, by type and attribute: "
+        "{Load: {p_set: 1.1}}, or for some: {Generator: {marginal_cost: {gas: 2}}}",
+    )
+    inputs: Patch = Field(
+        default_factory=dict,
+        description="New values in the same form. A list is one for each snapshot. "
+        "{Generator: {control: 'PV'}} lets generators hold the voltage in a power flow",
+    )
+    overrides: list[Json] = Field(
+        default_factory=list,
+        description="Custom constraints for this stage only, in the form of "
+        "set_override. Those of the network count for all",
+    )
+    options: Json = Field(
+        default_factory=dict,
+        description="Settings that differ from those of the network, with the names of "
+        "set_optimization_settings, such as {snapshots: {first: '2030-01-01', last: "
+        "'2030-01-14'}}. For a power flow: `snapshots`, by default those that the "
+        "stage before has solved, `distribute_slack` and `x_tol`",
+    )
+
+    @model_validator(mode="after")
+    def is_finite(self) -> Self:
+        """JSON, and so the page, has no other numbers."""
+        if not finite([self.scale, self.inputs, self.overrides, self.options]):
+            raise ValueError("infinite numbers and NaN are not possible here")
+        return self
+
+
+def finite(value: Any) -> bool:
+    if isinstance(value, dict):
+        return all(map(finite, value.values()))
+    if isinstance(value, list):
+        return all(map(finite, value))
+    return not isinstance(value, float) or math.isfinite(value)
+
+
+def as_input(stage: Any) -> StageInput:
+    """Check plain data from a file or a text."""
+    try:
+        return StageInput.model_validate(stage)
+    except ValidationError as error:
+        first = error.errors()[0]
+        where = "".join(f"{part}: " for part in first["loc"])
+        name = stage.get("name") if isinstance(stage, dict) else None
+        raise ActionError(f"Stage '{name}': {where}{first['msg']}") from None
 
 
 class WorkflowInfo(BatchInfo):
@@ -48,32 +125,42 @@ class Recipe(TypedDict):
 
 def describe(n: pypsa.Network, notes: Json, can_undo: bool) -> Recipe:
     stages = read(notes)
-    text, problem = "", None
+    text = ""
     parents: list[str | None] = []
     if stages:
         found = recipe(stages)
         text = found.to_yaml()
         at = [found.parent(i) for i in range(len(stages))]
         parents = [None if i is None else found.stages[i].name for i in at]
-        try:
-            check(n, stages)
-        except ActionError as error:
-            problem = str(error)
     return {
         "stages": stages,
         "yaml": text,
         "starts_from": parents,
-        "problem": problem,
+        "problem": problem_of(n, stages),
         "can_undo": can_undo,
     }
+
+
+def problem_of(n: pypsa.Network, stages: list[Json]) -> str | None:
+    """Why the stages do not fit the network."""
+    try:
+        if stages:
+            check(n, stages)
+    except ActionError as error:
+        return str(error)
+    return None
 
 
 def read(notes: Json) -> list[Json]:
     """The stages. A file can come from anywhere."""
     kept = notes.get(NOTE)
     stages = kept.get("stages") if isinstance(kept, dict) else None
+    if not isinstance(stages, list) or not stages:
+        return []
     try:
-        return recipe(stages).to_dict()["stages"] if stages else []
+        for stage in stages:
+            as_input(stage)
+        return recipe(stages).to_dict()["stages"]
     except ActionError:
         return []
 
@@ -108,8 +195,9 @@ def check_options(n: pypsa.Network, stage: Stage) -> None:
         raise ActionError(
             f"It has no option {', '.join(unknown)}, only {', '.join(known)}."
         )
-    if is_flow and n.has_scenarios:
-        raise ActionError("PyPSA has no power flow with scenarios.")
+    if is_flow and (n.has_scenarios or n.has_periods):
+        what = "scenarios" if n.has_scenarios else "investment periods"
+        raise ActionError(f"PyPSA has no power flow with {what}.")
     if is_flow and stage.overrides:
         raise ActionError("A power flow has no custom constraints.")
     for name, value in options.items():
@@ -153,6 +241,10 @@ class WorkflowRuns(Batch):
     @property
     def label(self) -> str:
         return "Workflow"
+
+    @property
+    def key(self) -> str:
+        return f"{self.title} {json.dumps(self.stages, sort_keys=True)}"
 
     def rename(self, type_: str, old: str, new: str) -> None:
         self.stages = rename_in(self.stages, (type_, old, new))

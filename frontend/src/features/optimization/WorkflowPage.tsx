@@ -43,13 +43,15 @@ export function WorkflowPage() {
   const last = useStore((s) => s.session!.workflow);
   const run = useStore((s) => s.session!.optimization);
   const [recipe, setRecipe] = useState<Recipe | null>(null);
-  const saving = useRef({ count: 0, last: Promise.resolve(true) });
+  const saving = useRef(0);
+  /** Whether the last change was saved. A run waits for it, so that it is never one of an older recipe. */
+  const lastSave = useRef(Promise.resolve(true));
   const [isText, setText] = useState(false);
   useEffect(() => {
     let isCurrent = true;
     callAction("get_workflow", { results: false }).then(
       // What is still being saved is newer.
-      (next) => isCurrent && saving.current.count === 0 && setRecipe(next),
+      (next) => isCurrent && saving.current === 0 && setRecipe(next),
       showError,
     );
     return () => {
@@ -60,22 +62,22 @@ export function WorkflowPage() {
   if (!recipe) return null;
 
   const stages = recipe.stages as unknown as Stage[];
-  /** The page shows it at once, so that the next change starts from it. */
+  /** The page shows it at once, so that the next change starts from it. The calls keep their order. */
   const save = async (next: Stage[]): Promise<boolean> => {
-    const queue = saving.current;
     const given = toArguments(next);
     setRecipe({ ...recipe, stages: given.stages as unknown as Recipe["stages"] });
-    queue.count++;
+    saving.current++;
     let found: Recipe | null = null;
-    const saved = queue.last.then(() =>
-      attempt(async () => {
-        found = await callAction("set_workflow", given);
-      }),
-    );
-    queue.last = saved;
-    const isSaved = await saved;
-    const now = found ?? (await callAction("get_workflow", { results: false }));
-    if (--queue.count === 0) setRecipe(now);
+    lastSave.current = attempt(async () => {
+      found = await callAction("set_workflow", given);
+    });
+    const isSaved = await lastSave.current;
+    saving.current--;
+    if (saving.current > 0) return isSaved;
+    lastSave.current = Promise.resolve(true);
+    // Without an answer, the page goes back to what the server has.
+    if (found) setRecipe(found);
+    else callAction("get_workflow", { results: false }).then((kept) => saving.current === 0 && setRecipe(kept), showError);
     return isSaved;
   };
   const isBusy = ["queued", "running"].includes(run?.status ?? "");
@@ -101,14 +103,14 @@ export function WorkflowPage() {
         Optimize in several stages, each with what the one before has found. Your network stays as it is, and each stage becomes a case.
       </p>
       {isText ? (
-        <Text key={recipe.yaml} yaml={recipe.yaml} />
+        <Text yaml={recipe.yaml} />
       ) : stages.length === 0 ? (
         <Templates onChoose={save} />
       ) : (
         <>
           <ol className="stages">
-            {stages.map((_, i) => (
-              <StageCard key={i} stages={stages} at={i} onSave={save} />
+            {stages.map(({ name }, i) => (
+              <StageCard key={name} stages={stages} at={i} onSave={save} />
             ))}
           </ol>
           <button
@@ -128,7 +130,7 @@ export function WorkflowPage() {
               <CircleStop /> Cancel
             </button>
           ) : (
-            <button data-agent="run_workflow" className="primary" disabled={isBusy || recipe.problem !== null} onClick={() => void saving.current.last.then((isSaved) => isSaved && runWorkflow())}>
+            <button data-agent="run_workflow" className="primary" disabled={isBusy || recipe.problem !== null} onClick={async () => void ((await lastSave.current) && runWorkflow())}>
               <Workflow /> Run {stages.length === 1 ? "1 stage" : `${stages.length} stages`}
             </button>
           )}
@@ -493,7 +495,9 @@ function NewChange({ stage, onSave, onClose }: { stage: Stage; onSave: (stage: S
 
 /** The whole recipe as text, which the Python package reads, too. */
 function Text({ yaml }: { yaml: string }) {
-  const [text, setText] = useState(yaml);
+  /** What is typed, or null for what the server has. */
+  const [typed, setText] = useState<string | null>(null);
+  const text = typed ?? yaml;
   const isChanged = text !== yaml;
   return (
     <div className="recipe">
@@ -507,10 +511,12 @@ function Text({ yaml }: { yaml: string }) {
         onChange={(e) => setText(e.target.value)}
       />
       <div className="buttons">
-        <button data-agent="set_workflow.yaml" className="primary" disabled={!isChanged} onClick={() => void act("set_workflow", { yaml: text })}>
+        <button data-agent="set_workflow.yaml" className="primary" disabled={!isChanged} onClick={async () => {
+            if (await act("set_workflow", { yaml: text })) setText(null);
+          }}>
           Save
         </button>
-        <button data-agent="set_workflow.yaml" disabled={!isChanged} onClick={() => setText(yaml)}>
+        <button data-agent="set_workflow.yaml" disabled={!isChanged} onClick={() => setText(null)}>
           Discard
         </button>
         <span className="muted">It also runs in Python, with the package pypsa_workflows.</span>

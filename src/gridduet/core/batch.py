@@ -67,6 +67,11 @@ class Batch:
         return self.title
 
     @property
+    def key(self) -> str:
+        """Tells what it runs from what others do with the same network."""
+        return self.title
+
+    @property
     def solved(self) -> dict[str, pypsa.Network]:
         return {run.name: run.solved for run in self.runs if run.solved is not None}
 

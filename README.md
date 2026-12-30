@@ -168,7 +168,7 @@ Often one optimization is not enough: first choose the capacities, then test the
 
 - **Start from a usual one**, such as *Expansion, dispatch and power flow*, and change its stages. Each stage is an optimization or a power flow.
 - **What a stage takes over**: it starts with the inputs of the stage before it, or of another earlier one. It can keep the capacities that this one has chosen, take them as a minimum or choose them again. A power flow takes over the dispatch.
-- **What is different in it**: **Change an input** multiplies or sets a value, such as the demand of all loads. The stages that start from it have the change, too. A stage can also optimize only some of the snapshots, for example the capacities for two weeks and the dispatch for the whole year.
+- **What is different in it**: **Change an input** multiplies or sets a value, such as the demand of all loads. The stages that start from it have the change, too, but choose their capacities anew unless they keep them. A stage can also optimize only some of the snapshots, for example the capacities for two weeks and the dispatch for the whole year.
 - **Your network stays as it is.** If a stage has no solution, those that build on it do not run, and the table says so. Only a first stage without changes does the same as **Optimize**, so its results are also those of the network.
 - **Compare the stages** in the table, or as cases like the runs of a sensitivity.
 
@@ -628,7 +628,7 @@ Use the browser for daily work. To check the desktop window without building an 
 - Custom constraints lose comments in their YAML. Python code for linopy (`extra_functionality`) is not supported.
 - An explanation cannot trace transmission losses. With them, it often finds nothing that sets a price, and says so.
 - A sensitivity has up to 25 values of one number. It can scale a time series, but not replace it with another one. It cannot change two values at once.
-- A workflow cannot repeat stages until something holds, and always runs all of them. Its power flow does not work with scenarios.
+- A workflow cannot repeat stages until something holds, and always runs all of them. Its power flow does not work with scenarios, investment periods or DC grids with lines, and fails if a snapshot does not converge.
 - The other ways of PyPSA to optimize, such as a rolling horizon, are not in the settings.
 - A number that a custom constraint reads from a component is the same in all scenarios.
 - The results do not show the shadow price of a custom constraint yet. An explanation counts its effect as part of the cost of a unit.

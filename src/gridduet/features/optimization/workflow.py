@@ -2,20 +2,19 @@
 
 import traceback
 from collections.abc import Callable, Iterator, Mapping
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any
 
 import pandas as pd
 import pypsa
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import Field
 
 from gridduet.core import parts, settings
 from gridduet.core import workflow as flows
-from gridduet.core.catalogue import ComponentType
 from gridduet.core.grid import ActionError, Json
 from gridduet.core.registry import action
 from gridduet.core.runs import OUTCOMES, Run, StepDone, StepFailed, whole_plan
 from gridduet.core.session import Session
-from gridduet.core.workflow import Recipe
+from gridduet.core.workflow import Recipe, StageInput
 from gridduet.features.optimization.actions import Options, Solver, chosen
 from gridduet.features.optimization.steps import optimize
 from pypsa_workflows import (
@@ -25,52 +24,7 @@ from pypsa_workflows import (
     Workflow,
     power_flow,
 )
-
-Value = float | bool | str | list[float]
-Patch = dict[ComponentType, dict[str, Value | dict[str, Value]]]
-
-
-class StageInput(BaseModel):
-    """One optimization or power flow of the workflow."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    name: str = Field(min_length=1, max_length=60, description="Unique, such as plan")
-    run: Literal["optimize", "power_flow"] = "optimize"
-    after: str | None = Field(
-        None,
-        description="The earlier stage that it starts from. By default the one before "
-        "it. The first one starts from the network",
-    )
-    handover: dict[str, Literal["set", "min", "max"] | list[ComponentType]] = Field(
-        default_factory=dict,
-        description="What it takes from the solution of that stage: `p_nom`, `s_nom` "
-        "and `e_nom` are capacities, with 'set' to keep them, 'min' for at least and "
-        "'max' for at most. {p: 'set'} keeps the dispatch, which a power flow needs. "
-        "`components` limits all that to some types",
-    )
-    scale: Patch = Field(
-        default_factory=dict,
-        description="Factors for inputs, by type and attribute: "
-        "{Load: {p_set: 1.1}}, or for some: {Generator: {marginal_cost: {gas: 2}}}",
-    )
-    inputs: Patch = Field(
-        default_factory=dict,
-        description="New values in the same form. A list is one for each snapshot. "
-        "{Generator: {control: 'PV'}} lets generators hold the voltage in a power flow",
-    )
-    overrides: list[Json] = Field(
-        default_factory=list,
-        description="Custom constraints for this stage only, in the form of "
-        "set_override. Those of the network count for all",
-    )
-    options: Json = Field(
-        default_factory=dict,
-        description="Settings that differ from those of the network, with the names of "
-        "set_optimization_settings, such as {snapshots: {first: '2030-01-01', last: "
-        "'2030-01-14'}}. For a power flow: `snapshots`, by default those that the "
-        "stage before has solved, `distribute_slack` and `x_tol`",
-    )
+from pypsa_workflows.handover import solved_snapshots
 
 
 def from_yaml(text: str) -> list[StageInput]:
@@ -78,17 +32,7 @@ def from_yaml(text: str) -> list[StageInput]:
         stages = Workflow.from_yaml(text).to_dict()["stages"]
     except ValueError as error:
         raise ActionError(str(error)) from None
-    found = []
-    for stage in stages:
-        try:
-            found.append(StageInput.model_validate(plain(stage)))
-        except ValidationError as error:
-            first = error.errors()[0]
-            where = ".".join(str(part) for part in first["loc"])
-            raise ActionError(
-                f"Stage '{stage['name']}': {where}: {first['msg']}"
-            ) from None
-    return found
+    return [flows.as_input(plain(stage)) for stage in stages]
 
 
 def plain(value: Any) -> Any:
@@ -158,7 +102,10 @@ def set_workflow(
         stages = from_yaml(yaml) if yaml.strip() else []
     given = [stage.model_dump(exclude_defaults=True) for stage in stages or []]
     if given:
-        given = flows.check(s.network, given).to_dict()["stages"]
+        given = flows.recipe(given).to_dict()["stages"]
+        # One that does not fit any more can be mended step by step.
+        if flows.problem_of(s.network, flows.read(s.notes)) is None:
+            flows.check(s.network, given)
     if given != flows.read(s.notes):
         s.note(flows.NOTE, {"stages": given})
     return flows.describe(s.network, s.notes, bool(s.note_steps.get(flows.NOTE)))
@@ -185,23 +132,28 @@ def run_workflow(s: Session, solver: Solver = "highs", options: Options = None) 
     return s.start_workflow(chosen(solver, options))
 
 
+Done = tuple[str, pd.Index]
+
+
 def runners(start: pypsa.Network, how: Json) -> dict[str, Runner]:
     """How a stage runs here: with the settings, messages and checks of a single run."""
 
-    def optimize_stage(n: pypsa.Network, stage: Stage, snapshots: pd.Index) -> str:
+    def optimize_stage(n: pypsa.Network, stage: Stage, snapshots: pd.Index) -> Done:
         # Those of the stage before do not count here.
         settings.write(n, flows.settings_of(start, dict(stage.options)))
         overrides = list(stage.overrides)
-        return optimize(n, how["solver"], how["options"], overrides=overrides)
+        message = optimize(n, how["solver"], how["options"], overrides=overrides)
+        return message, solved_snapshots(n)
 
-    def flow_stage(n: pypsa.Network, stage: Stage, snapshots: pd.Index) -> str:
+    def flow_stage(n: pypsa.Network, stage: Stage, snapshots: pd.Index) -> Done:
         n.meta = {key: value for key, value in n.meta.items() if key != OUTCOMES}
         if window := stage.options.get("snapshots"):
             settings.write(n, {**settings.read(n), "snapshots": window})
-        return f"{power_flow(n, stage, snapshots)}."
+        message, solved = power_flow(n, stage, snapshots)
+        return f"{message}.", solved
 
     def safely(run: Runner) -> Runner:
-        def guarded(n: pypsa.Network, stage: Stage, snapshots: pd.Index) -> str:
+        def guarded(n: pypsa.Network, stage: Stage, snapshots: pd.Index) -> Done:
             try:
                 return run(n, stage, snapshots)
             except StageFailed:

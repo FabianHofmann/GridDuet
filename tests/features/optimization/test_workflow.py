@@ -6,6 +6,7 @@ import pytest
 
 from gridduet.core.grid import ActionError
 from gridduet.core.session import Session
+from gridduet.features.results.report.report import current_run
 
 KEEP = {"p_nom": "set"}
 EXPAND = {"name": "plan"}
@@ -237,3 +238,63 @@ def test_a_workflow_that_waits_runs_what_the_network_is_then(
     small("show_cases", networks=[second.id])
     small.wait_for_run()
     assert len(second.runs) == 2
+
+
+def test_a_stage_after_a_power_flow_is_free_again(small: Any) -> None:
+    more = {"name": "more", "scale": {"Load": {"p_set": 1.2}}}
+    found = run(small, EXPAND, FLOW, more)
+    assert found["more"]["status"] == "solved"
+    small("show_cases", runs=["flow"])
+    assert all(price["price"] is None for price in small("get_statistics")["prices"])
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"overrides": ["/etc/hostname"]},
+        {"overrides": 5},
+        {"run": ["optimize"]},
+        {"inputs": {"Load": {"p_set": {"l": {"a": 1}}}}},
+        {"inputs": {"Generator": {"p_nom_max": float("inf")}}},
+        "text",
+    ],
+)
+def test_a_recipe_in_a_file_can_be_anything(
+    small: Any, session: Session, bad: Any
+) -> None:
+    stage = {"name": "a", **bad} if isinstance(bad, dict) else bad
+    session.note("workflow", {"stages": [stage]})
+    assert small("get_workflow")["stages"] == []
+    with pytest.raises(ActionError, match="no workflow yet"):
+        small("run_workflow")
+    small("set_workflow", stages=[EXPAND])
+
+
+def test_infinity_is_refused(small: Any) -> None:
+    text = "stages: [{name: a, inputs: {Generator: {p_nom_max: {new: .inf}}}}]"
+    with pytest.raises(ActionError, match="infinite"):
+        small("set_workflow", yaml=text)
+
+
+def test_what_does_not_fit_any_more_is_mended_step_by_step(small: Any) -> None:
+    dear = {"Generator": {"marginal_cost": {"old": 200}}}
+    broken = {**TEST, "inputs": dear}
+    small("set_workflow", stages=[EXPAND, broken, {**broken, "name": "third"}])
+    old = [{"type": "Generator", "name": "old"}]
+    small.confirm(small("delete_components", components=old))
+    left = small("set_workflow", stages=[EXPAND, TEST, {**broken, "name": "third"}])
+    assert "old" in left["problem"]
+    with pytest.raises(ActionError, match="old"):
+        small("run_workflow")
+    assert small("set_workflow", stages=[EXPAND, TEST])["problem"] is None
+
+
+def test_a_report_knows_that_a_stage_was_another_one(
+    small: Any, session: Session
+) -> None:
+    run(small, EXPAND, TEST)
+    small("show_cases", runs=["test"])
+    before = current_run(session)
+    run(small, EXPAND, {**TEST, "scale": {"Load": {"p_set": 1.2}}})
+    small("show_cases", runs=["test"])
+    assert current_run(session) != before

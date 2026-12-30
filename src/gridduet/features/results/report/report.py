@@ -210,7 +210,7 @@ def current_run(s: Session) -> str | None:
     document, shown = s.document, s.shown_run(s.document)
     if shown is None or shown == document.own_run or document.batch is None:
         return run_of(document)
-    return f"{document.batch.state_id}: {document.batch.title} {shown}"
+    return f"{document.batch.state_id}: {document.batch.key} {shown}"
 
 
 def state_of(document: Document) -> int:

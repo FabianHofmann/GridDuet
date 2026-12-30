@@ -20,13 +20,26 @@ from pypsa_workflows.inputs import (
 )
 from pypsa_workflows.run import RUNNERS, Runner, StageFailed, StageResult
 
+Kept = Mapping[tuple[str, str], tuple[pd.Series, pd.DataFrame | None]]
+"""Inputs as they were before a handover: the constants and the series."""
+
+
+def restore(n: pypsa.Network, kept: Kept) -> None:
+    """Take a handover back, so that a later stage can choose again."""
+    for (component, attribute), (constants, series) in kept.items():
+        c = n.components[component]
+        c.static[attribute] = constants
+        if series is not None:
+            c.dynamic[attribute] = series
+
 
 @dataclass(frozen=True)
 class Stage:
     """One stage of a workflow.
 
     It builds on another stage: it starts with the inputs of that one, applies its own
-    changes, and then receives results.
+    changes, and then receives results. Its changes hold for the stages that build on
+    it, too. What it has received holds only for itself.
 
     Attributes
     ----------
@@ -76,6 +89,16 @@ class Stage:
                 if not isinstance(entries, Mapping):
                     msg = f"'{name}' of {component} must map attributes to values."
                     raise ValueError(msg)
+        overrides = data.get("overrides") or []
+        is_list = isinstance(overrides, Sequence) and not isinstance(overrides, str)
+        if not is_list or not all(isinstance(one, Mapping) for one in overrides):
+            # A text would be the path of a file, which a recipe has no business with.
+            msg = f"'overrides' of stage '{data['name']}' must be a list of mappings."
+            raise ValueError(msg)
+        for name in ("run", "after"):
+            if not isinstance(data.get(name) or "", str):
+                msg = f"'{name}' of stage '{data['name']}' must be a text."
+                raise ValueError(msg)
         given = {name: value for name, value in data.items() if value is not None}
         handover = Handover.from_dict(given.pop("handover", {}))
         return cls(**given, handover=handover)
@@ -110,14 +133,27 @@ class Stage:
             )
             raise ValueError(msg)
 
-    def prepare(self, n: pypsa.Network, solved: pd.Index | None = None) -> None:
-        """Apply the changes, and then the handover, to the solved parent in place."""
+    def prepare(self, n: pypsa.Network, solved: pd.Index | None = None) -> Kept:
+        """Apply the changes, and then the handover, to the solved parent in place.
+
+        Returns what the handover has written over, for `restore`.
+        """
         self.check(n)
         solved = solved_snapshots(n) if solved is None else solved
         apply_inputs(n, self.inputs)
         apply_scale(n, self.scale)
+        kept = {
+            (c, attribute): (
+                n.components[c].static[attribute].copy(),
+                n.components[c].dynamic[attribute].copy()
+                if attribute in n.components[c].dynamic
+                else None,
+            )
+            for c, _, attribute in self.handover.destinations(n)
+        }
         if self.handover:
             apply_handover(n, self.handover, snapshots=solved)
+        return kept
 
 
 @dataclass(frozen=True, init=False)
@@ -241,7 +277,7 @@ class Workflow:
         known = {**RUNNERS, **(runners or {})}
         parents = [self.parent(i) for i in range(len(self.stages))]
         solved: dict[int | None, tuple[pypsa.Network, pd.Index]] = {
-            None: (n, n.snapshots)
+            None: (n, solved_snapshots(n))
         }
         for i, stage in enumerate(self.stages):
             parent = parents[i]
@@ -253,10 +289,12 @@ class Workflow:
             if on_start is not None:
                 on_start(i, stage)
             before, snapshots = solved[parent]
-            result, found = _run(stage, copy(before), snapshots, known[stage.run])
+            start = _copy(before, copy)
+            result, found, kept = _run(stage, start, snapshots, known[stage.run])
             later = parents[i + 1 :]
             if result.network is not None and i in later:
                 solved[i] = (copy(result.network), found)
+                restore(solved[i][0], kept)
             # Each one has all series of the network, so keep only what is still needed.
             solved = {k: v for k, v in solved.items() if k is None or k in later}
             yield result
@@ -268,19 +306,31 @@ class Workflow:
         return {result.stage.name: result for result in self.iterate(n, runners)}
 
 
+def _copy(
+    n: pypsa.Network, copy: Callable[[pypsa.Network], pypsa.Network]
+) -> pypsa.Network:
+    """Copy a network that can still have its model, which a solver may hold."""
+    model = getattr(n, "_model", None)
+    if model is None:
+        return copy(n)
+    n._model = None
+    try:
+        return copy(n)
+    finally:
+        n._model = model
+
+
 def _run(
     stage: Stage, n: pypsa.Network, snapshots: pd.Index, runner: Runner
-) -> tuple[StageResult, pd.Index]:
+) -> tuple[StageResult, pd.Index, Kept]:
     try:
         try:
-            stage.prepare(n, snapshots)
+            kept = stage.prepare(n, snapshots)
         except ValueError as error:
             raise StageFailed(str(error)) from error
-        message = runner(n, stage, snapshots)
+        message, solved = runner(n, stage, snapshots)
     except StageFailed as error:
-        return StageResult(stage, "failed", str(error)), snapshots
-    if getattr(n, "_model", None) is not None:
-        snapshots = solved_snapshots(n)
-        # A solver may hold the model, which then cannot be copied, and it is large.
-        n._model = None
-    return StageResult(stage, "ok", message, n), snapshots
+        return StageResult(stage, "failed", str(error)), snapshots, {}
+    # A solver may hold the model, which then cannot be copied, and it is large.
+    n._model = None
+    return StageResult(stage, "ok", message, n), solved, kept
