@@ -122,8 +122,9 @@ def build_example() -> pypsa.Network:
             bus0=bus0,
             bus1=bus1,
             length=length,
-            x=0.3 * length,
-            r=0.03 * length,
+            # Two circuits. One could not carry `s_nom` that far in the AC power flow.
+            x=0.15 * length,
+            r=0.015 * length,
             s_nom=s_nom,
             carrier="AC",
         )
