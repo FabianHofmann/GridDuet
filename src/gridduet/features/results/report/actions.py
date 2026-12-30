@@ -39,33 +39,38 @@ def get_setup_summary(s: Session) -> SetupSummary:
 
 
 @action()
-def get_report(s: Session) -> Report | None:
+def get_report(
+    s: Session,
+    numbers_of: Annotated[
+        str | None, Field(description="The id of a block with `kept_chart`")
+    ] = None,
+) -> Report | None:
     """Read the report that the human sees in the panel `report`. None without one.
 
     `is_stale` marks text with numbers that was not written for the last run: compare it
     with the results and change it. All else follows the last run, except for charts and
     comparisons that are about other networks or runs. These keep their numbers, and
     `kept_chart` or `kept` say so. If one `is_outdated`, renew it with `renew` of
-    edit_report, after you have done what `missing` says.
+    edit_report, after you have done what `missing` says. `numbers_of` adds the kept
+    numbers of one chart as `numbers`. For any other chart, use get_analysis or
+    get_analysis_over_time.
     """
-    return reports.read(s)
+    if numbers_of is None:
+        return reports.read(s)
+    numbers = kept_numbers(s, numbers_of)
+    report = reports.read(s)
+    assert report is not None
+    return {**report, "numbers": numbers}
 
 
-@action()
-def get_report_chart(
-    s: Session, id: Annotated[str, Field(description="Of a block with `kept_chart`")]
-) -> ChartAnswer:
-    """Read the numbers of a chart in the report that compares networks or runs.
-
-    They are those of when it was made or renewed. For any other chart of the report,
-    use get_analysis or get_analysis_over_time.
-    """
+def kept_numbers(s: Session, id_: str) -> ChartAnswer:
+    """Those of when the chart was made or renewed."""
     found = reports.stored(s) or {"blocks": []}
-    block = next((b for b in found["blocks"] if b["id"] == id), None)
+    block = next((b for b in found["blocks"] if b["id"] == id_), None)
     if block is None:
-        raise ActionError(f"There is no block '{id}'. See get_report.")
+        raise ActionError(f"There is no block '{id_}'. See get_report.")
     if block["kind"] != "chart" or block["kept"] is None:
-        raise ActionError(f"The block '{id}' keeps no chart. It follows each run.")
+        raise ActionError(f"The block '{id_}' keeps no chart. It follows each run.")
     try:
         return charts.ANSWER.validate_python(block["kept"]["answer"])
     except ValidationError as error:

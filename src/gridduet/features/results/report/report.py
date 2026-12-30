@@ -21,7 +21,11 @@ from gridduet.features.results.changes.changes import Changes, TopicChanges
 from gridduet.features.results.metrics import Metric
 from gridduet.features.results.report import charts
 from gridduet.features.results.report.blocks import Kind, NewBlock, ReportChart
-from gridduet.features.results.report.charts import ChartFreshness, KeptChart
+from gridduet.features.results.report.charts import (
+    ChartAnswer,
+    ChartFreshness,
+    KeptChart,
+)
 from gridduet.features.results.report.kept import (
     Freshness,
     Kept,
@@ -73,7 +77,7 @@ class Block(TypedDict):
     the network."""
     kept_chart: ChartFreshness | None
     """Of a chart that compares networks or runs. `cases` does not name the networks.
-    get_report_chart has its numbers."""
+    `numbers_of` of get_report has its numbers."""
     is_stale: bool
     """The text has numbers and was written for an earlier run. Check it."""
 
@@ -84,6 +88,8 @@ class Report(TypedDict):
     can_undo: bool
     notes_id: int
     """As in get_state: the version that this is."""
+    numbers: ChartAnswer | None
+    """Of the chart that `numbers_of` of get_report asked for."""
 
 
 def stored(s: Session) -> dict[str, Any] | None:
@@ -192,6 +198,7 @@ def read(s: Session) -> Report | None:
         "blocks": blocks,
         "can_undo": bool(s.note_steps.get(NAME)),
         "notes_id": s.notes_id,
+        "numbers": None,
     }
 
 

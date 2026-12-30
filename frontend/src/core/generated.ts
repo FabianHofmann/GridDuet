@@ -489,7 +489,6 @@ export const READ_ONLY: ReadonlySet<string> = new Set([
   "get_overrides",
   "get_proposal",
   "get_report",
-  "get_report_chart",
   "get_results",
   "get_sensitivity",
   "get_setup_summary",
@@ -1159,10 +1158,7 @@ export type GetProposalArgs = {
 };
 
 export type GetReportArgs = {
-};
-
-export type GetReportChartArgs = {
-  id: string;
+  numbers_of?: string | null;
 };
 
 export type GetResultsArgs = {
@@ -1788,6 +1784,7 @@ export type Report = {
   blocks: Array<Block>;
   can_undo: boolean;
   notes_id: number;
+  numbers: ChartAnswer | null;
 };
 
 export type ResultSeries = {
@@ -2482,7 +2479,6 @@ export interface Actions {
   get_overrides: { arguments: GetOverridesArgs; result: Overrides };
   get_proposal: { arguments: GetProposalArgs; result: Preview | null };
   get_report: { arguments: GetReportArgs; result: Report | null };
-  get_report_chart: { arguments: GetReportChartArgs; result: ChartAnswer };
   get_results: { arguments: GetResultsArgs; result: ResultTables | ResultSeries };
   get_sensitivity: { arguments: GetSensitivityArgs; result: Sensitivity | null };
   get_setup_summary: { arguments: GetSetupSummaryArgs; result: SetupSummary };

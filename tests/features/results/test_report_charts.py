@@ -59,8 +59,12 @@ def kept(call: Any, at: int = -1) -> Any:
     return call("get_report")["blocks"][at]["kept_chart"]
 
 
+def read_numbers(call: Any, id_: str) -> Any:
+    return call("get_report", numbers_of=id_)["numbers"]
+
+
 def numbers(call: Any, id_: str, key: str = "coal") -> dict[str, float]:
-    groups = call("get_report_chart", id=id_)["analysis"]["groups"]
+    groups = read_numbers(call, id_)["analysis"]["groups"]
     return {one["case"]: one["total"] for one in groups if one["key"] == key}
 
 
@@ -70,7 +74,7 @@ def test_the_runs_of_a_sensitivity(swept: Any, session: Session) -> None:
     assert (about["over"], about["compares"]) == ("CO2 limit", ["15", "10"])
     assert (about["is_outdated"], about["missing"]) == (False, "")
     assert numbers(swept, block["id"]) == pytest.approx({"15": 15, "10": 10})
-    drawn = swept("get_report_chart", id=block["id"])
+    drawn = read_numbers(swept, block["id"])
     # Also the run without a solution, which leaves a gap.
     statuses = [run["status"] for run in drawn["sensitivity"]["runs"]]
     assert statuses == ["solved", "solved", "failed"]
@@ -84,12 +88,12 @@ def test_the_runs_of_a_sensitivity(swept: Any, session: Session) -> None:
     assert session.document.batch is None
     assert kept(swept)["is_outdated"] is False
     assert "Run the sensitivity of CO2 limit again" in kept(swept)["missing"]
-    assert swept("get_report_chart", id=block["id"]) == drawn
+    assert read_numbers(swept, block["id"]) == drawn
     with pytest.raises(ActionError, match="Run the sensitivity"):
         swept("edit_report", renew=[block["id"]])
     # A title or a note needs no new numbers.
     swept("edit_report", change=[{"id": block["id"], "title": "Less CO2"}])
-    assert swept("get_report_chart", id=block["id"]) == drawn
+    assert read_numbers(swept, block["id"]) == drawn
 
 
 def test_a_chart_of_runs_gets_old_and_is_renewed(swept: Any) -> None:
@@ -155,7 +159,7 @@ def test_chosen_runs_and_differences(swept: Any) -> None:
     # What is changed asks the same runs again.
     change = {"id": one["id"], "metric": "total_cost", "group_by": "run"}
     swept("edit_report", change=[change])
-    found = swept("get_report_chart", id=one["id"])["analysis"]
+    found = read_numbers(swept, one["id"])["analysis"]
     assert found["metric"] == "total_cost"
     swept("edit_report", change=[{"id": one["id"], "cases": None, "group_by": None}])
     assert kept(swept) is None
@@ -192,7 +196,7 @@ def test_networks_side_by_side(small: Any, session: Session) -> None:
     line = add(
         small, {**SUPPLY, "chart": "time", "cases": {"networks": [first, second]}}
     )
-    over_time = small("get_report_chart", id=line["id"])["over_time"]
+    over_time = read_numbers(small, line["id"])["over_time"]
     assert over_time["cases"] == ["Base", "Less"]
     assert over_time["parts"][0]["values"] == [5, 5, 5]
     demand = {"kind": "chart", "metric": "demand", "group_by": "network"}
@@ -245,7 +249,7 @@ def test_what_a_report_cannot_compare(swept: Any, session: Session) -> None:
     live = add(swept, SUPPLY)
     assert live["kept_chart"] is None
     with pytest.raises(ActionError, match="follows each run"):
-        swept("get_report_chart", id=live["id"])
+        read_numbers(swept, live["id"])
     with pytest.raises(ActionError, match="nothing to renew"):
         swept("edit_report", renew=[live["id"]])
     swept("new_network")
@@ -305,7 +309,7 @@ def test_a_broken_chart(swept: Any, session: Session, broken: Any) -> None:
     session.note("report", {**note, "blocks": [{**block, "kept": answer}]})
     assert len(swept("get_report")["blocks"]) == 1
     with pytest.raises(ActionError, match="damaged"):
-        swept("get_report_chart", id=id_)
+        read_numbers(swept, id_)
 
 
 @pytest.mark.parametrize("broken", [{"networks": ["A", "B"]}, {"networks": 3}])

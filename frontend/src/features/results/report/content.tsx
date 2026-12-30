@@ -149,7 +149,8 @@ const [HEAD, PANE] = [40, 150];
 /** It compares networks or runs, and shows the numbers of when it was made. */
 function KeptChart({ id, block }: { id: string; block: Content }) {
   const { store, components } = useSetupOf(block);
-  const { data: kept } = useResult("get_report_chart", { id });
+  const { data } = useResult("get_report", { numbers_of: id });
+  const kept = data?.numbers;
   if (!kept) return null;
   const { choices, group_by, split_by, analysis, over_time } = kept;
   const setup: Resolved = {
