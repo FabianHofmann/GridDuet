@@ -410,3 +410,41 @@ def test_a_change_leaves_nothing_behind(swept: Any) -> None:
     change = {"id": id_, "metric": "demand", "chart": "bars", "components": None}
     changed = swept("edit_report", change=[change])["blocks"][0]
     assert (changed["cases"], changed["in_groups"]) == (None, None)
+
+
+BUDGET = """
+parameters:
+  generators_energy_budget:
+    description: most energy
+    dims: [generator]
+    missing: absent
+constraints:
+  generators_within_budget:
+    description: keep to it
+    dims: [scenario, generator]
+    expression: sum(generators_p, over=snapshot) <= generators_energy_budget
+"""
+
+
+def test_another_value_of_an_own_constraint(small: Any) -> None:
+    values = {"generators_energy_budget": {"cheap": 12}}
+    small("set_override", name="budget", definition=BUDGET)
+    small("set_override", name="budget", values=values)
+    sweep(small, 15, 14)
+    add(small, RUNS)
+    small("save_network", path="b.nc", runs=False)
+    small("load_network", path="b.nc")
+    assert not kept(small)["is_outdated"]
+    values = {"generators_energy_budget": {"cheap": 3}}
+    small("set_override", name="budget", values=values)
+    assert kept(small)["is_outdated"]
+
+
+def test_what_was_varied_has_another_name(swept: Any) -> None:
+    cost = {"type": "Generator", "attribute": "marginal_cost", "change": "set"}
+    swept("run_sensitivity", **cost, names=["cheap"], values=[20, 60])
+    swept.wait_for_run()
+    add(swept, RUNS)
+    renamed = {"type": "Generator", "name": "cheap", "new_name": "plant"}
+    swept("update_components", components=[renamed])
+    assert "There is no cheap any more" in kept(swept)["missing"]

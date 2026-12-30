@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+import pypsa
 import pytest
 
 from gridduet.core import parts
@@ -24,3 +25,33 @@ def test_a_file_does_not_change_it(session: Session, tmp_path: Path, kind: str) 
     assert digest(again) == before
     again.c.generators.static["p_nom"] += 1
     assert digest(again) != before
+
+
+def reloaded(n: pypsa.Network, path: Path) -> pypsa.Network:
+    n.export_to_netcdf(path)
+    return parts.load(path)
+
+
+def test_a_series_that_never_changes(session: Session, tmp_path: Path) -> None:
+    n = session.network
+    name = n.c.generators.static.index[0]
+    n.c.generators.dynamic["p_max_pu"][name] = 1.0
+    before = digest(n)
+    # The file has no series that is always at the default.
+    assert digest(reloaded(n, tmp_path / "a.nc")) == before
+    n.c.generators.dynamic["p_max_pu"].loc[n.snapshots[0], name] = 0.5
+    varying = digest(n)
+    assert varying != before
+    assert digest(reloaded(n, tmp_path / "b.nc")) == varying
+
+
+def test_what_only_limits_read(session: Session, tmp_path: Path) -> None:
+    n = session.network
+    carrier = n.c.carriers.static.index[0]
+    limit = {"carrier_attribute": "so2", "sense": "<=", "constant": 5.0}
+    n.add("GlobalConstraint", "SO2", **limit)
+    n.c.carriers.static["so2"] = 0.0
+    before = digest(n)
+    n.c.carriers.static.loc[carrier, "so2"] = 2.0
+    assert digest(n) != before
+    assert digest(reloaded(n, tmp_path / "a.nc")) == digest(n)

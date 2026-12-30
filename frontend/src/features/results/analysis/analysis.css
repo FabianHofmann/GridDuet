@@ -38,7 +38,9 @@
 
 .bars { overflow: auto; scrollbar-width: thin; scrollbar-color: var(--edge) transparent; }
 .bars-axis, .bars-row { display: grid; grid-template-columns: minmax(80px, 150px) minmax(0, 1fr) 62px; gap: 12px; }
-.bars-axis { position: sticky; top: 0; z-index: 1; background: var(--surface); height: 20px; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.bars-axis { position: sticky; top: 0; z-index: 1; background: var(--surface); height: 20px; color: var(--muted); font-variant-numeric: tabular-nums; }
+/* Not on the axis itself: the width of its columns depends on the size of the letters. */
+.bars-axis > * { font-size: 11px; }
 .bars-axis > div { position: relative; }
 .bars-axis > div span { position: absolute; transform: translateX(-50%); }
 .bars-row { width: 100%; align-items: stretch; padding: 0; border: 0; border-radius: 0; background: none; text-align: left; }

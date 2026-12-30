@@ -195,12 +195,24 @@ def has_other_inputs(kept: Kept, mark: Mark, document: Document) -> bool:
     return mark.inputs is not None and mark.inputs != document.inputs_digest()
 
 
+def gone_names(mark: Mark, document: Document) -> str | None:
+    """A component that the sensitivity varied, and that has another name by now."""
+    if mark.batch_key is None or mark.batch_key == "workflow":
+        return None
+    type_, _, _, names, _ = json.loads(mark.batch_key)
+    static = document.network.c[type_].static
+    known = set(static.index.get_level_values("name"))
+    return next((name for name in names or [] if name not in known), None)
+
+
 def missing_for(mark: Mark, document: Document | None) -> str:
     """What has to be done before a block can be renewed."""
     if document is None:
         return f"Open {mark.name} to update it."
     if mark.of != "runs":
         return ""
+    if (gone := gone_names(mark, document)) is not None:
+        return f"There is no {gone} any more. Delete this and add a new one."
     batch = document.batch
     is_workflow = mark.batch_key == "workflow"
     what = "workflow" if is_workflow else f"sensitivity of {mark.batch_name}"

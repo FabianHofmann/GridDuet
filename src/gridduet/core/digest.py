@@ -9,6 +9,7 @@ import pandas as pd
 import pypsa
 
 from gridduet.core import settings
+from gridduet.core.overrides import all_columns
 
 NO_INPUTS = {"Shape", "SubNetwork"}
 """Components that the optimization does not use."""
@@ -27,9 +28,40 @@ def as_bytes(values: pd.Series | pd.DataFrame) -> bytes:
 
 def is_set(carriers: pd.DataFrame, defaults: pd.Series) -> pd.Series:
     """Not only a name. Saving a network adds those that its components mention."""
-    known = [str(n) for n in carriers if n in defaults and n not in LOOKS]
-    differs = [carriers[name] != defaults[name] for name in known]
+    known = [str(name) for name in carriers if name not in LOOKS]
+    differs = [
+        carriers[name].notna() & (carriers[name] != defaults.get(name, 0))
+        for name in known
+    ]
     return pd.concat(differs, axis=1).any(axis=1)
+
+
+def without_steady(
+    static: pd.DataFrame, series: pd.DataFrame, attribute: str
+) -> pd.DataFrame:
+    """The series that vary, with the values of the others in `static`.
+
+    A file does not have a series that is always at the default.
+    """
+    if series.empty:
+        return series
+    is_steady = (series == series.iloc[0]).all()
+    steady = series.iloc[0][is_steady]
+    if attribute in static and len(steady):
+        static[attribute] = steady.combine_first(static[attribute]).reindex(
+            static.index
+        )
+    return series.loc[:, ~is_steady].sort_index(axis=1)
+
+
+def read_by_constraints(n: pypsa.Network) -> dict[str, set[str]]:
+    """Columns that PyPSA does not know, but that limits and overrides use."""
+    found: dict[str, set[str]] = {}
+    for plural, column in all_columns(n).values():
+        found.setdefault(str(n.c[plural].name), set()).add(column)
+    limits = n.c.global_constraints.static
+    found.setdefault("Carrier", set()).update(limits["carrier_attribute"].map(str))
+    return found
 
 
 def digest(n: pypsa.Network) -> str:
@@ -49,20 +81,22 @@ def digest(n: pypsa.Network) -> str:
     for table in tables:
         for column in sorted(table.columns, key=str):
             add(str(column), as_bytes(table[column]))
+    own_columns = read_by_constraints(n)
     for c in sorted(n.components, key=lambda c: str(c.name)):
         if c.name in NO_INPUTS or c.static.empty:
             continue
-        static = c.static.sort_index()
+        static = c.static.sort_index().copy()
         if c.name == "Carrier":
             static = static[is_set(static, c.defaults["default"])]
         add(str(c.name), json.dumps([str(name) for name in static.index]).encode())
-        inputs = c.defaults.index[c.defaults.status.str.startswith("Input")]
-        for attribute in sorted(inputs.difference(list(LOOKS))):
+        inputs = set(c.defaults.index[c.defaults.status.str.startswith("Input")])
+        for attribute in sorted((inputs | own_columns.get(c.name, set())) - LOOKS):
+            series = c.dynamic.get(attribute)
+            if series is not None:
+                series = without_steady(static, series, attribute)
             if attribute in static:
                 add(attribute, as_bytes(static[attribute]))
-            series = c.dynamic.get(attribute)
             if series is not None and not series.empty:
-                series = series.sort_index(axis=1)
                 names = json.dumps([str(name) for name in series.columns])
                 add(f"{attribute} of", names.encode())
                 add(f"{attribute} over time", as_bytes(series))

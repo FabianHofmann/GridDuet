@@ -8,7 +8,7 @@ const escape = (text: string) =>
 const POLICY = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:";
 
 const PAGE = `
-html, body { height: auto; overflow: visible; background: #fff; }
+:root, body { height: auto; overflow: visible; background: #fff; }
 body { margin: 0; display: block; }
 .report-page { max-width: 860px; margin: 0 auto; padding: 32px 24px; box-shadow: none; border: 0; }
 .report-block, .report-chart, tr, li { break-inside: avoid; }
