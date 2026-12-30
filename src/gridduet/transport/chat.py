@@ -662,6 +662,8 @@ class Chat:
         delta = part.get("delta", {})
         if part["type"] == "content_block_delta" and delta.get("type") == "text_delta":
             if self._streamed is None:
+                if not delta["text"].strip():
+                    return  # A blank text may never come as a whole.
                 self._streamed = self._add("agent", "")
                 self._unread.append(self._streamed)
             self._streamed["text"] += delta["text"]
@@ -674,13 +676,15 @@ class Chat:
             self.check()
         elif error:
             self._fail(text)
+        elif not text.strip():
+            return
         elif self._unread:
             entry = self._unread.pop(0)
             entry["text"] = text
             self._changed(entry)
             if entry is not self._streamed:
                 return
-        elif text.strip():
+        else:
             self._add("agent", text)
         self._streamed = None
 

@@ -88,12 +88,16 @@ async def answer(prompt: str, tools: Any) -> None:
         say(json.dumps(found | {"model": OPTIONS.model}))
     elif "late" in prompt:
         # As with llama.cpp, the whole text comes after the start of the next block.
+        # A blank text never comes as a whole.
+        blank = {"type": "text_delta", "text": "\n\n"}
         text = {"type": "text_delta", "text": "I look."}
         for event in (
             {"type": "message_start"},
             {"type": "content_block_start", "index": 0},
-            {"type": "content_block_delta", "index": 0, "delta": text},
+            {"type": "content_block_delta", "index": 0, "delta": blank},
             {"type": "content_block_start", "index": 1},
+            {"type": "content_block_delta", "index": 1, "delta": text},
+            {"type": "content_block_start", "index": 2},
         ):
             emit(type="stream_event", event=event)
         content = [{"type": "text", "text": "I look."}]

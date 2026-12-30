@@ -349,7 +349,7 @@ def change_by(
             raise ActionError(f"'{times}' changes over time, so it is not one number.")
         numbers = c.static.loc[names, times].astype(float)
         if len(series):
-            numbers.update(series.iloc[0])
+            numbers[series.columns] = series.iloc[0]
         # Zero times infinity would not be a number.
         amounts = numbers * value if value else numbers.where(numbers.isna(), 0.0)
         if amounts.isna().any():

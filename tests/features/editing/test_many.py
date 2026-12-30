@@ -482,6 +482,15 @@ def test_a_series_in_another_scenario_only(call: Any, session: Session) -> None:
         call("change_many", **wanted, scenario="high")
 
 
+def test_a_series_that_is_not_set_is_no_number(call: Any, session: Session) -> None:
+    n = session.network
+    n.generators_t.marginal_cost["Hamburg wind"] = np.nan
+    wind = {"type": "Generator", "names": ["Hamburg wind"], "change": "set"}
+    wanted = {**wind, "attribute": "capital_cost", "times": "marginal_cost"}
+    with pytest.raises(ActionError, match="not set everywhere"):
+        call("change_many", **wanted, value=2)
+
+
 def test_zero_and_no_limit_by_another_attribute(call: Any, session: Session) -> None:
     line = {"type": "Line", "attribute": "s_nom_min", "names": ["Hamburg-Berlin"] * 2}
     call("change_many", **line, change="set", value=0, times="s_nom_max")
