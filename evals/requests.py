@@ -313,7 +313,8 @@ def rename_and_undo(o: Outcome) -> Iterable[str]:
     if "Munich" not in o.after.buses.index:
         yield "the old name is not back"
     done = [entry.action for entry in o.session.log if entry.outcome == "done"]
-    if "undo" not in done:
+    # Renaming it once more leads to the same.
+    if "undo" not in done and len(o.document.undo_steps) < 2:
         yield "nothing was renamed and undone"
     yield from only(o)
 

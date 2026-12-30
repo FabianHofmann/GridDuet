@@ -527,6 +527,12 @@ def test_many_by_another_attribute_are_fast(call: Any, session: Session) -> None
     assert session.network.lines.capital_cost["high", "line 999"] == 1999
 
 
+def test_where_a_new_name_goes_is_told(call: Any) -> None:
+    bus = {"type": "Bus", "name": "Munich", "values": {"name": "M"}}
+    with pytest.raises(ActionError, match="`new_name`"):
+        call("update_components", components=[bus])
+
+
 def test_the_human_reads_what_changes(call: Any, session: Session) -> None:
     new = {
         "type": "Generator",

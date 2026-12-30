@@ -304,6 +304,8 @@ def apply(s: Session, components: list[Update], scenario: str | None = None) -> 
         # A component can be listed twice. Its last value counts.
         changes.setdefault(c.type, {}).setdefault(c.name, {}).update(c.values)
     for c in components:
+        if "name" in c.values:
+            raise ActionError("Give a new name as `new_name`, beside `values`.")
         refuse_groups(s, c.type, set(c.values))
     with groups.following_buses(s.network):
         for type_, values in changes.items():
