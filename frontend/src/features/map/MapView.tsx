@@ -4,7 +4,7 @@ import { MapboxOverlay } from "@deck.gl/mapbox";
 import type { Map as MapLibre } from "maplibre-gl";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useDrawnChanges } from "../../core/changes";
-import { ACCENT, AREA_GRADIENT, BALANCE_GRADIENT, KIND_COLORS, TYPE_COLORS, UNCOMPARED, branchColor, darker, faded, isLight, shade, type Rgb } from "../../core/colors";
+import { DARK_TEXT, LIGHT_TEXT, branchColor, faded, isLight, palette, shade, stronger, type Rgb } from "../../core/colors";
 import { carrierOf, countCarriers } from "../../core/carriers";
 import { CATALOGUE, isBranch, type Element } from "../../core/catalogue";
 import type { Exchange, Item } from "../../core/generated";
@@ -24,6 +24,7 @@ import { kindOf as sharedKind } from "../../core/sketch";
 import type { Point } from "../../core/places";
 import { useShapes } from "../../core/shapes";
 import { chooseListed, useStore } from "../../core/store";
+import { useTheme } from "../../core/theme";
 import { createMap, lookAt, paddingOf, type Reserved } from "../../ui/basemap";
 import { inWords } from "../../ui/exchange";
 import { Ramp } from "../../ui/Ramp";
@@ -51,8 +52,6 @@ import { routesOf } from "./routes";
 import { SiteCard, useSiteCard } from "./SiteCard";
 import "./map.css";
 
-const INK: Rgb = [44, 37, 33];
-const WHITE: Rgb = [255, 255, 255];
 const FONT = "Figtree Variable, system-ui, sans-serif";
 /** What is visible is decided anew when the zoom has changed this much. */
 const ZOOM_STEP = 0.25;
@@ -138,6 +137,7 @@ export default function MapView({ withResults = false }: PanelProps) {
   const itemsOf = useStore((s) => s.itemsOf);
   const { flows, prices, exchanges, moment } = useFlows(withResults);
   const { isMoving } = useMotion();
+  const { isDark } = useTheme();
   const changed = useDrawnChanges(withResults);
   const selection = useStore((s) => s.session!.selection);
   const picked = useStore((s) => s.session!.selected_components);
@@ -218,7 +218,7 @@ export default function MapView({ withResults = false }: PanelProps) {
     if (!shapes) return { areas: [], scale: null };
     const { found, layers, colors } = shapes;
     return paint(found.layers, layers, colors, isPriceNow ? (shape) => priceOf(shape, pricesNow) : undefined);
-  }, [shapes?.found, shownLayers, isPriceNow && pricesNow]);
+  }, [shapes?.found, shownLayers, isPriceNow && pricesNow, isDark]);
   // Other colours leave the borders as they are. It takes long to divide those into triangles.
   const borders = useMemo(() => areas, [shapes?.found, shownLayers]);
   const areasNow = useRef(areas);
@@ -408,6 +408,7 @@ export default function MapView({ withResults = false }: PanelProps) {
   );
 
   useEffect(() => {
+    const { accent, ink, paper, uncompared, kinds: kindColors, types: typeColors } = palette();
     const { buses, badges } = front;
     const { byName } = drawn;
     const drafted = draftBuses(draft);
@@ -421,7 +422,7 @@ export default function MapView({ withResults = false }: PanelProps) {
     const kindOf = (items: Item[]) => sharedKind(items, kinds);
     const isDotFaded = (bus: Bus) => isUnderBadge(bus, visible.badges.has(bus.name));
     /** What the colours depend on. */
-    const stands = [marked, kept, draft, kinds, front, visible, focus, colorOf];
+    const stands = [marked, kept, draft, kinds, front, visible, focus, colorOf, isDark];
     const sizeOf = (lane: Lane) => sizes.get(lane)!;
     const loadOf = (lane: Lane) => loads.get(lane)!;
     const along = {
@@ -436,7 +437,7 @@ export default function MapView({ withResults = false }: PanelProps) {
       const [first] = lane.elements as [Element];
       if (changed) {
         const all = lane.elements.flatMap((element) => changed(element) ?? []);
-        return all.length ? all.reduce((a, b) => (b.size > a.size ? b : a)).color : UNCOMPARED;
+        return all.length ? all.reduce((a, b) => (b.size > a.size ? b : a)).color : uncompared;
       }
       const color = own(lane);
       const { loading } = loadOf(lane);
@@ -456,7 +457,7 @@ export default function MapView({ withResults = false }: PanelProps) {
     /** Several buses at one place have the usual colour, as they can carry different things. */
     const colorOfBus = ({ type, elements: [first, ...others] }: Bus) =>
       (focus.carriers && first?.type === "Bus" && !others.length && colorOf(carrierOf(first.items[0]!))) ||
-      TYPE_COLORS[type];
+      typeColors[type];
     const outlineOf = (bus: Bus) => {
       const inside = markedAt.get(bus.position.join())?.filter((rank) => rank < bus.rank).length;
       return outline(radius, bus.rank, isMarked(bus), inside ?? 0);
@@ -474,9 +475,9 @@ export default function MapView({ withResults = false }: PanelProps) {
 
     const colorOfBadge = ({ type, elements }: Badge): Rgb => {
       const technology = type === "Load" ? null : technologyOf(elements);
-      return (technology && technologyColor(technology)) || TYPE_COLORS[type];
+      return (technology && technologyColor(technology)) || typeColors[type];
     };
-    const inkOf = (badge: Badge) => (isLight(colorOfBadge(badge)) ? INK : WHITE);
+    const inkOf = (badge: Badge) => (isLight(colorOfBadge(badge)) ? DARK_TEXT : LIGHT_TEXT);
     /** Says how much is at a bus whose badges do not fit. It works like them. */
     const marks = buses.flatMap((bus) => {
       const offset = visible.hidden.get(bus.name);
@@ -521,9 +522,9 @@ export default function MapView({ withResults = false }: PanelProps) {
       return [
         plate("asset-marks", shown.filter(isOutlined), HEIGHT + 8, ({ items }) => {
           const kind = kindOf(items);
-          return kind ? KIND_COLORS[kind] : ACCENT;
+          return kind ? kindColors[kind] : accent;
         }),
-        plate("asset-edges", shown, HEIGHT + 3, () => WHITE),
+        plate("asset-edges", shown, HEIGHT + 3, () => paper),
         plate("assets", shown, HEIGHT, colorOfBadge),
         new IconLayer<Badge>({
           ...images,
@@ -578,7 +579,7 @@ export default function MapView({ withResults = false }: PanelProps) {
           lineWidthUnits: "pixels",
           pointRadiusUnits: "pixels",
           getPointRadius: 4,
-          getLineColor: ACCENT,
+          getLineColor: accent,
           getLineWidth: 2.5,
         }),
         new PathLayer<Lane>({
@@ -588,8 +589,9 @@ export default function MapView({ withResults = false }: PanelProps) {
           pickable: !isMany,
           widthUnits: "pixels",
           getPath: ({ path }) => path,
-          getColor: ({ carrier }) => [...INK, isMany ? (carrier === null ? 10 : 34) : 80],
+          getColor: ({ carrier }) => [...ink, isMany ? (carrier === null ? 10 : 34) : 80],
           getWidth: isMany ? 1 : 2,
+          updateTriggers: { getColor: [isDark] },
         }),
         new ScatterplotLayer<Bus>({
           id: "behind-buses",
@@ -598,7 +600,7 @@ export default function MapView({ withResults = false }: PanelProps) {
           radiusUnits: "pixels",
           getPosition: (b) => b.position,
           getRadius: isMany ? 2 : radius / 2,
-          getFillColor: [...INK, isMany ? 60 : 90],
+          getFillColor: [...ink, isMany ? 60 : 90],
         }),
         // Below all else, so that it hides nothing. A proposal has its own halo.
         new ScatterplotLayer<Bus>({
@@ -607,16 +609,16 @@ export default function MapView({ withResults = false }: PanelProps) {
           radiusUnits: "pixels",
           getPosition: (b) => b.position,
           getRadius: (b) => outlineOf(b).halo,
-          getFillColor: [...ACCENT, 70],
+          getFillColor: [...accent, 70],
           updateTriggers: { getRadius: [marked, radius] },
         }),
         new PathLayer<Lane>({
           id: "proposed-lines",
           data: lanes.filter((b) => kindOf(b.items)),
           ...along,
-          getColor: (b) => [...KIND_COLORS[kindOf(b.items)!], 110],
+          getColor: (b) => [...kindColors[kindOf(b.items)!], 110],
           getWidth: (b) => sizeOf(b).width + 12,
-          updateTriggers: { getColor: [kinds], getWidth: [sizes], getPath: [paths] },
+          updateTriggers: { getColor: [kinds, isDark], getWidth: [sizes], getPath: [paths] },
         }),
         new ScatterplotLayer<Bus>({
           id: "proposed-buses",
@@ -624,8 +626,8 @@ export default function MapView({ withResults = false }: PanelProps) {
           radiusUnits: "pixels",
           getPosition: (b) => b.position,
           getRadius: (b) => outlineOf(b).radius + 6,
-          getFillColor: (b) => [...KIND_COLORS[kindOf(b.items)!], 130],
-          updateTriggers: { getFillColor: [kinds], getRadius: [marked, draft, radius] },
+          getFillColor: (b) => [...kindColors[kindOf(b.items)!], 130],
+          updateTriggers: { getFillColor: [kinds, isDark], getRadius: [marked, draft, radius] },
         }),
         // Not visible. Makes small dots easier to click, below all that can be seen, such as a
         // short line.
@@ -645,7 +647,7 @@ export default function MapView({ withResults = false }: PanelProps) {
               id: `selected-${part}`,
               data: markedLanes,
               ...along,
-              getColor: part === "outline" ? ACCENT : WHITE,
+              getColor: part === "outline" ? accent : paper,
               getWidth: (lane) => sizeOf(lane).width + (part === "outline" ? 8 : 3),
               updateTriggers: { getWidth: [sizes], getPath: [paths] },
             }),
@@ -659,9 +661,9 @@ export default function MapView({ withResults = false }: PanelProps) {
             pickable: true,
             ...along,
             getColor: (lane) => {
-              if (isAside(lane)) return [...INK, part === "flow" ? 0 : 16];
+              if (isAside(lane)) return [...ink, part === "flow" ? 0 : 16];
               const { isEmpty } = sizeOf(lane);
-              const color = isTrack && loadOf(lane).power !== null ? shade(own(lane) ?? TYPE_COLORS.Line, 0) : colorOfLane(lane);
+              const color = isTrack && loadOf(lane).power !== null ? shade(own(lane) ?? typeColors.Line, 0) : colorOfLane(lane);
               return faded(color, isFaded(lane.items), isEmpty ? 90 : 255);
             },
             getWidth: (lane) => {
@@ -680,7 +682,7 @@ export default function MapView({ withResults = false }: PanelProps) {
           widthUnits: "pixels",
           getSourcePosition: (d) => d.from,
           getTargetPosition: (d) => d.to,
-          getColor: [...ACCENT, 170],
+          getColor: [...accent, 170],
           getWidth: 3,
         }),
         new ScatterplotLayer<Point>({
@@ -691,8 +693,8 @@ export default function MapView({ withResults = false }: PanelProps) {
           stroked: true,
           getPosition: (d) => d,
           getRadius: radius + 3,
-          getFillColor: [...ACCENT, 90],
-          getLineColor: ACCENT,
+          getFillColor: [...accent, 90],
+          getLineColor: accent,
           getLineWidth: 2,
         }),
         new FlowArrows<Lane>({
@@ -707,7 +709,7 @@ export default function MapView({ withResults = false }: PanelProps) {
             return power ? [Math.sign(power) * speed, arrowSize(flowWidthOf(lane)), start] : [0, 0, 0];
           },
           getWidth: (lane) => widthOf(arrowSize(flowWidthOf(lane))),
-          getColor: (lane) => faded(darker(colorOfLane(lane)), isFaded(lane.items)),
+          getColor: (lane) => faded(stronger(colorOfLane(lane)), isFaded(lane.items)),
           updateTriggers: {
             getPath: [paths],
             getAlong: [ways],
@@ -729,15 +731,15 @@ export default function MapView({ withResults = false }: PanelProps) {
           getFillColor: (b) =>
             faded(
               draft && anySelected(b)
-                ? ACCENT
+                ? accent
                 : changed
-                  ? (changed({ type: b.type, name: b.name })?.color ?? UNCOMPARED)
+                  ? (changed({ type: b.type, name: b.name })?.color ?? uncompared)
                   : colorOfBus(b),
               isDotFaded(b),
             ),
           // A composite has the accent colour already.
           getLineColor: (b) =>
-            !isMarked(b) ? faded(WHITE, isDotFaded(b)) : b.type === "Composite" ? TYPE_COLORS.Bus : ACCENT,
+            !isMarked(b) ? faded(paper, isDotFaded(b)) : b.type === "Composite" ? typeColors.Bus : accent,
           getLineWidth: (b) => outlineOf(b).width,
           updateTriggers: {
             getFillColor: [changed, ...stands],
@@ -755,12 +757,12 @@ export default function MapView({ withResults = false }: PanelProps) {
             return kind ? `${SIGNS[kind]} ${b.label}` : b.label;
           },
           getSize: 13,
-          getColor: (b) => faded(INK, isNameFaded(b)),
+          getColor: (b) => faded(ink, isNameFaded(b)),
           getPixelOffset: (b) => [0, visible.labels.get(b.name) ?? 0],
           characterSet: "auto",
           fontFamily: FONT,
           background: true,
-          getBackgroundColor: (b) => faded(WHITE, isNameFaded(b), 215),
+          getBackgroundColor: (b) => faded(paper, isNameFaded(b), 215),
           backgroundPadding: [3, 1],
           updateTriggers: {
             getPixelOffset: visible,
@@ -778,19 +780,19 @@ export default function MapView({ withResults = false }: PanelProps) {
           getPixelOffset: (b) => b.offset,
           getText: (b) => b.text,
           getSize: 11,
-          getColor: (b) => faded(!draft && b.items.some(selected) ? ACCENT : INK, isFaded(b.items)),
+          getColor: (b) => faded(!draft && b.items.some(selected) ? accent : ink, isFaded(b.items)),
           fontFamily: FONT,
           fontWeight: 700,
           background: true,
-          getBackgroundColor: (b) => faded(WHITE, isFaded(b.items)),
-          getBorderColor: (b) => faded(INK, isFaded(b.items), 150),
+          getBackgroundColor: (b) => faded(paper, isFaded(b.items)),
+          getBorderColor: (b) => faded(ink, isFaded(b.items), 150),
           getBorderWidth: 1,
           backgroundPadding: [3, 1],
           updateTriggers: { getPixelOffset: visible, getColor: stands, getBackgroundColor: stands, getBorderColor: stands },
         }),
       ],
     });
-  }, [drawn, front, lines, isFaded, sizes, loads, paths, behind, focus, colorOf, atlas, items, kinds, changed, moment, marked, visible, radius, zoom, draft, pointer, areas, borders, picked, pickedGroups, directed, ways, paces, isMoving]);
+  }, [drawn, front, lines, isFaded, sizes, loads, paths, behind, focus, colorOf, atlas, items, kinds, changed, moment, marked, visible, radius, zoom, draft, pointer, areas, borders, picked, pickedGroups, directed, ways, paces, isMoving, isDark]);
 
   useEffect(() => {
     const points = drawn.buses.map((bus) => bus.position);
@@ -887,7 +889,7 @@ export default function MapView({ withResults = false }: PanelProps) {
       {scale && most !== null && (
         <p className="area-scale" data-floats>
           {label}: {amount(scale.isBalance ? -most : scale.low)}{" "}
-          <Ramp gradient={scale.isBalance ? BALANCE_GRADIENT : AREA_GRADIENT} /> {amount(most)} {unit}
+          <Ramp gradient={palette().gradients[scale.isBalance ? "balance" : "area"]} /> {amount(most)} {unit}
         </p>
       )}
       {unmarked > 0 && (

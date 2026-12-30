@@ -1,0 +1,4 @@
+.themes { position: fixed; inset: auto; margin: 0; width: 190px; padding: 5px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: inherit; box-shadow: 0 8px 30px var(--shade); }
+.themes button { display: flex; justify-content: flex-start; gap: 9px; width: 100%; padding: 6px 8px; }
+.themes button span { flex: 1; text-align: left; }
+.themes button[aria-pressed="true"] { color: var(--accent-hover); font-weight: 600; }

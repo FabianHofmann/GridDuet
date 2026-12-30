@@ -2,7 +2,7 @@ import { Hexagon, Shapes, Trash2, Upload } from "lucide-react";
 import { useRef } from "react";
 import { CATALOGUE, isBranch } from "../core/catalogue";
 import type { ComponentType, ShapeLayer } from "../core/generated";
-import { TYPE_COLORS, css, layerColor } from "../core/colors";
+import { css, layerColor, palette } from "../core/colors";
 import { chooseShapes, createAreas, drawShapes, useShapes, type ShapeColors } from "../core/shapes";
 import { act, useStore } from "../core/store";
 import { useTold } from "../core/view";
@@ -66,7 +66,7 @@ export function ShapeChoice({ withResults = false }: { withResults?: boolean }) 
                     })
                   }
                 />
-                <i className="dot" style={{ background: css(branch ? TYPE_COLORS[branch] : layerColor(i)) }} />
+                <i className="dot" style={{ background: css(branch ? palette().types[branch] : layerColor(i)) }} />
                 <span>{name}</span> <small>{total.toLocaleString()}</small>
               </label>
               <button

@@ -1,4 +1,5 @@
-/** Make a file of the report, as it is on the page. */
+/** Make a file of the report, as it is on the page. It is light, also if the page is dark. */
+import { whileLight } from "../../../core/theme";
 
 const escape = (text: string) =>
   text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll('"', "&quot;");
@@ -97,7 +98,7 @@ ${isFile ? `<meta http-equiv="Content-Security-Policy" content="${POLICY}">` : "
 ${PAGE}</style>
 </head>
 <body>
-${still(page)}
+${whileLight(() => still(page))}
 </body>
 </html>
 `;

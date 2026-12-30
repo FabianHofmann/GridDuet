@@ -8,18 +8,21 @@ import {
 } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import "./basemap.css";
+import { useTheme } from "../core/theme";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 
 setWorkerUrl(workerUrl);
 
-const BASEMAP = "https://tiles.openfreemap.org/styles/positron";
-const BLANK = {
+const BASEMAP = "https://tiles.openfreemap.org/styles";
+const LIGHT = { style: "positron", plain: "#f3f3f3" };
+const DARK = { style: "dark", plain: "#0c0c0c" };
+const blank = (color: string) => ({
   version: 8 as const,
   sources: {},
   layers: [
-    { id: "background", type: "background" as const, paint: { "background-color": "#f3f3f3" } },
+    { id: "background", type: "background" as const, paint: { "background-color": color } },
   ],
-};
+});
 
 /** A box in pixels that belongs to a point of the map. */
 export interface Reserved {
@@ -91,7 +94,7 @@ type OnBox = (from: Point, to: Point, event: MouseEvent) => void;
 export function createMap(container: HTMLElement, onBox?: OnBox) {
   const map = new MapLibre({
     container,
-    style: BLANK,
+    style: blank((useTheme.getState().isDark ? DARK : LIGHT).plain),
     center: [10, 51],
     zoom: 4.5,
     dragRotate: false,
@@ -111,15 +114,29 @@ export function createMap(container: HTMLElement, onBox?: OnBox) {
     const size = { width: Number(width), height: Number(height) };
     map.addImage(id, { ...size, data: new Uint8Array(size.width * size.height * 4) });
   });
-  const stop = new AbortController();
-  fetch(BASEMAP, { signal: stop.signal })
-    .then((response) => {
-      if (response.ok)
-        map.setStyle(BASEMAP, { transformStyle: (_, style) => withReserved(style, reserved) });
-    })
-    .catch(() => undefined);
+  let stop = new AbortController();
+  const load = (isDark: boolean) => {
+    stop.abort();
+    stop = new AbortController();
+    const { signal } = stop;
+    const address = `${BASEMAP}/${(isDark ? DARK : LIGHT).style}`;
+    fetch(address, { signal })
+      .then((response) => {
+        if (response.ok && !signal.aborted)
+          map.setStyle(address, { transformStyle: (_, style) => withReserved(style, reserved) });
+      })
+      .catch(() => undefined);
+  };
+  load(useTheme.getState().isDark);
+  const stopTheme = useTheme.subscribe(({ isDark }, before) => {
+    if (isDark === before.isDark) return;
+    // Until the other background has loaded, or without internet.
+    map.setStyle(blank((isDark ? DARK : LIGHT).plain));
+    load(isDark);
+  });
   const remove = () => {
     stop.abort();
+    stopTheme();
     stopRoom();
     map.remove();
   };

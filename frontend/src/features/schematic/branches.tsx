@@ -2,11 +2,12 @@ import { BezierEdge, MarkerType, type EdgeProps } from "@xyflow/react";
 import { useMemo } from "react";
 import { CATALOGUE, parallel } from "../../core/catalogue";
 import type { useDrawnChanges } from "../../core/changes";
-import { KIND_COLORS, UNCOMPARED, branchColor, css } from "../../core/colors";
+import { branchColor, css, palette } from "../../core/colors";
 import type { Ref } from "../../core/generated";
 import type { useFlows } from "../../core/moment";
 import { refKey } from "../../core/preview";
 import { useReused } from "../../core/reuse";
+import { useTheme } from "../../core/theme";
 import { compositeId, kindOf } from "../../core/sketch";
 import { signed, together } from "../../ui/exchange";
 import type { Positions } from "./layout";
@@ -43,6 +44,7 @@ export function useBranches(props: {
 }): BranchEdge[] {
   const { network, positions, flows, exchanges, moment, changed, selection, withResults, far } = props;
   const { drawing } = network;
+  const { isDark } = useTheme();
   const drawnEdges = useMemo<BranchEdge[]>(() => {
     const chosen = new Set(selection.map(refKey));
     const isAtChosen = (bus: string) => withResults && chosen.has(refKey({ type: "Bus", name: bus }));
@@ -61,7 +63,7 @@ export function useBranches(props: {
       const amount = typeof given?.amount === "number" ? given.amount : 0;
       const kind = kindOf(items, network.kinds);
       const change = changed?.(element);
-      const color = css(kind ? KIND_COLORS[kind] : changed ? (change?.color ?? UNCOMPARED) : branchColor(type, flow?.loading));
+      const color = css(kind ? palette().kinds[kind] : changed ? (change?.color ?? palette().uncompared) : branchColor(type, flow?.loading));
       const selected = items.some((item) => chosen.has(refKey(item)));
       // Branches leave a bus at the bottom, so the upper bus comes first.
       const upwards = (positions[from]?.y ?? 0) > (positions[to]?.y ?? 0);
@@ -93,6 +95,6 @@ export function useBranches(props: {
         },
       };
     });
-  }, [network, positions, flows, exchanges, changed, moment, selection, withResults, far]);
+  }, [network, positions, flows, exchanges, changed, moment, selection, withResults, far, isDark]);
   return useReused(drawnEdges, idOf);
 }

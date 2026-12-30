@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { ChevronDown, Lightbulb } from "lucide-react";
+import { visible } from "../../core/colors";
 import { setExplained, useExplained } from "../../core/explained";
 import type { ComponentType, Ref, ShowOverviewArgs, Statistics } from "../../core/generated";
 import { useKept } from "../../core/kept";
@@ -212,7 +213,7 @@ function CarrierTable({ rows, isChosen }: { rows: Row[]; isChosen: (ref: Ref) =>
                 title={`Select these components of the type ${row.type}`}
                 onClick={() => select(members(row))}
               >
-                <i className="dot" style={{ background: row.color }} /> {row.label}{" "}
+                <i className="dot" style={{ background: visible(row.color) }} /> {row.label}{" "}
                 <small>
                   {row.type}
                   {row.other_units.length > 0 && `, without ${row.other_units.join(" or ")}`}
@@ -226,7 +227,7 @@ function CarrierTable({ rows, isChosen }: { rows: Row[]; isChosen: (ref: Ref) =>
                 <td key={key} className="number">
                   {value === null ? "" : value === 0 ? <span className="muted">0</span> : text(value, row)}
                   {share > 0 && (
-                    <i className="bar" style={{ width: `${share * 100}%`, background: row.color }} />
+                    <i className="bar" style={{ width: `${share * 100}%`, background: visible(row.color) }} />
                   )}
                 </td>
               );

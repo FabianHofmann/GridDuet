@@ -24,6 +24,7 @@ The browser opens with an example network of six German cities. The GUI can open
 | `file` | Network to open, relative to the workspace |
 | `--workspace` | Folder for network files, by default the current one |
 | `--port` | Port, by default 8765; 0 picks a free one |
+| `--any-port` | Pick a free port if this one is used; the desktop app uses it |
 | `--terminal` | Command that the terminal runs |
 | `--claude` | Claude Code for the chat, by default `claude`; for example `'claude --model sonnet'` |
 | `--pi` | Pi for the chat, by default `pi` |
@@ -112,6 +113,10 @@ Press **Ctrl+K** for the command palette, a small window that finds all commands
 | Ctrl+Z, Ctrl+Shift+Z | Undo, Redo. In the report, Ctrl+Z undoes there |
 
 The terminal keeps its own keys. On Linux, leave it with Ctrl+Shift+P. In the browser, these keys replace those of the browser, for example to go to another tab.
+
+## Light or dark
+
+The page follows your system at first. The button beside **Help** makes it light or dark, or lets it follow the system again. Your choice stays in this browser. Or ask the agent: *Make it dark*. A report that you save or print is always light.
 
 ## Groups and composites
 
@@ -401,7 +406,7 @@ uv sync --extra voice
 Press **Talk** below the chat. The first time, it offers to download the speech models, 618 MB. They need 780 MB in `~/.cache/gridduet/speech`, and about 1 GB of memory from then on until you stop the app.
 
 - **Just talk.** After a short pause, what you said appears in the chat and goes to the agent. What you say while it works waits until it is done.
-- **Interrupt it by talking.** It then stops speaking, but goes on with its work. Say *Stop* to stop that, too. If it hears itself through your loudspeaker, use headphones or turn this off in the settings beside **Talk**. The microphone then pauses while the agent speaks. The desktop app on Linux cannot take out this echo, so this is off there. With headphones, you can turn it on, again after each start.
+- **Interrupt it by talking.** It then stops speaking, but goes on with its work. Say *Stop* to stop that, too. If it hears itself through your loudspeaker, use headphones or turn this off in the settings beside **Talk**. The microphone then pauses while the agent speaks. The desktop app on Linux cannot take out this echo, so this is off there. With headphones, you can turn it on. It stays on, so turn it off again before you use the loudspeaker.
 - **Applying its changes stays a click**, because speech can be misheard. Keep *Preview changes first* on, and watch names and numbers in the chat.
 - **Your voice stays on your computer.** Only the text goes to the model of the chat, like any other message.
 
@@ -565,6 +570,8 @@ Offer a button in the command palette, too, with `useCommands([{ title: "Scale l
 
 The look is in `shell/theme.css`: colours, corners and shadows. Colours on the map are in `core/colors.ts`, and those of the component types in the catalogue.
 
+Each colour has a light and a dark value. In a style sheet, use a variable of `theme.css` instead of a colour. In code, read `palette()` while you draw. What is kept between two drawings, such as in `useMemo`, also depends on `isDark` of `useTheme()`. A colour that comes from the server or the network, such as that of a technology, goes through `visible(…)`, so that black coal can be seen in the dark. The file of a report is always light.
+
 A network can have scenarios and investment periods. `core/parts.py` takes one of them out as a simple network, so a feature does not have to know them: read inputs from `s.inputs` and results from `s.results`. To change values, use the functions in `core/grid.py`, which work in one scenario or in all.
 
 ### Remove the voice
@@ -591,7 +598,7 @@ PyPSA has no workflows yet, only two proposals: [a chain of stages](https://gith
 
 The app adds only three things. `core/workflow.py` keeps the recipe as a note beside the network. `features/optimization/workflow.py` has the actions, and runs each optimization with the settings and messages of a single one. And `core/batch.py` keeps the results of the stages as cases, as it does for a sensitivity. Change how stages work in the package, not in the app.
 
-The desktop app in `desktop` adds no functions. It starts the Python server on a free port, shows its page in a window, and stops it at the end. The page gets no access to Tauri commands.
+The desktop app in `desktop` adds no functions. It starts the Python server, always on the same port if that is free, because the page keeps its settings for one address. It shows its page in a window, and stops it at the end. The page gets no access to Tauri commands.
 
 ## Develop
 
@@ -656,6 +663,7 @@ Use the browser for daily work. To check the desktop window without building an 
 - The voice has been tested with recorded speech only, not yet with a real microphone and loudspeaker. In the desktop app for macOS, it has not been tried at all.
 - The log ends when the server stops.
 - Reloading the page ends the terminal session.
+- The desktop app keeps its settings, such as the dark look, for its usual port, 28765. While something else uses that, such as a second window of the app, it takes another one and starts without them.
 - The map background comes from [OpenFreeMap](https://openfreemap.org) and needs internet. Without it, the background is plain.
 
 ## Licence

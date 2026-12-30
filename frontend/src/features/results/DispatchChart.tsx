@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { visible } from "../../core/colors";
 import type { Dispatch } from "../../core/generated";
 import { showMoment } from "../../core/moment";
 import { useResultSnapshots } from "../../core/parts";
@@ -211,7 +212,7 @@ function Charts({ data, view }: { data: Dispatch; view: string }) {
           {areas.map(({ key, label, color, values, mean }) => (
             <tr key={key} onPointerEnter={() => setFocus(key)}>
               <td>
-                <i className="dot" style={{ background: color }} /> {label}
+                <i className="dot" style={{ background: visible(color) }} /> {label}
               </td>
               <td className="number">{read(values, mean)}</td>
             </tr>

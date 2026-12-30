@@ -36,6 +36,9 @@ def parse_arguments() -> argparse.Namespace:
     parser.add_argument(
         "--port", type=int, default=8765, help="0 picks a free port (default: 8765)"
     )
+    parser.add_argument(
+        "--any-port", action="store_true", help="pick a free port if this one is used"
+    )
     parser.add_argument("--no-browser", action="store_true")
     parser.add_argument(
         "--stop-with-stdin",
@@ -81,14 +84,17 @@ def mcp_config(access: Access, path: str = "/mcp/") -> str:
     return json.dumps({"mcpServers": {"pypsa": server}}, indent=2)
 
 
-def listen(port: int) -> socket.socket:
+def listen(port: int, or_any: bool = False) -> socket.socket:
     listener = socket.socket()
     listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     try:
         listener.bind((HOST, port))
+        listener.listen()
     except OSError as error:
+        if or_any:
+            listener.close()
+            return listen(0)
         raise SystemExit(f"Cannot use port {port}: {error.strerror}.") from error
-    listener.listen()
     return listener
 
 
@@ -118,7 +124,7 @@ def main() -> None:
     session.model = load_model(default_file())
     if args.file:
         call(session, "load_network", {"path": args.file}, "human")
-    listener = listen(args.port)
+    listener = listen(args.port, args.any_port)
     access = Access(listener.getsockname()[1], tuple(args.dev_origin))
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
 

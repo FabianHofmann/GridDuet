@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
+import { visible } from "../core/colors";
 import { shortEnds, shortTime, ticks } from "./scale";
 import "./TimeChart.css";
 
@@ -135,7 +136,7 @@ export function TimeChart(props: Props) {
         <polygon
           key={id}
           className="area"
-          fill={color}
+          fill={visible(color)}
           data-dimmed={focus != null && focus !== key}
           // Between points this close, the outlines would cover thin areas.
           data-dense={x(1) - x(0) < OUTLINED}
