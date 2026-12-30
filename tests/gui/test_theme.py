@@ -44,7 +44,11 @@ def test_the_page_can_be_dark_or_follow_the_system(server: Any, page: Page) -> N
     choose(page, "Dark")
     expect(root).to_have_attribute("data-theme", "dark")
 
-    # It stays, and is there before the page is drawn.
+    # It stays, and is there before the app itself has loaded.
+    page.route("**/assets/*.js", lambda route: route.abort())
+    page.reload()
+    expect(root).to_have_attribute("data-theme", "dark")
+    page.unroute("**/assets/*.js")
     page.reload()
     draw_as(page, "Schematic")
     expect(root).to_have_attribute("data-theme", "dark")
@@ -74,6 +78,23 @@ def test_the_map_has_a_dark_background(server: Any, page: Page) -> None:
     assert not has("dark")
     choose(page, "Dark")
     eventually(page, lambda: has("dark"), True)
+
+
+def test_colours_that_are_no_plain_ones_fit_the_page(server: Any, page: Page) -> None:
+    show = partial(in_thread, use_tool, server)
+    choose(page, "Dark")
+    # A bar without a split has the accent of the page, which is a variable.
+    show("show_statistics", metric="installed_capacity", group_by="bus")
+    bar = page.locator(".bars .piece").first
+    expect(bar).to_have_css("background-color", "rgb(232, 113, 63)")
+
+    # What scrolls below the names of a table must not shine through.
+    show("show_table", type="Generator")
+    row = page.get_by_role("row", name="Munich solar")
+    row.hover()
+    name = row.locator(":scope > *").first
+    color = str(name.evaluate("e => getComputedStyle(e).backgroundColor"))
+    assert "/" not in color and "rgba" not in color
 
 
 def test_the_file_of_a_report_is_light(server: Any, page: Page, tmp_path: Path) -> None:

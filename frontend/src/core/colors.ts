@@ -131,7 +131,8 @@ function lifted(color: Rgb): Rgb {
 
 /** A colour that the server gives to a part of a chart, such as the black of coal, so that one can see it. */
 export function visible(color: string): string {
-  const hex = palette().isDark ? toHex(color) : null;
+  // A variable of the style sheet has a dark value already, and a canvas does not know it.
+  const hex = palette().isDark && !color.startsWith("var(") ? toHex(color) : null;
   return hex ? css(lifted(fromHex(hex))) : color;
 }
 
@@ -176,8 +177,8 @@ function between(steps: Rgb[], share: number): Rgb {
 export const branchColor = (type: Element["type"], loading: number | null | undefined): Rgb =>
   loading == null ? palette().types[type] : scaleColor(loading);
 
-/** Whether text on it has to be dark. */
-export const isLight = (color: Rgb) => brightness(color) > 150;
+/** Whether text on it has to be dark. The accent of the dark page is too light for white. */
+export const isLight = (color: Rgb) => brightness(color) > (palette().isDark ? 140 : 150);
 const brightness = ([r, g, b]: Rgb) => 0.299 * r + 0.587 * g + 0.114 * b;
 
 export const css = (color: Rgb) => `rgb(${color.join(" ")})`;

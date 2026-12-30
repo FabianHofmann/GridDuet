@@ -17,7 +17,7 @@
 .grid-head button.number small { text-align: right; }
 .grid-head svg { width: 13px; height: 13px; }
 .grid-row { position: absolute; left: 0; height: 32px; border-bottom: 1px solid var(--soft); background: var(--surface); }
-.grid-row:hover { background: color-mix(in srgb, var(--soft) 50%, transparent); }
+.grid-row:hover { background: color-mix(in srgb, var(--soft) 50%, var(--surface)); }
 .grid-row[data-selected="true"] { background: var(--accent-soft); }
 .grid-row > * { display: flex; align-items: center; }
 .grid-row > * { padding: 0 9px; }
