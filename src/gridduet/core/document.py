@@ -115,6 +115,8 @@ class Document:
     """What the file has, see `version`. None if it was never in a file."""
     saved_run: str | None = None
     """The run whose results are in the file, see `run_key`."""
+    unread_runs: str | None = None
+    """Why the runs in its file could not be read, until it is saved."""
     saved_batch: SavedBatch | None = None
     """The runs that are in the file, see `batch_version`."""
     saving: Saving | None = None

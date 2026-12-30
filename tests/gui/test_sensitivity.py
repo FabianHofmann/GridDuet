@@ -141,7 +141,7 @@ def test_the_file_keeps_the_runs(server: Any, limited: Page) -> None:
         dialog.get_by_label("File name").fill(path)
 
     dialog = page.get_by_role("dialog", name="Save as")
-    box = dialog.get_by_role("checkbox", name="With the results of the sensitivity")
+    box = dialog.get_by_role("checkbox", name="With the results of the last 2 runs")
     save("without")
     expect(box).to_be_checked()
     box.uncheck()

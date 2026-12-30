@@ -107,6 +107,10 @@ class NetworkInfo(TypedDict):
     saves_runs: bool
     """Its file gets the results of the last sensitivity or workflow, too. The argument
     `runs` of save_network changes it."""
+    runs_to_save: int
+    """How many there are for its file."""
+    unread_runs: str | None
+    """Why the runs in its file could not be read. The next save replaces them."""
     counts: dict[ComponentType, int]
     other_components: dict[str, int]
     snapshots: Snapshots
@@ -557,16 +561,15 @@ class Session:
         n = self.network if current is None else current
         n = parts.copy_network(n)
         n.name = document.name
-        if self.notes:
+        batch = document.batch_to_save if document.saves_runs else None
+        if self.notes or batch is not None:
             run = {} if current is None else {RUN: self.run_key}
             n.meta = {**n.meta, NOTES: self.notes | run}
         run_key = None if current is None else self.run_key
-        batch = document.batch_to_save if document.saves_runs else None
         about, solved = None, {}
         if batch is not None:
-            is_own = run_key is not None and batch.run_key == run_key
             outdated = document.has_other_inputs(batch)
-            about, solved = kept.describe(batch, is_own, outdated), batch.solved
+            about, solved = kept.describe(batch, outdated), batch.solved
         saving = Saving(
             document.id,
             document.version,
@@ -637,6 +640,7 @@ class Session:
         if saving.problem is None:
             document.saved, document.saved_run = saving.version, saving.run
             document.saved_batch = saving.batch
+            document.unread_runs = None
             document.written_path = path
             still_open = {d.id for d in self.documents if d is not document}
             if problem is not None and problem["network"] not in still_open:
@@ -816,9 +820,7 @@ class Session:
             # No other state is like the one of runs that are outdated already.
             is_old = runs.about.outdated
             state_id = next(self._state_ids) if is_old else document.state_id
-            document.batch = runs.batch(
-                next(self._batch_ids), state_id, document.run_key
-            )
+            document.batch = runs.batch(next(self._batch_ids), state_id)
             document.saved_batch = document.batch_version
         document.saved = document.version
         return document
@@ -1309,6 +1311,7 @@ class Session:
         solved = {id_: each for id_, each in found.items() if each is not None}
         whole, run = solved.get(self.document.id), self.shown_run(self.document)
         scenario, period = self.shown_in(n)
+        to_save = self.document.batch_to_save
         others = {
             c.name: len(c.names)
             for c in n.components
@@ -1325,6 +1328,8 @@ class Session:
                 "unsaved_changes": self.dirty,
                 "saving": self.document.saving is not None,
                 "saves_runs": self.document.saves_runs,
+                "runs_to_save": len(to_save.solved) if to_save else 0,
+                "unread_runs": self.document.unread_runs,
                 "counts": {t: len(grid.names(n, t)) for t in CATALOGUE},
                 "other_components": others,
                 "snapshots": snapshots(self.network),

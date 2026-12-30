@@ -47,8 +47,8 @@ class About(BaseModel):
     version: Literal[1] = 1
     title: str
     now: str | None
-    is_own: bool
-    """The network in the file has the results of the run `now`."""
+    run_key: str | None = None
+    """Of the run `now`. The network in the file has its results if it has the same."""
     outdated: bool
     """The network has other inputs than the one that was run."""
     origin: str
@@ -67,6 +67,10 @@ class About(BaseModel):
             raise ValueError("the runs do not fit to what was run")
         if self.now is not None and self.now not in names:
             raise ValueError(f"there is no run '{self.now}'")
+        for run in self.runs:
+            known = {"snapshots", *run.coordinates} <= set(run.variables)
+            if run.status == "solved" and not known:
+                raise ValueError(f"the results of the run '{run.name}' are missing")
         return self
 
 
@@ -76,7 +80,7 @@ class Kept:
     def __init__(self, about: About, solved: dict[str, pypsa.Network]) -> None:
         self.about, self.solved = about, solved
 
-    def batch(self, id_: int, state_id: int, run_key: str | None) -> Batch:
+    def batch(self, id_: int, state_id: int) -> Batch:
         about = self.about
         runs = [
             OneRun(
@@ -84,7 +88,6 @@ class Kept:
                 Step(run.name, run.status, run.message),
                 self.solved.get(run.name),
                 run.solved_at,
-                None if about.outdated else state_id,
             )
             for run in about.runs
         ]
@@ -94,7 +97,7 @@ class Kept:
             "state_id": state_id,
             "runs": runs,
             "now": about.now,
-            "run_key": run_key if about.is_own else None,
+            "run_key": about.run_key,
             "origin": about.origin,
         }
         if about.setup is not None:
@@ -102,30 +105,32 @@ class Kept:
         return WorkflowRuns(**common, stages=about.stages, options={})  # type: ignore[arg-type]
 
 
-def describe(batch: Batch, is_own: bool, outdated: bool) -> About:
+def describe(batch: Batch, outdated: bool) -> About:
     """What is still to come when the file is written has not run in it."""
-    about = About(
+    about = About.model_construct(
         title=batch.title,
         now=batch.now,
-        is_own=is_own,
+        run_key=batch.run_key,
         outdated=outdated,
         origin=batch.results_key,
         setup=Setup(**asdict(batch.setup)) if isinstance(batch, Sweep) else None,
         unit=batch.unit if isinstance(batch, Sweep) else "",
         stages=batch.stages if isinstance(batch, WorkflowRuns) else [],
         runs=[
-            KeptRun(
+            KeptRun.model_construct(
                 name=run.name,
                 status="cancelled",
                 message="Not run.",
                 solved_at=run.solved_at,
+                variables={},
             )
             if run.step.status in {"waiting", "running"}
-            else KeptRun(
+            else KeptRun.model_construct(
                 name=run.name,
-                status=run.step.status,  # type: ignore[arg-type]
+                status=run.step.status,
                 message=run.step.message,
                 solved_at=run.solved_at,
+                variables={},
             )
             for run in batch.runs
         ],

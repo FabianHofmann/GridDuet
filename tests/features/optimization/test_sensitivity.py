@@ -12,6 +12,7 @@ import pytest
 from gridduet.core import sweep as sweeping
 from gridduet.core.grid import ActionError
 from gridduet.core.session import Session
+from gridduet.features.results.report.report import current_run
 
 CHEAPER = {"type": "Generator", "name": "dear", "values": {"marginal_cost": 45}}
 LIMIT = {"type": "GlobalConstraint", "attribute": "constant", "change": "set"}
@@ -335,15 +336,15 @@ def test_labels_and_shapes_reach_the_runs(swept: Any) -> None:
 def test_a_report_does_not_compare_runs(swept: Any) -> None:
     chart = {"kind": "chart", "metric": "supply", "cases": {"runs": ["15", "10"]}}
     swept("start_report")
-    with pytest.raises(ActionError, match="does not keep the runs"):
+    with pytest.raises(ActionError, match="cannot compare the runs"):
         swept("edit_report", add=[chart])
-    with pytest.raises(ActionError, match="does not keep the runs"):
+    with pytest.raises(ActionError, match="cannot compare the runs"):
         swept("edit_report", add=[{"kind": "comparison"}])
 
 
 def test_closing_a_network_with_runs_asks(swept: Any, session: Session) -> None:
     first = session.document.id
-    swept("save_network", path="own.nc")
+    swept("save_network", path="own.nc", runs=False)
     session.document.saving and session.document.saving.done.wait()
     swept("new_network")
     asked = swept("close_network", network=first)
@@ -690,7 +691,7 @@ def test_a_file_has_the_runs_that_are_complete(swept: Any, session: Session) -> 
     assert "the runs of the sensitivity" in asked["reason"]
 
 
-@pytest.mark.parametrize("damage", ["version", "text", "variables", "stray"])
+@pytest.mark.parametrize("damage", ["version", "text", "variables", "stray", "none"])
 def test_a_network_opens_without_runs_that_are_damaged(
     swept: Any, session: Session, damage: str
 ) -> None:
@@ -703,6 +704,7 @@ def test_a_network_opens_without_runs_that_are_damaged(
             "version": text.replace('"version":1', '"version":2'),
             "text": "{",
             "variables": text.replace('"generators_t_p":"1"', '"generators_t_p":"9"'),
+            "none": text.replace('"snapshots":', '"snapshot":'),
             "stray": text.replace('"values":[15.0,', '"values":['),
         }[damage]
         assert str(about[...]) != text
@@ -713,6 +715,14 @@ def test_a_network_opens_without_runs_that_are_damaged(
     assert state["results"]["objective"] == pytest.approx(300)
     log = [each for each in state["log"] if each["outcome"] == "failed"]
     assert "Read the runs in 'runs.nc'" in log[0]["summary"]
+    assert state["network"]["unread_runs"]
+    # A newer app could still read them.
+    asked = other("save_network")
+    assert "cannot be read" in asked["reason"]
+    other.confirm(asked)
+    if saving := other.session.document.saving:
+        saving.done.wait()
+    assert other("get_state")["network"]["unread_runs"] is None
 
 
 @pytest.mark.parametrize("kind", ["scenarios", "periods"])
@@ -732,3 +742,34 @@ def test_runs_with_parts_are_in_the_file(
     before = small("get_sensitivity")["results"]
     other = reopen(small)
     assert other("get_sensitivity")["results"] == before
+
+
+def test_a_report_still_knows_the_runs_of_a_changed_network(swept: Any) -> None:
+    key = current_run(swept.session)
+    swept("update_components", components=[CHEAPER])
+    other = reopen(swept)
+    assert other.session.solved is None
+    assert current_run(other.session) == key is not None
+
+
+def test_saving_while_other_runs_wait_keeps_the_last_ones(
+    swept: Any, session: Session
+) -> None:
+    before = session.document.batch
+    assert before is not None
+    first = session.document
+    swept("new_network", template="example")
+    swept("optimize")
+    with session.lock:
+        session.show_network(first)
+        swept("run_sensitivity", **LIMIT, values=[14, 13])
+        assert session.document.is_queued
+        assert swept("get_state")["network"]["runs_to_save"] == 3
+        session.save(session.workspace / "runs.nc")
+        saving = first.saving
+    assert saving is not None
+    saving.done.wait()
+    other = type(swept)(Session(session.workspace))
+    other("load_network", path="runs.nc")
+    assert list(other.session.document.runs) == ["15", "10", "6"]
+    swept.wait_for_run()

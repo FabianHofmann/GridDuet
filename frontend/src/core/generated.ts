@@ -1421,6 +1421,8 @@ export type NetworkInfo = {
   unsaved_changes: boolean;
   saving: boolean;
   saves_runs: boolean;
+  runs_to_save: number;
+  unread_runs: string | null;
   counts: Record<ComponentType, number>;
   other_components: Record<string, number>;
   snapshots: Snapshots;

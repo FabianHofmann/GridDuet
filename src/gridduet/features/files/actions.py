@@ -236,6 +236,7 @@ def load_network(s: Session, path: str) -> NetworkInfo:
         s.show_network(document)
         s.replace_network(network, path, runs)
     if problem is not None:
+        s.document.unread_runs = problem
         s.record("load_network", "failed", f"Read the runs in '{path}': {problem}")
     return s.summary(0)["network"]
 
@@ -393,17 +394,31 @@ def save_path(s: Session, path: str | None) -> str:
     return target
 
 
-def confirm_overwrite(s: Session, path: str | None, **_: object) -> str | None:
+def without_runs(s: Session, runs: bool | None) -> str:
+    leaves_out = runs is False or (runs is None and not s.document.saves_runs)
+    return ", without the runs" if leaves_out and s.document.batch_to_save else ""
+
+
+def confirm_overwrite(
+    s: Session, path: str | None, runs: bool | None = None, **_: object
+) -> str | None:
     target = save_path(s, path)
     is_own = s.path is not None and s.file(target) == s.file(s.path)
+    if is_own and s.document.unread_runs is not None:
+        why = s.document.unread_runs
+        return f"Overwrite '{target}'. This loses its runs, which cannot be read: {why}"
     if is_own and s.actor == "human":
         return None
     is_there = s.file(target) in s.writing or s.file(target).exists()
-    return f"Overwrite the file '{target}'." if is_there else None
+    return (
+        f"Overwrite the file '{target}'{without_runs(s, runs)}." if is_there else None
+    )
 
 
 @action(
-    summary=lambda s, path, **_: f"Save as '{save_path(s, path)}'",
+    summary=lambda s, path, runs=None, **_: (
+        f"Save as '{save_path(s, path)}'{without_runs(s, runs)}"
+    ),
     confirm=confirm_overwrite,
     works_on_draft=False,
 )

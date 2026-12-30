@@ -595,7 +595,7 @@ A run is a list of steps, each with its own status and result. **Optimize** star
 
 ### Runs in a file
 
-`core/kept.py` puts the runs of a batch into groups of the NetCDF file, `gridduet_runs/0` and so on, which PyPSA does not read. `gridduet_runs` has a text that says what was run, and for each run where its variables are: in its own group, in that of an earlier run, or in the network itself. Raise `VERSION` if an older app could not read what you change. If the runs cannot be read, the network opens without them, and the log says why.
+`core/kept.py` puts the runs of a batch into groups of the NetCDF file, `gridduet_runs/0` and so on, which PyPSA does not read. `gridduet_runs` has a text that says what was run, and for each run where its variables are: in its own group, in that of an earlier run, or in the network itself. Raise `VERSION` if an older app could not read what you change. If the runs cannot be read, the network opens without them and says why, and the next save asks before it replaces them.
 
 ### Workflows
 

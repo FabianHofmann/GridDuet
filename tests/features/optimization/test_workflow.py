@@ -319,3 +319,21 @@ def test_a_file_has_the_results_of_the_stages(small: Any, session: Session) -> N
     assert current_run(other.session) == key
     other("set_workflow", stages=[EXPAND])
     assert other("get_workflow")["last"]["outdated"]
+
+
+def test_stages_from_a_file_get_labels_when_they_fit_again(
+    small: Any, session: Session
+) -> None:
+    run(small, EXPAND, TEST)
+    small("set_workflow", stages=[EXPAND])
+    small("save_network", path="stages.nc")
+    other = type(small)(Session(session.workspace))
+    other("load_network", path="stages.nc")
+    batch = other.session.document.batch
+    assert batch is not None
+    assert all(one.carried_state_id is None for one in batch.runs)
+    other("set_workflow", stages=[EXPAND, TEST])
+    with other.session.lock:
+        other.session.carry_shapes(other.session.document)
+    state_id = other.session.state_id
+    assert all(one.carried_state_id == state_id for one in batch.runs)

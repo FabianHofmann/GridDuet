@@ -1,7 +1,6 @@
 import { FilePlus2, FolderOpen, Save, SaveAll } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { callAction } from "../../core/api";
-import { batchOf, solvedRuns } from "../../core/cases";
 import { useCommands } from "../../core/commands";
 import { withKeys } from "../../core/keys";
 import { useOpenRequest } from "../../core/opened";
@@ -17,8 +16,7 @@ const TITLES = { new: "New network", open: "Open a network", save: "Save as" };
 
 export function FileButtons() {
   const { network, workspace, downloads, save_problem } = useStore((s) => s.session)!;
-  const batch = useStore((s) => batchOf(s.session!));
-  const runs = solvedRuns(batch).length;
+  const runs = network.runs_to_save;
   const all = Object.values(downloads);
   const incoming = all.find(({ status }) => status !== "failed") ?? all[0];
   const dialog = useRef<HTMLDialogElement>(null);
@@ -30,6 +28,10 @@ export function FileButtons() {
   useEffect(() => {
     if (save_problem) showError(`'${save_problem.path}' was not saved: ${save_problem.problem}`);
   }, [save_problem?.id]);
+
+  useEffect(() => {
+    if (network.unread_runs) showError(`The network opened without the runs in its file: ${network.unread_runs}`);
+  }, [network.id]);
 
   const show = async (next: typeof mode) => {
     try {
@@ -140,7 +142,7 @@ export function FileButtons() {
               <label className="with-runs">
                 <input data-agent="save_network.runs" name="runs" type="checkbox" defaultChecked={network.saves_runs} />
                 <span>
-                  With the results of the {batch && "unit" in batch ? "sensitivity" : "workflow"} ({runs} {runs === 1 ? "run" : "runs"})
+                  With the results of {runs === 1 ? "the last run" : `the last ${runs} runs`}
                   <small className="muted">Each run makes the file larger.</small>
                 </span>
               </label>
