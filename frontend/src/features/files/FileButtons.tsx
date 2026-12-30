@@ -14,6 +14,9 @@ export const FILES = { new: "new-network", open: "open-network" };
 
 const TITLES = { new: "New network", open: "Open a network", save: "Save as" };
 
+/** The networks whose unread runs the user knows of. */
+const told = new Set<number>();
+
 export function FileButtons() {
   const { network, workspace, downloads, save_problem } = useStore((s) => s.session)!;
   const runs = network.runs_to_save;
@@ -30,7 +33,9 @@ export function FileButtons() {
   }, [save_problem?.id]);
 
   useEffect(() => {
-    if (network.unread_runs) showError(`The network opened without the runs in its file: ${network.unread_runs}`);
+    if (!network.unread_runs || told.has(network.id)) return;
+    told.add(network.id);
+    showError(`The network opened without the runs in its file: ${network.unread_runs}`);
   }, [network.id]);
 
   const show = async (next: typeof mode) => {

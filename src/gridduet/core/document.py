@@ -48,6 +48,7 @@ class Saving:
     version: tuple[int, int, str]
     run: str | None
     batch: SavedBatch | None
+    leaves_out_runs: bool
     done: threading.Event = field(default_factory=threading.Event)
     problem: str | None = None
 

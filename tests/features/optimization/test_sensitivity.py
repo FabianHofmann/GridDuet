@@ -638,6 +638,8 @@ def test_a_file_can_leave_out_the_runs(swept: Any) -> None:
     assert swept("get_state")["network"]["saves_runs"]
     other = reopen(swept, runs=False)
     assert other("get_state")["sensitivity"] is None
+    said = swept("get_state")["log"][-1]["summary"]
+    assert said == "Save as 'runs.nc', without the runs"
     # That stays, until someone says otherwise.
     assert not swept("get_state")["network"]["saves_runs"]
     swept("save_network")

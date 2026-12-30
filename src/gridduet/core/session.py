@@ -575,6 +575,7 @@ class Session:
             document.version,
             run_key,
             None if batch is None else document.batch_version,
+            batch is None and document.batch_to_save is not None,
         )
         # One after the other, so that the last one is what the file has in the end. The
         # interpreter waits for it at its end, so that no file is lost.
@@ -657,8 +658,11 @@ class Session:
         shown, by = self.document, self.actor
         self.document, self.actor = document, actor
         why = f": {saving.problem}" if saving.problem else ""
+        without = ", without the runs" if saving.leaves_out_runs else ""
         self.record(
-            "save_network", "failed" if why else "done", f"Save as '{path}'{why}"
+            "save_network",
+            "failed" if why else "done",
+            f"Save as '{path}'{without}{why}",
         )
         self.document, self.actor = shown, by
 
