@@ -1,7 +1,7 @@
 """The parts and groups of a chart: which are shown, their labels and colours."""
 
 from collections.abc import Sequence
-from typing import TypedDict
+from typing import Any, TypedDict
 
 import pandas as pd
 import pypsa
@@ -23,6 +23,28 @@ NEGLIGIBLE = 1e-6
 ACCENT = "#c2491d"
 PLAIN = {"Demand": "#7d7168", "Line": "#d8cbbb", "Transformer": "#c7b8a5"}
 """Colours for what has no carrier of its own, apart from the grey of the rest."""
+
+
+DRAWING = {"color", "is_sum"}
+
+
+def without_drawing(s: Any, answer: Any) -> Any:
+    """What an agent needs of an answer that the page draws: no colours, and no label
+    that only repeats the name. The numbers stay exact: without a digit of an optimal
+    capacity, a network that has it fixed may have no solution."""
+    if isinstance(answer, dict):
+        names = [answer.get(key) for key in ("key", "carrier", "name")]
+        return {
+            key: without_drawing(s, value)
+            for key, value in answer.items()
+            if key not in DRAWING
+            and not (key == "label" and value in names)
+            # The coordinates on the map. The place of a price has a name.
+            and not (key == "place" and isinstance(value, list))
+        }
+    if isinstance(answer, list):
+        return [without_drawing(s, each) for each in answer]
+    return answer
 
 
 class GroupKey(TypedDict):

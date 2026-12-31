@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
-import type { AnalysisChoices, AnalysisOverTime, ShownCases } from "../../../core/generated";
+import type { AnalysisChoices, AnalysisOverTime, GetAnalysisOverTimeArgs, ShownCases } from "../../../core/generated";
 import { isAmong, useMarks } from "../../../core/marks";
 import { showMoment } from "../../../core/moment";
 import { useStore } from "../../../core/store";
@@ -54,6 +54,9 @@ function Fill({ children }: { children: (height: number) => ReactNode }) {
   );
 }
 
+/** The panel offers these views only for metrics that have values over time. */
+type MetricOverTime = GetAnalysisOverTimeArgs["metric"];
+
 /** Values over time, or each part from its highest to its lowest value. */
 export function TimeView(props: Props & Picking & { isSorted: boolean }) {
   const { setup, filter, cases, snapshots, isSorted, hint, onMoment, onPick, onTip, onEmpty } = props;
@@ -62,7 +65,7 @@ export function TimeView(props: Props & Picking & { isSorted: boolean }) {
   const index = useStore((s) => (isInput ? Math.min(at, snapshots.count - 1) : (s.moment?.index ?? 0)));
   const length = spans(snapshots).find(([name]) => name === span)?.[1];
   const { data, isCurrent } = useResult("get_analysis_over_time", {
-    metric: setup.metric.key,
+    metric: setup.metric.key as MetricOverTime,
     split_by: setup.groupBy,
     // In whole steps, so that playing does not load a new window each time.
     start: length ? Math.floor(index / length) * length : 0,
@@ -263,7 +266,7 @@ function DayPatternChart(props: Omit<Props, "snapshots"> & { wanted: string | nu
   const splitBy = setup.groupBy;
   const change = useChange();
   const { data, failed, isCurrent } = useResult("get_day_pattern", {
-    metric: setup.metric.key,
+    metric: setup.metric.key as MetricOverTime,
     split_by: setup.groupBy,
     part: wanted,
     columns: MOST_DAYS,

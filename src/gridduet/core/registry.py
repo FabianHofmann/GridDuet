@@ -60,6 +60,7 @@ class Action:
     keeps_results: Callable[..., bool] | None
     settle: Callable[..., Json] | None
     shows: Callable[..., Content | None] | None
+    tell: Callable[[Session, Any], Any] | None
 
     @property
     def read_only(self) -> bool:
@@ -77,16 +78,23 @@ class Later:
     now: Any
     """What to answer where nobody waits, such as for a confirmation."""
     waits: bool
+    is_done: bool
 
 
-def later[T](run: Callable[[], T], now: T | None = None, waits: bool = True) -> T:
+def later[T](
+    run: Callable[[], T],
+    now: T | None = None,
+    waits: bool = True,
+    is_done: bool = False,
+) -> T:
     """Return this from an action to do the rest of it while others use the session.
 
     `run` must not read what they can change, such as the network itself. For the
     caller, it is as if the action had returned what `run` does, or `now` without
-    `waits`. An action with a summary has to put its end into the log by itself.
+    `waits`. An action with a summary has to put its end into the log by itself,
+    unless it `is_done` and only its answer waits for something.
     """
-    return cast(T, Later(run, now, waits))
+    return cast(T, Later(run, now, waits, is_done))
 
 
 def dump(act: Action, answer: Any) -> Any:
@@ -114,6 +122,7 @@ def action(
     keeps_results: Callable[..., bool] | None = None,
     settle: Callable[..., Json] | None = None,
     shows: Callable[..., Content | None] | None = None,
+    tell: Callable[[Session, Any], Any] | None = None,
 ) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
     """Register a function as an action.
 
@@ -132,6 +141,7 @@ def action(
     `keeps_results` says if an edit changes nothing that is optimized, so that the
     results stay up to date. It is asked before the edit.
     `shows` says what the view that it opens depends on, for links to it.
+    `tell` leaves out of the answer what only the page needs, before an agent reads it.
     `wait` runs first, and does not keep others from using the session meanwhile.
     """
 
@@ -165,6 +175,7 @@ def action(
             keeps_results=keeps_results,
             settle=settle,
             shows=shows,
+            tell=tell,
         )
         return fn
 
@@ -304,7 +315,7 @@ def execute(session: Session, act: Action, kwargs: Json) -> Any:
         session.redo_steps.clear()
         session.mark_changed(same_as)
         session.prune_selection()
-    if not isinstance(result, Later):
+    if not isinstance(result, Later) or result.is_done:
         session.record(act.name, "done", summary)
     session.carry_shapes(session.document)
     follow_network(session)

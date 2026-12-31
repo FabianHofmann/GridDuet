@@ -38,28 +38,19 @@ Dimension = Literal["network", "run", "scenario", "period"]
 
 
 class Cases(BaseModel):
-    """Which networks, runs of a sensitivity, scenarios and periods to compare. Each
-    combination is one case.
-
-    A network without runs, scenarios or periods stands for itself beside each of them.
-    """
+    """What to compare. Each combination is one case. By default those that the views
+    show."""
 
     model_config = ConfigDict(extra="forbid")
     networks: Annotated[
         list[int],
-        Field(description="Ids of `networks` in get_state, by default the shown one"),
+        Field(description="Ids of `networks` in get_state"),
     ] = []
     runs: Annotated[
         list[str],
-        Field(
-            description="Names of solved `runs` of `sensitivity` or `workflow` in "
-            "get_state, by "
-            "default the one that the views show. Inputs have none"
-        ),
+        Field(description="Names of solved `runs` of the sensitivity or workflow"),
     ] = []
-    scenarios: Annotated[
-        list[str], Field(description="By default the one that the views show")
-    ] = []
+    scenarios: list[str] = []
     expected: Annotated[
         bool,
         Field(
@@ -67,9 +58,7 @@ class Cases(BaseModel):
             "probability. Without `scenarios`, only this"
         ),
     ] = False
-    periods: Annotated[
-        list[int], Field(description="By default the one that the views show")
-    ] = []
+    periods: list[int] = []
     total: Annotated[
         bool,
         Field(
@@ -84,9 +73,8 @@ class Cases(BaseModel):
     reference: Annotated[
         int | None,
         Field(
-            description="The id of the network that is subtracted from the others. By "
-            "default what the first one is a copy of, or an earlier run of it that was "
-            "kept, if that is one of `networks`, and else the first one"
+            description="Id of the network to subtract. By default the one that the "
+            "first is a copy of, if that is among them, and else the first"
         ),
     ] = None
 

@@ -1,5 +1,6 @@
 """Set up, start, follow and cancel an optimization."""
 
+import time
 from contextlib import suppress
 from typing import Annotated, Any, Literal, TypedDict, cast
 
@@ -10,7 +11,7 @@ from gridduet.core import checks, parts, settings, sweep
 from gridduet.core.catalogue import ComponentType
 from gridduet.core.grid import ActionError, Change, Json
 from gridduet.core.registry import action, later
-from gridduet.core.runs import Run, StepPlan
+from gridduet.core.runs import Run, StepPlan, tell_run
 from gridduet.core.session import Session, ViewRequest
 from gridduet.core.settings import CycleBasis, Losses, Settings, Window
 from gridduet.core.where import Many, Wanted, Where, label, named
@@ -57,7 +58,17 @@ class NetworkCheck(TypedDict):
     """The network has changed since that run."""
 
 
+LONGEST_WAIT = 50
+"""Seconds. Agents give up a call that takes longer than a minute."""
 Solver = Annotated[str, Field(description="See get_optimization_settings")]
+Wait = Annotated[
+    int,
+    Field(
+        ge=0,
+        description="Seconds to wait for the end, at most 50. By default it returns "
+        "at once",
+    ),
+]
 Options = Annotated[
     dict[str, Option] | None,
     Field(
@@ -258,19 +269,39 @@ def check_network(s: Session) -> NetworkCheck:
     return later(look)
 
 
-@action(summary=lambda s, **_: "Start the optimization", works_on_draft=False)
+def until_done(s: Session, run: Run, wait: int) -> Run:
+    """Answer once the run has ended, so that the agent need not ask again."""
+
+    def follow() -> Run:
+        end = time.monotonic() + min(wait, LONGEST_WAIT)
+        while run.status in {"queued", "running"} and time.monotonic() < end:
+            if not any(document.run is run for document in s.documents):
+                raise ActionError("Its network was closed, so this run has stopped.")
+            time.sleep(0.05)
+        with s.lock:
+            return run
+
+    return later(follow, now=run, is_done=True) if wait else run
+
+
+@action(
+    summary=lambda s, **_: "Start the optimization",
+    works_on_draft=False,
+    tell=tell_run,
+)
 def optimize(
     s: Session,
     solver: Solver = "highs",
     options: Options = None,
+    wait: Wait = 0,
 ) -> Run:
-    """Start the cost optimization and return at once.
+    """Start the cost optimization.
 
     It uses the settings of the network, see get_optimization_settings. If another
-    network is being optimized, it is `queued` and starts after that one.
-    Call get_state with `wait` until `optimization.status` is no longer 'queued' or
-    'running', then get_statistics. The human can cancel it. See
-    get_solver_log if it takes long or fails.
+    network is being optimized, it is `queued` and starts after that one. Once it is
+    `solved`, read get_statistics. If it is still `queued` or `running` after `wait`,
+    call get_state with `wait`. The human can cancel it. See get_solver_log if it takes
+    long or fails.
     """
     if s.network.buses.empty:
         raise ActionError(
@@ -278,7 +309,8 @@ def optimize(
             "with a load and a generator first."
         )
     settings.window(s.network)
-    return s.start_run([StepPlan("optimize", "Optimization", chosen(solver, options))])
+    run = s.start_run([StepPlan("optimize", "Optimization", chosen(solver, options))])
+    return until_done(s, run, wait)
 
 
 def name_sensitivity(
@@ -299,7 +331,7 @@ def name_sensitivity(
     return f"Start {len(values)} optimizations: {change} {attribute} of {whom}"
 
 
-@action(summary=name_sensitivity, works_on_draft=False)
+@action(summary=name_sensitivity, works_on_draft=False, tell=tell_run)
 def run_sensitivity(
     s: Session,
     type: ComponentType,
@@ -324,17 +356,18 @@ def run_sensitivity(
     ] = None,
     solver: Solver = "highs",
     options: Options = None,
+    wait: Wait = 0,
 ) -> Run:
-    """Optimize once for each value of one input, and return at once.
+    """Optimize once for each value of one input.
 
     Use it for questions such as how the cost depends on a CO2 limit, or on the cost of
     a technology. The arguments are those of change_many, with several values. The
     network stays as it is, so nothing has to be applied. A run without a solution does
-    not stop the others. If another network is being optimized, it is `queued`.
-    Call get_state with `wait` as after optimize, and then
-    get_sensitivity. Each run is a case: show_cases chooses which `runs` the views show
-    and compare, and show_statistics has the chart `runs`. save_network keeps them. A
-    new sensitivity or workflow replaces them: keep one run with duplicate_network.
+    not stop the others. If another network is being optimized, it is `queued`. Wait as
+    with optimize, and then call get_sensitivity. Each run is a case: show_cases chooses
+    which `runs` the views show and compare, and show_statistics has the chart `runs`.
+    save_network keeps them. A new sensitivity or workflow replaces them: keep one run
+    with duplicate_network.
     """
     settings.window(s.network)
     if scenario is not None and scenario not in s.network.scenarios:
@@ -342,7 +375,8 @@ def run_sensitivity(
     names = named(s.network, type, names, where, scenario)
     setup = sweep.Setup(type, attribute, change, values, names, scenario)
     sweep.check(s.network, setup)
-    return s.start_sweep(setup, chosen(solver, options))
+    run = s.start_sweep(setup, chosen(solver, options))
+    return until_done(s, run, wait)
 
 
 @action(summary=lambda s, solver="highs", **_: f"Change the solver settings: {solver}")

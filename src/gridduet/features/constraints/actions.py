@@ -420,7 +420,9 @@ def show_optimization(
         str | None, Field(description="Name of a custom constraint")
     ] = None,
     search: Annotated[str, Field(description="In the formulation")] = "",
-    kind: EntryKind | None = "constraints",
+    kind: Annotated[
+        EntryKind | None, Field(description="In the formulation. Null shows everything")
+    ] = "constraints",
 ) -> ViewRequest:
     """Show the optimization settings, the sensitivity, the workflow, a custom
     constraint or the formulation."""

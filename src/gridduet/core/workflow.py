@@ -141,6 +141,11 @@ def describe(n: pypsa.Network, notes: Json, can_undo: bool) -> Recipe:
     }
 
 
+def without_yaml(_: Any, answer: Json) -> Json:
+    """For the agent, who has the same as `stages`."""
+    return {key: value for key, value in answer.items() if key != "yaml"}
+
+
 def problem_of(n: pypsa.Network, stages: list[Json]) -> str | None:
     """Why the stages do not fit the network."""
     try:

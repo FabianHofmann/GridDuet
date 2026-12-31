@@ -1,6 +1,6 @@
 """Look at the changes that the agent proposes, and decide on them."""
 
-from typing import Annotated, TypedDict
+from typing import Annotated, Any, TypedDict
 
 from pydantic import Field
 
@@ -85,7 +85,27 @@ def propose_changes(
     return {**s.proposal.info(), "findings": findings}
 
 
-@action()
+def tell_changes(s: Session, answer: Any) -> Any:
+    """Of what changes, the values before and after say enough."""
+    if answer is None:
+        return None
+    new = {(c["type"], c["name"]) for c in answer["changes"] if c["kind"] == "added"}
+    shown = {"attribute", "before", "after"}
+    changes = [
+        {
+            **change,
+            "values": [
+                {k: v for k, v in value.items() if k in shown or v}
+                for value in change["values"]
+            ],
+        }
+        for change in answer["changes"]
+    ]
+    items = [each for each in answer["items"] if (each["type"], each["name"]) in new]
+    return {**answer, "changes": changes, "items": items}
+
+
+@action(tell=tell_changes)
 def get_proposal(
     s: Session, limit: Annotated[int, Field(ge=1)] = 100
 ) -> Preview | None:

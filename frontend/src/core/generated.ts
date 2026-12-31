@@ -1103,7 +1103,7 @@ export type GetAnalysisChoicesArgs = {
 };
 
 export type GetAnalysisOverTimeArgs = {
-  metric: "energy_balance" | "net_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "total_cost" | "capital_cost" | "fixed_cost" | "operating_cost" | "revenue" | "market_value" | "price" | "demand" | "available_energy" | "installed_capacity" | "installed_storage" | "expansion_limit" | "availability" | "marginal_cost" | "investment_cost" | "installed_cost";
+  metric: "energy_balance" | "net_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "price" | "demand" | "available_energy" | "availability" | "marginal_cost";
   split_by?: string;
   where?: Record<string, Array<string>> | null;
   components?: Array<Shown> | null;
@@ -1127,7 +1127,7 @@ export type GetComponentsArgs = {
 };
 
 export type GetDayPatternArgs = {
-  metric: "energy_balance" | "net_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "total_cost" | "capital_cost" | "fixed_cost" | "operating_cost" | "revenue" | "market_value" | "price" | "demand" | "available_energy" | "installed_capacity" | "installed_storage" | "expansion_limit" | "availability" | "marginal_cost" | "investment_cost" | "installed_cost";
+  metric: "energy_balance" | "net_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "price" | "demand" | "available_energy" | "availability" | "marginal_cost";
   split_by?: string;
   part?: string | null;
   where?: Record<string, Array<string>> | null;
@@ -1571,6 +1571,7 @@ export type OptimizationSettings = {
 export type OptimizeArgs = {
   solver?: string;
   options?: Record<string, string | number | boolean> | null;
+  wait?: number;
 };
 
 export type Outcome = {
@@ -1861,11 +1862,13 @@ export type RunSensitivityArgs = {
   scenario?: string | null;
   solver?: string;
   options?: Record<string, string | number | boolean> | null;
+  wait?: number;
 };
 
 export type RunWorkflowArgs = {
   solver?: string;
   options?: Record<string, string | number | boolean> | null;
+  wait?: number;
 };
 
 export type SaveNetworkArgs = {

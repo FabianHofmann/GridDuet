@@ -175,7 +175,25 @@ def name_updates(components: list[Update]) -> str:
     return ". ".join(texts)
 
 
-@action()
+def tell_attributes(s: Session, answer: Any) -> Json:
+    """The same in half the words, by name."""
+
+    def about(each: Json) -> str:
+        words = [each["kind"]]
+        if each["unit"]:
+            words.append(f"in {each['unit']}")
+        if each["time_series"]:
+            words.append("or a time series")
+        if each["required"]:
+            words.append("(required)")
+        elif each["default"] not in (None, ""):
+            words.append(f"(default {each['default']})")
+        return f"{' '.join(words)}: {each['description']}"
+
+    return {each["name"]: about(each) for each in answer}
+
+
+@action(tell=tell_attributes)
 def describe_type(s: Session, type: ComponentType) -> list[Attribute]:
     """List the input attributes of a component type: unit, default and meaning."""
     return grid.describe(s.network, type)
@@ -338,14 +356,17 @@ def change_many(
     type: ComponentType,
     attribute: str,
     change: Change,
-    value: Any,
+    value: Annotated[
+        Any,
+        Field(
+            description="A number, text or boolean. For `set` also a list with one "
+            "number for each snapshot, 'inf' for no limit or null for not set"
+        ),
+    ],
     names: Annotated[
         list[str] | None, Field(description="By default all of the type")
     ] = None,
-    where: Annotated[
-        Where | None,
-        Field(description="Only those that fit, instead of `names`"),
-    ] = None,
+    where: Where | None = None,
     times: Annotated[
         str | None,
         Field(
@@ -505,7 +526,7 @@ def delete_components(
     """Delete components. Deleting a bus also deletes what is attached to it, and
     deleting a part of a composite deletes all of it.
 
-    The human must confirm this in the GUI.
+    Without a preview of your changes, the human must confirm this in the GUI.
     """
     found = deletions(s, chosen(s.network, components, all_of))
     by_type: dict[str, list[str]] = {}

@@ -12,10 +12,16 @@ from gridduet.core import parts, settings
 from gridduet.core import workflow as flows
 from gridduet.core.grid import ActionError, Json
 from gridduet.core.registry import action
-from gridduet.core.runs import OUTCOMES, Run, StepDone, StepFailed, whole_plan
+from gridduet.core.runs import OUTCOMES, Run, StepDone, StepFailed, tell_run, whole_plan
 from gridduet.core.session import Session
 from gridduet.core.workflow import Recipe, StageInput
-from gridduet.features.optimization.actions import Options, Solver, chosen
+from gridduet.features.optimization.actions import (
+    Options,
+    Solver,
+    Wait,
+    chosen,
+    until_done,
+)
 from gridduet.features.optimization.steps import optimize
 from pypsa_workflows import (
     Runner,
@@ -61,7 +67,7 @@ def name_workflow(
     return f"Set the workflow: {', '.join(names)}"
 
 
-@action(summary=name_workflow, works_on_draft=False)
+@action(summary=name_workflow, works_on_draft=False, tell=flows.without_yaml)
 def set_workflow(
     s: Session,
     stages: Annotated[
@@ -87,7 +93,8 @@ def set_workflow(
     Each stage starts with the inputs of the one before it, as that one has changed
     them, and takes what `handover` says from its solution. So a usual one is: first
     expand the capacities, then keep them and optimize the dispatch with another demand,
-    and then a power flow with that dispatch. The network itself stays as it is. A file
+    and then a power flow with that dispatch. The network itself stays as it is, so this
+    is never part of a proposal: it happens at once, but not while one waits. A file
     keeps the workflow. The action `undo` does not take it back. To run it, call
     run_workflow.
     """
@@ -114,11 +121,14 @@ def set_workflow(
 @action(
     summary=lambda s, **_: f"Run {len(flows.read(s.notes))} stages of the workflow",
     works_on_draft=False,
+    tell=tell_run,
 )
-def run_workflow(s: Session, solver: Solver = "highs", options: Options = None) -> Run:
-    """Run all stages of the workflow, one after the other, and return at once.
+def run_workflow(
+    s: Session, solver: Solver = "highs", options: Options = None, wait: Wait = 0
+) -> Run:
+    """Run all stages of the workflow, one after the other.
 
-    Wait like after optimize, then read get_workflow. Each stage is a run, so
+    Wait as with optimize, then read get_workflow. Each stage is a run, so
     show_cases chooses which `runs` the views show and compare. They replace those of
     the last sensitivity or workflow. If a stage has no solution, those that build on
     it do not run. Only a first stage without any changes gives the network itself new
@@ -129,7 +139,8 @@ def run_workflow(s: Session, solver: Solver = "highs", options: Options = None) 
     if s.network.buses.empty:
         raise ActionError("The network has no buses yet, so there is nothing to run.")
     settings.window(s.network)
-    return s.start_workflow(chosen(solver, options))
+    run = s.start_workflow(chosen(solver, options))
+    return until_done(s, run, wait)
 
 
 Done = tuple[str, pd.Index]

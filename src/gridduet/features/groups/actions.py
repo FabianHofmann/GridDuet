@@ -99,7 +99,29 @@ class Groups(TypedDict):
     """A definition to start from, for define_composite. Empty if a label is given."""
 
 
-@action()
+def tell_groups(s: Session, answer: Any) -> Json:
+    """The definitions are long. They come with `composite_type` as the group."""
+    groups_ = [
+        {
+            **{k: v for k, v in group.items() if k != "type"},
+            "labels": [
+                {k: v for k, v in label.items() if k != "has_inside"}
+                for label in group["labels"]
+            ],
+        }
+        for group in answer["groups"]
+    ]
+    told = {**answer, "groups": groups_}
+    if len(groups_) > 1:
+        told["composite_types"] = [
+            {k: v for k, v in each.items() if k not in {"definition", "parts", "math"}}
+            for each in answer["composite_types"]
+        ]
+        del told["composite_example"]
+    return told
+
+
+@action(tell=tell_groups)
 def get_groups(
     s: Session,
     group: Annotated[GroupName | None, Field(description="By default all")] = None,
@@ -121,9 +143,9 @@ def get_groups(
     buses, a bus has what is attached to it, a composite type has its composites, and an
     added group can be inside another.
 
-    Without a `group`, or with `composite_type`, it also returns the composite types:
-    technologies made of several components, such as a battery with a charger, a
-    discharger and a store. Each has its parts, its math and its composites.
+    Without a `group`, it also lists the composite types: technologies made of several
+    components, such as a battery with a charger, a discharger and a store. With the
+    group `composite_type`, each has its definition, parts and math, too, and
     `composite_example` is a definition to start a new type from.
 
     `possible` lists columns that could become a group with edit_group.

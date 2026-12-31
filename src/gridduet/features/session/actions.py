@@ -1,17 +1,21 @@
 """Look at the shared session, select in it and undo changes."""
 
 import time
+from collections.abc import Iterable
 from typing import Annotated, Any, NotRequired, TypedDict
 
+import pandas as pd
 from pydantic import Field
 
-from gridduet.core import grid
+from gridduet.core import grid, groups
+from gridduet.core.catalogue import CATALOGUE
 from gridduet.core.document import UndoStep
 from gridduet.core.grid import ActionError, Json
 from gridduet.core.groups import require_label
 from gridduet.core.proposal import LEAVE_OUT
 from gridduet.core.refs import GroupRef, Ref, label
 from gridduet.core.registry import action
+from gridduet.core.runs import tell_run
 from gridduet.core.selection import Mode, Selected, reverse
 from gridduet.core.session import Session, SessionState
 
@@ -34,10 +38,86 @@ def wait_for_run(s: Session, wait: int, **_: Any) -> None:
         time.sleep(0.1)
 
 
-@action(wait=wait_for_run, shows_network=True)
+MOST_NAMES = 25
+
+
+def some(names: Iterable[Any]) -> list[str]:
+    found = sorted({str(name) for name in names if not pd.isna(name) and name != ""})
+    rest = len(found) - MOST_NAMES
+    return found if rest <= 0 else [*found[:MOST_NAMES], f"… {rest} more"]
+
+
+def what_to_choose_by(s: Session) -> Json:
+    """The names that `where` needs, so that the agent need not look for them."""
+    n = s.proposal.network if s.proposal else s.network
+    carriers = {
+        type_: some(grid.components(n, type_).static.carrier)
+        for type_ in CATALOGUE
+        if type_ != "Bus" and "carrier" in grid.components(n, type_).static
+    }
+    columns = {name: some(n.buses[name]) for name in groups.text_columns(n, "Bus")}
+    return {"energy_carriers": some(n.buses.carrier)} | {
+        "carriers": {type_: names for type_, names in carriers.items() if names},
+        "bus_columns": columns,
+        "groups": groups.custom(n),
+    }
+
+
+def tell_state(s: Session, state: Json) -> Json:
+    """What an agent needs of it. The page also follows ids and requests in it."""
+    told = {
+        key: value
+        for key, value in state.items()
+        if key not in {"state_id", "notes_id", "view_requests", "parts"}
+    }
+    if not state["selected_groups"]:
+        del told["selected_components"]
+    hidden = {"saving", "saves_runs", "runs_to_save"}
+    if state["network"]["runs_to_save"]:
+        hidden = set()
+    network = {k: v for k, v in state["network"].items() if k not in hidden}
+    network["counts"] = {k: v for k, v in network["counts"].items() if v}
+    told["network"] = network | what_to_choose_by(s)
+    told["networks"] = [
+        {k: v for k, v in each.items() if k not in {"state_id", "results_id"}}
+        for each in state["networks"]
+    ]
+    if len(state["networks"]) == 1:
+        del told["networks"]
+    parts = {k: v for k, v in state["parts"].items() if k != "cases"}
+    if any(parts.values()):
+        told["parts"] = parts
+    if state["results"]:
+        repeated = {"id", "cases"}
+        if state["results"]["snapshots"] == state["network"]["snapshots"]:
+            repeated.add("snapshots")
+        told["results"] = {
+            k: v for k, v in state["results"].items() if k not in repeated
+        }
+    cases = {k: v for k, v in state["parts"]["cases"].items() if v}
+    if any(not isinstance(v, list) or len(v) > 1 for v in cases.values()):
+        told["cases"] = cases
+    if run := state["optimization"]:
+        told["optimization"] = tell_run(s, run)
+    for batch in ("sensitivity", "workflow"):
+        if state[batch]:
+            runs = [each["name"] for each in state[batch]["runs"]]
+            told[batch] = {**state[batch], "runs": runs}
+    model = state["chat_model"]
+    if model["agent"] == "claude_code" and not model["local"]:
+        del told["chat_model"]
+    told["log"] = [
+        f"{each['time'][11:19]} {each['actor']}: {each['summary']}"
+        + ("" if each["outcome"] == "done" else f" ({each['outcome']})")
+        for each in state["log"]
+    ]
+    return told
+
+
+@action(wait=wait_for_run, shows_network=True, tell=tell_state)
 def get_state(
     s: Session,
-    log_entries: Annotated[int, Field(ge=0, description="How many recent ones")] = 20,
+    log_entries: Annotated[int, Field(ge=0, description="How many recent ones")] = 10,
     wait: Annotated[
         int,
         Field(
@@ -49,11 +129,12 @@ def get_state(
 ) -> SessionState:
     """Start here. Get an overview of the shared session.
 
-    Returns the shown network, on which all tools work, the other open `networks`, which
-    show_cases can show or compare, whether the human previews your changes, your
-    proposal, component counts, the selection, the status of the optimization, requests
-    that wait for confirmation, and the recent log. `view` is what the human sees. To
-    change a part of it, repeat the rest in show_statistics, show_overview and so on.
+    Returns the shown network, on which all tools work, with its carriers and the
+    columns of its buses, to use in `where`. If several are open, `networks` lists them
+    for show_cases, and `cases` what is compared. Also whether the human previews your
+    changes, your proposal, the selection, the last optimization, requests that wait for
+    confirmation, and the recent log (UTC). `view` is what the human sees. To change a
+    part of it, repeat the rest in show_statistics, show_overview and so on.
     """
     return s.summary(log_entries)
 

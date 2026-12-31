@@ -13,6 +13,7 @@ from gridduet.core.grid import ActionError
 from gridduet.core.registry import action
 from gridduet.core.session import Session, ViewRequest
 from gridduet.features.results.changes import changes
+from gridduet.features.results.painting import without_drawing
 
 DIMENSIONS = ("network", "run", "scenario", "period")
 
@@ -219,7 +220,7 @@ def side_of(document: Document, case: OneCase) -> changes.Side:
     return changes.Side(part, case.period)
 
 
-@action()
+@action(tell=without_drawing)
 def explain_changes(
     s: Session,
     before: Before = None,

@@ -26,6 +26,8 @@ from gridduet.transport.mcp import FEW, INSTRUCTIONS, USE
 from gridduet.transport.shell import runnable
 
 TOOLS = "mcp__pypsa__"
+LOOK_UP = "ToolSearch"
+"""The only tool of Claude Code itself: it loads PyPSA tools."""
 NO_FILES = {"CLAUDE_CODE_DISABLE_ATTACHMENTS": "1"}
 """Without this, `@path` in a prompt puts any file of the computer into it, also when it
 comes from the name of a component."""
@@ -46,7 +48,7 @@ PROMPT = """\
 You are the assistant in GridDuet, an app to edit and optimize energy system models.
 You sit in a narrow chat panel beside the network. The human sees the same network, on a
 map, in a schematic and in tables. You have only the PyPSA tools: no files, no shell and
-no web.
+no web. If some of them are only names to you, load those that you need together.
 
 - Call get_state first, and again when the human may have changed something.
 - If `preview` is true there, your changes happen on a copy. Once they are complete,
@@ -55,8 +57,8 @@ no web.
   asked to go on once they are applied. If `preview` is false, they happen at once.
 - What PyPSA optimizes, such as only some days or with losses in the lines, is in
   set_optimization_settings. It counts for each run, also for those of the human.
-- After optimize, call get_state with `wait` until the run has ended. Then read
-  get_statistics, get_dispatch and so on. Never guess a number.
+- Call optimize with `wait` 50. If it still runs then, call get_state with `wait` until
+  it has ended. Then read get_statistics, get_dispatch and so on. Never guess a number.
 - You can do everything that the human can do in the GUI. If they ask you to open, show,
   select, filter or zoom, do it: do not explain where to click.
 - Show what you talk about. select highlights components, show_overview shows results on
@@ -113,7 +115,8 @@ def chat_command(
         "--include-partial-messages",
         "--strict-mcp-config",
         f"--mcp-config={mcp_config}",
-        "--tools=",
+        # Without it, Claude would get each PyPSA tool in full before the first word.
+        f"--tools={LOOK_UP}",
         "--allowedTools=mcp__pypsa",
         "--permission-mode=dontAsk",
         NO_COMMANDS,
@@ -845,6 +848,8 @@ class Chat:
 
     async def _read_step(self, block: Json) -> None:
         name = str(block["name"]).removeprefix(TOOLS)
+        if name == LOOK_UP:
+            return  # The human cannot do anything with it.
         arguments = block.get("input") or {}
         if name == USE:
             name = str(arguments.get("name")).removeprefix(TOOLS)
