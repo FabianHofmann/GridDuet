@@ -707,3 +707,18 @@ def test_alternating_and_direct_current_have_a_common_mean(small: Any) -> None:
     found = small(add_direct)("get_analysis", metric="price", group_by="bus")
     assert found["energy_carriers"] == ["Alternating", "Direct"]
     assert found["total"] > 0
+
+
+def test_buses_without_coordinates_do_not_move_their_region(
+    solved: Any, session: Session
+) -> None:
+    n = session.network
+    n.c.buses.static.loc[["DE heat", "FR heat"], ["x", "y"]] = 0.0
+    n.add("Bus", "atmosphere", carrier="co2", country="EU")
+    n.add("Generator", "air", bus="atmosphere", carrier="gas", p_nom=1)
+    solved("optimize")
+    solved.wait_for_run()
+    # A region of which no bus has a place stays at zero, which the map leaves out.
+    found = solved("get_analysis", metric="capacity", group_by="country")
+    places = {group["key"]: group["place"] for group in found["groups"]}
+    assert places == {"DE": [10, 50], "FR": [2, 50], "EU": [0, 0]}
