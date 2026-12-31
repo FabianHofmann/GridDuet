@@ -15,9 +15,19 @@ import "./explain.css";
 
 const number = (value: unknown) => (typeof value === "number" ? value : 0);
 
+/** The selection. A limit has a price to explain, but no other results. */
+function useExplained(): Chosen {
+  const chosen = useChosen();
+  const selection = useStore((s) => s.session!.selection);
+  const isLimit = selection.length > 0 && selection.every(({ type }) => type === "GlobalConstraint");
+  if (!isLimit) return chosen;
+  const refs = selection.map(({ type, name }) => ({ type, name }));
+  return { refs, name: refs.length === 1 ? refs[0]!.name : `${refs.length} limits` };
+}
+
 /** What drives the results of the selection, now or in the whole period, and its own numbers. */
 export function Explain() {
-  const chosen = useChosen();
+  const chosen = useExplained();
   const moment = useStore((s) => s.moment);
   const snapshot = moment?.index ?? null;
   const { data, isCurrent } = useResult("explain_result", { components: chosen.refs, snapshot });

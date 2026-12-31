@@ -335,7 +335,7 @@ The main area has three parts. **Prepare** is what goes into the optimization: a
 
 ### What drives a result
 
-Click a point in a chart that looks odd, then press **Explain** below the drawing. The section that opens says what sets the price at that moment: which units would serve one more MWh, what each adds to the price, and which full lines keep cheaper supply away. For a selected component it first says why it runs as it does, for example why wind is curtailed, or when a battery gives back what it stores now, and why it has its capacity. With no moment chosen, it sums up the whole period.
+Click a point in a chart that looks odd, then press **Explain** below the drawing. The section that opens says what sets the price at that moment: which units would serve one more MWh, what each adds to the price, and which full lines keep cheaper supply away. For a selected component it first says why it runs as it does, for example why wind is curtailed, or when a battery gives back what it stores now, and why it has its capacity. With no moment chosen, it sums up the whole period. For a limit, such as one on CO2, it gives the price: what one unit less would cost. The statistic **Price of limits** compares it between cases.
 
 - **Follow the causes.** Each name in the text is a link that selects the component, and the explanation follows. **Back** returns.
 - **Ask the agent** sends the question to the chat, and the explanation stays beside the answer. The agent starts from the same explanation, and can go on from there.
@@ -343,6 +343,8 @@ Click a point in a chart that looks odd, then press **Explain** below the drawin
 The panel at the bottom says what the app is doing: the **Log** of all changes, the **Solver** and the **Terminal**.
 
 Units come from the column `unit` of the buses, and are MWh without one. So carbon is in tonnes, if its buses have a unit such as `t_co2`. A chart adds up one unit only, and says so if it leaves out another.
+
+Charts call a technology by the *Shown name* of its carrier and paint it in its *Color*. Changing them keeps the results up to date.
 
 The numbers are those of PyPSA's own `n.statistics`, and the agent reads the same ones. Ask it, for example, why the price rises in the evening.
 

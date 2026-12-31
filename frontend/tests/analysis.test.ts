@@ -47,9 +47,14 @@ test("supply is above and demand below, on the same scale", () => {
 });
 
 test("large amounts get a readable unit", () => {
-  assert.deepEqual(scaleOf([25_000, null], "MWh"), { factor: 1000, unit: "GWh" });
-  assert.deepEqual(scaleOf([-3e7], ""), { factor: 1e6, unit: "million" });
-  assert.deepEqual(scaleOf([50], "%"), { factor: 1, unit: "%" });
+  assert.deepEqual(scaleOf([25_000, null], { unit: "MWh" }), { factor: 1000, unit: "GWh" });
+  assert.deepEqual(scaleOf([-3e7], { unit: "" }), { factor: 1e6, unit: "million" });
+  assert.deepEqual(scaleOf([50], { unit: "%" }), { factor: 1, unit: "%" });
+  const currency = "EUR";
+  assert.deepEqual(scaleOf([-3e7], { unit: "", currency }), { factor: 1e6, unit: "million EUR" });
+  assert.deepEqual(scaleOf([5], { unit: "", currency }), { factor: 1, unit: "EUR" });
+  assert.deepEqual(scaleOf([50], { unit: "per MWh", currency }), { factor: 1, unit: "EUR per MWh" });
+  assert.deepEqual(scaleOf([50], { unit: "MWh", currency }), { factor: 1, unit: "MWh" });
   assert.equal(show(-0.001), "0");
 });
 
@@ -68,6 +73,6 @@ test("a slice that is nearly the whole pie is still there", () => {
 test("an infinite capacity has a name but no length", () => {
   assert.equal(show(number("inf")), "∞");
   assert.equal(extent("inf"), 0);
-  assert.deepEqual(scaleOf([Infinity, 25_000], "MW"), { factor: 1000, unit: "GW" });
+  assert.deepEqual(scaleOf([Infinity, 25_000], { unit: "MW" }), { factor: 1000, unit: "GW" });
   assert.equal(toCsv([[Infinity]]), "inf\r\n");
 });

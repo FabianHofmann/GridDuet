@@ -5,6 +5,7 @@ from typing import Any
 import pytest
 
 from gridduet.core.grid import ActionError
+from gridduet.features.results.report.actions import tell_report
 
 HOURS = 3
 
@@ -484,3 +485,55 @@ def test_the_same_run_again_has_a_new_time(both: Any) -> None:
     solve(call)
     assert document.solved_at is not None and document.solved_at >= before
     assert document.run_key == key
+
+
+def test_money_has_the_currency_that_all_share(both: Any) -> None:
+    call, base, exit_ = both
+    call("set_currency", currency="EUR")
+    assert call("get_analysis", metric="operating_cost")["currency"] == "EUR"
+    asked = {"metric": "operating_cost", "cases": {"networks": [base, exit_]}}
+    found = call("get_analysis", **asked)
+    assert found["currency"] is None
+    (note,) = found["notes"]
+    assert note == "The networks are in different currencies (Base: not set, Exit: EUR)"
+    assert not call("get_analysis", **asked | {"metric": "supply"})["notes"]
+    call("show_cases", networks=[base])
+    call("set_currency", currency="EUR")
+    assert call("get_analysis", **asked)["currency"] == "EUR"
+
+
+def test_the_reference_must_be_among_the_networks(both: Any) -> None:
+    call, base, exit_ = both
+    cases = {"networks": [exit_], "difference": "network", "reference": base}
+    with pytest.raises(ActionError, match="'Base' must be one of `networks`"):
+        call("get_analysis", metric="supply", cases=cases)
+
+
+def test_names_and_colours_leave_the_results_as_they_are(both: Any) -> None:
+    call, base, _ = both
+    look = {"nice_name": "Hard coal", "color": "#000000"}
+    call(
+        "update_components",
+        components=[{"type": "Carrier", "name": "coal", "values": look}],
+    )
+    assert not call.session.results_outdated
+    # The shown network names the technologies of the others, too.
+    found = call("get_analysis", metric="supply", cases={"networks": [base]})
+    assert [(g["label"], g["color"]) for g in found["groups"]] == [
+        ("Hard coal", "#000000")
+    ]
+    assert call.session.solved.carriers.nice_name["coal"] == "Hard coal"
+    many = {"type": "Carrier", "change": "set", "names": ["coal"]}
+    call("change_many", attribute="color", value="#111111", **many)
+    assert not call.session.results_outdated
+    call("change_many", attribute="co2_emissions", value=1.0, **many)
+    assert call.session.results_outdated
+
+
+def test_a_report_of_another_network_is_found(both: Any) -> None:
+    call, base, _ = both
+    call("start_report", title="Leaving coal")
+    call("show_cases", networks=[base])
+    with pytest.raises(ActionError, match=r"but 'Exit' \(network \d+\) has one"):
+        call("export_report")
+    assert "'Exit'" in tell_report(call.session, call("get_report"))["note"]

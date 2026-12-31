@@ -30,6 +30,7 @@ Metric = Literal[
     "revenue",
     "market_value",
     "price",
+    "limit_price",
     "demand",
     "available_energy",
     "installed_capacity",
@@ -193,6 +194,16 @@ METRICS: dict[str, MetricInfo] = {
         over_time=("price", "both"),
         # A bus has the carrier of its energy, and no technology.
         group_by="bus_carrier",
+    ),
+    "limit_price": MetricInfo(
+        "Price of limits",
+        "Money",
+        "per MWh",
+        "limit_price",
+        types=("GlobalConstraint",),
+        is_mean=True,
+        group_by="name",
+        note="what one unit less would cost, such as the CO2 price",
     ),
     "demand": MetricInfo(
         "Demand",

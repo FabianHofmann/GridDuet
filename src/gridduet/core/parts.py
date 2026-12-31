@@ -199,6 +199,11 @@ def period_results(n: pypsa.Network, period: int) -> pypsa.Network:
     if part is not n:
         # The solver sees its cost times its weight. Prices are free of it already.
         divide_duals(part, float(n.investment_period_weightings.objective[period]))
+        c = part.c["GlobalConstraint"]
+        if not c.static.empty and "mu" in c.static:
+            of_period = c.static.investment_period
+            is_other = of_period.notna() & (of_period != period)
+            c.static = c.static.assign(mu=c.static.mu.mask(is_other))
     return part
 
 
@@ -207,6 +212,9 @@ def divide_duals(n: pypsa.Network, weight: float) -> None:
     for c in n.components:
         for attr in [attr for attr in c.dynamic if attr.startswith("mu_")]:
             c.dynamic[attr] = c.dynamic[attr] / (weight or math.nan)
+    c = n.c["GlobalConstraint"]
+    if not c.static.empty and "mu" in c.static:
+        c.static = c.static.assign(mu=c.static.mu / (weight or math.nan))
 
 
 def fit(

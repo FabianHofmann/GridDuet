@@ -4,7 +4,7 @@ The catalogue says what the table of a type measures, such as a loading or an en
 """
 
 import re
-from typing import Literal, TypedDict
+from typing import Literal, NotRequired, TypedDict
 
 import pandas as pd
 import pypsa
@@ -47,6 +47,8 @@ class Series(TypedDict):
 class Head(TypedDict):
     outdated: bool
     objective: Amount
+    currency: NotRequired[str | None]
+    """Of money in a chart, if all of its networks have the same."""
 
 
 class Exchange(TypedDict):

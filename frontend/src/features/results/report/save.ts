@@ -112,7 +112,7 @@ ${whileLight(() => still(page))}
 `;
 }
 
-const fileName = (title: string) => title.trim().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "") || "report";
+const fileName = (title: string) => title.normalize("NFKC").trim().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "") || "report";
 
 export async function saveHtml(page: HTMLElement, title: string) {
   const link = document.createElement("a");

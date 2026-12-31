@@ -16,6 +16,7 @@ NO_INPUTS = {"Shape", "SubNetwork"}
 """Components that the optimization does not use."""
 NUMBERS = (bool, int, float, np.number, np.bool_)
 LOOKS = {"color", "nice_name"}
+"""Of a carrier. Charts use them, and nothing else does."""
 BY_TYPE = {
     "Line": ["r", "x", "b"],
     "Transformer": [

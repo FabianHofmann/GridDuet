@@ -568,14 +568,17 @@ function Comparison(props: {
   const isMarked: IsMarked = (group, part) => isAmong(marks, [[groupBy, group], [splitBy, part]]);
   const isEmpty = data.groups.length === 0;
   const isComparing = data.cases.length > 1;
-  const { factor, unit } = scaleOf(data.totals.map(number), data.unit);
+  const { factor, unit } = scaleOf(data.totals.map(number), data);
   const sums = data.parts.map((_, i) =>
     data.groups.reduce((sum, { values }) => sum + (number(values[i]) ?? 0), 0),
   );
-  const scale = scaleOf(sums, data.unit);
+  const scale = scaleOf(sums, data);
   const isSided = hasSides(data.parts);
-  /** Bars to both sides need the whole width, so their key is below. */
-  const isBelow = isSided && isSplit && setup.view === "bars";
+  /** Bars to both sides need the whole width, so their key is below, too. */
+  const isBars = isSplit && setup.view === "bars";
+  // In a report, a tall key beside a few bars would leave most of the figure empty.
+  const isTall = isFixed && data.parts.length > data.groups.length + 2;
+  const isBelow = isBars && (isSided || isTall);
   // Supply and demand cancel out, so their sum says nothing.
   const hasTotal = !isEmpty && data.totals.some((total) => total !== null) && !["energy_balance", "net_balance", "revenue"].includes(data.metric);
 

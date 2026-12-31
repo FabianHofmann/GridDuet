@@ -104,7 +104,7 @@ function Chart(props: Picking & {
   const isStacked = data.is_sum && !isSorted;
   const { panes, unit, range } = useMemo(() => {
     const raw = data.parts.map((part) => part.values.map(number));
-    const { factor, unit } = scaleOf(raw.flat(), data.unit);
+    const { factor, unit } = scaleOf(raw.flat(), data);
     const parts = data.parts.map((part, i) => ({
       ...part,
       id: idOf(part),

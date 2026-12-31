@@ -22,7 +22,7 @@ from gridduet.core.catalogue import CATALOGUE
 from gridduet.core.grid import components, is_bus
 from gridduet.core.groups import COMPOSITE, KIND, TAGS
 from gridduet.core.refs import Shown
-from gridduet.features.results import units
+from gridduet.features.results import limits, units
 from gridduet.features.results.tables import hours_of, output, time_mean
 
 GRID = ("Line", "Transformer")
@@ -291,6 +291,23 @@ class Rows:
         return table.set_index(KEY, drop=False).rename_axis(["_type", "_name", "_port"])
 
     @cached_property
+    def limits(self) -> pd.DataFrame:
+        """Like `rows`, for the limits, which are at no bus. Only their price needs
+        them."""
+        found = limits.limits(self.n)
+        rows = pd.DataFrame(
+            {
+                "type": "GlobalConstraint",
+                "name": found.index,
+                "port": "",
+                "unit": [limits.unit_of(self.n, row) for _, row in found.iterrows()],
+            },
+            dtype=object,
+        ).reindex(columns=self.rows.columns)
+        rows = rows.astype(object).fillna("").assign(crosses=False)
+        return rows.set_index(KEY, drop=False).rename_axis(["_type", "_name", "_port"])
+
+    @cached_property
     def shown_carrier(self) -> pd.Series:
         """The carriers that the user sees.
 
@@ -511,6 +528,10 @@ class Facts(Rows):
     def price(self) -> pd.Series:
         means = time_mean(self.n, output(self.n, "Bus", "marginal_price"), True)
         return self._joined([self._at_first_port("Bus", means.index, means)])
+
+    @cached_property
+    def limit_price(self) -> pd.Series:
+        return pd.Series(limits.prices(self.n).to_numpy(), index=self.limits.index)
 
     @cached_property
     def stored(self) -> pd.Series:

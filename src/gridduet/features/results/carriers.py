@@ -45,12 +45,18 @@ UNKNOWN = (
 """For technologies whose name says nothing. Muted, so that the known ones stand out."""
 
 
-def color(n: pypsa.Network, carrier: str) -> str:
-    """The colour from the network, or else one that fits the name."""
+def own_color(n: pypsa.Network, carrier: str) -> str | None:
     if carrier in n.carriers.index:
         own = str(n.carriers.at[carrier, "color"])
         if IS_COLOR.fullmatch(own):
             return own
+    return None
+
+
+def color(n: pypsa.Network, carrier: str) -> str:
+    """The colour from the network, or else one that fits the name."""
+    if own := own_color(n, carrier):
+        return own
     known = cast(str | None, find(carrier, "color"))
     if known or not carrier:
         return known or OTHER

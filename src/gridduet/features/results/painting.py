@@ -82,7 +82,11 @@ class Painter:
         if name == REST:
             return "Other"
         if self.key in {"carrier", "bus_carrier"}:
-            return carriers.label(self.owner(name), "", name) or "No carrier"
+            # The shown network first, because the user edits that one.
+            shown = [self.colors, *(known.n for known in self.networks)]
+            labels = (carriers.label(n, "", name) for n in shown)
+            own = (label for label in labels if label != name)
+            return next(own, name) or "No carrier"
         return self.given(name, "nice_name") or name or "None"
 
     def given(self, name: str, column: str) -> str:
@@ -98,9 +102,12 @@ class Painter:
         return ""
 
     def paint(self, names: list[str]) -> list[str]:
+        shown = [self.colors, *(known.n for known in self.networks)]
         if self.key in {"carrier", "bus_carrier"}:
             found = [
-                PLAIN.get(name) or carriers.color(self.owner(name, [self.colors]), name)
+                PLAIN.get(name)
+                or next(filter(None, (carriers.own_color(n, name) for n in shown)), "")
+                or carriers.color(self.colors, name)
                 for name in names
             ]
         elif self.key == "type":
@@ -118,7 +125,8 @@ class Painter:
                 }
             )
             palette = carriers.PALETTE
-            order = everything if len(everything) <= len(palette) else names
+            is_known = len(everything) <= len(palette) and {*names} <= {*everything}
+            order = everything if is_known else names
             place = {name: i for i, name in enumerate(order)}
             found = [
                 color

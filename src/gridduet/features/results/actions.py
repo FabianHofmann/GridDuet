@@ -147,11 +147,13 @@ def compared(
     *,
     by: Iterable[str | None] = (),
     single: bool = False,
+    money: bool = False,
 ) -> tuple[Comparison, Head]:
     """What the charts sum up, for each case. The inputs are there before any run.
 
     `by` is what the chart is grouped by. Grouped by networks, scenarios or periods, it
-    compares all of them if no others were chosen. `single` is for what shows one case.
+    compares all of them if no others were chosen. `single` is for what shows one case,
+    and `money` for what has a currency.
     """
     if source == "inputs" and step is not None:
         raise ActionError("Inputs have no `step`.")
@@ -178,6 +180,10 @@ def compared(
     difference = (cases or s.cases).difference
     asked = (cases or s.cases).reference
     is_missing = asked in chosen and asked not in networks
+    if difference == "network" and asked is not None and asked not in chosen:
+        raise ActionError(
+            f"The reference '{names.get(asked, asked)}' must be one of `networks`."
+        )
     if difference == "network" and is_missing and wanted.reference is not None:
         notes.append(f"'{names[wanted.reference]}' is the reference instead")
     count = parts.count(wanted)
@@ -245,6 +251,12 @@ def compared(
             "objective": grid.to_json(networks[used[0].id].objective),
         }
 
+    currencies = {names[d.id]: d.notes.get("currency") for d in used}
+    is_common = len({*currencies.values()}) == 1
+    head["currency"] = next(iter(currencies.values())) if is_common else None
+    if not is_common and money:
+        listed = ", ".join(f"{k}: {v or 'not set'}" for k, v in currencies.items())
+        notes.append(f"The networks are in different currencies ({listed})")
     found = [as_compared(d) for d in used]
     home = s.document.id
     if all(document.id == home for document in used):
@@ -584,13 +596,14 @@ def explain_result(
     MWh there, whose costs add up to exactly that price, and which full lines keep
     cheaper supply away. For other components it also says why they run as they do: cost
     against price, curtailment, full lines, when storage charges and why, and for the
-    whole period what pays for their capacity. The human sees the same in the panel
-    `explain`, for what is selected at the time that the overview shows. Use this before
-    you give a reason for any result, and do not guess one.
+    whole period what pays for their capacity. Of a GlobalConstraint, such as a CO2
+    limit, it gives the price: what one unit less would cost. The human sees the same in
+    the panel `explain`, for what is selected at the time that the overview shows. Use
+    this before you give a reason for any result, and do not guess one.
     """
     results, head = solved(s, step)
     require_known(s, results, components)
-    chosen = [c for c in components or [] if c.type != "GlobalConstraint"] or None
+    chosen = components or None
     # The first call changes the results, which others read.
     facts(results)
     # An edit can come meanwhile, so this has a copy of what is needed of the inputs.
@@ -700,7 +713,13 @@ def get_analysis(
     missing value is null.
     """
     rows, head = compared(
-        s, METRICS[metric].source, step, cases, in_groups, by=[group_by]
+        s,
+        METRICS[metric].source,
+        step,
+        cases,
+        in_groups,
+        by=[group_by],
+        money=METRICS[metric].theme == "Money",
     )
     found = analysis.analyze(
         rows,
@@ -747,7 +766,13 @@ def get_analysis_over_time(
     for each `case`. `split_by` with one of these gives one line for each.
     """
     rows, head = compared(
-        s, METRICS[metric].source, step, cases, in_groups, by=[split_by]
+        s,
+        METRICS[metric].source,
+        step,
+        cases,
+        in_groups,
+        by=[split_by],
+        money=METRICS[metric].theme == "Money",
     )
     found = over_time.over_time(
         rows,
