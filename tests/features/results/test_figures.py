@@ -163,7 +163,7 @@ def test_other_networks_on_a_map(solved: Any, session: Session) -> None:
     numbers = solved("get_report", numbers_of="base")["numbers"]["analysis"]
     assert numbers["total"] == pytest.approx(800)
     solved("edit_report", renew=["base"])
-    with pytest.raises(ActionError, match="alone"):
+    with pytest.raises(ActionError, match="Go there"):
         solved("show_report_block", id="base", in_analyze=True)
     several = {**chart, "cases": {"networks": [other, base]}}
     with pytest.raises(ActionError, match="room for one case"):

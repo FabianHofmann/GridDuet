@@ -549,7 +549,9 @@ def open_chart(s: Session, content: NewBlock, known: KeptChart | None) -> None:
         )
     if cases.networks and own not in cases.networks:
         name = s.names()[cases.networks[0]]
-        raise ActionError(f"This is about {name} alone. Go there to look closer.")
+        raise ActionError(
+            f"This is about {name} and not about this network. Go there to look closer."
+        )
     # The first one is shown, and the report belongs to it.
     networks = [own, *(id_ for id_ in cases.networks if id_ != own)]
     show_cases = registry.ACTIONS["show_cases"].run

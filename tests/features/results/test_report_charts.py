@@ -253,13 +253,15 @@ def test_what_a_report_cannot_compare(swept: Any, session: Session) -> None:
     with pytest.raises(ActionError, match="nothing to renew"):
         swept("edit_report", renew=[live["id"]])
     swept("new_network")
-    with pytest.raises(ActionError, match="has to be the one"):
-        other = swept("duplicate_network", name="c")["id"]
-        swept("new_network")
-        add(
-            swept,
-            {"kind": "chart", "metric": "demand", "cases": {"networks": [own, other]}},
-        )
+    other = swept("duplicate_network", name="c")["id"]
+    swept("new_network")
+    # Two others than the one that has the report.
+    cases = {"networks": [own, other]}
+    others = add(swept, {"kind": "chart", "metric": "demand", "cases": cases})
+    assert len(kept(swept)["networks"]) == 2
+    assert not kept(swept)["is_outdated"]
+    with pytest.raises(ActionError, match="Go there"):
+        swept("show_report_block", id=others["id"], in_analyze=True)
     with pytest.raises(ActionError, match="at least two solved runs"):
         add(swept, RUNS)
 
