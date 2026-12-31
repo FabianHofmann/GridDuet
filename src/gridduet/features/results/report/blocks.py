@@ -98,7 +98,10 @@ class BlockContent(BaseModel):
     ] = None
     width: Annotated[
         Literal["half"] | None,
-        Field(description="half: two that follow each other stand side by side"),
+        Field(
+            description="half: two that follow each other stand side by side. Maps "
+            "of the same metric that do so have the same scales and area"
+        ),
     ] = None
     before: Annotated[
         OneCase | None,

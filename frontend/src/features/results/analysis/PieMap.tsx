@@ -9,6 +9,7 @@ import { useStore } from "../../../core/store";
 import { Ramp } from "../../../ui/Ramp";
 import { createMap, lookAt } from "../../../ui/basemap";
 import { loading } from "../useResult";
+import { useTogether, type Box } from "./beside";
 import { extent, number, scaleOf, show, slice, slices } from "./numbers";
 import type { IsMarked, OnPick, OnTip } from "./parts";
 import { nameOf } from "./sides";
@@ -45,6 +46,8 @@ export default function PieMap({ data, withLines, isFixed, focus, isMarked, onPi
   const container = useRef<HTMLDivElement>(null);
   const drawing = useRef<SVGGElement>(null);
   const map = useRef<MapLibre>(null);
+  /** Lets a file wait until the map has drawn another area. */
+  const redrawn = useRef<() => void>(null);
   /** Changes when the map has come to rest, to draw everything in its new place. */
   const [rest, setRest] = useState(0);
   const items = useStore((s) => s.items);
@@ -109,13 +112,21 @@ export default function PieMap({ data, withLines, isFixed, focus, isMarked, onPi
     const { map: view, remove, drawn } = createMap(container.current!, undefined, isFixed);
     map.current = view;
     // A file of the page waits for its background.
-    let isWaiting = isFixed;
-    const settled = () => {
-      if (isWaiting) loading.count -= 1;
-      isWaiting = false;
+    const wait = () => {
+      let isWaiting = isFixed;
+      if (isWaiting) loading.count += 1;
+      const settled = () => {
+        if (isWaiting) loading.count -= 1;
+        isWaiting = false;
+      };
+      view.once("remove", settled);
+      return settled;
     };
-    if (isWaiting) loading.count += 1;
-    void drawn.then(settled);
+    redrawn.current = () => {
+      void view.once("idle", wait());
+      view.triggerRepaint();
+    };
+    void drawn.then(wait());
     // While the map moves, the drawing moves with it as a whole, which is fast.
     let [origin, zoom] = [view.getCenter(), view.getZoom()];
     const settle = () => {
@@ -135,21 +146,35 @@ export default function PieMap({ data, withLines, isFixed, focus, isMarked, onPi
     view.on("resize", settle);
     return () => {
       map.current = null;
-      settled();
       remove();
     };
   }, []);
 
   /** Means at the same place stand side by side, which takes room on the right. */
   const isShared = new Set(places.map(({ place }) => place.join())).size < places.length;
-  const outline = JSON.stringify(
-    places.length === 0
-      ? null
-      : [0, 1].map((axis) => {
-          const all = places.map(({ place }) => place[axis]!);
-          return [all.reduce((a, b) => Math.min(a, b)), all.reduce((a, b) => Math.max(a, b))];
-        }),
-  );
+  const isPie = data.is_sum;
+  const own = useMemo(() => {
+    const totals = places.map(({ total }) => extent(total));
+    return {
+      circles: [data.metric, data.unit, data.currency, data.relative_to !== null].join(),
+      low: totals.reduce((a, b) => Math.min(a, b), Infinity),
+      high: totals.reduce((a, b) => Math.max(a, b), -Infinity),
+      most: places.reduce((a, { size }) => Math.max(a, size), 0),
+      count: places.length,
+      lines: data.map_lines?.unit ?? "",
+      widest: flows.reduce((most, { value }) => Math.max(most, Math.abs(extent(value))), 0),
+      box:
+        places.length === 0
+          ? null
+          : ([0, 1].map((axis) => {
+              const all = places.map(({ place }) => place[axis]!);
+              return [all.reduce((a, b) => Math.min(a, b)), all.reduce((a, b) => Math.max(a, b))];
+            }) as Box),
+    };
+  }, [places, flows, data]);
+  const { low, high, count, box: area, ...largestOf } = useTogether(own);
+  const [most, widest] = [largestOf.most || 1, largestOf.widest || 1];
+  const outline = JSON.stringify(area);
   useEffect(() => {
     const box = JSON.parse(outline) as [Position, Position] | null;
     if (!box) return;
@@ -159,6 +184,7 @@ export default function PieMap({ data, withLines, isFixed, focus, isMarked, onPi
     const edge = isFixed ? 30 : 60;
     const padding = { top: edge, bottom, left: edge, right: isShared ? 150 : edge };
     map.current?.fitBounds([west, south, east, north], { padding, maxZoom: 8, animate: false });
+    redrawn.current?.();
   }, [outline, isShared]);
 
   useRequest(
@@ -175,15 +201,10 @@ export default function PieMap({ data, withLines, isFixed, focus, isMarked, onPi
     { accepts: ({ drawing, carriers }) => !isFixed && !carriers && (!drawing || drawing === "map") },
   );
 
-  const isPie = data.is_sum;
-  const totals = places.map(({ total }) => extent(total));
-  const low = totals.reduce((a, b) => Math.min(a, b), Infinity);
-  const high = totals.reduce((a, b) => Math.max(a, b), -Infinity);
-  const most = places.reduce((a, { size }) => Math.max(a, size), 0) || 1;
-  const { factor, unit } = scaleOf(isPie ? places.map(({ size }) => size) : [low, high], data);
+  const { factor, unit } = scaleOf(isPie ? [most] : [low, high], data);
   // Smaller if many places share the map.
   const box = container.current;
-  const space = Math.sqrt(((box?.clientWidth || 600) * (box?.clientHeight || 500)) / Math.max(1, places.length));
+  const space = Math.sqrt(((box?.clientWidth || 600) * (box?.clientHeight || 500)) / Math.max(1, count));
   const largest = Math.max(14, Math.min(LARGEST, 0.35 * space));
   const plain = Math.max(5, Math.min(PLAIN, 0.2 * space));
   const shade = (value: number | null) =>
@@ -216,7 +237,6 @@ export default function PieMap({ data, withLines, isFixed, focus, isMarked, onPi
         .map((place) => ({ ...place, at: at(place.place) })),
     };
   }, [places, lines, flows, rest]);
-  const widest = flows.reduce((most, { value }) => Math.max(most, Math.abs(extent(value))), 0) || 1;
   const flowScale = scaleOf([widest], { unit: data.map_lines?.unit ?? "MW" });
   // Of a difference of capacities, some are smaller.
   const hasLess = flows.some(({ value }) => extent(value) < 0);

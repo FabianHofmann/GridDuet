@@ -576,3 +576,34 @@ def test_money_has_its_currency_and_a_tall_key_is_below(
     with page.expect_download() as download:
         show("export_report", format="html")
     assert download.value.suggested_filename == "CO2-and-costs.html"
+
+
+def test_maps_beside_each_other_have_the_same_scale_and_area(
+    server: Any, page: Page
+) -> None:
+    show = partial(in_thread, use_tool, server)
+    show("optimize")
+    show("get_state", wait=50)
+    show("start_report", template="empty", title="Maps")
+    figure = {"kind": "chart", "metric": "supply", "chart": "map", "lines": "flow"}
+    wind = figure | {"where": {"carrier": ["wind"]}, "width": "half"}
+    show("edit_report", add=[figure | {"width": "half"}, wind])
+    show("open_panel", panel="report")
+    report = page.get_by_role("region", name="Report", exact=True)
+    scales = report.locator(".map-scale")
+    expect(scales).to_have_count(2)
+    expect(report.locator(".pie-map .spot").first).to_be_visible()
+    everything = scales.first.text_content() or ""
+    expect(scales.last).to_have_text(everything)
+    wind_at, all_at = (
+        maps.get_by_role("button", name="Hamburg").bounding_box()
+        for maps in (report.locator(".pie-map").last, report.locator(".pie-map").first)
+    )
+    assert wind_at and all_at
+    centres = [at["y"] + at["height"] / 2 for at in (wind_at, all_at)]
+    assert abs(centres[0] - centres[1]) < 1
+
+    # Below each other, each has its own scale.
+    second = server.session.notes["report"]["blocks"][1]["id"]
+    show("edit_report", change=[{"id": second, "width": None}])
+    expect(scales.last).not_to_have_text(everything)

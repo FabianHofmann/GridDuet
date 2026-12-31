@@ -210,9 +210,10 @@ def analyze(
     painted = [] if dimension else Painter(everywhere, colors, group_by)(names)
     places = locate(compared, group_by)
     whole = finished(combined())
+    limits = {name for rows in found.rows for name in rows["name"]}
     is_mixed = (metric == "price" and not found.is_one_energy) or (
         # The mean of two limits says nothing.
-        metric == LIMIT_PRICE and any(len(rows) > 1 for rows in found.rows)
+        metric == LIMIT_PRICE and len(limits) > 1
     )
     totals_of = [
         None if is_mixed else to_json(float(whole[i].get(0, np.nan)))
