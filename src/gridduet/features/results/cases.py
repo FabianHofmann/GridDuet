@@ -136,8 +136,27 @@ class Comparison:
         }
         if self.home not in owners:
             picked -= self.own_members
-        picked |= members_of(known.n, self.in_groups)
+        lent = [ref for ref in self.in_groups if ref.group in known.borrowed]
+        own = [ref for ref in self.in_groups if ref not in lent]
+        picked |= members_of(known.n, own)
+        for ref in lent:
+            rows = known.rows[known.rows[ref.group] == ref.label]
+            picked |= set(zip(rows.type, rows["name"], strict=True))
         return [Shown(type=type_, name=name) for type_, name in sorted(picked)]  # type: ignore[arg-type]
+
+    def lent_notes(self, *keys: str | None) -> list[str]:
+        """Which of these groups are those of the shown network."""
+        used = {*keys, *(ref.group for ref in self.in_groups)}
+        found = {
+            (self.networks[case.key[0]], group): None
+            for case in self.cases
+            for group in case.known.borrowed
+            if group in {str(key).removeprefix("not ") for key in used}
+        }
+        return [
+            f"'{name}' has no group '{group}', so it has that of the shown network here"
+            for name, group in found
+        ]
 
     def keys(self, dimension: Dimension) -> list[str]:
         return list(dict.fromkeys(case.of(dimension) for case in self.cases))

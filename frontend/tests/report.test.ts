@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Block } from "../src/core/generated.ts";
-import { together, type Box, type Reach } from "../src/features/results/analysis/beside.ts";
+import { together, type Reach } from "../src/features/results/analysis/beside.ts";
 import { changesFrom, movedTo, rowsOfMaps, sectionAt } from "../src/features/results/report/sections.ts";
 
 const blocks = [["a", "text"], ["one", "section"], ["b", "chart"], ["two", "section"], ["c", "chart"]].map(
@@ -39,7 +39,6 @@ test("maps beside each other share their scale and area", () => {
   // Circles of something else keep their own scale, but the lines are the same.
   const other = together(own, [{ ...larger, circles: "price" }]);
   assert.deepEqual([other.most, other.widest], [5, 30]);
-  // A country beside its continent, and a map elsewhere.
-  for (const box of [[[-20, 40], [35, 70]], [[100, 110], [40, 50]]] as Box[])
-    assert.deepEqual(together(own, [{ ...own, box }]).box, own.box);
+  // A map elsewhere would only make both small.
+  assert.deepEqual(together(own, [{ ...own, box: [[100, 110], [40, 50]] }]).box, own.box);
 });

@@ -35,6 +35,7 @@ from gridduet.features.results.choices import AnalysisChoices
 from gridduet.features.results.explain.explain import Explained, explain_kept
 from gridduet.features.results.facts import Rows, covered, facts
 from gridduet.features.results.inputs import input_facts
+from gridduet.features.results.lent import lend
 from gridduet.features.results.map_lines import LineValue
 from gridduet.features.results.metrics import LIMIT_PRICE, METRICS, Metric, Source
 from gridduet.features.results.over_time import AnalysisOverTime, DayPattern
@@ -213,6 +214,16 @@ def compared(
     if single:
         wanted, used = parts.first(wanted), used[:1]
 
+    # Outside of it, a group can be missing.
+    home = s.document.id
+    is_alone = all(document.id == home for document in used)
+    lender = None if is_alone else input_facts(s.inputs, s.state_id)
+
+    def grouped(document: Document, known: Rows) -> Rows:
+        if lender is None or document.id == home:
+            return known
+        return lend(lender, known)
+
     def reader(document: Document) -> Read:
         shown = networks[document.id]
 
@@ -222,9 +233,9 @@ def compared(
             if source == "results":
                 n = shown if step is not None else document.results_in(run or None)
                 part = document.results_of(n or shown, scenario, period)
-                return facts(part), part
+                return grouped(document, facts(part)), part
             part = document.inputs_of(scenario, period)
-            return input_facts(part, document.state_id), part
+            return grouped(document, input_facts(part, document.state_id)), part
 
         return read
 
@@ -258,8 +269,7 @@ def compared(
         listed = ", ".join(f"{k}: {v or 'not set'}" for k, v in currencies.items())
         notes.append(f"The networks are in different currencies ({listed})")
     found = [as_compared(d) for d in used]
-    home = s.document.id
-    if all(document.id == home for document in used):
+    if is_alone:
         # The selection has all of their members already.
         in_groups = None
     own = members_of(s.inputs, in_groups or ())

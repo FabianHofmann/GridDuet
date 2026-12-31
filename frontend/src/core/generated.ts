@@ -982,6 +982,7 @@ export type EditGroupArgs = {
   remove?: Array<string> | null;
   keys?: Array<string> | null;
   energy_carriers?: Record<string, Array<string>> | null;
+  technologies?: Record<string, Array<string>> | null;
 };
 
 export type EditReportArgs = {

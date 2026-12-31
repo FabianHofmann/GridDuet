@@ -595,13 +595,12 @@ def test_maps_beside_each_other_have_the_same_scale_and_area(
     expect(report.locator(".pie-map .spot").first).to_be_visible()
     everything = scales.first.text_content() or ""
     expect(scales.last).to_have_text(everything)
-    wind_at, all_at = (
-        maps.get_by_role("button", name="Hamburg").bounding_box()
-        for maps in (report.locator(".pie-map").last, report.locator(".pie-map").first)
-    )
-    assert wind_at and all_at
-    centres = [at["y"] + at["height"] / 2 for at in (wind_at, all_at)]
-    assert abs(centres[0] - centres[1]) < 1
+
+    def heights() -> list[int]:
+        spots = report.locator(".pie-map").get_by_role("button", name="Hamburg")
+        return [round(spot.bounding_box()["y"]) for spot in spots.all()]  # type: ignore[index]
+
+    eventually(page, lambda: len({*heights()}), 1)
 
     # Below each other, each has its own scale.
     second = server.session.notes["report"]["blocks"][1]["id"]

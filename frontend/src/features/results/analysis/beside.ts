@@ -19,19 +19,13 @@ export interface Reach {
   box: Box | null;
 }
 
-const size = ([from, to]: Range) => to - from;
-/** A map of a small part shows its details, so it stays as it is. */
-const ZOOMED = 3;
-const isSimilar = (a: Box, b: Box) =>
-  [0, 1].every((axis) => a[axis]![0] <= b[axis]![1] && b[axis]![0] <= a[axis]![1]) &&
-  Math.max(...a.map(size)) <= ZOOMED * Math.max(...b.map(size)) &&
-  Math.max(...b.map(size)) <= ZOOMED * Math.max(...a.map(size));
+const overlap = (a: Box, b: Box) => [0, 1].every((axis) => a[axis]![0] <= b[axis]![1] && b[axis]![0] <= a[axis]![1]);
 
 /** The reach of a map together with those beside it. */
 export function together(own: Reach, others: Reach[]): Reach {
   const circles = [own, ...others.filter((other) => other.circles === own.circles)];
   const lines = [own, ...others.filter((other) => other.lines === own.lines)];
-  const boxes = own.box ? [own.box, ...others.flatMap(({ box }) => (box && isSimilar(own.box!, box) ? [box] : []))] : [];
+  const boxes = own.box ? [own.box, ...others.flatMap(({ box }) => (box && overlap(own.box!, box) ? [box] : []))] : [];
   return {
     ...own,
     low: Math.min(...circles.map(({ low }) => low)),

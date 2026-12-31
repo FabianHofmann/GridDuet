@@ -181,7 +181,7 @@ export default function PieMap({ data, withLines, isFixed, focus, isMarked, onPi
     const [[west, east], [south, north]] = box;
     // The scale is at the bottom.
     const bottom = Math.min(170, container.current!.clientHeight / 3.5);
-    const edge = isFixed ? 30 : 60;
+    const edge = isFixed ? LARGEST + 4 : 60;
     const padding = { top: edge, bottom, left: edge, right: isShared ? 150 : edge };
     map.current?.fitBounds([west, south, east, north], { padding, maxZoom: 8, animate: false });
     redrawn.current?.();

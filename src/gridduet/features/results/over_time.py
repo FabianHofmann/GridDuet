@@ -361,7 +361,11 @@ def over_time(
         "is_sum": is_sum(info) and dimension is None,
         "cases": compared.names(),
         "relative_to": compared.relative_to,
-        "notes": [*compared.notes, *([] if is_sorted else differing_times(compared))],
+        "notes": [
+            *compared.notes,
+            *compared.lent_notes(split_by, *(where or {})),
+            *([] if is_sorted else differing_times(compared)),
+        ],
         "positions": first_of.tolist(),
         "snapshots": [snapshot_label(n.snapshots[i]) for i in first_of.tolist()],
         "mean_of": mean_of,

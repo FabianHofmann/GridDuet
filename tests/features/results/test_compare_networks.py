@@ -548,3 +548,59 @@ def test_closing_the_reference_leaves_the_others(both: Any) -> None:
     call.confirm(call("close_network", network=base))
     found = call("get_analysis", metric="supply")
     assert (found["relative_to"], found["cases"]) == ("Exit", ["Third"])
+
+
+def test_a_group_of_the_shown_network_is_enough_for_all(both: Any) -> None:
+    call, base, exit_ = both
+    # One with the technology of the other network, under another name.
+    coal = {"bus": "b", "carrier": "coal", "p_nom": 1, "marginal_cost": 90}
+    plant = {"type": "Generator", "name": "spare", "values": coal}
+    call("create_components", components=[plant])
+    solve(call)
+    call("edit_group", name="fuel", labels={"solid": {"color": "#111111"}, "fluid": {}})
+    for name, label in (("spare", "solid"), ("new", "fluid")):
+        of = [{"type": "Generator", "name": name}]
+        call("assign_group", group="fuel", components=of, label=label)
+    ask = {"metric": "supply", "cases": {"networks": [exit_, base]}}
+    found = call("get_analysis", group_by="fuel", **ask)
+    totals = {(g["key"], g["case"]): g["total"] for g in found["groups"]}
+    assert totals["fluid", "Exit"] == totals["solid", "Base"] == 5 * HOURS
+    assert any("'Base' has no group 'fuel'" in note for note in found["notes"])
+    assert not call("get_analysis", group_by="carrier", **ask)["notes"]
+    where = {"fuel": ["solid"]}
+    found = call("get_analysis", group_by="name", where=where, **ask)["groups"]
+    totals = {(g["key"], g["case"]): g["total"] for g in found}
+    assert totals["old", "Base"] == 5 * HOURS
+    assert ("new", "Exit") not in totals
+    refs = [{"group": "fuel", "label": "solid"}]
+    chosen = call("get_analysis", group_by="name", in_groups=refs, **ask)["groups"]
+    assert "old" in {group["key"] for group in chosen}
+    # The other network stays as it is.
+    call("show_cases", networks=[base])
+    assert "fuel" not in {group["name"] for group in call("get_groups")["groups"]}
+
+
+def test_places_of_the_shown_network_need_the_same_names(both: Any) -> None:
+    call, base, exit_ = both
+    call("edit_group", name="country", labels={"DE": {}})
+    bus = [{"type": "Bus", "name": "b"}]
+    call("assign_group", group="country", components=bus, label="DE")
+    call("show_cases", networks=[base])
+    elsewhere = {"type": "Bus", "name": "far", "values": {"carrier": "AC"}}
+    plant = {"bus": "far", "carrier": "coal", "p_nom": 10}
+    load = {"bus": "far", "p_set": 1}
+    call(
+        "create_components",
+        components=[
+            elsewhere,
+            {"type": "Generator", "name": "there", "values": plant},
+            {"type": "Load", "name": "need", "values": load},
+        ],
+    )
+    solve(call)
+    call("show_cases", networks=[exit_])
+    ask = {"metric": "supply", "group_by": "country"}
+    found = call("get_analysis", cases={"networks": [exit_, base]}, **ask)
+    totals = {(g["key"], g["case"]): g["total"] for g in found["groups"]}
+    assert totals["DE", "Base"] == 5 * HOURS
+    assert totals["", "Base"] == HOURS

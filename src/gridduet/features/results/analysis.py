@@ -257,6 +257,7 @@ def analyze(
         "relative_to": compared.relative_to,
         "notes": [
             *compared.notes,
+            *compared.lent_notes(key, split_by, *(where or {})),
             *(compared.differing_lengths() if grows_with_time(info) else []),
         ],
         "total": totals_of[0] if len(totals_of) == 1 else None,
