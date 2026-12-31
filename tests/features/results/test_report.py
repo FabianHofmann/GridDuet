@@ -504,12 +504,10 @@ def test_a_figure_opens_in_analyze(call: Any, session: Session, solved: Any) -> 
     assert [ref["name"] for ref in call("get_state")["selected_components"]] == [
         "Hamburg wind"
     ]
-    # An energy carrier is selected there, and the other filters stay.
+    # All filters stay, so the numbers are the same there.
     (_, chart), _ = opened("power")
-    assert chart["where"] == {"type": ["Generator"]}
-    assert call("get_state")["selected_groups"] == [
-        {"group": "bus_carrier", "label": "AC"}
-    ]
+    assert chart["where"] == {"bus_carrier": ["AC"], "type": ["Generator"]}
+    assert call("get_state")["selected_groups"] == []
     assert opened("numbers")[0][0] == "show_overview"
     (_, overview), _ = opened("why")
     assert (overview["snapshot"], overview["explained"]) == (3, True)

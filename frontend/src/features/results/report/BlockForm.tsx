@@ -4,15 +4,15 @@ import { comparable, nameOf as nameOfCase } from "../../../core/changes";
 import type { AnalysisChoices, Block, OneCase, ShownCases } from "../../../core/generated";
 import { useStore } from "../../../core/store";
 import { shortTime } from "../../../ui/scale";
-import { comparesComposites, groupingsOf, VIEWS, type Metric } from "../analysis/state";
+import { comparesComposites, fitsPer, groupingsOf, LINES, MOST, RELATIVE, VIEWS, type LineValue, type Metric, type Per } from "../analysis/state";
 import { usualGroups } from "../analysis/usual";
 import { forReport, namesOf } from "../analysis/compared";
 import { nameOf } from "../../../core/chosen";
 import { useChosen } from "../../../core/useChosen";
 import { useResult } from "../useResult";
-import { isOfInputs, usualTitle, type Content } from "./content";
+import { isOfInputs, SHOWN, usualTitle, type Content } from "./content";
 
-const CHARTS = ["bars", "runs", "time", "duration", "days", "table"] as const;
+const CHARTS = ["bars", "runs", "time", "duration", "days", "map", "table"] as const;
 
 /** Change a block, or write a new one. */
 export function BlockForm(props: {
@@ -81,6 +81,15 @@ export function BlockForm(props: {
       {kind === "chart" && <Compares block={block} keptChart={keptChart} change={change} />}
       {kind === "comparison" && <Pair block={block} kept={kept} change={change} />}
       {["numbers", "chart", "explanation"].includes(kind) && <Scope block={block} change={change} />}
+      {!isSection && (
+        <label>
+          Width
+          <select data-agent="step" value={block.width ?? ""} onChange={(e) => change({ width: (e.target.value || null) as Content["width"] })}>
+            <option value="">The whole page</option>
+            <option value="half">Half, two beside each other</option>
+          </select>
+        </label>
+      )}
       {!isSection && <label>
         {textName}
         <textarea
@@ -148,9 +157,12 @@ function Fields({ block, change, all }: FieldsProps & { all: AnalysisChoices[] }
   const sensitivity = useStore((s) => s.session!.sensitivity);
   const charts = CHARTS.filter((key) => key !== "runs" || sensitivity || block.chart === "runs");
   // The runs are on the axis already, and a day pattern shows one case.
-  const groups = groupingsOf(metric, choices).filter(({ is_case }) => !is_case || !["days", "runs"].includes(block.chart));
+  const isMap = block.chart === "map";
+  const groups = groupingsOf(metric, choices).filter(({ is_case, is_place }) => isMap ? is_place : !is_case || !["days", "runs"].includes(block.chart));
   const areComposites = comparesComposites(metric, choices, block.components);
-  const { groupBy: group, splitBy } = usualGroups(metric, block.chart, block.group_by, block.split_by, areComposites);
+  const usual = usualGroups(metric, block.chart, block.group_by, block.split_by, areComposites);
+  const [group, splitBy] = [isMap ? (block.group_by ?? "bus") : usual.groupBy, usual.splitBy];
+  const relations = (Object.keys(RELATIVE) as Per[]).filter((key) => fitsPer(metric, block.chart, key) && (key !== "reference" || block.cases?.difference));
   const kinds = choices.groupings.find(({ key }) => key === "bus_carrier")?.values ?? [];
   const { bus_carrier: kind, ...others } = block.where ?? {};
   const canSplit = metric.is_sum && (block.chart === "bars" || block.chart === "table");
@@ -171,6 +183,7 @@ function Fields({ block, change, all }: FieldsProps & { all: AnalysisChoices[] }
               group_by: null,
               split_by: null,
               where: null,
+              per: null,
               part: null,
             });
           }}
@@ -197,7 +210,9 @@ function Fields({ block, change, all }: FieldsProps & { all: AnalysisChoices[] }
               chart: e.target.value as Content["chart"],
               split_by: null,
               part: null,
-              ...(isCase && ["days", "runs"].includes(e.target.value) ? { group_by: null } : {}),
+              lines: null,
+              ...(["time", "duration", "days"].includes(e.target.value) ? { per: null, most: null } : {}),
+              ...(isMap || e.target.value === "map" || (isCase && ["days", "runs"].includes(e.target.value)) ? { group_by: null } : {}),
             })
           }
         >
@@ -209,7 +224,7 @@ function Fields({ block, change, all }: FieldsProps & { all: AnalysisChoices[] }
         </select>
       </label>
       <label>
-        By
+        {isMap ? "Place" : "By"}
         <select
           data-agent="step"
           value={group}
@@ -258,6 +273,45 @@ function Fields({ block, change, all }: FieldsProps & { all: AnalysisChoices[] }
           </select>
         </label>
       )}
+      {isMap && (
+        <label>
+          Lines
+          <select data-agent="step" value={block.lines ?? ""} onChange={(e) => change({ lines: (e.target.value || null) as LineValue | null })}>
+            <option value="">Only the grid</option>
+            {Object.entries(LINES).map(([key, name]) => (
+              <option key={key} value={key}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {relations.length > 0 && (
+        <label>
+          Relative to
+          <select data-agent="step" value={block.per ?? ""} onChange={(e) => change({ per: (e.target.value || null) as Per | null })}>
+            <option value="">Nothing</option>
+            {relations.map((key) => (
+              <option key={key} value={key}>
+                {RELATIVE[key]}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {!["time", "duration", "days"].includes(block.chart) && (metric.is_sum || !isMap) && (
+        <label>
+          Show
+          <select data-agent="step" value={block.most ?? ""} onChange={(e) => change({ most: Number(e.target.value) || null })}>
+            <option value="">The largest</option>
+            {[...new Set([...MOST, ...(block.most ? [block.most] : [])])].sort((a, b) => a - b).map((count) => (
+              <option key={count} value={count}>
+                The largest {count}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
     </div>
   );
 }
@@ -269,6 +323,26 @@ const whenOf = (snapshot: Content["snapshot"]) =>
       ? "where the price is highest"
       : `at snapshot ${snapshot + 1}`;
 
+/** A map has one network, which can be another one than that of the report. */
+function WhichNetwork({ block, keptChart, change }: FieldsProps & { keptChart: Block["kept_chart"] }) {
+  const { networks, network } = useStore((s) => s.session!);
+  const shown = keptChart?.ids[0] ?? block.cases?.networks[0] ?? network.id;
+  return (
+    <div className="block-fields">
+      <label>
+        Network
+        <select data-agent="step" value={shown} onChange={(e) => change({ cases: Number(e.target.value) === network.id ? null : { ...SHOWN, networks: [Number(e.target.value)] } })}>
+          {networks.map(({ id, name }) => (
+            <option key={id} value={id}>
+              {name}
+            </option>
+          ))}
+        </select>
+      </label>
+    </div>
+  );
+}
+
 /** What a chart compares: nothing, what it did before, or what the statistics compare now. */
 function Compares({ block, keptChart, change }: FieldsProps & { keptChart: Block["kept_chart"] }) {
   const session = useStore((s) => s.session!);
@@ -277,6 +351,7 @@ function Compares({ block, keptChart, change }: FieldsProps & { keptChart: Block
   const isSame = JSON.stringify(block.cases) === JSON.stringify(cases);
   // This chart always has the runs of the network, by default all of them.
   const isOverRuns = block.chart === "runs";
+  if (block.chart === "map" && !cases?.difference && !block.cases?.difference && session.networks.length > 1) return <WhichNetwork block={block} keptChart={keptChart} change={change} />;
   if (isOverRuns ? !keptChart : !block.cases && !cases) return null;
   const now = keptChart ? keptChart.compares.join(", ") : block.cases ? names(block.cases) : "the scenario and period that all views show";
   return (

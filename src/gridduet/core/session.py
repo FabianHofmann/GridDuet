@@ -221,7 +221,7 @@ def rename_arguments(arguments: Json, change: selecting.Rename) -> Json:
     if isinstance(where := found.get("where"), dict):
         found["where"] = {
             group: new(labels)
-            if kind in (group, groups.BUILT_IN.get(group))
+            if kind in (name := group.removeprefix("not "), groups.BUILT_IN.get(name))
             else labels
             for group, labels in where.items()
         }

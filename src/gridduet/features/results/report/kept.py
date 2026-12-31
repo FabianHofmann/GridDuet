@@ -48,12 +48,6 @@ class Kept(BaseModel):
     process: str
     marks: list[Mark] = Field(min_length=1)
 
-    @model_validator(mode="after")
-    def has_own(self) -> Self:
-        if not any(mark.is_own for mark in self.marks):
-            raise ValueError("the network of the report is missing")
-        return self
-
 
 class KeptComparison(Kept):
     """What explain_changes said about two cases."""
@@ -61,6 +55,12 @@ class KeptComparison(Kept):
     marks: list[Mark] = Field(min_length=2, max_length=2)
     topics: list[TopicChanges]
     note: str
+
+    @model_validator(mode="after")
+    def has_own(self) -> Self:
+        if not any(mark.is_own for mark in self.marks):
+            raise ValueError("the network of the report is missing")
+        return self
 
     @model_validator(mode="before")
     @classmethod

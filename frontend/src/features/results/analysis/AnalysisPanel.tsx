@@ -22,7 +22,7 @@ import { AddedUp, Key, NOTHING, Notes, OtherUnits, RelativeTo, Tooltip, useEmpty
 import { useScope } from "../../../core/scope";
 import { EmptyNote } from "./EmptyNote";
 import { entriesOf, hasSides } from "./sides";
-import { follow, groupingsOf, isApart, onAllCarriers, onOneCarrier, partOf, questionOf, resolve, restart, useChange, useSetup, VIEWS, type Resolved, type View } from "./state";
+import { follow, groupingsOf, fitsPer, isApart, LINES, MOST, onOneCarrier, partOf, questionOf, RELATIVE, resolve, restart, useChange, useSetup, VIEWS, type LineValue, type Per, type Resolved, type View } from "./state";
 import { useTold } from "../../../core/view";
 import { AddToReport } from "../report/AddToReport";
 import { InputTimeBar } from "./InputTimeBar";
@@ -76,7 +76,7 @@ function Panel() {
     }
     if (!request.save_csv) return;
     const choices = await callAction("get_analysis_choices", { source });
-    const resolved = onAllCarriers(resolve(setup, choices, only));
+    const resolved = resolve(setup, choices, only);
     const { cases } = caseChoices(useStore.getState().session!, !isInput);
     const question = questionOf(resolved, only, casesOf(cases, "table", resolved.metric).cases);
     const in_groups = groupsIn(useStore.getState().session!, only, cases);
@@ -109,8 +109,8 @@ function Analysis({ choices, only }: { choices: AnalysisChoices; only: Shown[] |
   const session = useStore((s) => s.session!);
   const wanted = caseChoices(session, !isInput).cases;
   const resolved = resolve(chosen, choices, only);
-  const everything = onAllCarriers(resolved);
-  const byCarrier = { ...everything, view: "bars" as const, groupBy: "bus_carrier" as const, splitBy: null };
+  const { bus_carrier: _, ...others } = resolved.where;
+  const byCarrier = { ...resolved, where: others, lines: null, most: null, view: "bars" as const, groupBy: "bus_carrier" as const, splitBy: null };
   const known = useKnownCarriers(isApart(resolved) ? questionOf(byCarrier, only, casesOf(wanted, "map", resolved.metric).cases, true) : null);
   const setup = onOneCarrier(resolved, only, items, known);
   const networks = useStore((s) => s.session!.networks);
@@ -134,6 +134,9 @@ function Analysis({ choices, only }: { choices: AnalysisChoices; only: Shown[] |
     group_by: setup.view === "map" ? setup.place : setup.groupBy,
     split_by: ["bars", "table"].includes(setup.view) ? setup.splitBy : null,
     where: setup.where,
+    per: setup.per,
+    most: setup.most,
+    lines: setup.lines,
     components: only,
     span: chosen.span,
     part: partOf(chosen, only),
@@ -146,7 +149,7 @@ function Analysis({ choices, only }: { choices: AnalysisChoices; only: Shown[] |
     <>
       <Metrics choices={choices} current={setup.metric.key} />
       <div className="analysis-main">
-        <Controls choices={choices} setup={setup} only={only} cases={cases} inGroups={inGroups} />
+        <Controls choices={choices} setup={setup} only={only} cases={cases} wanted={wanted} inGroups={inGroups} />
         {!isUnknown && isEmpty && <EmptyNote setup={setup} />}
         {note && !isUnknown && <p className="muted" role="note" aria-label="Cases">{note}.</p>}
         <ChartView
@@ -207,10 +210,12 @@ export function ChartView(props: {
   onMoment?: () => void;
   /** What a report has kept of other networks or runs, which may be gone. */
   kept?: ChartAnswer;
+  /** Whether it is part of a page that can become a file. */
+  isFixed?: boolean;
   onTip: OnTip;
   onEmpty: (isEmpty: boolean) => void;
 }) {
-  const { choices, setup, only, wanted, inGroups = null, hint, onMoment, kept, onTip, onEmpty } = props;
+  const { choices, setup, only, wanted, inGroups = null, hint, onMoment, kept, isFixed = false, onTip, onEmpty } = props;
   const { view } = setup;
   const hasResults = useStore((s) => s.results !== null);
   const isInput = useSource() === "inputs";
@@ -281,7 +286,7 @@ export function ChartView(props: {
         onPick={pickBy(setup.groupBy, null)}
       />
     );
-  return <Comparison setup={setup} filter={filter} cases={cases} pickBy={pickBy} onTip={onTip} onEmpty={onEmpty} />;
+  return <Comparison setup={setup} filter={filter} cases={cases} pickBy={pickBy} isFixed={isFixed} onTip={onTip} onEmpty={onEmpty} />;
 }
 
 /** Groups that are a case and no components. */
@@ -316,8 +321,8 @@ function Metrics({ choices, current }: { choices: AnalysisChoices; current: stri
   );
 }
 
-function Controls(props: { choices: AnalysisChoices; setup: Resolved; only: Shown[] | null; cases: ShownCases; inGroups: GroupRef[] | null }) {
-  const { choices, setup, only, cases, inGroups } = props;
+function Controls(props: { choices: AnalysisChoices; setup: Resolved; only: Shown[] | null; cases: ShownCases; wanted: ShownCases; inGroups: GroupRef[] | null }) {
+  const { choices, setup, only, cases, wanted, inGroups } = props;
   const change = useChange();
   const chosen = useSetup();
   const { span } = chosen;
@@ -328,13 +333,16 @@ function Controls(props: { choices: AnalysisChoices; setup: Resolved; only: Show
   const networks = useStore((s) => s.session!.networks);
   const batch = useStore((s) => batchOf(s.session!));
   const isSweep = useStore((s) => s.session!.sensitivity !== null);
-  const subtracted = references(cases, networks, batch);
+  // A map shows a difference, but not all of its cases.
+  const subtracted = references(isMap ? wanted : cases, networks, batch);
+  const difference = isMap ? wanted.difference : cases.difference;
   // The stages of a workflow have no values between them.
   const hasRuns = isSweep && choices.groupings.some(({ key }) => key === "run");
   const canSplit = metric.is_sum && ["bars", "table", "map"].includes(view);
   const group = isMap ? setup.place : setup.groupBy;
   const names = spans(snapshots).map(([name]) => name);
   const carriers = choices.groupings.find(({ key }) => key === "bus_carrier")?.values;
+  const relations = (Object.keys(RELATIVE) as Per[]).filter((key) => fitsPer(metric, view, key) && (key !== "reference" || cases.difference !== null));
   const labelOf = (name: string) => carriers?.find(({ key }) => key === name)?.label || name || "No carrier";
 
   return (
@@ -393,7 +401,7 @@ function Controls(props: { choices: AnalysisChoices; setup: Resolved; only: Show
               aria-label="Energy carrier"
               title="Each has a scale of its own, so the map shows one at a time"
               value={setup.where.bus_carrier![0]}
-              onChange={(e) => change({ where: { ...setup.where, bus_carrier: [e.target.value] } })}
+              onChange={(e) => change({ carrier: e.target.value })}
             >
               {setup.carriers.map((name) => (
                 <option key={name} value={name}>
@@ -436,13 +444,52 @@ function Controls(props: { choices: AnalysisChoices; setup: Resolved; only: Show
             <select
               data-agent="show_cases.difference"
               aria-label="Compare"
-              value={cases.difference ?? ""}
+              value={difference ?? ""}
               onChange={(e) => void act("show_cases", { difference: (e.target.value || null) as ShownCases["difference"] })}
             >
               <option value="">values</option>
               {subtracted.map(({ key, name }) => (
                 <option key={key} value={key}>
                   difference to {name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {isMap && (
+          <label>
+            Lines
+            <select data-agent="show_statistics.lines" aria-label="Lines" value={setup.lines ?? ""} onChange={(e) => change({ lines: (e.target.value || null) as LineValue | null })}>
+              <option value="">only the grid</option>
+              {Object.entries(LINES).map(([key, name]) => (
+                <option key={key} value={key}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {relations.length > 0 && (
+          <label>
+            Relative to
+            <select data-agent="show_statistics.per" aria-label="Relative to" value={relations.includes(setup.per!) ? setup.per! : ""} onChange={(e) => change({ per: (e.target.value || null) as Per | null })}>
+              <option value="">nothing</option>
+              {relations.map((key) => (
+                <option key={key} value={key}>
+                  {RELATIVE[key]}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {!["time", "duration", "days"].includes(view) && (metric.is_sum || !isMap) && (
+          <label title="The others are summed up">
+            Show
+            <select data-agent="show_statistics.most" aria-label="How many" value={setup.most ?? ""} onChange={(e) => change({ most: Number(e.target.value) || null })}>
+              <option value="">the largest</option>
+              {[...new Set([...MOST, ...(setup.most ? [setup.most] : [])])].sort((a, b) => a - b).map((count) => (
+                <option key={count} value={count}>
+                  the largest {count}
                 </option>
               ))}
             </select>
@@ -467,14 +514,16 @@ function Controls(props: { choices: AnalysisChoices; setup: Resolved; only: Show
           </label>
         )}
         <AddToReport
-          disabled={isMap ? "The report has no maps yet. Choose another chart" : undefined}
           block={{
             kind: "chart",
             metric: metric.key,
-            chart: view === "map" ? "bars" : view,
+            chart: view,
             group_by: group,
             split_by: canSplit && !isMap && setup.splitBy !== group ? setup.splitBy : null,
             where: setup.where,
+            per: relations.includes(setup.per!) ? setup.per : null,
+            most: setup.most,
+            lines: setup.lines,
             components: only,
             cases: forReport(cases, view),
             in_groups: inGroups,
@@ -497,10 +546,11 @@ function Comparison(props: {
   filter: ChartFilter;
   cases: ShownCases;
   pickBy: (groupBy: string, splitBy: string | null) => OnPick;
+  isFixed: boolean;
   onTip: OnTip;
   onEmpty: (isEmpty: boolean) => void;
 }) {
-  const { setup, filter, cases, pickBy, onTip, onEmpty } = props;
+  const { setup, filter, cases, pickBy, isFixed, onTip, onEmpty } = props;
   const [focus, setFocus] = useState<string | null>(null);
   const marks = useMarks();
   const isMap = setup.view === "map";
@@ -575,6 +625,7 @@ function Comparison(props: {
               <PieMap
                 data={data}
                 withLines={groupBy === "bus"}
+                isFixed={isFixed}
                 focus={focus}
                 isMarked={isMarked}
                 onPick={onPick}

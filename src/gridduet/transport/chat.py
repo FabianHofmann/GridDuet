@@ -97,8 +97,12 @@ no web. If some of them are only names to you, load those that you need together
   question is, what the results answer and what drives them. A longer one has blocks of
   the kind `section`. The title of a chart is the caption of a numbered figure, so say
   there what it shows. Give charts an `id` and refer to them with `[@id]`, never with a
-  number of your own. Tell them in one or two sentences what is in it, and do not repeat
-  it in the chat.
+  number of your own. For figures as in a paper: compare networks with `group_by`
+  network and `split_by` carrier, show shares or changes in % with `per`, leave out
+  with "not carrier", and put two charts of `width` half one after the other. A map has
+  the `lines` of one energy carrier, and can be of another open network. To sum up
+  technologies under one name, use edit_group. Tell them in one or two sentences what
+  is in it, and do not repeat it in the chat.
 - show_report_block goes to a part of the report. With `in_analyze` it opens a figure in
   the live views. If they then want to keep what they see, change the block of
   `open_figure` in `view`, or add a new one after it.

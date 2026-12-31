@@ -35,9 +35,12 @@ from gridduet.features.results.choices import AnalysisChoices
 from gridduet.features.results.explain.explain import Explained, explain_kept
 from gridduet.features.results.facts import Rows, covered, facts
 from gridduet.features.results.inputs import input_facts
+from gridduet.features.results.map_lines import LineValue
 from gridduet.features.results.metrics import METRICS, Metric, Source
 from gridduet.features.results.over_time import AnalysisOverTime, DayPattern
-from gridduet.features.results.painting import without_drawing
+from gridduet.features.results.painting import MOST_PARTS, without_drawing
+from gridduet.features.results.picking import EXCEPT
+from gridduet.features.results.relative import Per
 from gridduet.features.results.sensitivity import Sensitivity, sensitivity
 from gridduet.features.results.stages import KnownWorkflow, results_of
 from gridduet.features.results.statistics import (
@@ -61,6 +64,36 @@ Step = Annotated[
         description="A run of the sensitivity or workflow, or a step of the last "
         "optimization. By "
         "default what the views show"
+    ),
+]
+
+
+WHERE = (
+    'Keep only these groups, for example {"carrier": ["wind", "solar"]}, or leave '
+    'some out with "not " before the name, as in {"not carrier": ["solar"]}'
+)
+RelativeTo = Annotated[
+    Per | None,
+    Field(
+        description="Show no plain values: `total` for shares in % of the sum of the "
+        "chart; `reference` for changes in % of that sum in the reference, which needs "
+        "a `difference` in the cases; `demand` for what each MWh of demand costs, or "
+        "energy in % and storage in days of the demand, of the energy carrier in "
+        "`where`. Only for sums, and not over time"
+    ),
+]
+Most = Annotated[
+    Annotated[int, Field(ge=1, le=30)] | None,
+    Field(
+        description="Sum up as Other all but the largest groups, or parts if it is "
+        "split or a map. By default 25 groups and 8 parts",
+    ),
+]
+Lines = Annotated[
+    LineValue | None,
+    Field(
+        description="Only for a map: also draw the net `flow` or the `capacity` "
+        "between the places, as wide as their value. Best with one energy carrier"
     ),
 ]
 
@@ -573,9 +606,8 @@ def explain_result(
 Where = Annotated[
     dict[str, list[str]] | None,
     Field(
-        description="Keep only these groups, for example "
-        '{"bus_carrier": ["AC"], "carrier": ["wind", "solar"]}. The keys are those '
-        "that `group_by` takes. Group by one of them to see its values"
+        description=f"{WHERE}. The keys are those that `group_by` takes, such as "
+        "`bus_carrier` for the energy carrier. Group by one of them to see its values"
     ),
 ]
 ToCompare = Annotated[
@@ -633,6 +665,11 @@ def get_analysis(
     in_groups: InGroups = None,
     cases: ToCompare = None,
     step: Step = None,
+    per: RelativeTo = None,
+    most_parts: Annotated[
+        int, Field(ge=1, le=30, description="Like `limit`, for the parts of a split")
+    ] = MOST_PARTS,
+    lines: Lines = None,
 ) -> Analysis:
     """Compare a statistic between groups, such as costs by country and carrier.
 
@@ -665,7 +702,17 @@ def get_analysis(
         s, METRICS[metric].source, step, cases, in_groups, by=[group_by]
     )
     found = analysis.analyze(
-        rows, s.inputs, metric, group_by, split_by, where, components, limit
+        rows,
+        s.inputs,
+        metric,
+        group_by,
+        split_by,
+        where,
+        components,
+        limit,
+        per=per,
+        most_parts=most_parts,
+        lines=lines,
     )
     return cast(Analysis, head | found)
 
@@ -969,13 +1016,18 @@ def check_chart(
     where: dict[str, list[str]] | None,
     cases: Cases | None = None,
     *,
+    per: Per | None = None,
+    most: int | None = None,
+    lines: LineValue | None = None,
     part: str | None = None,
     snapshot: int | None = None,
     span: str = "All",
 ) -> None:
     """Say what is wrong with a chart before the human sees it."""
     info = METRICS[metric]
-    single = chart in {"map", "days"}
+    # The difference of two cases is a single map.
+    is_difference = (cases or s.cases).difference is not None
+    single = chart == "days" or (chart == "map" and not is_difference)
     if chart == "runs":
         if info.source == "inputs":
             raise ActionError("The chart 'runs' is only for results.")
@@ -1002,6 +1054,10 @@ def check_chart(
         raise ActionError(f"'{metric}' has no values over time.")
     if split_by is not None and chart not in {"bars", "table"}:
         raise ActionError("`split_by` is only for bars and table.")
+    if (per or most) and is_over_time:
+        raise ActionError("`per` and `most` are not for values over time.")
+    if lines is not None and chart != "map":
+        raise ActionError("`lines` is only for map.")
     if part is not None and chart != "days":
         raise ActionError("`part` is only for days.")
     if snapshot is not None or span != "All":
@@ -1024,7 +1080,10 @@ def check_chart(
     )["groupings"]
     if chart == "map" and group not in {g["key"] for g in groupings if g["is_place"]}:
         raise ActionError(f"'{group}' is no place on the map. Try `bus`.")
-    for key, values in (where or {}).items():
+    for name, values in (where or {}).items():
+        key = name.removeprefix(EXCEPT)
+        if key != name and key in (where or {}):
+            raise ActionError(f"Give `{key}` or `{name}` in `where`, not both.")
         found = {v["key"] for g in groupings if g["key"] == key for v in g["values"]}
         missing = [value for value in values if value not in found]
         # An unknown key is reported below, with those that there are.
@@ -1034,7 +1093,11 @@ def check_chart(
             raise ActionError(f"Use `components` instead of {key} in `where`.")
     # Says what else is wrong with the arguments before the human sees it.
     chosen = [ref for ref in shown if ref.type != "GlobalConstraint"] or None
-    analysis.analyze(rows, s.inputs, metric, group, split_by, where, chosen, 1)
+    analysis.analyze(
+        rows, s.inputs, metric, group, split_by, where, chosen, 1, per=per, lines=lines
+    )
+    if chart == "map" and len(rows.shown) > 1:
+        raise ActionError("A map has room for the difference of two cases only.")
     if chart in {"time", "duration"}:
         over_time.over_time(
             rows, s.inputs, metric, group, where, chosen, 0, 1, 1, False
@@ -1079,9 +1142,8 @@ def show_statistics(
     where: Annotated[
         dict[str, list[str]] | None,
         Field(
-            description="Keep only these groups, for example "
-            '{"carrier": ["wind", "solar"]}. For one energy carrier, use select with '
-            "the group `bus_carrier` before this"
+            description=f"{WHERE}. `bus_carrier` counts what is at the buses of that "
+            "energy carrier. To let the other views follow, select it instead"
         ),
     ] = None,
     components: Annotated[
@@ -1091,6 +1153,9 @@ def show_statistics(
             "empty list, to show the whole network. By default the selection stays"
         ),
     ] = None,
+    per: RelativeTo = None,
+    most: Most = None,
+    lines: Lines = None,
     part: Annotated[
         str | None,
         Field(description="Only for days: the group to show, by default the largest"),
@@ -1116,14 +1181,6 @@ def show_statistics(
     """
     if save_csv and chart != "table":
         raise ActionError("`save_csv` is only for table.")
-    is_apart = chart == "map" and not metrics.is_sum(METRICS[metric])
-    if where and "bus_carrier" in where and not is_apart:
-        label = next(iter(where["bus_carrier"] or s.network.buses["carrier"]), "AC")
-        first = {"group": "bus_carrier", "label": label}
-        raise ActionError(
-            f"Use select with `groups` {[first]} first, and leave `bus_carrier` out of "
-            "`where`: a chart shows the energy carrier that is selected."
-        )
     require_all(s, components)
     shown = components
     if shown is None:
@@ -1136,6 +1193,9 @@ def show_statistics(
         group_by,
         split_by,
         where,
+        per=per,
+        most=most,
+        lines=lines,
         part=part,
         snapshot=snapshot,
         span=span,
@@ -1151,6 +1211,9 @@ def show_statistics(
         split_by=split_by,
         where=where or {},
         components=[{"type": c.type, "name": c.name} for c in shown],
+        per=per,
+        most=most,
+        lines=lines,
         part=part,
         snapshot=snapshot,
         span=span,

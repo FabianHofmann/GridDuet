@@ -1,7 +1,7 @@
 """What the user and the agent can choose from for a chart."""
 
 from collections.abc import Mapping, Sequence
-from typing import TypedDict, cast
+from typing import NotRequired, TypedDict, cast
 
 import pandas as pd
 import pypsa
@@ -22,6 +22,7 @@ from gridduet.features.results.metrics import (
 )
 from gridduet.features.results.painting import GroupKey, Painter
 from gridduet.features.results.picking import groupings, table
+from gridduet.features.results.relative import has_demand
 
 
 class Choice(GroupKey):
@@ -56,6 +57,8 @@ class MetricChoice(TypedDict):
     adds_up_over_periods: bool
     """Whether the sum of all periods means anything."""
     note: str
+    per_demand: NotRequired[bool]
+    """Whether it can be compared with the demand."""
 
 
 class AnalysisChoices(TypedDict):
@@ -160,6 +163,7 @@ def choices(
                 "by_composite": key in BY_COMPOSITE,
                 "adds_up_over_periods": adds_up_over_periods(info),
                 "note": info.note,
+                "per_demand": has_demand(key),
             }
             for key, info in METRICS.items()
             if info.source == source

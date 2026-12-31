@@ -18,7 +18,9 @@ from gridduet.core.refs import GroupRef, Shown
 from gridduet.core.session import Session
 from gridduet.features.results.changes.actions import OneCase
 from gridduet.features.results.changes.changes import Changes, TopicChanges
+from gridduet.features.results.map_lines import LineValue
 from gridduet.features.results.metrics import Metric
+from gridduet.features.results.relative import Per
 from gridduet.features.results.report import charts
 from gridduet.features.results.report.blocks import Kind, NewBlock, ReportChart
 from gridduet.features.results.report.charts import (
@@ -43,6 +45,7 @@ NAME = "report"
 BESIDE = {"id", "run", "kept"}
 """What a block has besides its content."""
 MOST_BLOCKS = 200
+NEWER = {"level", "per", "most", "lines", "width"}
 
 KEPT: dict[str, type[Kept]] = {"comparison": KeptComparison, "chart": KeptChart}
 
@@ -73,7 +76,11 @@ class Block(TypedDict):
     where: dict[str, list[str]] | None
     cases: ShownCases | None
     in_groups: list[GroupRef] | None
+    per: Per | None
+    most: int | None
+    lines: LineValue | None
     part: str | None
+    width: Literal["half"] | None
     before: OneCase | None
     after: OneCase | None
     kept: KeptChanges | None
@@ -215,9 +222,9 @@ def read(s: Session) -> Report | None:
 def write(s: Session, title: str, blocks: list[dict[str, Any]]) -> None:
     if len(blocks) > MOST_BLOCKS:
         raise ActionError(f"A report has at most {MOST_BLOCKS} blocks.")
-    # An older version knows no `level`, and leaves out a block that has one.
+    # An older version leaves out a block that has a field which it does not know.
     kept = [
-        {k: v for k, v in block.items() if k != "level" or v is not None}
+        {k: v for k, v in block.items() if k not in NEWER or v is not None}
         for block in blocks
     ]
     s.note(NAME, {"title": title, "blocks": kept})
