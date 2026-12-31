@@ -171,3 +171,34 @@ def test_a_changed_report_says_what_is_old(server: Any, call: Any) -> None:
     call.wait_for_run()
     [block] = ask(server, "edit_report", title="New")["blocks"]
     assert block["kept_chart"]["is_outdated"]
+
+
+def test_a_capacity_that_the_agent_reads_can_be_fixed(server: Any, call: Any) -> None:
+    call("new_network", hours=1)
+    plant = {
+        "bus": "b",
+        "p_nom_extendable": True,
+        "capital_cost": 7,
+        "marginal_cost": 1,
+    }
+    call(
+        "create_components",
+        components=[
+            {"type": "Bus", "name": "b"},
+            {"type": "Load", "name": "l", "values": {"bus": "b", "p_set": 12345.6743}},
+            {"type": "Generator", "name": "g", "values": plant},
+        ],
+    )
+    call("optimize")
+    call.wait_for_run()
+    carriers = ask(server, "get_statistics")["carriers"]
+    supply = next(each for each in carriers if each.get("capacity"))
+    fixed = {"p_nom": supply["capacity"], "p_nom_extendable": False}
+    changed = {"type": "Generator", "name": "g", "values": fixed}
+    call("update_components", components=[changed])
+    assert ask(server, "optimize", wait=50)["status"] == "solved"
+
+
+def test_a_view_of_everything_says_so(server: Any, session: Any) -> None:
+    session.view = {"optimization": {"part": "formulation", "kind": None}}
+    assert '"kind": null' in json.dumps(ask(server, "get_state")["view"])

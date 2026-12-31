@@ -14,7 +14,7 @@ from gridduet.core.session import Session, ViewRequest
 from gridduet.features.results import analysis
 from gridduet.features.results.actions import compared
 from gridduet.features.results.metrics import METRICS, Source, Theme
-from gridduet.features.results.painting import tell_numbers
+from gridduet.features.results.painting import without_drawing
 from gridduet.features.results.shapes.outlines import outlines, tints
 
 COLORING = [key for key in METRICS if key not in {"energy_balance", "net_balance"}]
@@ -130,7 +130,7 @@ def prices_at(s: Session, known: dict[str, Amount], snapshot: int) -> dict[str, 
 
 def tell_shapes(s: Session, answer: Any) -> Any:
     """What can colour them is in show_shapes already."""
-    told = {k: v for k, v in tell_numbers(s, answer).items() if k != "choices"}
+    told = {k: v for k, v in without_drawing(s, answer).items() if k != "choices"}
     layers = [
         {
             **layer,

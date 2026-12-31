@@ -37,7 +37,7 @@ from gridduet.features.results.facts import Rows, covered, facts
 from gridduet.features.results.inputs import input_facts
 from gridduet.features.results.metrics import METRICS, Metric, Source
 from gridduet.features.results.over_time import AnalysisOverTime, DayPattern
-from gridduet.features.results.painting import tell_numbers
+from gridduet.features.results.painting import without_drawing
 from gridduet.features.results.sensitivity import Sensitivity, sensitivity
 from gridduet.features.results.stages import KnownWorkflow, results_of
 from gridduet.features.results.statistics import (
@@ -254,7 +254,7 @@ MetricOverTime = Annotated[
 ]
 
 
-@action(tell=tell_numbers)
+@action(tell=without_drawing)
 def get_results(
     s: Session,
     type: ComponentType | None = None,
@@ -330,7 +330,7 @@ def select_shown(s: Session, components: list[Shown]) -> None:
     )
 
 
-@action(tell=tell_numbers)
+@action(tell=without_drawing)
 def get_statistics(
     s: Session,
     components: Chosen = None,
@@ -415,7 +415,7 @@ def set_currency(
     return {"currency": name}
 
 
-@action(tell=tell_numbers)
+@action(tell=without_drawing)
 def get_dispatch(
     s: Session,
     components: Chosen = None,
@@ -464,7 +464,7 @@ def order_of_all(s: Session) -> dict[tuple[str, str], float] | None:
     return statistics.ranks(solved) if len(solved) > 1 else None
 
 
-@action(tell=tell_numbers)
+@action(tell=without_drawing)
 def get_snapshot(
     s: Session,
     index: Annotated[int, Field(ge=0, description="Number of the snapshot")],
@@ -478,14 +478,14 @@ def get_snapshot(
 
 def tell_sensitivity(s: Session, answer: Any) -> Any:
     """`results` has all that is in `runs`."""
-    told = tell_numbers(s, answer)
+    told = without_drawing(s, answer)
     return told and {key: value for key, value in told.items() if key != "runs"}
 
 
 def tell_workflow(s: Session, answer: Any) -> Any:
     """The stages stay as they are, since the agent changes them and sends them back."""
     told = flows.without_yaml(s, answer)
-    return {**told, "last": tell_numbers(s, told["last"])}
+    return {**told, "last": without_drawing(s, told["last"])}
 
 
 @action(tell=tell_sensitivity)
@@ -530,7 +530,7 @@ class Explanation(Head, Explained):
     """What drives a result."""
 
 
-@action(tell=tell_numbers)
+@action(tell=without_drawing)
 def explain_result(
     s: Session,
     components: Chosen = None,
@@ -603,7 +603,7 @@ GroupBy = Annotated[
 ]
 
 
-@action(tell=tell_numbers)
+@action(tell=without_drawing)
 def get_analysis_choices(
     s: Session,
     source: Annotated[
@@ -617,7 +617,7 @@ def get_analysis_choices(
     return choices.choices(known, s.inputs, source, dimensions(s, source, step))
 
 
-@action(tell=tell_numbers)
+@action(tell=without_drawing)
 def get_analysis(
     s: Session,
     metric: Metric,
@@ -670,7 +670,7 @@ def get_analysis(
     return cast(Analysis, head | found)
 
 
-@action(tell=tell_numbers)
+@action(tell=without_drawing)
 def get_analysis_over_time(
     s: Session,
     metric: MetricOverTime,
@@ -716,7 +716,7 @@ def get_analysis_over_time(
     return cast(AnalysisOverTime, head | found)
 
 
-@action(tell=tell_numbers)
+@action(tell=without_drawing)
 def get_day_pattern(
     s: Session,
     metric: MetricOverTime,
@@ -1118,7 +1118,7 @@ def show_statistics(
         raise ActionError("`save_csv` is only for table.")
     is_apart = chart == "map" and not metrics.is_sum(METRICS[metric])
     if where and "bus_carrier" in where and not is_apart:
-        label = next(iter(where["bus_carrier"]), "AC")
+        label = next(iter(where["bus_carrier"] or s.network.buses["carrier"]), "AC")
         first = {"group": "bus_carrier", "label": label}
         raise ActionError(
             f"Use select with `groups` {[first]} first, and leave `bus_carrier` out of "

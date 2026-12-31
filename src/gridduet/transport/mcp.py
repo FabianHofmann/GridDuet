@@ -110,9 +110,9 @@ def is_waiting(result: Any) -> bool:
     return isinstance(result, dict) and "confirmation_id" in result
 
 
-EXACT = {"values", "before", "after", "stages", "key"}
-"""Here, null is an input that is not set or a constraint that is taken away, and an
-empty name is one, too."""
+EXACT = {"values", "before", "after", "stages", "key", "kind"}
+"""Here, null is an input that is not set, a constraint that is taken away, or all kinds
+of a view, and an empty name is one, too."""
 DIGITS = 12
 """More of them are only noise, such as 0.30000000000000004."""
 

@@ -14,7 +14,7 @@ from gridduet.features.results.changes.actions import (
     both_cases,
     explain_changes,
 )
-from gridduet.features.results.painting import tell_numbers
+from gridduet.features.results.painting import without_drawing
 from gridduet.features.results.report import charts
 from gridduet.features.results.report import report as reports
 from gridduet.features.results.report.blocks import BlockChange, NewBlock
@@ -33,7 +33,7 @@ from gridduet.features.results.statistics import main_kind
 ONLY_CHART = ("metric", "group_by", "split_by", "where", "cases", "in_groups", "part")
 
 
-@action(tell=tell_numbers)
+@action(tell=without_drawing)
 def get_setup_summary(s: Session) -> SetupSummary:
     """Sum up the inputs: time, demand, technologies with their costs, and limits."""
     return summarize(settings.optimized(s.period_inputs), s.state_id, s.inputs)

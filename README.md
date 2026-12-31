@@ -515,7 +515,7 @@ The code has three layers in the backend and four in the frontend. Each may use 
 All that a tool says costs context in each later turn of the conversation, so `transport/mcp.py` keeps it short:
 
 - **Definitions.** Claude Code gets the tools in `AT_ONCE` in full, and of the others only the names. It loads one with its own tool `ToolSearch` when it needs it. So give an action a name that says what it does, and a first sentence that is enough to choose it. Add one to `AT_ONCE` only if most conversations need it.
-- **Answers.** They leave out what is empty, and have no digits that are only noise. If an answer also has what only the page needs, such as colours, or repeats something, give the action a `tell`. It gets the answer and returns what an agent reads. The page still gets all of it.
+- **Answers.** They leave out what is empty. Keep what the agent may send back, such as a capacity or the stages of a workflow, exactly as it is, and test that. If an answer also has what only the page needs, such as colours, or repeats something, give the action a `tell`. It gets the answer and returns what an agent reads. The page still gets all of it.
 - **Waiting.** `optimize`, `run_sensitivity` and `run_workflow` have `wait`, so that the agent need not ask again whether they have ended.
 
 After a change here, [try the agent on real requests](#try-the-agent-on-real-requests).

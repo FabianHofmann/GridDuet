@@ -1,6 +1,5 @@
 """The parts and groups of a chart: which are shown, their labels and colours."""
 
-import math
 from collections.abc import Sequence
 from typing import Any, TypedDict
 
@@ -27,16 +26,16 @@ PLAIN = {"Demand": "#7d7168", "Line": "#d8cbbb", "Transformer": "#c7b8a5"}
 
 
 DRAWING = {"color", "is_sum"}
-RESULT_DIGITS = 7
 
 
-def tell_numbers(s: Any, answer: Any) -> Any:
-    """What an agent needs of an answer that the page draws: no colours, no label that
-    only repeats the name, and no digits that nobody can read."""
+def without_drawing(s: Any, answer: Any) -> Any:
+    """What an agent needs of an answer that the page draws: no colours, and no label
+    that only repeats the name. The numbers stay exact: without a digit of an optimal
+    capacity, a network that has it fixed may have no solution."""
     if isinstance(answer, dict):
         names = [answer.get(key) for key in ("key", "carrier", "name")]
         return {
-            key: tell_numbers(s, value)
+            key: without_drawing(s, value)
             for key, value in answer.items()
             if key not in DRAWING
             and not (key == "label" and value in names)
@@ -44,9 +43,7 @@ def tell_numbers(s: Any, answer: Any) -> Any:
             and not (key == "place" and isinstance(value, list))
         }
     if isinstance(answer, list):
-        return [tell_numbers(s, each) for each in answer]
-    if isinstance(answer, float) and math.isfinite(answer):
-        return float(f"{answer:.{RESULT_DIGITS}g}")
+        return [without_drawing(s, each) for each in answer]
     return answer
 
 
