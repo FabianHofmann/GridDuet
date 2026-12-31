@@ -403,3 +403,119 @@ def test_a_broken_comparison_leaves_the_others(
     broken = {"kind": "comparison", "id": "x", "kept": kept}
     session.note("report", {**note, "blocks": [broken, *note["blocks"]]})
     assert kinds(call("get_report")) == ["text"]
+
+
+PAPER = [
+    {"kind": "text", "title": "Abstract", "text": "See [@mix] and [@gone]."},
+    {"kind": "section", "title": "Results", "id": "results"},
+    {"kind": "chart", "metric": "supply", "id": "mix"},
+    {"kind": "section", "title": "Costs", "level": 2, "id": "costs"},
+    {"kind": "chart", "metric": "total_cost", "chart": "table", "id": "cost"},
+    {"kind": "section", "title": "Outlook", "id": "outlook"},
+]
+
+
+def test_sections_figures_and_references(call: Any, solved: Any) -> None:
+    def labels(report: Any) -> list[str]:
+        return [block["label"] for block in report["blocks"]]
+
+    report = call("edit_report", add=PAPER)
+    numbers = ["", "Section 1", "Figure 1", "Section 1.1", "Table 1", "Section 2"]
+    assert labels(report) == numbers
+    assert report["blocks"][0]["broken"] == ["gone"]
+
+    # To the end of a section, and everything after it gets another number.
+    price = {"kind": "chart", "metric": "price", "id": "price"}
+    report = call("edit_report", add=[price], section="results")
+    assert [block["id"] for block in report["blocks"]][2:4] == ["mix", "price"]
+    order = [block["id"] for block in report["blocks"]]
+    order[2:4] = ["price", "mix"]
+    report = call("edit_report", order=order)
+    assert (
+        report["blocks"][3] | {"id": "mix", "label": "Figure 2"}
+        == (report["blocks"][3])
+    )
+    report = call("edit_report", remove=["mix"])
+    assert report["blocks"][0]["broken"] == ["mix", "gone"]
+
+
+def test_sections_are_checked(call: Any, solved: Any) -> None:
+    call("edit_report", add=PAPER)
+
+    def fails(message: str, **arguments: Any) -> None:
+        with pytest.raises(ActionError, match=message):
+            call("edit_report", **arguments)
+
+    fails("needs a `title`", add=[{"kind": "section"}])
+    fails("only a `title`", add=[{"kind": "section", "title": "A", "text": "B"}])
+    fails("only for a section", add=[{"kind": "setup", "level": 1}])
+    fails("already", add=[{"kind": "setup", "id": "mix"}])
+    fails("not both", add=[{"kind": "setup"}], section="costs", position=0)
+    fails("no section 'mix'", add=[{"kind": "setup"}], section="mix")
+    fails("needs a `title`", change=[{"id": "costs", "title": " "}])
+
+
+def test_a_reference_is_no_number(call: Any, session: Session, solved: Any) -> None:
+    blocks = [
+        {"kind": "chart", "metric": "price", "id": "fig-1"},
+        {"kind": "text", "text": "See [@fig-1]."},
+    ]
+    call("edit_report", add=blocks)
+    call("optimize")
+    call.wait_for_run()
+    assert not call("get_report")["blocks"][1]["is_stale"]
+
+
+def test_a_figure_opens_in_analyze(call: Any, session: Session, solved: Any) -> None:
+    wind = {"type": "Generator", "name": "Hamburg wind"}
+    blocks = [
+        {
+            "kind": "chart",
+            "id": "wind",
+            "metric": "supply",
+            "chart": "time",
+            "components": [wind],
+        },
+        {
+            "kind": "chart",
+            "id": "power",
+            "metric": "supply",
+            "group_by": "carrier",
+            "where": {"bus_carrier": ["AC"], "type": ["Generator"]},
+        },
+        {"kind": "numbers", "id": "numbers", "components": [wind]},
+        {"kind": "explanation", "id": "why", "snapshot": 3},
+        {"kind": "setup", "id": "setup"},
+    ]
+    call("edit_report", add=blocks)
+
+    def opened(id_: str) -> list[Any]:
+        session.view_requests.clear()
+        call("show_report_block", id=id_, in_analyze=True)
+        return [
+            (request["action"], request["arguments"])
+            for request in session.view_requests
+        ]
+
+    (first, chart), (last, figure) = opened("wind")
+    assert (first, last) == ("show_statistics", "show_report_block")
+    assert (chart["metric"], chart["chart"]) == ("supply", "time")
+    assert (figure["id"], figure["in_analyze"]) == ("wind", True)
+    assert [ref["name"] for ref in call("get_state")["selected_components"]] == [
+        "Hamburg wind"
+    ]
+    # An energy carrier is selected there, and the other filters stay.
+    (_, chart), _ = opened("power")
+    assert chart["where"] == {"type": ["Generator"]}
+    assert call("get_state")["selected_groups"] == [
+        {"group": "bus_carrier", "label": "AC"}
+    ]
+    assert opened("numbers")[0][0] == "show_overview"
+    (_, overview), _ = opened("why")
+    assert (overview["snapshot"], overview["explained"]) == (3, True)
+    with pytest.raises(ActionError, match="Only a chart"):
+        opened("setup")
+    with pytest.raises(ActionError, match="no block 'x'"):
+        call("show_report_block", id="x")
+    # Without `in_analyze`, the report opens there.
+    assert call("show_report_block", id="setup")["arguments"]["id"] == "setup"

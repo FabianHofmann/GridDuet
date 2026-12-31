@@ -11,9 +11,19 @@ input.report-title:hover, input.report-title:focus { border-color: var(--line); 
 .report-page:has(input.report-title) h1.report-title { display: none; }
 
 .report-block { position: relative; margin: 0 0 30px; }
-.report-block > h2 { margin: 0 0 8px; font-size: 18px; }
+.report-block > h2 { margin: 0 0 8px; font-size: 16px; }
+.report-block > .report-section { margin: 34px 0 0; font-size: 21px; font-weight: 700; }
+.report-block > h3.report-section { margin-top: 10px; font-size: 17px; font-weight: 650; }
+.report-block[data-kind="section"] { margin-bottom: 14px; }
+.report-block[data-found] { outline: 2px solid var(--accent); outline-offset: 8px; border-radius: var(--radius-small); }
+.report-page .caption { margin: 10px 0 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.report-page .caption:has(+ .report-shows) { margin: 0 0 10px; }
+.caption strong { color: var(--ink); }
+/* The rest of the caption goes on in the same line. */
+.caption > strong::after { content: ". "; }
+.caption .prose, .caption .prose > p:first-child { display: inline; }
 /* The form has its text. In a file it takes its place again. */
-.report-block[data-kind="text"]:has(+ .block-form) { display: none; }
+.report-block:is([data-kind="text"], [data-kind="section"]):has(+ .block-form) { display: none; }
 .report-block:has(+ .block-form) { margin-bottom: 14px; }
 .block-tools { position: absolute; top: -4px; right: -8px; z-index: 2; display: flex; padding: 2px; border-radius: var(--radius-small); background: var(--surface); opacity: 0; }
 .report-block:hover .block-tools, .block-tools:focus-within { opacity: 1; box-shadow: var(--shadow); }
@@ -34,10 +44,11 @@ input.report-title:hover, input.report-title:focus { border-color: var(--line); 
 .report-chart { display: flex; }
 .report-chart[data-view="time"], .report-chart[data-view="duration"], .report-chart[data-view="runs"], .report-chart[data-view="days"] { height: 300px; }
 .report-chart .analysis-chart > header h2 { font-size: 13px; }
+/* The caption says it. */
 .report-block[data-untitled="true"] .analysis-chart > header h2 { display: none; }
 .report-chart .bars, .report-chart .analysis-table, .report-chart .analysis-key { overflow: visible; max-height: none; }
 .report-chart .bars-axis { position: relative; }
-.report-chart .analysis-table > button { display: none; }
+.report-chart .analysis-table > :is(button, .button) { display: none; }
 
 .prose { margin-top: 8px; overflow-wrap: anywhere; line-height: 1.6; }
 .prose > :first-child { margin-top: 0; }
@@ -69,3 +80,22 @@ input.report-title:hover, input.report-title:focus { border-color: var(--line); 
 .button.link { display: inline-flex; align-items: baseline; }
 .button.name { display: inline; }
 .heatmap img.canvas { width: 100%; height: 100%; min-height: 0; image-rendering: pixelated; }
+
+.outline { flex: 1; min-height: 0; overflow: auto; }
+.outline ul { list-style: none; margin: 0; padding: 0; }
+.outline button { display: flex; justify-content: space-between; align-items: center; gap: 6px; width: 100%; padding: 3px 6px; border: 0; background: none; text-align: left; line-height: 18px; overflow-wrap: anywhere; }
+.outline li[data-kind="section"] button { font-weight: 600; }
+.outline small { color: var(--muted); font-weight: 500; }
+.outline .trouble { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--warning); }
+.outline p.none { margin: 4px 6px; font-size: 12px; }
+
+.figure-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 6px 12px; border-top: 1px solid var(--line); background: var(--accent-soft); }
+.figure-bar .spacer { flex: 1; }
+.figure-bar button { padding: 4px 10px; }
+.figure-name { min-width: 0; overflow-wrap: anywhere; }
+
+.added-card { position: absolute; right: 16px; bottom: 16px; z-index: 12; display: grid; gap: 10px; width: min(360px, calc(100% - 32px)); padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); box-shadow: 0 12px 40px var(--shade); }
+.added-card header { display: flex; align-items: center; justify-content: space-between; }
+.added-card label { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
+.added-card select { flex: 1; min-width: 0; }
+.added-card .actions { margin: 0; }

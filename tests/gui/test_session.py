@@ -99,7 +99,7 @@ def test_human_creates_edits_undoes_and_saves(server: Any, page: Page) -> None:
 
 
 def test_views_remember_what_the_user_did(server: Any, page: Page) -> None:
-    results = page.get_by_role("tab", name="Output")
+    results = page.get_by_role("tab", name="Analyze")
     page.get_by_role("button", name="Optimize", exact=True).click()
     expect(results.get_by_role("img", name="new")).to_be_visible(timeout=60_000)
 
@@ -134,11 +134,11 @@ def test_views_remember_what_the_user_did(server: Any, page: Page) -> None:
     expect(page.get_by_role("button", name="By component")).to_have_attribute(
         "aria-pressed", "true"
     )
-    page.get_by_role("tab", name="Input").click()
+    page.get_by_role("tab", name="Prepare").click()
     expect(card).to_have_attribute("style", re.compile(re.escape(placed)))
 
     # Each new component is drawn in the network, not only the first one.
-    network = page.get_by_role("tab", name="Input")
+    network = page.get_by_role("tab", name="Prepare")
     for name in ["Line", "Link"]:
         results.click()
         add(page, name)

@@ -35,7 +35,7 @@ function casesOf(session: SessionState, isOutput: boolean) {
 /** Says for every view which case and which part of the network it shows, at the same place. */
 export function ScopeLine({ panel }: { panel: Panel | undefined }) {
   const session = useStore((s) => s.session!);
-  const isOutput = useArea(({ group }) => group === "output");
+  const isOutput = useArea(({ group }) => group !== "prepare");
   const { shown, picked } = useScope();
   const { one, compared, isComparing } = casesOf(session, isOutput);
   const isOfCharts = panel?.scope === "charts";

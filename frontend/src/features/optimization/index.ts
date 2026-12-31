@@ -14,7 +14,7 @@ export default defineFeature({
       id: "optimization",
       title: "Optimization",
       slot: "main",
-      group: "input",
+      group: "prepare",
       order: 50,
       scope: { whole: "The optimization is always about the whole network" },
       component: lazy(() => import("./OptimizationPanel")),

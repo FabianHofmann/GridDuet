@@ -1,8 +1,7 @@
 import {
-  ArrowDown, ArrowUp, ChartColumn, FileDown, GitCompareArrows, Lightbulb, MessageCircleQuestion, Pencil, Printer, Sigma, SlidersHorizontal, Trash2, Type, Undo2,
+  ArrowDown, ArrowUp, ChartColumn, FileDown, Heading, GitCompareArrows, Lightbulb, MessageCircleQuestion, Pencil, Printer, Sigma, SlidersHorizontal, SquareArrowOutUpRight, Trash2, Type, Undo2,
 } from "lucide-react";
 import { Fragment, useEffect, useRef, useState } from "react";
-import { callAction } from "../../../core/api";
 import { askAgent } from "../../../core/ask";
 import { caseChoices } from "../../../core/cases";
 import { comparable } from "../../../core/changes";
@@ -19,11 +18,14 @@ import { BlockForm } from "./BlockForm";
 import { isOfInputs, Prose, Shows, usualTitle, type Content } from "./content";
 import { changeForm, changesOf, closeForm, formKey, openForm, useForms } from "./forms";
 import { print, saveHtml } from "./save";
+import { headingOf } from "./sections";
+import { useReport } from "./useReport";
 import "../results.css";
 import "./report.css";
 
 const EMPTY: Omit<Content, "kind"> = {
   title: "",
+  level: null,
   text: "",
   components: null,
   snapshot: null,
@@ -43,25 +45,6 @@ const USUAL = "Write a report about this network: the setup, what the results sa
 export default function ReportPanel() {
   const network = useStore((s) => s.session!.network.id);
   return <Loaded key={network} />;
-}
-
-/** The report, or null without one. It is read again whenever somebody changes it. */
-function useReport() {
-  const version = useStore((s) => s.session!.notes_id);
-  const results = useStore((s) => s.resultsId);
-  // What compares networks or runs says whether they have changed since.
-  const networks = useStore((s) => JSON.stringify(s.session!.networks.map(({ id, name, state_id, results_id }) => [id, name, state_id, results_id])));
-  const [report, setReport] = useState<{ found: Report | null } | null>(null);
-  useEffect(() => {
-    let isCurrent = true;
-    callAction("get_report")
-      .then((found) => isCurrent && setReport({ found }))
-      .catch(showError);
-    return () => {
-      isCurrent = false;
-    };
-  }, [version, results, networks]);
-  return report;
 }
 
 function Loaded() {
@@ -182,6 +165,15 @@ function Page({ report }: { report: Report }) {
     known.current = new Set(blocks.map(({ id }) => id));
     if (added) document.getElementById(`block-${added.id}`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }, [blocks]);
+  const labels = Object.fromEntries(blocks.filter(({ label }) => label).map(({ id, label }) => [id, label]));
+  useRequest("show_report_block", ({ id }) => {
+    const block = document.getElementById(`block-${id}`);
+    block?.scrollIntoView({ block: "start" });
+    if (!block) return;
+    // It is seen among the others for a moment.
+    block.dataset.found = "true";
+    setTimeout(() => delete block.dataset.found, 2000);
+  }, { ready: report.notes_id === version });
   const drafted = useRef(drafts.length);
   useEffect(() => {
     if (drafts.length > drafted.current) end.current?.scrollIntoView({ block: "nearest" });
@@ -228,6 +220,7 @@ function Page({ report }: { report: Report }) {
       <BlockForm
         key={`form ${key}`}
         block={form.now}
+        targets={blocks.filter(({ id, label }) => label && id !== form.id)}
         kept={blocks.find(({ id }) => id === form.id)?.kept ?? null}
         // Until others are chosen, it compares the same networks and runs as before.
         keptChart={(isSame(form.now.cases, form.was.cases) && blocks.find(({ id }) => id === form.id)?.kept_chart) || null}
@@ -245,6 +238,9 @@ function Page({ report }: { report: Report }) {
   return (
     <section className="report" aria-label="Report">
       <div className="report-tools" role="toolbar" aria-label="Report">
+        <button data-agent="edit_report.add" title="A numbered heading" onClick={() => start({ kind: "section" })}>
+          <Heading /> Section
+        </button>
         <button data-agent="edit_report.add" onClick={() => start({ kind: "text" })}>
           <Type /> Text
         </button>
@@ -293,7 +289,7 @@ function Page({ report }: { report: Report }) {
       <div className="report-scroll">
         <article className="report-page" ref={page}>
           <Title title={report.title} />
-          {shown && blocks.some(({ kind }) => kind !== "text" && kind !== "comparison") && (
+          {shown && blocks.some(({ kind }) => !["section", "text", "comparison"].includes(kind)) && (
             <p className="muted">Shows {shown}, where nothing else is said.</p>
           )}
           {outdated && blocks.some((block) => !block.kept_chart && !block.kept && !isOfInputs(contentOf(block))) && (
@@ -305,6 +301,7 @@ function Page({ report }: { report: Report }) {
             <Fragment key={block.id}>
               <BlockView
                 block={block}
+                labels={labels}
                 onEdit={() => openForm(network, block.id, contentOf(block))}
                 onUp={i > 0 ? () => move(i, -1) : null}
                 onDown={i < blocks.length - 1 ? () => move(i, 1) : null}
@@ -326,7 +323,7 @@ function Page({ report }: { report: Report }) {
 }
 
 const isSame = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-const contentOf = ({ id: _, is_stale: __, at: ___, kept: ____, kept_chart: _____, ...content }: Block): Content => content;
+const contentOf = ({ id: _, label: ______, broken: _______, is_stale: __, at: ___, kept: ____, kept_chart: _____, ...content }: Block): Content => content;
 
 function Title({ title }: { title: string }) {
   const [text, setText] = useState<string | null>(null);
@@ -355,17 +352,38 @@ function Title({ title }: { title: string }) {
 
 function BlockView(props: {
   block: Block;
+  labels: Record<string, string>;
   onEdit: () => void;
   onUp: (() => void) | null;
   onDown: (() => void) | null;
 }) {
-  const { block, onEdit, onUp, onDown } = props;
-  const { id, kind, title, text } = block;
+  const { block, labels, onEdit, onUp, onDown } = props;
+  const { id, kind, title, text, label } = block;
   const fresh = block.kept ?? block.kept_chart;
   const name = title || usualTitle(block, block.kept, block.kept_chart?.over);
+  const isFigure = kind === "chart";
+  const isTable = isFigure && block.chart === "table";
+  const caption = isFigure && (
+    <div className="caption">
+      <strong>
+        {label}. {name}
+      </strong>
+      {text && <Prose text={text} labels={labels} />}
+    </div>
+  );
   return (
     <section className="report-block" id={`block-${id}`} aria-label={name} data-kind={kind} data-untitled={!title}>
       <div className="block-tools" data-screen role="group" aria-label={`Change ${name}`}>
+        {["chart", "numbers", "explanation"].includes(kind) && (
+          <button
+            data-agent="show_report_block.in_analyze"
+            className="quiet"
+            title="See it in the live views, to look closer or to change it"
+            onClick={() => act("show_report_block", { id, in_analyze: true })}
+          >
+            <SquareArrowOutUpRight /> Open in {isFigure && isOfInputs(contentOf(block)) ? "Prepare" : "Analyze"}
+          </button>
+        )}
         <button data-agent="edit_report.change" className="quiet icon" aria-label="Edit" title="Edit" onClick={onEdit}>
           <Pencil />
         </button>
@@ -379,8 +397,10 @@ function BlockView(props: {
           <Trash2 />
         </button>
       </div>
-      {(title || kind !== "text") && <h2>{name}</h2>}
-      {kind !== "text" && (
+      {kind === "section" && (label.includes(".") ? <h3 className="report-section">{headingOf(block)}</h3> : <h2 className="report-section">{headingOf(block)}</h2>)}
+      {isTable && caption}
+      {!isFigure && kind !== "section" && (title || kind !== "text") && <h2>{name}</h2>}
+      {kind !== "text" && kind !== "section" && (
         <div className="report-shows">
           <Shows
             id={id}
@@ -393,7 +413,7 @@ function BlockView(props: {
         </div>
       )}
       {fresh?.is_outdated && <Renew id={id} missing={fresh.missing} />}
-      {text && <Prose text={text} />}
+      {isFigure ? !isTable && caption : text && <Prose text={text} labels={labels} />}
       {block.is_stale && (
         <p className="warning" role="note" data-screen>
           This was not written for the last run, so its numbers may be wrong.{" "}

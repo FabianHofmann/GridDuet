@@ -448,3 +448,32 @@ def test_what_was_varied_has_another_name(swept: Any) -> None:
     renamed = {"type": "Generator", "name": "cheap", "new_name": "plant"}
     swept("update_components", components=[renamed])
     assert "There is no cheap any more" in kept(swept)["missing"]
+
+
+def test_kept_charts_open_in_analyze(swept: Any, session: Session) -> None:
+    def opened(id_: str) -> tuple[Any, Any]:
+        swept("show_report_block", id=id_, in_analyze=True)
+        chart = list(session.view_requests)[-2]["arguments"]
+        return chart, session.cases
+
+    runs = add(swept, {**RUNS, "id": "runs"})["id"]
+    chart, cases = opened(runs)
+    # One of the three has no solution.
+    assert (chart["chart"], len(cases.runs)) == ("runs", 2)
+
+    # Another network that is shown first, and the report belongs to this one.
+    own = session.document.id
+    other = swept("duplicate_network", name="Less")["id"]
+    solve(swept)
+    swept("show_cases", networks=[own])
+    both = {"networks": [other, own], "difference": "network", "reference": own}
+    add(swept, {**SUPPLY, "id": "both", "cases": both})
+    # What was compared before does not matter.
+    swept("show_cases", networks=[], runs=[])
+    _, cases = opened("both")
+    assert sorted(cases.networks) == [own, other]
+    assert (cases.difference, cases.reference) == ("network", own)
+    assert session.document.id == own
+    add(swept, {**SUPPLY, "id": "one"})
+    _, cases = opened("one")
+    assert (cases.networks, cases.difference) == ([own], None)

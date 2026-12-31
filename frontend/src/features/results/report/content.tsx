@@ -18,10 +18,10 @@ import { Figures } from "../Figures";
 import { AnswersContext, ProblemContext, SourceContext } from "../source";
 import { useResult } from "../useResult";
 
-export type Content = Omit<Block, "id" | "is_stale" | "at" | "kept" | "kept_chart">;
+export type Content = Omit<Block, "id" | "label" | "broken" | "is_stale" | "at" | "kept" | "kept_chart">;
 
 export const isOfInputs = ({ kind, metric }: Content) =>
-  kind === "text" || kind === "setup" || (kind === "chart" && INPUT_METRICS.includes(metric ?? ""));
+  kind === "section" || kind === "text" || kind === "setup" || (kind === "chart" && INPUT_METRICS.includes(metric ?? ""));
 
 const placeOf = (components: Shown[] | null) => (components?.length ? nameOf(components) : "the whole network");
 
@@ -30,6 +30,7 @@ export function usualTitle({ kind, metric, components, before, after }: Content,
   const place = placeOf(components);
   const statistic = (metric ?? "chart").replaceAll("_", " ");
   return {
+    section: "Section",
     text: "Text",
     setup: "Setup",
     numbers: `Results of ${place}`,
@@ -39,14 +40,54 @@ export function usualTitle({ kind, metric, components, before, after }: Content,
   }[kind];
 }
 
-export const Prose = ({ text }: { text: string }) => (
+interface Node {
+  type: string;
+  value?: string;
+  url?: string;
+  children?: Node[];
+}
+const REFERENCE = /\[@([A-Za-z0-9_-]{1,40})\]/g;
+const MISSING = "#missing";
+
+/** `[@id]` becomes a link that says the number of the block, see `numbering.py`. */
+const references = (labels: Record<string, string>) => () => (tree: Node) => {
+  const visit = (node: Node) => {
+    node.children = node.children?.flatMap((child) => {
+      if (child.type !== "text") return visit(child), [child];
+      const parts = child.value!.split(REFERENCE);
+      // Every second part is an id.
+      return parts.flatMap((part, i): Node[] =>
+        i % 2 === 0
+          ? part ? [{ type: "text", value: part }] : []
+          : [{ type: "link", url: labels[part] ? `#block-${part}` : MISSING, children: [{ type: "text", value: labels[part] ?? `[@${part}]` }] }],
+      );
+    });
+  };
+  visit(tree);
+};
+const NONE = {};
+
+export const Prose = ({ text, labels = NONE }: { text: string; labels?: Record<string, string> }) => (
   <div className="prose">
     <Markdown
-      remarkPlugins={[remarkGfm]}
+      remarkPlugins={[remarkGfm, references(labels)]}
       // A picture from the internet would tell its server who reads the report.
       disallowedElements={["img"]}
       components={{
-        a: ({ href, children }) => (
+        a: ({ href, children }) => href === MISSING ? (
+          <span className="warning" title="There is no such part any more">{children}</span>
+        ) : href?.startsWith("#block-") ? (
+          <a
+            data-agent="show_report_block.id"
+            href={href}
+            onClick={(event) => {
+              event.preventDefault();
+              document.getElementById(href.slice(1))?.scrollIntoView({ block: "center", behavior: "smooth" });
+            }}
+          >
+            {children}
+          </a>
+        ) : (
           <a data-agent="page" href={href} target="_blank" rel="noreferrer">
             {children}
           </a>

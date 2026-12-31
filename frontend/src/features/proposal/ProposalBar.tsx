@@ -71,7 +71,7 @@ function Bar({ proposal }: { proposal: ProposalInfo }) {
             {then && <span className="muted">Next: {then}</span>}
           </span>
         </div>
-        {group === "output" && drawing && (
+        {group !== "prepare" && drawing && (
           <button data-agent="open_panel.panel" className="quiet" onClick={() => openPanel(drawing)}>
             Show in the network
           </button>

@@ -10,13 +10,20 @@ from gridduet.features.results.changes.actions import OneCase
 from gridduet.features.results.metrics import Metric
 
 MOST_TEXT = 50_000
+ID = r"^[A-Za-z0-9_-]{1,40}$"
 
-Kind = Literal["text", "setup", "numbers", "chart", "explanation", "comparison"]
+Kind = Literal[
+    "section", "text", "setup", "numbers", "chart", "explanation", "comparison"
+]
 KINDS = {
-    "text": "Markdown in `text`",
+    "section": "a numbered heading, only with `title` and `level`. What follows "
+    "belongs to it, up to the next one",
+    "text": "Markdown in `text`. A `title` of its own has no number, for example "
+    "Abstract",
     "setup": "the inputs: time, demand, technologies and limits",
     "numbers": "costs, prices and demand of the results",
-    "chart": "a chart of a statistic, with the arguments of show_statistics",
+    "chart": "a numbered figure or table of a statistic, with the arguments of "
+    "show_statistics. `title` and `text` are its caption",
     "explanation": "what drives a result, as explain_result says it",
     "comparison": "what differs between two scenarios, periods, runs or open networks, "
     "and why, as explain_changes says it. With another network or a run it stays as it "
@@ -30,9 +37,17 @@ class BlockContent(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     title: Annotated[str, Field(max_length=300)] = ""
+    level: Annotated[
+        Literal[1, 2] | None,
+        Field(description="Only for a section: 2 for a part of the one above it"),
+    ] = None
     text: Annotated[
         str,
-        Field(max_length=MOST_TEXT, description="Of another kind: a note below it"),
+        Field(
+            max_length=MOST_TEXT,
+            description="Of another kind: a note below it. `[@id]` becomes the number "
+            "of a figure, table or section, such as Figure 3",
+        ),
     ] = ""
     components: Annotated[
         list[Shown] | None,
@@ -84,6 +99,13 @@ class BlockContent(BaseModel):
 
 
 class NewBlock(BlockContent):
+    id: Annotated[
+        str | None,
+        Field(
+            pattern=ID,
+            description="A short name of your choice, to refer to it in a text",
+        ),
+    ] = None
     kind: Kind = Field(
         description="; ".join(f"{kind}: {text}" for kind, text in KINDS.items())
     )

@@ -2,6 +2,7 @@ import { useEffect, useRef, type CSSProperties } from "react";
 import { chooseDrawing, setUsualDrawing, useArea } from "../core/area";
 import { useCommands, type Command } from "../core/commands";
 import { NEW_COMPONENT } from "../core/draft";
+import { useFigures } from "../core/figures";
 import { setFresh, useFresh } from "../core/fresh";
 import { withKeys } from "../core/keys";
 import { goTo, leaveField, lookAt, openPanel, useOpened, useOpenRequest, useRequest } from "../core/opened";
@@ -21,11 +22,13 @@ import { Show, Slot, useTabFocus } from "./Slot";
 
 const PANELS = panelsIn("main");
 const DRAWINGS = PANELS.filter((panel) => panel.isDrawing);
-const GROUPS: Record<Group, string> = { input: "Input", output: "Output" };
+const GROUPS: Record<Group, string> = { prepare: "Prepare", analyze: "Analyze", report: "Report" };
 const panelsOf = (group: Group) => PANELS.filter((panel) => panel.group === group);
 /** The drawings share one tab, and a switch in the view chooses between them. */
 const tabsOf = (group: Group) =>
   panelsOf(group).filter((panel) => !panel.isDrawing || panel === DRAWINGS[0]);
+/** An area with one panel needs no tabs for it. */
+const isAlone = (group: Group) => tabsOf(group).length === 1;
 /** The tabs have the numbers 1 to 9 as keys, in the order in which they stand there. */
 const NUMBERED = (Object.keys(GROUPS) as Group[]).flatMap(tabsOf).slice(0, 9);
 const keysOf = (panel: Panel) => {
@@ -69,7 +72,7 @@ function show(panel: Panel) {
 export function isNetworkDrawn() {
   const { group, open } = useArea.getState();
   const chosen = find(open[group]) ?? panelsOf(group)[0];
-  if (group === "output" && !useStore.getState().results && !chosen?.worksWithoutResults) return false;
+  if (group !== "prepare" && !useStore.getState().results && !chosen?.worksWithoutResults) return false;
   return Boolean(chosen?.isDrawing || chosen?.hasDrawing);
 }
 
@@ -78,7 +81,7 @@ const tabCommands = (drawing: Panel | undefined): Command[] =>
     tabsOf(group).map((panel) => {
       const keys = keysOf(panel);
       return {
-        title: `${GROUPS[group]}: ${titleOf(panel)}`,
+        title: isAlone(group) ? GROUPS[group] : `${GROUPS[group]}: ${titleOf(panel)}`,
         section: "Go to",
         words: "open show view tab",
         ...(keys && { keys: [keys] }),
@@ -94,14 +97,14 @@ export function MainArea() {
   const drawing = find(area.drawing);
   const chosen = find(area.open[group]) ?? panelsOf(group)[0];
   const open = chosen?.isDrawing ? drawing : chosen;
-  const isMissing = group === "output" && !results && !open?.worksWithoutResults;
+  const isMissing = group !== "prepare" && !results && !open?.worksWithoutResults;
   useOpenRequest(
     (id) => find(id) !== undefined,
     (id) => show(find(id)!),
   );
   // New components are drawn in the network, so go there when one is started.
   useOpenRequest(
-    (id) => id === NEW_COMPONENT && group === "output",
+    (id) => id === NEW_COMPONENT && group !== "prepare",
     () => drawing && show(drawing),
   );
 
@@ -154,35 +157,40 @@ export function MainArea() {
   return (
     <main>
       <div className="tabs" ref={tabs}>
-        <div className="groups" role="tablist" aria-label="Input or output">
+        <div className="groups" role="tablist" aria-label="Areas">
           {(Object.keys(GROUPS) as Group[]).map((key) => (
             <button
               data-agent="open_panel.panel"
               key={key}
               role="tab"
               aria-selected={key === group}
+              data-open={key === group && isAlone(key)}
+              title={isAlone(key) ? withKeys(GROUPS[key], keysOf(tabsOf(key)[0]!)) : undefined}
               onClick={() => useArea.setState({ group: key })}
             >
               {GROUPS[key]}
-              {key === "output" && <ResultsMark isOpen={group === key} />}
+              {key === "analyze" && <ResultsMark isOpen={group === key} />}
+              {key === "report" && <NewInReport />}
             </button>
           ))}
         </div>
-        <div className="group" role="tablist" aria-label={GROUPS[group]}>
-          {tabsOf(group).map((panel) => (
-            <button
-              data-agent="open_panel.panel"
-              key={panel.id}
-              role="tab"
-              aria-selected={panel === open || Boolean(panel.isDrawing && open?.isDrawing)}
-              data-open={panel === open || Boolean(panel.isDrawing && open?.isDrawing)}
-              title={withKeys(titleOf(panel), keysOf(panel))}
-              onClick={() => show(panel.isDrawing && drawing ? drawing : panel)}
-            >
-              {titleOf(panel)}
-            </button>
-          ))}
-        </div>
+        {!isAlone(group) && (
+          <div className="group" role="tablist" aria-label={GROUPS[group]}>
+            {tabsOf(group).map((panel) => (
+              <button
+                data-agent="open_panel.panel"
+                key={panel.id}
+                role="tab"
+                aria-selected={panel === open || Boolean(panel.isDrawing && open?.isDrawing)}
+                data-open={panel === open || Boolean(panel.isDrawing && open?.isDrawing)}
+                title={withKeys(titleOf(panel), keysOf(panel))}
+                onClick={() => show(panel.isDrawing && drawing ? drawing : panel)}
+              >
+                {titleOf(panel)}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
       <ScopeLine panel={open} />
       <Slot name="main-header" />
@@ -239,6 +247,13 @@ export function MainArea() {
       <Slot name="main-footer" />
     </main>
   );
+}
+
+/** How many figures were added since the report was last open. */
+function NewInReport() {
+  const network = useStore((s) => s.session!.network.id);
+  const count = useFigures((s) => s.news[network] ?? 0);
+  return count > 0 ? <small className="count" aria-label={`${count} new`}>{count}</small> : null;
 }
 
 /** Says beside the title if the results are new or outdated. */

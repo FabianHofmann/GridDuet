@@ -54,7 +54,7 @@ export function Help() {
           </p>
           <ol>
             <li>
-              <strong>Input</strong> has the network: its map, its components in a table, and the settings of the
+              <strong>Prepare</strong> has the network: its map, its components in a table, and the settings of the
               optimization.
             </li>
             <li>
@@ -62,7 +62,7 @@ export function Help() {
               build where they can expand.
             </li>
             <li>
-              <strong>Output</strong> shows the result: flows, prices and costs. Select something to see only that.
+              <strong>Analyze</strong> shows the result: flows, prices and costs. Select something to see only that.
             </li>
             <li>
               <strong>Cases</strong>, at the top left, holds the open networks. Duplicate one to try something, and compare

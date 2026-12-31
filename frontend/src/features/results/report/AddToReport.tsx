@@ -1,27 +1,36 @@
 import { FilePlus2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
+import { setAdded, useFigures } from "../../../core/figures";
 import type { NewBlock } from "../../../core/generated";
-import { openPanel } from "../../../core/opened";
-import { act } from "../../../core/store";
+import { act, useStore } from "../../../core/store";
+
+/** Not of `crypto`, which has no ids for pages of other computers without https. */
+const newId = () => `fig-${Math.random().toString(36).slice(2, 10)}`;
+
+/** Add it where the last one went, or to the end. A card then asks for a title. */
+export async function addToReport(block: NewBlock, position: number | null = null) {
+  const network = useStore.getState().session!.network.id;
+  const id = newId();
+  const section = position === null ? useFigures.getState().sections[network] : undefined;
+  if (await act("edit_report", { add: [{ ...block, id }], ...(position !== null && { position }), ...(section && { section }) })) setAdded(network, id);
+}
 
 /** Put what is shown here into the report. */
 export function AddToReport({ block, disabled }: { block: NewBlock; disabled?: string }) {
-  const [isAdded, setAdded] = useState(false);
   const content = JSON.stringify(block);
-  useEffect(() => setAdded(false), [content]);
-  if (isAdded)
-    return (
-      <button data-agent="open_panel.panel" className="add-to-report" onClick={() => openPanel("report")}>
-        <FilePlus2 /> Added. Open the report
-      </button>
-    );
+  // An open figure of the report can become this, see `FigureBar`.
+  useEffect(() => {
+    const now = disabled === undefined ? block : null;
+    useFigures.setState({ now });
+    return () => useFigures.setState((s) => (s.now === now ? { now: null } : s));
+  }, [content, disabled]);
   return (
     <button
-      data-agent="edit_report.add"
+      data-agent="edit_report.add edit_report.section"
       className="add-to-report"
       disabled={disabled !== undefined}
       title={disabled ?? "Add this to the report"}
-      onClick={async () => setAdded(await act("edit_report", { add: [block] }))}
+      onClick={() => addToReport(block)}
     >
       <FilePlus2 /> Add to report
     </button>

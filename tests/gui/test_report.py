@@ -76,7 +76,8 @@ def test_a_report_by_hand_and_by_the_agent(
     in_thread(use_tool, server, "show_statistics", metric="price", chart="duration")
     statistics = page.get_by_role("region", name="Statistics", exact=True)
     statistics.get_by_role("button", name="Add to report").click()
-    statistics.get_by_role("button", name="Added. Open the report").click()
+    card = page.get_by_role("group", name="Added to the report")
+    card.get_by_role("button", name="Open in the report").click()
     expect(block(name="Price", exact=True)).to_be_visible()
 
 
@@ -99,8 +100,8 @@ def test_what_is_typed_in_the_report_stays(
     id_ = server.session.notes["report"]["blocks"][0]["id"]
     change = [{"id": id_, "text": "New text"}]
     in_thread(use_tool, server, "edit_report", change=change)
-    page.get_by_role("tab", name="Input", exact=True).click()
-    page.get_by_role("tab", name="Output", exact=True).click()
+    page.get_by_role("tab", name="Prepare", exact=True).click()
+    page.get_by_role("tab", name="Report").click()
     expect(title).to_have_value("Mine")
 
     # A file has the last change, and not the form.
@@ -221,7 +222,8 @@ def test_charts_of_runs_and_networks(server: Any, page: Page, tmp_path: Any) -> 
     show("show_statistics", metric="supply", chart="runs")
     statistics = page.get_by_role("region", name="Statistics", exact=True)
     statistics.get_by_role("button", name="Add to report").click()
-    statistics.get_by_role("button", name="Added. Open the report").click()
+    card = page.get_by_role("group", name="Added to the report")
+    card.get_by_role("button", name="Open in the report").click()
     report = page.get_by_role("region", name="Report", exact=True)
     over = "Supply over p_nom of Hamburg wind"
     chart = report.get_by_role("region", name=over)
@@ -305,7 +307,121 @@ def test_the_keys_undo_what_is_looked_at(server: Any, page: Page) -> None:
     assert server.session.network.lines.s_nom["Berlin-Munich"] == 950
     # The report cannot repeat it, and the network has nothing to do with it.
     page.keyboard.press("Control+Shift+z")
-    page.get_by_role("tab", name="Input", exact=True).click()
+    page.get_by_role("tab", name="Prepare", exact=True).click()
     page.keyboard.press("Control+z")
     expect(notice).to_contain_text("Undone in the network")
     assert server.session.network.lines.s_nom["Berlin-Munich"] == 900
+
+
+def test_from_analyze_to_the_report_and_back(server: Any, page: Page) -> None:
+    show = partial(in_thread, use_tool, server)
+    show("optimize")
+    show("get_state", wait=50)
+    parts = [
+        {"kind": "section", "title": "Results", "id": "results"},
+        {"kind": "text", "text": "The mix is in [@mix], and [@gone] is not there."},
+        {"kind": "section", "title": "Outlook", "id": "outlook"},
+    ]
+    show("start_report", template="empty")
+    show("edit_report", add=parts)
+    show("show_statistics", metric="supply")
+    statistics = page.get_by_role("region", name="Statistics", exact=True)
+    statistics.get_by_role("button", name="Add to report").click()
+
+    # The card gives it a title and a place, without leaving Analyze.
+    card = page.get_by_role("group", name="Added to the report")
+    expect(card).to_contain_text("Added to the report as Figure 1")
+    tab = page.get_by_role("tab", name="Report")
+    expect(tab).to_contain_text("1")
+    card.get_by_label("Title").fill("Who supplies")
+    card.get_by_label("Section").select_option(label="1 Results")
+    expect(card.get_by_label("Section")).to_have_value("results")
+    blocks = server.session.notes["report"]["blocks"]
+    kinds = [block["kind"] for block in blocks]
+    assert kinds == ["section", "text", "chart", "section"]
+    figure = blocks[2]["id"]
+    # The next one goes to the same section.
+    show("show_statistics", metric="price", chart="time")
+    statistics.get_by_role("button", name="Add to report").click()
+    expect(card).to_contain_text("as Figure 2")
+    expect(card.get_by_label("Section")).to_have_value("results")
+    card.get_by_role("button", name="Take it out").click()
+    expect(card).to_have_count(0)
+    assert len(server.session.notes["report"]["blocks"]) == 4
+
+    tab.click()
+    report = page.get_by_role("region", name="Report", exact=True)
+    expect(report.get_by_role("heading", name="1 Results")).to_be_visible()
+    block = report.get_by_role("region", name="Who supplies")
+    expect(block).to_contain_text("Figure 1. Who supplies")
+    change = [{"id": blocks[1]["id"], "text": f"See [@{figure}] and [@gone]."}]
+    show("edit_report", change=change)
+    expect(report.get_by_role("link", name="Figure 1")).to_be_visible()
+    expect(report.get_by_text("[@gone]")).to_have_class("warning")
+
+    # The outline is on the left, and goes to each part.
+    outline = page.get_by_role("navigation", name="Outline of the report")
+    outline.get_by_role("button", name="2 Outlook").click()
+    expect(page.locator("#block-outlook")).to_have_attribute("data-found", "true")
+    lists = page.get_by_role("group", name="Lists")
+    lists.get_by_role("button", name="Groups").click()
+    expect(outline).to_have_count(0)
+    show("open_panel", panel="outline")
+    expect(outline).to_be_visible()
+
+    # Back in Analyze, it is changed there, and the title stays.
+    block.hover()
+    block.get_by_role("button", name="Open in Analyze").click()
+    bar = page.get_by_role("group", name="From the report")
+    expect(bar).to_contain_text("Figure 1 Who supplies")
+    update = bar.get_by_role("button", name="Update Figure 1")
+    expect(update).to_be_disabled()
+    page.wait_for_timeout(600)
+    statistics.get_by_label("Split by").select_option("bus")
+    expect(update).to_be_enabled()
+    bar.get_by_role("button", name="Add as a new one").click()
+    expect(card).to_contain_text("as Figure 2")
+    update.click()
+    expect(update).to_be_disabled()
+    saved = server.session.notes["report"]["blocks"]
+    assert [(b["title"], b["split_by"]) for b in saved[2:4]] == [
+        ("Who supplies", "bus"),
+        ("", "bus"),
+    ]
+    bar.get_by_role("button", name="Report").click()
+    expect(block).to_be_visible()
+    expect(bar).to_have_count(0)
+
+    # The agent does the same.
+    show("show_report_block", id=figure, in_analyze=True)
+    expect(bar).to_contain_text("Figure 1")
+    show("show_report_block", id="outlook")
+    expect(report.get_by_role("heading", name="2 Outlook")).to_be_visible()
+
+
+def test_a_section_and_a_reference_by_hand(server: Any, page: Page) -> None:
+    in_thread(use_tool, server, "start_report", template="empty")
+    demand = {"kind": "chart", "metric": "demand", "id": "need", "title": "Demand"}
+    in_thread(use_tool, server, "edit_report", add=[demand])
+    in_thread(use_tool, server, "open_panel", panel="report")
+    report = page.get_by_role("region", name="Report", exact=True)
+    tools = page.get_by_role("toolbar", name="Report")
+    save = report.get_by_role("button", name="Save", exact=True)
+    tools.get_by_role("button", name="Section").click()
+    expect(save).to_be_disabled()
+    report.get_by_label("Title", exact=True).fill("Method")
+    save.click()
+    expect(report.get_by_role("heading", name="1 Method")).to_be_visible()
+    tools.get_by_role("button", name="Text").click()
+    text = report.get_by_label("Text", exact=True)
+    text.fill("All is in ")
+    report.get_by_label("Refer to").select_option(label="Figure 1: Demand")
+    expect(text).to_have_value("All is in [@need]")
+    save.click()
+    expect(report.get_by_role("link", name="Figure 1")).to_be_visible()
+    # An input opens in Prepare.
+    block = report.get_by_role("region", name="Demand")
+    block.hover()
+    block.get_by_role("button", name="Open in Prepare").click()
+    inputs = page.get_by_role("region", name="Statistics of the inputs")
+    expect(inputs).to_be_visible()

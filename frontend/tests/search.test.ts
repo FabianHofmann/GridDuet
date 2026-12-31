@@ -3,8 +3,8 @@ import { test } from "node:test";
 import { fit, search } from "../src/core/search.ts";
 
 test("each word has to be there, in any order", () => {
-  assert.ok(fit("components input", "Input: Components") > 0);
-  assert.equal(fit("components output", "Input: Components"), 0);
+  assert.ok(fit("components prepare", "Prepare: Components") > 0);
+  assert.equal(fit("components analyze", "Prepare: Components"), 0);
 });
 
 test("the start of a name comes first, then the start of a word", () => {

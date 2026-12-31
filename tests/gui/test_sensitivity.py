@@ -52,7 +52,7 @@ def test_a_sensitivity_from_the_page(server: Any, limited: Page) -> None:
     chips.get_by_role("button", name="40,000", exact=True).click()
     session = server.session
     eventually(page, lambda: session.shown_run(session.document), "40,000")
-    page.get_by_role("tab", name="Output").click()
+    page.get_by_role("tab", name="Analyze").click()
     page.get_by_role("tab", name="Statistics").click()
     chips.get_by_role("button", name="Compare all").click()
     page.get_by_label("Chart", exact=True).select_option("runs")
@@ -124,7 +124,7 @@ def test_a_failed_sensitivity_leads_back_to_its_page(
     page = limited
     in_thread(use_tool, server, "run_sensitivity", **LIMIT, values=[-1, -2])
     in_thread(use_tool, server, "get_state", wait=50)
-    page.get_by_role("tab", name="Output").click()
+    page.get_by_role("tab", name="Analyze").click()
     page.get_by_role("button", name="Change the sensitivity").click()
     expect(page.get_by_role("heading", name="Sensitivity")).to_be_visible()
     expect(page.get_by_label("To", exact=True)).to_have_value("-2")

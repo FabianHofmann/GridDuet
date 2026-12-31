@@ -209,7 +209,7 @@ def test_changes_and_deletions_are_marked(server: Any, page: Page) -> None:
     change = line | {"values": {"s_nom": 9}}
     in_thread(use_tool, server, "update_components", components=[change])
     bar = page.get_by_role("region", name="Proposed changes")
-    page.get_by_role("tab", name="Output").click()
+    page.get_by_role("tab", name="Analyze").click()
     bar.get_by_role("button", name="Show in the network").click()
     bar.get_by_role("button", name="Details").click()
     expect(bar.get_by_role("listitem").first).to_contain_text("Capacity 1,500 → 9")

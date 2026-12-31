@@ -75,7 +75,7 @@ export function OptimizeButtons() {
         <button
           data-agent="open_panel.panel"
           className="link show-results"
-          onClick={() => useArea.setState({ group: "output" })}
+          onClick={() => useArea.setState({ group: "analyze" })}
         >
           Show the results
         </button>

@@ -26,7 +26,7 @@ pytestmark = pytest.mark.e2e
 
 
 def test_optimize_and_explain_the_results(server: Any, page: Page) -> None:
-    page.get_by_role("tab", name="Output").click()
+    page.get_by_role("tab", name="Analyze").click()
     expect(page.get_by_text("No results yet")).to_be_visible()
     page.get_by_role("main").get_by_role("button", name="Optimize", exact=True).click()
     expect(page.locator(".run")).to_contain_text("Solved", timeout=60_000)
@@ -56,7 +56,7 @@ def test_optimize_and_explain_the_results(server: Any, page: Page) -> None:
 def test_the_overview_follows_the_selection(server: Any, page: Page) -> None:
     in_thread(use_tool, server, "optimize")
     in_thread(use_tool, server, "get_state", wait=50)
-    page.get_by_role("tab", name="Output").click()
+    page.get_by_role("tab", name="Analyze").click()
     panel = page.locator(".overview")
     key = panel.locator(".key")
     expect(panel.get_by_text("Whole network", exact=True)).to_be_visible()
@@ -102,7 +102,7 @@ def test_the_overview_follows_the_selection(server: Any, page: Page) -> None:
     gas = {"type": "Generator", "name": "Munich gas"}
     moved = gas | {"values": {"bus": "Berlin"}}
     in_thread(use_tool, server, "update_components", components=[moved])
-    expect(page.get_by_role("tab", name="Output")).to_contain_text("outdated")
+    expect(page.get_by_role("tab", name="Analyze")).to_contain_text("outdated")
     expect(panel.get_by_role("row", name="Munich gas")).to_be_visible()
 
     # What has no numbers says why.
@@ -118,13 +118,13 @@ def test_the_overview_follows_the_selection(server: Any, page: Page) -> None:
 
 
 def test_inputs_and_results_are_apart(server: Any, page: Page) -> None:
-    results = page.get_by_role("tab", name="Output")
+    results = page.get_by_role("tab", name="Analyze")
     legend = page.get_by_text("Highest loading")
     draw_as(page, "Map")
     page.get_by_role("button", name="Optimize", exact=True).click()
     # A run does not take the user away, but says that there is something new.
     expect(results.get_by_role("img", name="new")).to_be_visible(timeout=60_000)
-    expect(page.get_by_role("tab", name="Input")).to_have_attribute(
+    expect(page.get_by_role("tab", name="Prepare")).to_have_attribute(
         "aria-selected", "true"
     )
     expect(map_view(page)).to_be_visible()
@@ -221,7 +221,7 @@ def test_output_says_why_a_run_failed(server: Any, page: Page) -> None:
     in_thread(use_tool, server, "update_components", components=load)
     page.get_by_role("button", name="Optimize", exact=True).click()
     expect(page.locator(".run.failed")).to_be_visible(timeout=60_000)
-    page.get_by_role("tab", name="Output").click()
+    page.get_by_role("tab", name="Analyze").click()
     failed = page.get_by_role("region", name="The last run failed")
     expect(failed).to_contain_text("cannot be met at the same time")
     causes = failed.get_by_role("region", name="This may be the cause")
@@ -272,7 +272,7 @@ def test_a_new_run_says_what_has_changed(server: Any, page: Page) -> None:
 
 
 def test_the_time_slider_moves_the_dispatch(server: Any, page: Page) -> None:
-    page.get_by_role("tab", name="Output").click()
+    page.get_by_role("tab", name="Analyze").click()
     expect(page.get_by_role("slider", name="Snapshot")).to_have_count(0)
     page.get_by_role("banner").get_by_role(
         "button", name="Optimize", exact=True
@@ -310,7 +310,7 @@ def test_the_time_slider_moves_the_dispatch(server: Any, page: Page) -> None:
 def test_explain_what_drives_a_result(server: Any, page: Page) -> None:
     in_thread(use_tool, server, "optimize")
     in_thread(use_tool, server, "get_state", wait=50)
-    page.get_by_role("tab", name="Output").click()
+    page.get_by_role("tab", name="Analyze").click()
     chart = page.get_by_role("img", name="Price, per MWh")
     chart.click(position={"x": 60, "y": 20})
     page.get_by_role("button", name="Explain", exact=True).click()
@@ -364,7 +364,7 @@ def test_many_prices_are_a_short_list_that_opens(server: Any, page: Page) -> Non
     server.session.replace_network(n, None)
     in_thread(use_tool, server, "optimize")
     in_thread(use_tool, server, "get_state", wait=50)
-    page.get_by_role("tab", name="Output").click()
+    page.get_by_role("tab", name="Analyze").click()
     facts = page.locator(".overview dl")
     others = page.get_by_role("list", name="Other mean prices")
     told = lambda: server.session.view["overview"]["all_prices"]  # noqa: E731
@@ -435,7 +435,7 @@ def test_another_network_shows_its_own_results(server: Any, page: Page) -> None:
         n.export_to_netcdf(server.session.workspace / f"{name}.nc")
 
     in_thread(use_tool, server, "load_network", path="heat.nc")
-    page.get_by_role("tab", name="Output").click()
+    page.get_by_role("tab", name="Analyze").click()
     # The chart has the main energy carrier, and says how to see another one.
     overview = page.locator(".overview")
     only = overview.get_by_text("Shows only AC. To see heat, select it")

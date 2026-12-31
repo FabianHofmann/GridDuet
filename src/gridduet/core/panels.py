@@ -3,9 +3,9 @@
 from typing import TYPE_CHECKING, Literal
 
 PANELS: dict[str, str] = {
-    "schematic": "the Overview of Input: single-line diagram, above key numbers of "
+    "schematic": "the Overview of Prepare: single-line diagram, above key numbers of "
     "the inputs",
-    "map": "the same Overview of Input, with the network at its coordinates",
+    "map": "the same Overview of Prepare, with the network at its coordinates",
     "components": "a table of all components of one type with their inputs. See "
     "show_table",
     "composites": "the composite types with their parts and math, and a table of the "
@@ -15,7 +15,7 @@ PANELS: dict[str, str] = {
     "show_optimization",
     "input_statistics": "charts and maps of the inputs, such as demand and capacities, "
     "as the human left them. See show_statistics",
-    "overview": "the Overview of Output, as the human left it. See show_overview, "
+    "overview": "the Overview of Analyze, as the human left it. See show_overview, "
     "show_changes",
     "statistics": "charts and maps of the results, as the human left them. See "
     "show_statistics",
@@ -26,6 +26,8 @@ PANELS: dict[str, str] = {
     "below the cases. See select",
     "component_lists": "the same panel, with the components by type and the composites "
     "below the cases. For their values, see components",
+    "outline": "the same panel, with the sections, figures and tables of the report "
+    "below the cases, while the panel `report` is open. See get_report",
     "agent": "the panel on the right with the chat with you, which goes on while it is "
     "folded",
     "help": "a window with a short guide for the human and all keys",
@@ -51,7 +53,7 @@ CONTENT = {
     "statistics": "compared results",
 }
 #: What the panel on the left shows.
-LEFT = {"cases", "groups", "component_lists"}
+LEFT = {"cases", "groups", "component_lists", "outline"}
 
 #: The panel on the right.
 RIGHT = {"agent"}

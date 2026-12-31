@@ -3,8 +3,9 @@ import { create } from "zustand";
 import { chooseDrawing } from "./area";
 import { partsByComposite } from "./composites";
 import { drawChanges } from "./changes";
+import { openFigure } from "./figures";
 import { drawCarriers, openAround, openComposites, reveal } from "./drawn";
-import { INPUT_METRICS, type Actions, type LookAtArgs, type OpenPanelArgs, type PanelName, type PlaceInSchematicArgs, type PlayResultsArgs, type Ref, type ShowChangesArgs, type SetThemeArgs, type ShowShapesArgs, type Shown, type ViewRequest } from "./generated";
+import { INPUT_METRICS, type Actions, type LookAtArgs, type OpenPanelArgs, type PanelName, type PlaceInSchematicArgs, type PlayResultsArgs, type Ref, type ShowChangesArgs, type SetThemeArgs, type ShowReportBlockArgs, type ShowShapesArgs, type Shown, type ViewRequest } from "./generated";
 import { drawShapes, isOfResults } from "./shapes";
 import { widenLeft } from "./left";
 import { moveFlows } from "./motion";
@@ -25,6 +26,7 @@ const PANEL_OF: Partial<Record<ViewAction, PanelName>> = {
   show_statistics: "statistics",
   show_optimization: "optimization",
   export_report: "report",
+  show_report_block: "report",
 };
 
 /** Each request of these counts. Of the others, only the last one does. */
@@ -167,6 +169,11 @@ function follow({ action, arguments: asked }: Omit<ViewRequest, "id">) {
     if (!draw || !before || !after) return drawChanges(null);
     drawChanges({ before, after });
     return openPanel("overview");
+  }
+  if (name === "show_report_block") {
+    const { id, in_analyze, note } = given as unknown as ShowReportBlockArgs & { note?: string };
+    // The views that show it have a request of their own.
+    if (in_analyze) return openFigure({ network: useStore.getState().session!.network.id, id, note: note ?? "" });
   }
   ask(name, given);
   const isOfInputs = name === "show_statistics" && INPUT_METRICS.includes(String(given.metric));

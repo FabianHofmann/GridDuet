@@ -10,7 +10,7 @@ export default defineFeature({
       id: "components",
       title: "Components",
       slot: "main",
-      group: "input",
+      group: "prepare",
       order: 30,
       scope: { whole: "The table has all components of a type, with the selected ones marked" },
       component: lazy(() => import("./TableView")),

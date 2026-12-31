@@ -8,7 +8,7 @@ export default defineFeature({
       id: "composites",
       title: "Composites",
       slot: "main",
-      group: "input",
+      group: "prepare",
       order: 40,
       scope: { whole: "Lists all composites" },
       component: lazy(() => import("./CompositesView")),

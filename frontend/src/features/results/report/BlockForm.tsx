@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { caseChoices } from "../../../core/cases";
 import { comparable, nameOf as nameOfCase } from "../../../core/changes";
 import type { AnalysisChoices, Block, OneCase, ShownCases } from "../../../core/generated";
@@ -17,6 +17,8 @@ const CHARTS = ["bars", "runs", "time", "duration", "days", "table"] as const;
 /** Change a block, or write a new one. */
 export function BlockForm(props: {
   block: Content;
+  /** The sections, figures and tables that a text can refer to. */
+  targets: Block[];
   /** What a comparison with another network said, which has the name of that. */
   kept: Block["kept"];
   /** The networks and runs of a chart that keeps its numbers. */
@@ -25,10 +27,18 @@ export function BlockForm(props: {
   onSave: () => Promise<boolean>;
   onClose: () => void;
 }) {
-  const { block, kept, keptChart, onChange: change, onSave, onClose } = props;
+  const { block, targets, kept, keptChart, onChange: change, onSave, onClose } = props;
   const [isSaving, setSaving] = useState(false);
   const { kind } = block;
   const isText = kind === "text";
+  const isSection = kind === "section";
+  const textName = isText ? "Text" : kind === "chart" ? "Rest of the caption" : "Note below";
+  const words = useRef<HTMLTextAreaElement>(null);
+  /** Where the cursor was in the text. */
+  const refer = (id: string) => {
+    const { selectionStart: from, selectionEnd: to } = words.current!;
+    change({ text: `${block.text.slice(0, from)}[@${id}]${block.text.slice(to)}` });
+  };
   const save = async () => {
     setSaving(true);
     if (await onSave()) onClose();
@@ -53,28 +63,54 @@ export function BlockForm(props: {
         <input
           data-agent="step"
           value={block.title}
-          placeholder={isText ? "None" : usualTitle(block, kept, block.chart === "runs" ? keptChart?.over : null)}
+          autoFocus={isSection}
+          placeholder={isText ? "None" : isSection ? "Such as Results" : usualTitle(block, kept, block.chart === "runs" ? keptChart?.over : null)}
           onChange={(e) => change({ title: e.target.value })}
         />
       </label>
+      {isSection && (
+        <label>
+          Level
+          <select data-agent="step" value={block.level ?? 1} onChange={(e) => change({ level: Number(e.target.value) as 1 | 2 })}>
+            <option value={1}>A section, such as 2</option>
+            <option value={2}>A part of the section above, such as 2.1</option>
+          </select>
+        </label>
+      )}
       {kind === "chart" && <ChartFields block={block} change={change} />}
       {kind === "chart" && <Compares block={block} keptChart={keptChart} change={change} />}
       {kind === "comparison" && <Pair block={block} kept={kept} change={change} />}
       {["numbers", "chart", "explanation"].includes(kind) && <Scope block={block} change={change} />}
-      <label>
-        {isText ? "Text" : "Note below"}
+      {!isSection && <label>
+        {textName}
         <textarea
           data-agent="step"
-          aria-label={isText ? "Text" : "Note below"}
+          ref={words}
+          aria-label={textName}
           autoFocus={isText}
           rows={isText ? 8 : 2}
           placeholder="Markdown, such as **bold** or - for a list"
           value={block.text}
           onChange={(e) => change({ text: e.target.value })}
         />
-      </label>
+      </label>}
+      {!isSection && targets.length > 0 && (
+        <label className="block-refer">
+          Refer to
+          <select data-agent="step" value="" onChange={(e) => refer(e.target.value)}>
+            <option value="" disabled>
+              Choose a figure, table or section
+            </option>
+            {targets.map((one) => (
+              <option key={one.id} value={one.id}>
+                {one.label}{one.title && `: ${one.title}`}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <div className="block-form-end">
-        <button className="primary" disabled={isSaving || (isText && !block.text.trim())}>
+        <button className="primary" disabled={isSaving || (isText && !block.text.trim()) || (isSection && !block.title.trim())}>
           Save
         </button>
         <button data-agent="step" type="button" onClick={onClose}>
