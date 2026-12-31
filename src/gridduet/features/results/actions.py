@@ -222,7 +222,7 @@ def compared(
     def grouped(document: Document, known: Rows) -> Rows:
         if lender is None or document.id == home:
             return known
-        return lend(lender, known)
+        return lend(lender, known, document.network)
 
     def reader(document: Document) -> Read:
         shown = networks[document.id]

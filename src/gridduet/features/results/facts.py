@@ -220,9 +220,9 @@ class Rows:
         self._network = weakref.ref(n)
         self.regions = regions(n)
         """The groups of buses, which are places."""
-        self.borrowed: tuple[str, ...] = ()
-        """Groups of the shown network that this one lacks, see `lent.py`."""
-        self.lent: tuple[weakref.ref[Rows], Self] | None = None
+        self.lent_members: dict[str, groups.Members] = {}
+        """Of the groups of the shown network that this one lacks, see `lent.py`."""
+        self.lent: tuple[weakref.ref[Rows], list[str], Self] | None = None
 
     @cached_property
     def labels(self) -> list[str]:

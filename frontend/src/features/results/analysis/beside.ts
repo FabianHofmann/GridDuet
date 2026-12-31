@@ -20,12 +20,21 @@ export interface Reach {
 }
 
 const overlap = (a: Box, b: Box) => [0, 1].every((axis) => a[axis]![0] <= b[axis]![1] && b[axis]![0] <= a[axis]![1]);
+const covers = (a: Box, b: Box) => [0, 1].every((axis) => a[axis]![0] <= b[axis]![0] && b[axis]![1] <= a[axis]![1]);
+
+/** With all that overlap it, or overlap one that does. A map elsewhere would only make both small. */
+function around(own: Box | null, others: Box[]): Box | null {
+  // Without a place of its own, a map shows what the first one shows.
+  const start = own ?? others[0];
+  if (!start) return null;
+  const next = others.find((box) => overlap(start, box) && !covers(start, box));
+  return next ? around([0, 1].map((axis) => [Math.min(start[axis]![0], next[axis]![0]), Math.max(start[axis]![1], next[axis]![1])]) as Box, others) : start;
+}
 
 /** The reach of a map together with those beside it. */
 export function together(own: Reach, others: Reach[]): Reach {
   const circles = [own, ...others.filter((other) => other.circles === own.circles)];
   const lines = [own, ...others.filter((other) => other.lines === own.lines)];
-  const boxes = own.box ? [own.box, ...others.flatMap(({ box }) => (box && overlap(own.box!, box) ? [box] : []))] : [];
   return {
     ...own,
     low: Math.min(...circles.map(({ low }) => low)),
@@ -33,7 +42,7 @@ export function together(own: Reach, others: Reach[]): Reach {
     most: Math.max(...circles.map(({ most }) => most)),
     count: Math.max(...circles.map(({ count }) => count)),
     widest: Math.max(...lines.map(({ widest }) => widest)),
-    box: own.box && ([0, 1].map((axis) => [Math.min(...boxes.map((box) => box[axis]![0])), Math.max(...boxes.map((box) => box[axis]![1]))]) as Box),
+    box: around(own.box, others.flatMap(({ box }) => (box ? [box] : []))),
   };
 }
 

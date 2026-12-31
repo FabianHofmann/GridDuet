@@ -98,6 +98,21 @@ class Analysis(Head):
     """What connects the places, if it was asked for."""
 
 
+SEVERAL = "Several limits have no price together. Group by component"
+
+
+def several_limits(
+    compared: Comparison, picked: list[tuple[Rows, pd.DataFrame]]
+) -> list[int]:
+    """The cases with the prices of more than one limit."""
+    names = {id(each): set(rows["name"]) for each, rows in picked}
+    return [
+        i
+        for i, case in enumerate(compared.cases)
+        if len(set().union(*(names[id(source.known)] for source in case.sources))) > 1
+    ]
+
+
 def analyze(
     compared: Comparison,
     colors: pypsa.Network,
@@ -210,13 +225,14 @@ def analyze(
     painted = [] if dimension else Painter(everywhere, colors, group_by)(names)
     places = locate(compared, group_by)
     whole = finished(combined())
-    limits = {name for rows in found.rows for name in rows["name"]}
-    is_mixed = (metric == "price" and not found.is_one_energy) or (
-        # The mean of two limits says nothing.
-        metric == LIMIT_PRICE and len(limits) > 1
-    )
+    # The mean of two limits says nothing.
+    counted_in = list(zip([each for each, _ in picked], found.rows, strict=True))
+    mixed = several_limits(compared, counted_in) if metric == LIMIT_PRICE else []
+    if group_by != "name":
+        cells[mixed], totals[mixed] = np.nan, np.nan
+    is_mixed = metric == "price" and not found.is_one_energy
     totals_of = [
-        None if is_mixed else to_json(float(whole[i].get(0, np.nan)))
+        None if is_mixed or i in mixed else to_json(float(whole[i].get(0, np.nan)))
         for i in compared.shown
     ]
     groups = []
@@ -258,6 +274,7 @@ def analyze(
         "notes": [
             *compared.notes,
             *compared.lent_notes(key, split_by, *(where or {})),
+            *([SEVERAL] * (bool(mixed) and group_by != "name")),
             *(compared.differing_lengths() if grows_with_time(info) else []),
         ],
         "total": totals_of[0] if len(totals_of) == 1 else None,

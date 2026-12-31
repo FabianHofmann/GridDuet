@@ -308,7 +308,7 @@ Networks are compared by name:
 
 - The scenarios and periods that you choose apply to each network that has them. A network without any stands for itself, beside each scenario or year of the others.
 - If you select a group, such as a technology, each network brings its own members. Single components need the same name in both.
-- Your own groups need to be only in the shown network. The others use them, too, if they have none of that name, and the statistics say so. If all of a technology has the same label, as in a group of renewable and fossil plants, it counts by technology. Otherwise, as for countries, buses and components need the same names.
+- Your own groups need to be only in the shown network. The others use them, too, if they have none of that name, and the statistics say so. If all of a technology has the same label, as in a group of renewable and fossil plants, it counts by technology. Otherwise, as for countries, buses and components need the same names. What has no label of its own has that of its bus.
 - A line above the chart says if a network has no results yet, lacks a scenario or a period, or covers another number of hours. Networks with different snapshots have no chart over time, but **Duration** works.
 
 ## Explore the results

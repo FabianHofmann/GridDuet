@@ -136,12 +136,11 @@ class Comparison:
         }
         if self.home not in owners:
             picked -= self.own_members
-        lent = [ref for ref in self.in_groups if ref.group in known.borrowed]
-        own = [ref for ref in self.in_groups if ref not in lent]
-        picked |= members_of(known.n, own)
-        for ref in lent:
-            rows = known.rows[known.rows[ref.group] == ref.label]
-            picked |= set(zip(rows.type, rows["name"], strict=True))
+        for ref in self.in_groups:
+            if ref.group in known.lent_members:
+                picked |= set(known.lent_members[ref.group].get(ref.label, []))
+            else:
+                picked |= members_of(known.n, [ref])
         return [Shown(type=type_, name=name) for type_, name in sorted(picked)]  # type: ignore[arg-type]
 
     def lent_notes(self, *keys: str | None) -> list[str]:
@@ -150,7 +149,7 @@ class Comparison:
         found = {
             (self.networks[case.key[0]], group): None
             for case in self.cases
-            for group in case.known.borrowed
+            for group in case.known.lent_members
             if group in {str(key).removeprefix("not ") for key in used}
         }
         return [

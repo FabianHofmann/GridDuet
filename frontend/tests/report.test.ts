@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Block } from "../src/core/generated.ts";
-import { together, type Reach } from "../src/features/results/analysis/beside.ts";
+import { together, type Box, type Reach } from "../src/features/results/analysis/beside.ts";
 import { changesFrom, movedTo, rowsOfMaps, sectionAt } from "../src/features/results/report/sections.ts";
 
 const blocks = [["a", "text"], ["one", "section"], ["b", "chart"], ["two", "section"], ["c", "chart"]].map(
@@ -39,6 +39,10 @@ test("maps beside each other share their scale and area", () => {
   // Circles of something else keep their own scale, but the lines are the same.
   const other = together(own, [{ ...larger, circles: "price" }]);
   assert.deepEqual([other.most, other.widest], [5, 30]);
+  // Also through one in between, and without a place of its own.
+  const boxes = [[[0, 5], [0, 5]], [[4, 10], [0, 5]], [[9, 15], [0, 5]]] as Box[];
+  for (const box of [...boxes, null])
+    assert.deepEqual(together({ ...own, box }, boxes.map((box) => ({ ...own, box }))).box, [[0, 15], [0, 5]]);
   // A map elsewhere would only make both small.
   assert.deepEqual(together(own, [{ ...own, box: [[100, 110], [40, 50]] }]).box, own.box);
 });

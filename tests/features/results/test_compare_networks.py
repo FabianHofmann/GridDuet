@@ -8,6 +8,7 @@ from gridduet.core.grid import ActionError
 from gridduet.features.results.report.actions import tell_report
 
 HOURS = 3
+COAL_COST = {"type": "Generator", "name": "old", "values": {"marginal_cost": 21}}
 
 
 def solve(call: Any) -> None:
@@ -604,3 +605,86 @@ def test_places_of_the_shown_network_need_the_same_names(both: Any) -> None:
     totals = {(g["key"], g["case"]): g["total"] for g in found["groups"]}
     assert totals["DE", "Base"] == 5 * HOURS
     assert totals["", "Base"] == HOURS
+
+
+def test_what_is_new_in_another_network_has_the_label_of_its_bus(both: Any) -> None:
+    call, base, _ = both
+    call("show_cases", networks=[base])
+    heat = {"type": "Bus", "name": "h", "values": {"carrier": "heat"}}
+    call("create_components", components=[heat])
+    home = call("duplicate_network", name="Home")["id"]
+    call("show_cases", networks=[base])
+    boiler = {"bus": "h", "carrier": "gas", "p_nom": 9}
+    nuclear = {"bus": "b", "carrier": "nuclear", "p_nom": 2}
+    call(
+        "create_components",
+        components=[
+            {"type": "Generator", "name": "boiler", "values": boiler},
+            {"type": "Generator", "name": "nuclear", "values": nuclear},
+            {"type": "Load", "name": "warm", "values": {"bus": "h", "p_set": 2}},
+        ],
+    )
+    solve(call)
+    call("show_cases", networks=[home])
+    solve(call)
+    sectors = {"power": ["AC"], "heat": ["heat"]}
+    call("edit_group", name="sector", energy_carriers=sectors)
+    ask = {"metric": "supply", "group_by": "sector", "cases": {"networks": [base]}}
+    found = call("get_analysis", **ask)["groups"]
+    assert {g["key"]: g["total"] for g in found} == {
+        "power": 5 * HOURS,
+        "heat": 2 * HOURS,
+    }
+
+
+def test_a_label_or_column_of_its_own_counts_first(both: Any) -> None:
+    call, base, exit_ = both
+    call("show_cases", networks=[base])
+    call("update_components", components=[COAL_COST])
+    call("edit_group", name="fuel", labels={"mine": {}})
+    old = [{"type": "Generator", "name": "old"}]
+    call("assign_group", group="fuel", components=old, label="mine")
+    call("show_cases", networks=[exit_])
+    call("edit_group", name="fuel", labels={"theirs": {}})
+    new = [{"type": "Generator", "name": "new"}]
+    call("assign_group", group="fuel", components=new, label="theirs")
+    # The results of the other one are older than its group.
+    with pytest.raises(ActionError, match="with the next optimization"):
+        call(
+            "get_analysis",
+            metric="supply",
+            group_by="fuel",
+            cases={"networks": [exit_, base]},
+        )
+
+
+def test_a_copy_has_the_same_with_a_lent_group(call: Any) -> None:
+    home = call.session.document.id
+    solve(call)
+    copy = call("duplicate_network", name="Copy")["id"]
+    solve(call)
+    call("show_cases", networks=[home])
+    call("edit_group", name="land", labels={"A": {}, "B": {}})
+    north = [{"type": "Bus", "name": name} for name in ("Hamburg", "Berlin")]
+    call("assign_group", group="land", components=north, label="A")
+    south = [{"type": "Bus", "name": "Munich"}]
+    call("assign_group", group="land", components=south, label="B")
+    asked: list[dict[str, Any]] = [
+        {"group_by": "land"},
+        {"group_by": "carrier", "where": {"land": ["A"]}},
+        {
+            "group_by": "name",
+            "components": [],
+            "in_groups": [{"group": "land", "label": "A"}],
+        },
+    ]
+    for ask in asked:
+        for metric in ("supply", "withdrawal", "capacity"):
+            cases = {"networks": [home, copy]}
+            found = call("get_analysis", metric=metric, cases=cases, **ask)
+            totals: dict[str, list[float]] = {}
+            for each in found["groups"]:
+                totals.setdefault(each["key"], []).append(each["total"])
+            assert totals
+            for own, lent in totals.values():
+                assert own == pytest.approx(lent)
