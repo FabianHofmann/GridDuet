@@ -698,7 +698,8 @@ def test_a_place_in_one_network_is_one_in_any_order() -> None:
         found = choices.choices(order, order[0].n)["groupings"]
         (kind,) = [each for each in found if each["key"] == "kind"]
         assert kind["is_place"]
-        assert [each["components"] for each in kind["values"]] == [3]
+        counts = {each["key"]: each["components"] for each in kind["values"]}
+        assert counts == {"one": 3, "": 2}
 
 
 def test_an_unknown_technology_is_not_like_the_rest() -> None:
