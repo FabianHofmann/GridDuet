@@ -73,7 +73,7 @@ def test_the_agent_knows_what_it_has_discarded(
         assert "discarded" not in text
 
 
-def test_stop_and_start_again(server: Any) -> None:
+def test_stop_and_start_again(server: Any, call: Any) -> None:
     with talking(server) as talk:
         talk.tell(send="Do it slowly")
         talk.until(lambda talk: ("agent", "One moment.") in talk.texts())
@@ -83,7 +83,7 @@ def test_stop_and_start_again(server: Any) -> None:
         talk.until(lambda talk: not talk.working)
         assert time.monotonic() - started < 4
         assert [kind for kind, _ in talk.texts()] == ["human", "agent", "note"]
-        talk.tell(restart=True)
+        call("clear_chat")
         talk.until(lambda talk: talk.conversation == 2)
         assert talk.texts() == []
         [(_, text)] = talk.ask("Hello")

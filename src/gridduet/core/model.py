@@ -52,6 +52,22 @@ class ModelInfo(ModelState):
     and until the chat has looked, a few seconds after a choice. Can be long."""
 
 
+class ChatContext(TypedDict):
+    """How much the model has to read for each of its steps in the chat: the
+    instructions, the tools and the conversation."""
+
+    tokens: int | None
+    """Of the last step, as the model has counted them. None if it did not, or not yet
+    since the conversation was shortened."""
+    limit: int | None
+    """What it can read at once. None if nobody has said it."""
+    shortened: bool
+    """No step has counted them since then."""
+
+
+Clearing = Literal["all", "keep summary"]
+
+
 @dataclass
 class ChatModel:
     choice: Choice = field(default_factory=Choice)

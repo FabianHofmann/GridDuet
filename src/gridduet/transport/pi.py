@@ -13,6 +13,10 @@ from gridduet.transport.local import without_proxy
 
 EXTENSION = Path(__file__).with_name("pi_extension.js")
 PROVIDER = "gridduet-local"
+SHORTEN = "/gridduet-shorten"
+"""As a message, it makes Pi sum up the conversation, see `pi_extension.js`."""
+WINDOW = "gridduet-window"
+"""How `pi_extension.js` tells what the model can read at once."""
 
 
 @dataclass(frozen=True)
@@ -146,6 +150,13 @@ class Translator:
             # Pi may try again, and then this part stands above the whole answer.
             is_whole = self.problem is None and reason != "aborted"
             yield from self._close("" if is_whole else " …")
+            yield from self._count(message.get("usage") or {})
+        elif kind == "entry_appended" and event["entry"].get("customType") == WINDOW:
+            yield {"type": "window", "tokens": event["entry"]["data"]["tokens"]}
+        elif kind == "compaction_start":
+            yield {"type": "system", "subtype": "status", "status": "compacting"}
+        elif kind == "compaction_end":
+            yield from self._shorten(event)
         elif kind == "auto_retry_start":
             yield {"type": "system", "subtype": "api_retry"}
         elif kind == "tool_execution_start":
@@ -167,6 +178,33 @@ class Translator:
             # Pi tries again by itself, so only the last failure counts.
             failed = self.problem is not None
             yield {"type": "result", "is_error": failed, "result": self.problem}
+
+    def _count(self, usage: Json) -> Iterator[Json]:
+        names = {
+            "input": "input_tokens",
+            "cacheRead": "cache_read_input_tokens",
+            "cacheWrite": "cache_creation_input_tokens",
+        }
+        counted = {name: usage.get(each) for each, name in names.items()}
+        event = {"type": "message_start", "message": {"usage": counted}}
+        yield {"type": "stream_event", "event": event}
+
+    def _shorten(self, event: Json) -> Iterator[Json]:
+        by_hand = event.get("reason") == "manual"
+        told: Json = {"type": "system"}
+        if event.get("result"):
+            trigger = {"trigger": "manual" if by_hand else "auto"}
+            yield told | {"subtype": "compact_boundary", "compact_metadata": trigger}
+        elif not event.get("aborted"):
+            problem = str(event.get("errorMessage") or "")
+            yield told | {
+                "subtype": "status",
+                "compact_result": "failed",
+                "compact_error": problem.removeprefix("Compaction failed: "),
+            }
+        if by_hand:
+            # Nothing else comes after it.
+            yield {"type": "result", "is_error": False}
 
     def _read_part(self, part: Json) -> Iterator[Json]:
         kind, number = part["type"], part.get("contentIndex", 0)

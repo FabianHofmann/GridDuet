@@ -35,7 +35,7 @@ from gridduet.core.document import (
 from gridduet.core.example import build_example
 from gridduet.core.grid import ActionError, Amount, Json
 from gridduet.core.groups import Member
-from gridduet.core.model import ChatModel, ModelState
+from gridduet.core.model import ChatContext, ChatModel, Clearing, ModelState
 from gridduet.core.parts import Cases, Parts, ShownCases
 from gridduet.core.proposal import Decision, Proposal, ProposalInfo
 from gridduet.core.runs import (
@@ -261,6 +261,8 @@ class SessionState(TypedDict):
     results: ResultsInfo | None
     waiting_for_confirmation: list[Pending]
     chat_model: ModelState
+    chat_context: ChatContext | None
+    """None until the chat has an answer. The page gets newer ones with the chat."""
     preview: bool
     """The changes of the agent wait as a proposal until the human applies them."""
     proposal: ProposalInfo | None
@@ -365,6 +367,9 @@ class Session:
     workspace: Path
     actor: Actor = "human"
     model: ChatModel = field(default_factory=ChatModel)
+    chat_context: ChatContext | None = None
+    clearing: tuple[Clearing, Actor] | None = None
+    """What the chat has yet to do for clear_chat, and who wants it."""
     chosen: Selection = field(default_factory=selecting.nothing)
     charted: Selection | None = None
     renames: list[selecting.Rename] = field(default_factory=list)
@@ -1446,6 +1451,7 @@ class Session:
             },
             "waiting_for_confirmation": list(self.pending.values()),
             "chat_model": self.model.state(),
+            "chat_context": self.chat_context,
             "preview": self.preview,
             "proposal": self.proposal.info() if self.proposal else None,
             "notes_id": self.notes_id,
