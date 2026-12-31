@@ -3,7 +3,7 @@ import type { ComponentType as ReactComponent } from "react";
 /**
  * Where the shell shows a panel. Panels in `main` and `bottom` get a tab each. The others are
  * visible, side by side: `main-status` where the network is drawn with its results,
- * `below-inputs` under the drawing in *Input*, `no-results` instead of the results while there
+ * `below-inputs` under the drawing in *Prepare*, `no-results` instead of the results while there
  * are none, and the rest always. `right` is the agent, and `beside-views` takes room from the
  * main area when it shows something.
  */
@@ -22,8 +22,8 @@ export type Slot =
   | "bottom-status"
   | "overlay";
 
-/** The two halves of `main`: what goes into the optimization, and what comes out. */
-export type Group = "input" | "output";
+/** The areas of `main`: what goes into the optimization, what comes out, and what to tell others about it. */
+export type Group = "prepare" | "analyze" | "report";
 
 export interface PanelProps {
   visible: boolean;
@@ -58,7 +58,7 @@ export interface Panel {
    * they show when one selects in them. With a text, it does not follow, and the text says so.
    */
   scope?: "charts" | { whole: string };
-  /** An `output` panel that also shows something before the first run. */
+  /** An `analyze` panel that also shows something before the first run. */
   worksWithoutResults?: boolean;
 }
 

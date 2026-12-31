@@ -1,10 +1,11 @@
 import { ChevronsLeft, ChevronsRight, Library, ListTree } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
 import { flushSync } from "react-dom";
+import { useArea } from "../core/area";
 import { useCommands } from "../core/commands";
 import { withKeys } from "../core/keys";
-import { foldLeft, LISTS, NARROWEST, showList, useLeft, WIDEST, widenLeft, type List } from "../core/left";
-import { goTo, useFocusRequest, useOpenRequest } from "../core/opened";
+import { foldLeft, LISTS, NARROWEST, showList, useLeft, useList, WIDEST, widenLeft, type List } from "../core/left";
+import { goTo, openPanel, useFocusRequest, useOpenRequest } from "../core/opened";
 import { useTold } from "../core/view";
 import { Slot } from "./Slot";
 
@@ -20,7 +21,8 @@ function focusCases() {
 
 /** What to look at: the cases, and below them the groups or the components. It folds to a narrow strip. */
 export function LeftPanel() {
-  const { isFolded, width, list } = useLeft();
+  const { isFolded, width } = useLeft();
+  const list = useList();
   const panel = useRef<HTMLDivElement>(null);
   /** The button that was pressed goes away, so the cursor moves to the one that undoes it. */
   const fold = (isFolded: boolean) => {
@@ -32,6 +34,7 @@ export function LeftPanel() {
     (id) => id === CASES || isList(id),
     (id, size) => {
       if (isList(id)) showList(id);
+      if (id === "outline" && useArea.getState().group !== "report") openPanel("report");
       foldLeft(size === "folded");
     },
   );
@@ -62,8 +65,8 @@ export function LeftPanel() {
           <button data-agent="open_panel.panel" title="Networks, scenarios and periods" onClick={() => goTo(CASES)}>
             <Library /> Cases
           </button>
-          <button data-agent="open_panel.panel" title="Groups and components" onClick={() => goTo(list)}>
-            <ListTree /> Network
+          <button data-agent="open_panel.panel" title={list === "outline" ? "The parts of the report" : "Groups and components"} onClick={() => goTo(list)}>
+            <ListTree /> {list === "outline" ? "Outline" : "Network"}
           </button>
         </div>
       ) : (

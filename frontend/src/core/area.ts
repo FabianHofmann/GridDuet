@@ -5,7 +5,7 @@ import type { Group } from "./panels";
 export interface Area {
   group: Group;
   open: Partial<Record<Group, string>>;
-  /** The panel that draws the network, in both groups. */
+  /** The panel that draws the network, in *Prepare* and *Analyze*. */
   drawing: string | null;
   /** The drawing that suits the network. */
   usual: string | null;
@@ -13,7 +13,7 @@ export interface Area {
   isChosen: boolean;
 }
 
-export const useArea = create<Area>(() => ({ group: "input", open: {}, drawing: null, usual: null, isChosen: false }));
+export const useArea = create<Area>(() => ({ group: "prepare", open: {}, drawing: null, usual: null, isChosen: false }));
 
 /** Draw the network like this from now on. To go back to the usual drawing is no choice. */
 export const chooseDrawing = (drawing: string) =>

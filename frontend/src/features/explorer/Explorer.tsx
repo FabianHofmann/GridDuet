@@ -1,11 +1,12 @@
 import { Boxes, Pencil, Plus, Search, Table2, Tag } from "lucide-react";
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { CATALOGUE, COMPONENT_TYPES } from "../../core/catalogue";
+import { useArea } from "../../core/area";
 import { useCommands } from "../../core/commands";
 import { startDraft } from "../../core/draft";
 import type { ComponentType, CompositeTypeInfo, Item } from "../../core/generated";
 import { withKeys } from "../../core/keys";
-import { LISTS, openLeft, showList, useLeft, type List } from "../../core/left";
+import { LISTS, openLeft, showList, useLeft, useList, type List } from "../../core/left";
 import { openMenu } from "../../core/menu";
 import { openPanel, useFocusRequest } from "../../core/opened";
 import { showType } from "../../core/edit";
@@ -55,6 +56,8 @@ export function Explorer() {
       words: "find search explorer",
       keys: [FIND],
       run: () => {
+        // The outline has nothing to find components in.
+        if (isOutline) showList("groups");
         openLeft();
         find.current?.select();
       },
@@ -76,7 +79,7 @@ export function Explorer() {
   ]);
   const isSearching = wanted !== "";
   const isFolded = useLeft((s) => s.isFolded);
-  const chosenList = useLeft((s) => s.list);
+  const chosenList = useList();
   useFocusRequest(isFolded ? undefined : chosenList, () => {
     switches.current?.querySelector<HTMLElement>("[aria-pressed=true]")?.focus();
     return true;
@@ -84,11 +87,14 @@ export function Explorer() {
   const { selected_groups: pickedGroups, selected_components: picked } = useStore((s) => s.session!);
   // Carriers are listed among the groups, and limits in *Optimization*.
   const marks: Record<List, boolean> = {
+    outline: false,
     groups: pickedGroups.some(({ group }) => group !== "composite") || picked.some(({ type }) => type === "Carrier"),
     component_lists:
       pickedGroups.some(({ group }) => group === "composite") ||
       picked.some(({ type }) => type !== "Carrier" && type !== "GlobalConstraint"),
   };
+  const isReport = useArea(({ group }) => group === "report");
+  const isOutline = chosenList === "outline";
   /** What is searched for can be in both. */
   const isShown = (list: List) => isSearching || list === chosenList;
   const list = (type: ComponentType) => (
@@ -139,7 +145,7 @@ export function Explorer() {
     >
       <div className="lists">
         <div className="switch" role="group" aria-label="Lists" ref={switches}>
-          {(Object.keys(LISTS) as List[]).map((key) => (
+          {(Object.keys(LISTS) as List[]).filter((key) => key !== "outline" || isReport).map((key) => (
             <button
               data-agent="open_panel.panel"
               key={key}
@@ -154,9 +160,10 @@ export function Explorer() {
             </button>
           ))}
         </div>
-        {chosenList === "groups" ? groupsMenu : componentsMenu}
+        {chosenList === "groups" && groupsMenu}
+        {chosenList === "component_lists" && componentsMenu}
       </div>
-      <div className="search">
+      <div className="search" hidden={isOutline}>
         <Search />
         <input
           data-agent="get_components select"
@@ -170,7 +177,7 @@ export function Explorer() {
         />
       </div>
 
-      <div className="entries-box">
+      <div className="entries-box" hidden={isOutline}>
         {isShown("groups") && (
           <Block title="Groups" hasTitle={isSearching}>
             {shown?.map((group) => (

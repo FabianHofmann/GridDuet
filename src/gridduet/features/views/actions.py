@@ -142,7 +142,7 @@ def show_table(
 ) -> ViewRequest:
     """Show the inputs of all components of a type to the human, like a spreadsheet.
 
-    It is the tab Components in Input.
+    It is the tab Components in Prepare.
     """
     columns = columns or []
     if sort_by is not None and sort_by not in {"name", groups.COMPOSITE, *columns}:

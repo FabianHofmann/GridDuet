@@ -35,6 +35,7 @@ from gridduet.features.results.report.kept import (
     run_of,
     uses_batch,
 )
+from gridduet.features.results.report.numbering import REFERENCE, broken, labels
 from gridduet.features.results.statistics import main_kind
 
 NAME = "report"
@@ -57,6 +58,9 @@ class Block(TypedDict):
     id: str
     kind: Kind
     title: str
+    label: str
+    """Such as `Figure 3` or `Section 2.1`. Empty if it has no number."""
+    level: Literal[1, 2] | None
     text: str
     components: list[Shown] | None
     snapshot: int | Literal["highest_price"] | None
@@ -80,6 +84,8 @@ class Block(TypedDict):
     `numbers_of` of get_report has its numbers."""
     is_stale: bool
     """The text has numbers and was written for an earlier run. Check it."""
+    broken: list[str]
+    """What `[@id]` in the text refers to and has no number."""
 
 
 class Report(TypedDict):
@@ -154,7 +160,8 @@ def read_kept(s: Session, stored: dict[str, Any] | None) -> KeptChanges | None:
 
 
 def is_stale(block: dict[str, Any], run: str | None) -> bool:
-    return block["run"] != run and re.search(r"\d", block["text"]) is not None
+    text = REFERENCE.sub("", block["text"])
+    return block["run"] != run and re.search(r"\d", text) is not None
 
 
 def highest_price(results: pypsa.Network) -> int | None:
@@ -179,13 +186,16 @@ def read(s: Session) -> Report | None:
     if found is None:
         return None
     run = current_run(s)
+    numbers = labels(found["blocks"])
     blocks = [
         cast(
             Block,
             {k: v for k, v in block.items() if k != "run"}
             | {
                 "at": moment(s, block),
+                "label": numbers.get(block["id"], ""),
                 "is_stale": is_stale(block, run),
+                "broken": broken(block["text"], numbers),
                 "kept": read_kept(s, None if is_chart else block["kept"]),
                 "kept_chart": charts.read(s, block["kept"] if is_chart else None),
             },
@@ -205,4 +215,9 @@ def read(s: Session) -> Report | None:
 def write(s: Session, title: str, blocks: list[dict[str, Any]]) -> None:
     if len(blocks) > MOST_BLOCKS:
         raise ActionError(f"A report has at most {MOST_BLOCKS} blocks.")
-    s.note(NAME, {"title": title, "blocks": blocks})
+    # An older version knows no `level`, and leaves out a block that has one.
+    kept = [
+        {k: v for k, v in block.items() if k != "level" or v is not None}
+        for block in blocks
+    ]
+    s.note(NAME, {"title": title, "blocks": kept})

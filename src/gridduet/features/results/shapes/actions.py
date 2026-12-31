@@ -298,7 +298,7 @@ def show_shapes(
     Lines and links follow the routes of a drawn layer that refers to them, in their own
     colours. Without this layer, they are straight.
 
-    A metric of the results opens the overview of Output, because the map of Input
+    A metric of the results opens the overview of Analyze, because the map of Prepare
     colours by inputs only. At a chosen moment, the price is the one of that moment. If
     layers stand for different things, such as zones and countries, only the one with
     the most areas has the colours. While show_changes colours the network, a metric

@@ -266,7 +266,7 @@ export const CATALOGUE = {
 
 export type ComponentType = keyof typeof CATALOGUE;
 
-export type PanelName = "schematic" | "map" | "components" | "composites" | "optimization" | "input_statistics" | "overview" | "statistics" | "report" | "cases" | "groups" | "component_lists" | "agent" | "help" | "log" | "solver" | "terminal" | "proposal";
+export type PanelName = "schematic" | "map" | "components" | "composites" | "optimization" | "input_statistics" | "overview" | "statistics" | "report" | "cases" | "groups" | "component_lists" | "outline" | "agent" | "help" | "log" | "solver" | "terminal" | "proposal";
 
 export const INPUT_METRICS: readonly string[] = ["demand", "available_energy", "installed_capacity", "installed_storage", "expansion_limit", "availability", "marginal_cost", "investment_cost", "installed_cost"];
 
@@ -607,8 +607,10 @@ export type BatchRun = {
 
 export type Block = {
   id: string;
-  kind: "text" | "setup" | "numbers" | "chart" | "explanation" | "comparison";
+  kind: "section" | "text" | "setup" | "numbers" | "chart" | "explanation" | "comparison";
   title: string;
+  label: string;
+  level: 1 | 2 | null;
   text: string;
   components: Array<Shown> | null;
   snapshot: number | "highest_price" | null;
@@ -626,10 +628,12 @@ export type Block = {
   kept: KeptChanges | null;
   kept_chart: ChartFreshness | null;
   is_stale: boolean;
+  broken: Array<string>;
 };
 
 export type BlockChange = {
   title?: string;
+  level?: 1 | 2 | null;
   text?: string;
   components?: Array<Shown> | null;
   snapshot?: number | "highest_price" | null;
@@ -971,6 +975,7 @@ export type EditReportArgs = {
   title?: string | null;
   add?: Array<NewBlock> | null;
   position?: number | null;
+  section?: string | null;
   change?: Array<BlockChange> | null;
   remove?: Array<string> | null;
   renew?: Array<string> | null;
@@ -1479,6 +1484,7 @@ export type New = {
 
 export type NewBlock = {
   title?: string;
+  level?: 1 | 2 | null;
   text?: string;
   components?: Array<Shown> | null;
   snapshot?: number | "highest_price" | null;
@@ -1492,7 +1498,8 @@ export type NewBlock = {
   part?: string | null;
   before?: OneCase | null;
   after?: OneCase | null;
-  kind: "text" | "setup" | "numbers" | "chart" | "explanation" | "comparison";
+  id?: string | null;
+  kind: "section" | "text" | "setup" | "numbers" | "chart" | "explanation" | "comparison";
 };
 
 export type NewLink = {
@@ -2173,6 +2180,11 @@ export type ShowOverviewArgs = {
   all_prices?: boolean | null;
 };
 
+export type ShowReportBlockArgs = {
+  id: string;
+  in_analyze?: boolean;
+};
+
 export type ShowShapesArgs = {
   layers?: Array<string> | null;
   colors?: "layer" | "shape" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "total_cost" | "capital_cost" | "fixed_cost" | "operating_cost" | "revenue" | "market_value" | "price" | "demand" | "available_energy" | "installed_capacity" | "installed_storage" | "expansion_limit" | "availability" | "marginal_cost" | "investment_cost" | "installed_cost" | null;
@@ -2396,7 +2408,7 @@ export type ViewRequest = {
 };
 
 export type ViewStep = {
-  action: "show_overview" | "show_statistics" | "show_shapes" | "show_changes" | "show_table" | "show_time_series" | "show_optimization" | "open_panel" | "look_at" | "select" | "show_cases";
+  action: "show_overview" | "show_statistics" | "show_shapes" | "show_changes" | "show_table" | "show_time_series" | "show_optimization" | "show_report_block" | "open_panel" | "look_at" | "select" | "show_cases";
   arguments?: Record<string, unknown>;
 };
 
@@ -2543,6 +2555,7 @@ export interface Actions {
   show_changes: { arguments: ShowChangesArgs; result: ViewRequest };
   show_optimization: { arguments: ShowOptimizationArgs; result: ViewRequest };
   show_overview: { arguments: ShowOverviewArgs; result: ViewRequest };
+  show_report_block: { arguments: ShowReportBlockArgs; result: ViewRequest };
   show_shapes: { arguments: ShowShapesArgs; result: ViewRequest };
   show_statistics: { arguments: ShowStatisticsArgs; result: ViewRequest };
   show_table: { arguments: ShowTableArgs; result: ViewRequest };

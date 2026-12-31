@@ -4,11 +4,18 @@ from typing import Annotated, Any, Literal
 
 from pydantic import Field, ValidationError
 
-from gridduet.core import settings
+from gridduet.core import registry, settings
 from gridduet.core.grid import ActionError
+from gridduet.core.parts import Cases
 from gridduet.core.registry import action
 from gridduet.core.session import Session, ViewRequest
-from gridduet.features.results.actions import require_all, require_moment
+from gridduet.features.results.actions import (
+    require_all,
+    require_moment,
+    select_shown,
+    show_overview,
+    show_statistics,
+)
 from gridduet.features.results.changes.actions import (
     OneCase,
     both_cases,
@@ -26,6 +33,7 @@ from gridduet.features.results.report.kept import (
     require,
     uses_batch,
 )
+from gridduet.features.results.report.numbering import end_of
 from gridduet.features.results.report.report import Report
 from gridduet.features.results.report.setup import SetupSummary, summarize
 from gridduet.features.results.statistics import main_kind
@@ -59,7 +67,7 @@ def tell_blocks(s: Session, answer: Any) -> Any:
     also needs to know what is still old."""
     if answer is None:
         return None
-    kept = ("id", "kind", "title", "is_stale")
+    kept = ("id", "label", "kind", "title", "is_stale", "broken")
     blocks = [
         {key: block[key] for key in kept}
         | {
@@ -111,9 +119,14 @@ def kept_numbers(s: Session, id_: str) -> ChartAnswer:
         raise ActionError("Its numbers in the file are damaged.") from error
 
 
-def require_text(block: dict[str, Any]) -> None:
-    if not block["text"].strip():
+def require_words(block: dict[str, Any]) -> None:
+    if block["kind"] == "text" and not block["text"].strip():
         raise ActionError("A text needs `text`.")
+    if block["kind"] == "section":
+        if not block["title"].strip():
+            raise ActionError("A section needs a `title`.")
+        if block["text"]:
+            raise ActionError("A section has only a `title`. Add a text after it.")
 
 
 def check(s: Session, block: dict[str, Any], known: KeptChart | None = None) -> None:
@@ -122,9 +135,10 @@ def check(s: Session, block: dict[str, Any], known: KeptChart | None = None) -> 
     `known` is what a chart has kept, if it compares the same as before.
     """
     kind = block["kind"]
-    if kind == "text":
-        require_text(block)
-    if kind in {"text", "setup", "comparison"} and block["components"]:
+    require_words(block)
+    if kind != "section" and block["level"] is not None:
+        raise ActionError("`level` is only for a section.")
+    if kind in {"section", "text", "setup", "comparison"} and block["components"]:
         raise ActionError(f"`components` is not for {kind}.")
     if kind != "chart":
         given = [name for name in ONLY_CHART if block[name] is not None]
@@ -146,7 +160,7 @@ def check(s: Session, block: dict[str, Any], known: KeptChart | None = None) -> 
 
 def as_block(s: Session, content: NewBlock) -> dict[str, Any]:
     block = content.model_dump() | {
-        "id": new_id(),
+        "id": content.id or new_id(),
         "run": reports.current_run(s),
         "kept": None,
     }
@@ -330,6 +344,10 @@ def edit_report(
             "at the end",
         ),
     ] = None,
+    section: Annotated[
+        str | None,
+        Field(description="Id of the section at whose end to add, not a `position`"),
+    ] = None,
     change: list[BlockChange] | None = None,
     remove: Annotated[list[str] | None, Field(description="Ids of blocks")] = None,
     renew: Annotated[
@@ -350,7 +368,9 @@ def edit_report(
     numbers, so it follows each run. Only one that compares networks or runs keeps its
     numbers, for example with the chart `runs` for a sensitivity. Write numbers into
     text only where they matter, because they do not follow. The network itself does
-    not change.
+    not change. Sections, figures and tables get their numbers by themselves, as
+    `label`. To name one in a text, give it an `id` and write `[@id]`. `broken` lists
+    references without a target.
     """
     found = reports.stored(s) or {"title": s.network.name, "blocks": []}
     blocks: list[dict[str, Any]] = found["blocks"]
@@ -391,8 +411,8 @@ def edit_report(
                     for key in ("before", "after")
                 ]
                 block |= settle(s, *sides)
-        elif block["kind"] == "text":
-            require_text(block)
+        else:
+            require_words(block)
         if "text" in given:
             block["run"] = reports.current_run(s)
     for id_ in renew or []:
@@ -402,11 +422,20 @@ def edit_report(
         if sorted(order) != sorted(block["id"] for block in blocks):
             raise ActionError("`order` must have each block that stays once.")
         blocks = [known[id_] for id_ in order]
-    news = []
+    used, news = {block["id"] for block in blocks}, []
     for new in add or []:
+        if new.id in used:
+            raise ActionError(f"There is a block '{new.id}' already.")
+        used |= {new.id} - {None}
         check(s, new.model_dump())
         news.append(as_block(s, new))
     at = len(blocks) if position is None else position
+    if section is not None:
+        if position is not None:
+            raise ActionError("Give `section` or `position`, not both.")
+        if not any(b["id"] == section and b["kind"] == "section" for b in blocks):
+            raise ActionError(f"There is no section '{section}'. See get_report.")
+        at = end_of(section, blocks)
     blocks = [*blocks[:at], *news, *blocks[at:]]
     reports.write(s, found["title"] if title is None else title, blocks)
     return answer(s)
@@ -436,3 +465,99 @@ def export_report(
     """Give the report to the human as a file. Needs the GUI, which draws it."""
     require_report(s)
     return s.show("export_report", format=format)
+
+
+def name_block(s: Session, id: str, in_analyze: bool = False) -> str:
+    found = reports.read(s)
+    blocks = found["blocks"] if found else []
+    block = next((b for b in blocks if b["id"] == id), None)
+    name = (block["label"] or block["title"] or block["kind"]) if block else id
+    return f"Open {name} of the report{' in Analyze' if in_analyze else ''}"
+
+
+@action(summary=name_block)
+def show_report_block(
+    s: Session,
+    id: Annotated[str, Field(description="Of a block, see get_report")],
+    in_analyze: Annotated[
+        bool,
+        Field(
+            description="Open what a chart, numbers or an explanation shows in the "
+            "live views instead, with its networks, runs and selection, to look closer "
+            "or to try another version. Then change the block with `change` of "
+            "edit_report, or add a new one"
+        ),
+    ] = False,
+) -> ViewRequest:
+    """Go to a block of the report, or open it in Analyze."""
+    found = require_report(s)
+    block = next((b for b in found["blocks"] if b["id"] == id), None)
+    if block is None:
+        raise ActionError(f"There is no block '{id}'. See get_report.")
+    note = open_in_analyze(s, block) if in_analyze else ""
+    return s.show("show_report_block", id=id, in_analyze=in_analyze, note=note)
+
+
+def open_in_analyze(s: Session, block: dict[str, Any]) -> str:
+    """Show the same in the live views. Says what is different there."""
+    content = NewBlock.model_validate(
+        {k: v for k, v in block.items() if k not in reports.BESIDE}
+    )
+    if content.kind in {"numbers", "explanation"}:
+        explained = True if content.kind == "explanation" else None
+        moment = reports.moment(s, block)
+        show_overview(s, content.components or [], snapshot=moment, explained=explained)
+        return ""
+    if content.kind != "chart":
+        raise ActionError("Only a chart, numbers or an explanation opens in Analyze.")
+    known = KeptChart.model_validate(block["kept"]) if block["kept"] else None
+    before = (s.cases, s.scenario, s.period, s.chosen, s.charted)
+    try:
+        return open_chart(s, content, known)
+    except ActionError:
+        s.cases, s.scenario, s.period, s.chosen, s.charted = before
+        raise
+
+
+def open_chart(s: Session, content: NewBlock, known: KeptChart | None) -> str:
+    own = s.document.id
+    cases = charts.to_keep(s, content, known)
+    if cases is None:
+        # It shows the run that all views show.
+        shown = s.shown_run(s.document)
+        cases = (content.cases or Cases()).model_copy(
+            update={"runs": [] if shown is None else [shown]}
+        )
+    # The first one is shown, and the report belongs to it.
+    networks = [own, *(id_ for id_ in cases.networks if id_ != own)]
+    show_cases = registry.ACTIONS["show_cases"].run
+    show_cases(s, **cases.model_dump() | {"networks": networks})
+    where = dict(content.where or {})
+    carriers = where.pop("bus_carrier", [])
+    components, note = content.components or [], ""
+    # In Analyze, an energy carrier is selected, and not a filter.
+    if content.in_groups:
+        s.choose(labels=[(ref.group, ref.label) for ref in content.in_groups])
+    elif carriers and not components:
+        s.choose(labels=[("bus_carrier", carrier) for carrier in carriers])
+    else:
+        select_shown(s, components)
+    if carriers:
+        only = ", ".join(carriers)
+        note = (
+            f"The figure has only {only}. Here you see all of the selection."
+            if components or content.in_groups
+            else f"The figure has only the {only} side of each component. Here you see "
+            f"what is selected by {only}, which can give other numbers."
+        )
+    assert content.metric is not None
+    show_statistics(
+        s,
+        content.metric,
+        content.chart,
+        content.group_by,
+        content.split_by,
+        where,
+        part=content.part,
+    )
+    return note

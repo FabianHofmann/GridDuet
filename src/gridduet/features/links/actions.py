@@ -25,6 +25,7 @@ ViewName = Literal[
     "show_table",
     "show_time_series",
     "show_optimization",
+    "show_report_block",
     "open_panel",
     "look_at",
     "select",

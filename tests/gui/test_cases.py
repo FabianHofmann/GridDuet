@@ -25,7 +25,7 @@ def test_what_changes_between_two_scenarios(server: Any, page: Page) -> None:
     in_thread(use_tool, server, "update_components", components=[more], scenario="wind")
     in_thread(use_tool, server, "optimize")
     in_thread(use_tool, server, "get_state", wait=50)
-    page.get_by_role("tab", name="Output").click()
+    page.get_by_role("tab", name="Analyze").click()
     expect(page.get_by_role("tab", name="Report")).to_have_count(1)
     expect(page.get_by_role("tab", name="Changes")).to_have_count(0)
 
@@ -141,7 +141,7 @@ def test_scenarios_and_periods(server: Any, page: Page) -> None:
     expect(cell).to_have_value("77")
 
     page.get_by_role("button", name="Optimize", exact=True).click()
-    page.get_by_role("tab", name="Output").click()
+    page.get_by_role("tab", name="Analyze").click()
     period = page.get_by_role("group", name="Period")
     period.get_by_role("button", name="2040").click()
     expect(period.get_by_role("button", name="2040")).to_have_attribute(

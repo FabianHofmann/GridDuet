@@ -131,7 +131,7 @@ def test_the_palette_runs_commands(server: Any, page: Page) -> None:
     entries = palette(page).get_by_role("option")
     # There is nothing to undo or to cancel yet.
     expect(entries.filter(has_text="Undo")).to_have_count(0)
-    expect(entries.filter(has_text="Input: Components")).to_contain_text("Ctrl+3")
+    expect(entries.filter(has_text="Prepare: Components")).to_contain_text("Ctrl+3")
     keys.type("solve")
     expect(entries.first).to_have_text("Solver")
     keys.press("Escape")

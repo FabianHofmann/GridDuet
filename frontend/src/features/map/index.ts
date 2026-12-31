@@ -7,7 +7,7 @@ export default defineFeature({
       id: "map",
       title: "Map",
       slot: "main",
-      group: "input",
+      group: "prepare",
       isDrawing: true,
       needsCoordinates: true,
       order: 10,

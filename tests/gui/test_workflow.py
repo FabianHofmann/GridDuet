@@ -123,7 +123,7 @@ def test_a_workflow_of_the_agent(server: Any, page: Page) -> None:
     results = page.get_by_role("region", name="Results of the stages")
     expect(results).to_contain_text("No solution: infeasible")
     expect(results).to_contain_text("Not run, because 'hard' has no solution.")
-    page.get_by_role("tab", name="Output").click()
+    page.get_by_role("tab", name="Analyze").click()
     expect(page.get_by_role("group", name="Stage")).to_contain_text("no solution")
 
 
@@ -132,6 +132,6 @@ def test_a_failed_workflow_leads_back_to_its_page(server: Any, page: Page) -> No
     in_thread(use_tool, server, "set_workflow", stages=[hard])
     in_thread(use_tool, server, "run_workflow")
     in_thread(use_tool, server, "get_state", wait=50)
-    page.get_by_role("tab", name="Output").click()
+    page.get_by_role("tab", name="Analyze").click()
     page.get_by_role("button", name="Change the workflow").click()
     expect(page.get_by_role("heading", name="Workflow")).to_be_visible()

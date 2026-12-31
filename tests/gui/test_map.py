@@ -238,7 +238,7 @@ def test_the_map_is_the_default(server: Any, page: Page) -> None:
     in_thread(use_tool, server, "optimize")
     in_thread(use_tool, server, "get_state", wait=50)
     in_thread(use_tool, server, "show_overview")
-    tab = page.get_by_role("tab", name="Output")
+    tab = page.get_by_role("tab", name="Analyze")
     expect(tab).to_have_attribute("aria-selected", "true")
     expect(map_view(page)).to_be_visible()
     expect(schematic(page)).to_have_count(0)
@@ -407,7 +407,7 @@ def test_no_bus_of_the_map_is_behind_the_buttons(
     draw_as(page, "Map")
     blue_of_buses = ImageColor.getrgb(CATALOGUE["Bus"].color)
     hamburg = {"type": "Bus", "name": "Hamburg"}
-    for tab in ("Input", "Output"):
+    for tab in ("Prepare", "Analyze"):
         page.get_by_role("tab", name=tab).click()
         for components in ([], [hamburg, MUNICH]):
             in_thread(use_tool, server, "look_at", components=components)
@@ -483,7 +483,7 @@ def test_areas_on_the_map(server: Any, page: Page) -> None:
     in_thread(use_tool, server, "show_shapes", layers=["zone"], colors="price")
     expect(button).to_have_text("Shapes: Price")
     expect(map_view(page).locator(".area-scale")).to_contain_text("Price")
-    expect(page.get_by_role("tab", name="Output")).to_have_attribute(
+    expect(page.get_by_role("tab", name="Analyze")).to_have_attribute(
         "aria-selected", "true"
     )
     in_thread(use_tool, server, "show_overview", snapshot=18)

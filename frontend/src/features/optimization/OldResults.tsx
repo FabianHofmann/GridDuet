@@ -7,7 +7,7 @@ import "./optimization.css";
 
 /** Stands above results that do not belong to the network as it is now. */
 export function OldResults() {
-  const isOutput = useArea(({ group }) => group === "output");
+  const isOutput = useArea(({ group }) => group === "analyze");
   const results = useStore((s) => s.session!.results);
   const status = useStore((s) => s.session!.optimization?.status);
   if (!isOutput || !results) return null;

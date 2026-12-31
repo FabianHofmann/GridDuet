@@ -155,7 +155,7 @@ def test_results_name_the_items_and_the_agent_does_the_same(
     in_thread(use_tool, server, "select", groups=[WIND, SOLAR])
     in_thread(use_tool, server, "select", groups=[lignite], mode="add")
     expect(title(page)).to_have_text("wind, solar and lignite")
-    page.get_by_role("tab", name="Output").click()
+    page.get_by_role("tab", name="Analyze").click()
     page.get_by_role("tab", name="Statistics").click()
     note = scope(page)
     expect(note).to_contain_text("wind, solar and lignite")

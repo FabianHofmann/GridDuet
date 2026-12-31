@@ -346,7 +346,7 @@ def get_statistics(
     includes the capital cost of existing capacity, which the objective leaves out.
 
     With the source `inputs`, it gives the numbers below the drawing in the Overview of
-    Input: how many components there are of each type, installed capacity, storage and
+    Prepare: how many components there are of each type, installed capacity, storage and
     demand, and capacities and costs by technology. Components that are not active or
     not built in the shown period count there, but have no capacity. A composite counts
     with all of its parts. `demand` is what loads take, as in the results, while the
@@ -1109,7 +1109,7 @@ def show_statistics(
     Bars, table, time and duration compare the networks, runs, scenarios and periods of
     show_cases, so choose them first. Map and days show the first of them, and the chart
     `runs` the first network, scenario and period in each run.
-    Metrics of the inputs, see get_analysis, need no results. They open in Input.
+    Metrics of the inputs, see get_analysis, need no results. They open in Prepare.
     A map of means, such as `price`, shows one energy carrier: that of `bus_carrier` in
     `where`, or else, of those with a value, the one with the most buses.
     To read the numbers yourself, use get_analysis or get_analysis_over_time.

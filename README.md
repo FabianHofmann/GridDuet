@@ -80,7 +80,7 @@ To sign the macOS app, add these secrets to the repository: `APPLE_CERTIFICATE` 
 - **Draw a line**: choose *Components* in the panel on the left, press **+** beside it, choose *Line* and click two buses, on the map or in the schematic. Or drag from the dot below a bus to another bus. Links and other branches work the same way. A new bus goes where you click on the map.
 - **Click what is at a bus on the map**: rest the pointer on the bus or on the symbols beside it. A list opens with all buses at this place and everything attached to them. Click a line to select it, or hold Ctrl or ⌘ to select several. Where the symbols do not fit, a mark such as *+3* says how many there are.
 - **Edit a component**: right-click it, on the map, in the schematic or in the panel on the left, and choose **Edit**. That opens its row in the table. The menu also explains its results, selects what is like it and deletes it. For what is selected already, the pencil and **…** beside its name below the drawing do the same.
-- The tab **Components** in *Input* edits all components of a type in a table, like a spreadsheet: a click chooses a cell and typing replaces what is there, while a double-click or F2 puts the cursor into the text. You can paste a block of cells. A value that is refused stays in red, to correct it, and Esc brings the old one back. The bar above it changes many components at once, for example to multiply all loads by 1.1: those you have selected, or else all that the filter shows. With scenarios, it says in which of them.
+- The tab **Components** in *Prepare* edits all components of a type in a table, like a spreadsheet: a click chooses a cell and typing replaces what is there, while a double-click or F2 puts the cursor into the text. You can paste a block of cells. A value that is refused stays in red, to correct it, and Esc brings the old one back. The bar above it changes many components at once, for example to multiply all loads by 1.1: those you have selected, or else all that the filter shows. With scenarios, it says in which of them.
 - **Like another one**: a new component can take the carrier, the costs and the profile of one that is there already. Choose it at *like*. A wind or solar plant without a profile could run at full power at night, so GridDuet offers the profile of a similar one, and says so if there is none.
 - **∿** in a cell of the table, or Alt+Enter, opens a time series, with a chart. Paste values, or import a CSV file. In the table, one CSV file can set the series of many components: one column for each, with its name in the first row.
 - **Select many**: hold Ctrl or ⌘ and click, in the panel on the left, in the network or in a row of the table. This mixes groups, composites and components, and means everything in any of them. The same click takes an item out again, and so does its × in the menu of the selection. Esc or a click on an empty spot clears the selection (a click on an area of the map selects that), and so does a second click on the only item that is selected in the panel on the left. In the table, the narrow column on the left selects rows, with Shift for a range. Or hold Shift and draw a box on the map or in the schematic to select its buses. In its menu, a selection can grow to the same carrier, the same bus or the whole type. The selection has an outline, and what is not selected fades.
@@ -98,8 +98,9 @@ Press **Ctrl+K** for the command palette, a small window that finds all commands
 | --- | --- |
 | F1 | Help, with all keys |
 | Ctrl+K, Ctrl+P or Ctrl+Shift+P | Command palette |
-| Ctrl+1 to Ctrl+5 | *Input*: Overview, Statistics, Components, Composites, Optimization |
-| Ctrl+6 to Ctrl+8 | *Output*: Overview, Statistics, Report |
+| Ctrl+1 to Ctrl+5 | *Prepare*: Overview, Statistics, Components, Composites, Optimization |
+| Ctrl+6, Ctrl+7 | *Analyze*: Overview, Statistics |
+| Ctrl+8 | *Report* |
 | Ctrl+F | Groups and components. The arrows move in the lists, → opens a line and ← folds it. Enter selects, and Ctrl+Enter adds to the selection |
 | Ctrl+E | Edit the selection in the table |
 | Ctrl+I | Agent |
@@ -135,13 +136,13 @@ The map and the schematic draw each composite as **one element**: at its bus if 
 
 Results treat a composite in the same way. **Overview** and **Statistics** count only what a selected composite gives to the network and takes from it, not what goes round inside. If you connect something else to a bus inside, each part at that bus counts: the balance is still what leaves the composite, but supply and withdrawal include what its parts pass on to each other there. The drawing says how much that is at each bus, and *Statistics* can compare composites, or their types, by energy and money. If you select several composites and nothing else, or a *Composite type* with several, it does so by itself. **Filter** can keep one type. Cost and capacity are those of all parts. If you select only some of its parts, or a *Technology*, you see the results of those parts.
 
-The tab **Composites** in *Input* compares them. For each type, it draws how the parts are connected, lists the constraints that tie them, and has a table of its composites with their parameters. The example network has one: a hydrogen storage in Hamburg, made of an electrolyser, a tank and a fuel cell.
+The tab **Composites** in *Prepare* compares them. For each type, it draws how the parts are connected, lists the constraints that tie them, and has a table of its composites with their parameters. The example network has one: a hydrogen storage in Hamburg, made of an electrolyser, a tank and a fuel cell.
 
 Groups and composites are those of PyPSA, [`n.groups`](https://github.com/PyPSA/PyPSA/blob/v2/docs/api/components/groups.md) and [`n.composites`](https://github.com/PyPSA/PyPSA/blob/v2/docs/user-guide/optimization/composites.md), and are saved with the network.
 
 ## Set up the optimization
 
-The tab **Optimization** in *Input* has all that decides what PyPSA optimizes and how: the settings, your own constraints and the formulation.
+The tab **Optimization** in *Prepare* has all that decides what PyPSA optimizes and how: the settings, your own constraints and the formulation.
 
 **What to optimize** has the arguments of [`n.optimize`](https://github.com/PyPSA/PyPSA/blob/v2/pypsa/optimization/optimize.py). They are saved with the network, undo takes them back, and they count for your runs and for those of the agent. So two open networks can differ in them, and a comparison of both says so.
 
@@ -203,9 +204,9 @@ These are the overrides of PyPSA, [`n.optimize.overrides`](https://github.com/Py
 
 ## Look at the inputs
 
-The tab **Overview** in *Input* has key numbers below the drawing: how many components there are, what is installed, the demand and its peak, and the capacities and costs of each technology. Like the overview of the results, it follows the selection. Click a type of component to see all of it in the tab *Components*, or a technology to select it. Components that are not active, or not built yet in the shown period, count in the numbers of components but have no capacity. The demand is what loads take, as in the results, while *Statistics* subtracts what loads give. The agent reads the same numbers with `get_statistics` and the source `inputs`.
+The tab **Overview** in *Prepare* has key numbers below the drawing: how many components there are, what is installed, the demand and its peak, and the capacities and costs of each technology. Like the overview of the results, it follows the selection. Click a type of component to see all of it in the tab *Components*, or a technology to select it. Components that are not active, or not built yet in the shown period, count in the numbers of components but have no capacity. The demand is what loads take, as in the results, while *Statistics* subtracts what loads give. The agent reads the same numbers with `get_statistics` and the source `inputs`.
 
-The tab **Statistics** in *Input* draws the inputs with the same charts as the results, see [Explore the results](#explore-the-results). It needs no optimization, and follows each edit.
+The tab **Statistics** in *Prepare* draws the inputs with the same charts as the results, see [Explore the results](#explore-the-results). It needs no optimization, and follows each edit.
 
 | | |
 | --- | --- |
@@ -220,7 +221,7 @@ The tab **Statistics** in *Input* draws the inputs with the same charts as the r
 A network can have areas in [`n.shapes`](https://github.com/PyPSA/PyPSA/blob/v2/docs/user-guide/components/shapes.md), such as countries, bidding zones or the sea around them. The map draws them below the network. **Shapes**, above the map, chooses the layers and their colours:
 
 - **One for each layer** or **one for each shape**, where neighbours differ.
-- **A number**: the demand, what is installed or another statistic of the inputs, and in *Output* also those of the results, such as the price or the curtailment. At a chosen moment, the price is the one of that moment.
+- **A number**: the demand, what is installed or another statistic of the inputs, and in *Analyze* also those of the results, such as the price or the curtailment. At a chosen moment, the price is the one of that moment.
 
 Click an area to select what it stands for. Or ask the agent: *Colour the bidding zones by price*.
 
@@ -311,12 +312,12 @@ Networks are compared by name:
 
 ## Explore the results
 
-The main area has two groups. **Input** is what goes into the optimization: an overview with the network as a map or a schematic (the schematic comes first if no bus has coordinates in degrees), the components in a table, the composites, the setup of the optimization and statistics of the inputs. **Output** is what comes out. A dot appears there when a run is done, and it says *outdated* once you change the network. **Show the results** beside *Optimize* leads there. If a run fails, *Output* says what may be the cause.
+The main area has three parts. **Prepare** is what goes into the optimization: an overview with the network as a map or a schematic (the schematic comes first if no bus has coordinates in degrees), the components in a table, the composites, the setup of the optimization and statistics of the inputs. **Analyze** is what comes out. A dot appears there when a run is done, and it says *outdated* once you change the network. **Show the results** beside *Optimize* leads there. If a run fails, *Analyze* says what may be the cause. **Report** is for what you tell others about it, see [Write a report](#write-a-report).
 
 - **Overview** draws the network with its flows, as a map or a schematic, above the numbers. Colours show the loading, arrows the direction of flow. On the map, the width of a line is its capacity, compared with the largest one of its energy carrier. At a moment, the part in use is filled. Small arrows then move with the flow, faster where a line is closer to its limit. **»** below the drawing stops them, and they rest from the start if your system asks for less motion. Or ask the agent: *Stop the moving arrows*. Several branches of an energy carrier between the same two places are one line, with their net flow. With many energy carriers, the mean prices are those where most money changes hands, and **Show more** lists the others. *Over time* has supply, demand and price of the main energy carrier. To see another one, select it in the panel on the left. After another run, small numbers say how the cost, the prices and the demand have changed since the run before. If several networks are open, their charts have the same order of technologies and share a scale. Click *currency not set* to say which currency the costs are in. Move the slider or click the chart to go to a moment, which stays after another run. Drag the line below the network to give it more or less room, and double-click it for the usual height. *By technology* and *By component* have energy, capacities, costs and what was earned.
 - **The line below the tabs** says what each view shows: the case, and what is selected of it. Its × goes back to the whole network. *Components*, *Composites*, *Optimization* and *Report* do not follow the selection, and the line says so.
 - **The overview follows the selection.** Select a bus, a group or any components, on the left or in the drawing, and all of its numbers are those of the selection. A bus stands for everything at it. With nothing selected, it shows the whole network.
-- **Statistics** answers most other questions with a chart. It follows the selection, too, in *Input* and *Output*. If the selection has nothing in the chart, a line above it says so:
+- **Statistics** answers most other questions with a chart. It follows the selection, too, in *Prepare* and *Analyze*. If the selection has nothing in the chart, a line above it says so:
 
 ![The statistics](docs/statistics.png)
 
@@ -354,9 +355,13 @@ To keep a comparison, or to read one without the agent, press **Comparison** in 
 
 ### Write a report
 
-The tab **Report** in *Output* holds a report about the network. Let the agent write it, start with a summary, or put it together on your own.
+**Report** holds a report about the network. Let the agent write it, start with a summary, or put it together on your own.
 
-- **Add** text, a chart, numbers, an explanation, a comparison or the setup with the buttons above the page. **Add to report** beside a chart in *Statistics* and in an explanation takes what you see there, also several networks, scenarios, periods or runs side by side, and the chart over the values of a [sensitivity](#sensitivity-to-one-value). Only maps are missing.
+- **Add** a section, text, a chart, numbers, an explanation, a comparison or the setup with the buttons above the page. **Add to report** beside a chart in *Statistics* and in an explanation takes what you see there, also several networks, scenarios, periods or runs side by side, and the chart over the values of a [sensitivity](#sensitivity-to-one-value). Only maps are missing.
+- **A card says what was added.** Give it a title there, choose its section, or take it out again, without leaving *Analyze*. The next one goes to the same section. A number beside *Report* counts what is new.
+- **Sections, figures and tables have numbers**, which stay right when something moves. The title of a chart and the text below it are its caption. **Refer to** in the form of a text puts in a link such as *Figure 3*. It is written as `[@id]`, and the report marks a link whose target is gone.
+- **The outline** is on the left while the report is open. Click a part to go there. A dot says that it needs a look, for example because its numbers are of an earlier run.
+- **Open in Analyze** shows a figure in the live views, with its networks, runs and selection. If it can have other numbers there, because an energy carrier is selected and not filtered, the bar says so. Look closer, or change the chart. A bar above it leads back to the report, and has **Update Figure 3**, which keeps the title and the text, and **Add as a new one**. Or ask the agent: *Open Figure 3 in Analyze*.
 - **Edit** what the pointer is on: change it, move it or remove it. You and the agent work on the same report. What you have typed stays while the agent works on the rest. The report has its own undo.
 - **Charts and numbers follow each run.** Text does not. If its numbers were not written for the last run, the report says so, and the agent can correct them.
 - **What compares networks or runs keeps its numbers**, as a chart or a comparison. It is still there without the other network, and after the next sensitivity. So a report can have the charts of several sensitivities. If something has changed since, the report says so, and **Update it** takes the new numbers. Or ask the agent: *Update the charts in the report*.
@@ -369,7 +374,7 @@ The agent is always on the right. Write what you want. For example:
 
 > Add a 500 MW wind farm in Bremen, connect it to Hamburg and Hannover, and optimize.
 
-- **You decide on its changes.** The agent works on a copy first. A bar above the views sums up what it proposes, and the map, the schematic and the tables in *Input* mark it: green is new, amber is changed, red goes away. **Apply** makes the changes as one step for undo, **Discard** drops them, and the **×** next to a change leaves out only that one, with what depends on it. If the agent has more to do, such as optimizing, it goes on after you apply.
+- **You decide on its changes.** The agent works on a copy first. A bar above the views sums up what it proposes, and the map, the schematic and the tables in *Prepare* mark it: green is new, amber is changed, red goes away. **Apply** makes the changes as one step for undo, **Discard** drops them, and the **×** next to a change leaves out only that one, with what depends on it. If the agent has more to do, such as optimizing, it goes on after you apply.
 - You can edit meanwhile. The proposal follows your changes, and says so if a part no longer fits.
 - Opening another network, taking back a change of yours and overwriting a file need your confirmation. When you save the open file yourself, it does not ask.
 - Without **Preview changes first**, its changes happen at once. You can undo them.
@@ -584,6 +589,8 @@ An explanation is calculated, not written by a model, so the user and the agent 
 ### The report
 
 A report is a list of blocks, see `features/results/report/report.py`. A block keeps what to show and not its numbers. Only what is about other networks or runs keeps its numbers or sentences, because these may be gone, see `kept.py` there. Each has a mark of its sources, which tells whether they have changed. A kept chart is drawn by the same views as in *Statistics*: `AnswersContext` gives them the answer that they would ask for. It is no part of the network, but a *note* beside it: `Session.note` keeps something in the network file without making the results outdated.
+
+Numbers of sections, figures and tables are not stored either, see `numbering.py`. The way between *Analyze* and the report is in `core/figures.ts` of the page: what is open there, and what was added last. `show_report_block` opens both directions.
 
 ### Add a feature
 

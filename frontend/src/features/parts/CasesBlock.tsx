@@ -15,7 +15,7 @@ const HINT = "Click to show it, or with Ctrl to compare it with the others in th
 /** Chooses the networks, scenarios and periods: one that all views show, and what to compare with it. */
 export function CasesBlock() {
   const session = useStore((s) => s.session!);
-  const isOutput = useArea(({ group }) => group === "output");
+  const isOutput = useArea(({ group }) => group !== "prepare");
   const { scenarios, periods, scenario, period, run, cases } = caseChoices(session, isOutput);
   const editable = session.parts.scenario;
   const onlyShown = useOnlyShown();

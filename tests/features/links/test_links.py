@@ -305,3 +305,20 @@ def test_only_links_to_results_need_the_run(call: Any, session: Any) -> None:
     for link in ("#view-3", "#view-4"):
         with pytest.raises(ActionError, match="A run that it shows"):
             call("open_link", link=link)
+
+
+def test_a_link_to_a_figure_of_the_report(call: Any, session: Any) -> None:
+    figure = {"kind": "chart", "metric": "demand", "id": "need", "components": [BERLIN]}
+    call("edit_report", add=[figure])
+    before = shown(session)
+    there = step("show_report_block", id="need")
+    live = step("show_report_block", id="need", in_analyze=True)
+    links = call("create_links", links=[[there], [live]])
+    assert shown(session) == before
+    assert not session.view_requests
+    call("open_link", link=links[0]["link"])
+    assert session.view_requests[-1]["arguments"]["in_analyze"] is False
+    call("open_link", link=links[1]["link"])
+    assert session.selection == [BERLIN]
+    with pytest.raises(ActionError, match="no block"):
+        call("create_links", links=[[step("show_report_block", id="gone")]])
