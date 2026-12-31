@@ -3,7 +3,7 @@
 All other charts ask for their numbers each time. These keep the answer, see `kept.py`.
 """
 
-from typing import Any, TypedDict
+from typing import Any, TypedDict, cast
 
 from pydantic import TypeAdapter
 
@@ -220,7 +220,8 @@ def keep(s: Session, block: NewBlock, cases: Cases) -> KeptChart:
     if chart in LIMITS:
         # Of a split, the parts are those that a chart can have too many of.
         most = {} if block.most is None else {"most_parts": block.most}
-        limit = LIMITS[chart] if split or block.most is None else block.most + 1
+        is_all = split or chart == "map" or block.most is None
+        limit = LIMITS[chart] if is_all else cast(int, block.most) + 1
         found = get_analysis(
             s,
             metric,

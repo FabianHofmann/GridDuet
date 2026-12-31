@@ -506,3 +506,18 @@ def test_the_energy_carrier_stays_while_the_map_loads(server: Any, page: Page) -
         route.continue_()
     page.unroute("**/get_analysis")
     expect(area.get_by_label("Energy carrier")).to_have_value("hydrogen")
+
+
+def test_a_price_map_of_a_part_goes_into_the_report(server: Any, page: Page) -> None:
+    """The part has one energy carrier, and the network has several."""
+    show = partial(in_thread, use_tool, server)
+    show("optimize")
+    show("get_state", wait=50)
+    show("select", components=[MUNICH])
+    show("show_statistics", metric="price", chart="map")
+    area = page.get_by_role("region", name="Statistics", exact=True)
+    expect(area.locator(".pie-map .spot")).to_have_count(1)
+    area.get_by_role("button", name="Add to report").click()
+    expect(page.get_by_role("group", name="Added to the report")).to_be_visible()
+    [block] = server.session.notes["report"]["blocks"]
+    assert block["where"] == {"bus_carrier": ["AC"]}

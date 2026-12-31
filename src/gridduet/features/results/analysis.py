@@ -116,7 +116,6 @@ def analyze(
 
     `regions` puts the groups into larger ones, and leaves out those that it lacks.
     """
-    known = compared.known
     info = resolve(metric, where, chosen)
     compared = require_cases(info, compared, group_by, split_by)
     if split_by in DIMENSIONS:
@@ -172,7 +171,7 @@ def analyze(
 
     # How large each group is in all cases together.
     raw = combined("group", "part", "side")
-    related = relation(per, metric, compared, raw, found.amount, where, chosen)
+    related = relation(per, metric, compared, raw, found.amount, where)
 
     def finished(values: pd.DataFrame) -> pd.DataFrame:
         return related.finish(compared.subtract(related.prepare(values), fill))
@@ -208,7 +207,7 @@ def analyze(
     cells = finished(combined("group", "part", "side"))
     totals = finished(combined("group"))
     painted = [] if dimension else Painter(everywhere, colors, group_by)(names)
-    places = locate(known, group_by, names)
+    places = locate(compared, group_by)
     whole = finished(combined())
     is_mixed = metric == "price" and not found.is_one_energy
     totals_of = [
@@ -280,8 +279,7 @@ def analyze(
             compared,
             lines,
             group_by,
-            # Also between places that have nothing else.
-            locate(known, group_by, known.rows[group_by].astype(str).unique().tolist()),
+            places,
             where,
             chosen,
         )
@@ -322,16 +320,18 @@ def sum_rows(
     return data.groupby(["group", "part", "side"])[["value", "base"]].sum()
 
 
-def locate(known: Rows, key: str, names: list[str]) -> dict[str, list[float]]:
-    n = known.n
-    if key != "bus" and key not in known.regions:
-        return {}
-    by = n.buses.index if key == "bus" else known.regions[key]
-    places = n.buses[["x", "y"]].groupby(by).mean().dropna()
-    return {
-        str(name): [float(row.x), float(row.y)]
-        for name, row in places.reindex(names).dropna().iterrows()
-    }
+def locate(compared: Comparison, key: str) -> dict[str, list[float]]:
+    """All places, also those that only one of the networks has."""
+    found: dict[str, list[float]] = {}
+    for known in compared.each_network:
+        n = known.n
+        if key != "bus" and key not in known.regions:
+            continue
+        by = n.buses.index if key == "bus" else known.regions[key]
+        places = n.buses[["x", "y"]].groupby(by).mean().dropna()
+        for name, row in places.iterrows():
+            found.setdefault(str(name), [float(row.x), float(row.y)])
+    return found
 
 
 def members(

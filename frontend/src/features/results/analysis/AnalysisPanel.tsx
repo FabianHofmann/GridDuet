@@ -286,7 +286,7 @@ export function ChartView(props: {
         onPick={pickBy(setup.groupBy, null)}
       />
     );
-  return <Comparison setup={setup} filter={filter} cases={cases} pickBy={pickBy} isFixed={isFixed} onTip={onTip} onEmpty={onEmpty} />;
+  return <Comparison setup={setup} filter={filter} cases={cases} pickBy={pickBy} isFixed={isFixed} withLines={!kept} onTip={onTip} onEmpty={onEmpty} />;
 }
 
 /** Groups that are a case and no components. */
@@ -547,10 +547,12 @@ function Comparison(props: {
   cases: ShownCases;
   pickBy: (groupBy: string, splitBy: string | null) => OnPick;
   isFixed: boolean;
+  /** Not of what is kept, which can be of another network. */
+  withLines: boolean;
   onTip: OnTip;
   onEmpty: (isEmpty: boolean) => void;
 }) {
-  const { setup, filter, cases, pickBy, isFixed, onTip, onEmpty } = props;
+  const { setup, filter, cases, pickBy, isFixed, withLines, onTip, onEmpty } = props;
   const [focus, setFocus] = useState<string | null>(null);
   const marks = useMarks();
   const isMap = setup.view === "map";
@@ -624,7 +626,7 @@ function Comparison(props: {
             <Suspense fallback={<div />}>
               <PieMap
                 data={data}
-                withLines={groupBy === "bus"}
+                withLines={withLines && groupBy === "bus"}
                 isFixed={isFixed}
                 focus={focus}
                 isMarked={isMarked}

@@ -78,8 +78,9 @@ RelativeTo = Annotated[
         description="Show no plain values: `total` for shares in % of the sum of the "
         "chart; `reference` for changes in % of that sum in the reference, which needs "
         "a `difference` in the cases; `demand` for what each MWh of demand costs, or "
-        "energy in % and storage in days of the demand, of the energy carrier in "
-        "`where`. Only for sums, and not over time"
+        "energy in % and storage in days of the demand. That is the demand of the "
+        "whole network, or of the `bus_carrier` in `where`. Only for sums, and not "
+        "over time"
     ),
 ]
 Most = Annotated[

@@ -168,3 +168,62 @@ def test_other_networks_on_a_map(solved: Any, session: Session) -> None:
     several = {**chart, "cases": {"networks": [other, base]}}
     with pytest.raises(ActionError, match="room for one case"):
         solved("edit_report", add=[several])
+
+
+def test_what_cancels_out_has_no_shares(solved: Any) -> None:
+    for metric in ("revenue", "net_balance"):
+        with pytest.raises(ActionError, match="cancels out"):
+            solved("get_analysis", metric=metric, per="total")
+    # The demand is that of the network, also of a part without any.
+    wind = [{"type": "Generator", "name": "wind"}]
+    cost = {"metric": "total_cost", "per": "demand"}
+    assert solved("get_analysis", **cost, components=wind)["total"] == pytest.approx(6)
+
+
+def test_days_of_demand_of_networks_with_other_hours(
+    solved: Any, session: Session
+) -> None:
+    networks = [session.document.id]
+    longer = solved("duplicate_network", name="Longer")["id"]
+    networks.append(longer)
+    n = session.network
+    n.snapshot_weightings.loc[:] = 3.0
+    session.replace_network(n.copy(), None)
+    networks[-1] = session.document.id
+    solved("optimize")
+    solved.wait_for_run()
+    asked = {"metric": "storage_capacity", "where": {"bus_carrier": ["H2"]}}
+    cases = {"networks": networks}
+    found = solved("get_analysis", **asked, per="demand", cases=cases)
+    assert found["totals"] == pytest.approx([2, 2])
+
+
+def test_a_difference_has_the_places_of_both(solved: Any, session: Session) -> None:
+    base = session.document.id
+    solved("duplicate_network", name="Larger")
+    parts = [
+        {"type": "Bus", "name": "C", "values": {"x": 15.0, "y": 50.0}},
+        {"type": "Load", "name": "village", "values": {"bus": "C", "p_set": 1.0}},
+        {
+            "type": "Line",
+            "name": "new",
+            "values": {"bus0": "B", "bus1": "C", "x": 0.1, "s_nom": 5.0},
+        },
+    ]
+    solved("create_components", components=parts)
+    solved("optimize")
+    solved.wait_for_run()
+    networks = [base, session.document.id]
+    cases = {"networks": networks, "difference": "network", "reference": base}
+    found = solved(
+        "get_analysis",
+        metric="withdrawal",
+        group_by="bus",
+        cases=cases,
+        lines="flow",
+        where={"bus_carrier": ["AC"]},
+    )
+    places = {group["key"]: group["place"] for group in found["groups"]}
+    assert places["C"] == [15, 50]
+    lines = {line["label"].split(",")[0]: line for line in found["map_lines"]["lines"]}
+    assert lines["B → C"]["value"] == pytest.approx(10)

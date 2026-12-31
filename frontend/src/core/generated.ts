@@ -1452,7 +1452,7 @@ export type MetricChoice = {
   by_composite: boolean;
   adds_up_over_periods: boolean;
   note: string;
-  per_demand?: boolean;
+  relations?: Array<"total" | "reference" | "demand">;
 };
 
 export type Missing = {

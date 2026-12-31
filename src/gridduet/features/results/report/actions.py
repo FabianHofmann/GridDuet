@@ -140,6 +140,11 @@ def require_words(block: dict[str, Any]) -> None:
             raise ActionError("A section has only a `title`. Add a text after it.")
 
 
+def require_width(block: dict[str, Any]) -> None:
+    if block["kind"] == "section" and block["width"] is not None:
+        raise ActionError("A section has the whole `width`.")
+
+
 def check(s: Session, block: dict[str, Any], known: KeptChart | None = None) -> None:
     """Say what is wrong with a block before the human sees it.
 
@@ -149,8 +154,7 @@ def check(s: Session, block: dict[str, Any], known: KeptChart | None = None) -> 
     require_words(block)
     if kind != "section" and block["level"] is not None:
         raise ActionError("`level` is only for a section.")
-    if kind == "section" and block["width"] is not None:
-        raise ActionError("A section has the whole `width`.")
+    require_width(block)
     if kind in {"section", "text", "setup", "comparison"} and block["components"]:
         raise ActionError(f"`components` is not for {kind}.")
     if kind != "chart":
@@ -400,6 +404,7 @@ def edit_report(
             given = {"in_groups": None} | given
         block |= given
         # What it shows may be gone, but its text can still be corrected.
+        require_width(block)
         if not given.keys() <= {"title", "text", "width"}:
             content = {k: v for k, v in block.items() if k not in reports.BESIDE}
             if block["kind"] == "chart":

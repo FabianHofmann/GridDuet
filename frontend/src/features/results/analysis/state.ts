@@ -164,7 +164,7 @@ export const nameOf = (key: string) => (key.startsWith(EXCEPT) ? key.slice(EXCEP
 const NEEDS_TIME: View[] = ["time", "duration", "days"];
 /** Whether these values can be shown in relation to something. */
 export const fitsPer = (metric: MetricChoice, view: View, per: Per) =>
-  metric.is_sum && !NEEDS_TIME.includes(view) && (per !== "demand" || metric.per_demand === true);
+  !NEEDS_TIME.includes(view) && (metric.relations ?? []).includes(per);
 
 /** The choices that fit the network, which may have changed since they were made. */
 export function resolve(setup: Setup, choices: AnalysisChoices, only: Shown[] | null) {
@@ -223,7 +223,8 @@ export function onOneCarrier(setup: Resolved, only: Shown[] | null, items: Item[
   // One that was asked for by name stays, also if it has no value.
   const found = known.length > 0 ? all.filter((carrier) => known.includes(carrier) || wanted.includes(carrier)) : [];
   const carriers = found.length > 0 ? found : all;
-  if (all.length < 2) return setup;
+  const isAlone = new Set(items.filter(({ type }) => type === "Bus").map(({ values }) => String(values.carrier ?? "AC"))).size < 2;
+  if (isAlone || carriers.length === 0) return setup;
   const shown = carriers.find((carrier) => wanted.includes(carrier)) ?? carriers[0]!;
   const { [`${EXCEPT}bus_carrier`]: _, ...where } = setup.where;
   // It has a choice of its own, so it is no filter.

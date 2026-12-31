@@ -486,7 +486,7 @@ def test_a_map_goes_into_the_report(server: Any, page: Page, tmp_path: Any) -> N
     expect(area.locator(".pie-map .flow").first).to_be_attached()
     expect(area.get_by_label("Lines")).to_have_value("flow")
     area.get_by_label("Lines").select_option("capacity")
-    area.get_by_label("Relative to").select_option("total")
+    area.get_by_label("Relative to").select_option("demand")
     expect(area.locator(".map-scale")).to_contain_text("%")
     area.get_by_role("button", name="Filter").click()
     area.get_by_label("Leave out Technology").check()
@@ -503,7 +503,7 @@ def test_a_map_goes_into_the_report(server: Any, page: Page, tmp_path: Any) -> N
     assert (block["chart"], block["lines"], block["per"]) == (
         "map",
         "capacity",
-        "total",
+        "demand",
     )
     assert block["where"] == {"not carrier": ["wind"]}
 

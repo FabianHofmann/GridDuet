@@ -2,6 +2,7 @@
 
 from typing import Literal, TypedDict, cast
 
+import numpy as np
 import pandas as pd
 
 from gridduet.core.grid import Amount, to_json
@@ -71,6 +72,8 @@ def map_lines(
     }
     values = compared.subtract(pd.DataFrame(by_case), 0.0)
     shown = values[compared.shown[0]].dropna()
+    # Nothing on a map can be as wide as an infinite capacity.
+    shown = shown[np.isfinite(shown)]
     most = shown.abs().max()
     lines: list[MapLine] = []
     n = compared.known.n

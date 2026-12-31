@@ -326,7 +326,7 @@ The main area has three parts. **Prepare** is what goes into the optimization: a
 - **Pick a chart** from the list: bars, values over time, a duration curve, a pattern by day and hour, a map with a pie for each place, which adds up all buses there, or a table that you can save as CSV.
 - **Group and split** by technology, component type, energy carrier, bus or component. If your buses have a column such as `country`, you can group by it too.
 - **Filter** by any of these groups, or switch a column to **All but these** to leave some out, such as the pipelines of a balance. An energy carrier in the filter counts what is at its buses. If you select it in the panel on the left instead, the other views follow, too. A chart that adds up several of them says so. Group or split by energy carrier to tell them apart.
-- **Relative to** shows shares of the total in %, how much a case differs from the reference in % of its total, or values for each MWh of demand: what it costs, or how many days a storage lasts.
+- **Relative to** shows shares of the total in %, how much a case differs from the reference in % of its total, or values for each MWh of demand of the network: what it costs, or how many days a storage lasts.
 - **Show the largest** 3 to 30 groups or parts. *Other* sums up the rest.
 - **Lines on a map** are as wide as the net flow between two places, with an arrow, or as the capacity. A map can also show the difference of two networks, runs, scenarios or periods. *Grid size* is the capacity times the length, as in *TW km*, and counts a pipeline once that has a link for each direction.
 - **Click a bar, a pie or an entry of the legend** to select the components behind it. The chart stays as it is, so that you can still compare, and what you clicked stays marked. The line below the tabs names it. Press **Only the selection** there to see just that.
@@ -714,7 +714,7 @@ Use the browser for daily work. To check the desktop window without building an 
 - The other ways of PyPSA to optimize, such as a rolling horizon, are not in the settings.
 - A number that a custom constraint reads from a component is the same in all scenarios.
 - The results do not show the shadow price of a custom constraint yet. An explanation counts its effect as part of the cost of a unit.
-- A report has no maps yet. Its day patterns show one case only.
+- Day patterns in a report show one case only.
 - Undo goes back 50 steps. A new change ends redo.
 - Solver options that could write files are refused. Options are supported for HiGHS and Gurobi.
 - The conversation with the agent ends when the server stops.

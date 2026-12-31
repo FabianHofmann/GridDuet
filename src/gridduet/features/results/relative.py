@@ -6,15 +6,16 @@ from typing import Any, Literal
 import pandas as pd
 
 from gridduet.core.grid import ActionError
-from gridduet.core.refs import Shown
 from gridduet.features.results import units
 from gridduet.features.results.cases import Comparison
-from gridduet.features.results.metrics import METRICS, MetricInfo, is_sum
+from gridduet.features.results.metrics import METRICS, MetricInfo, is_sum, weighting_of
 from gridduet.features.results.picking import EXCEPT, Where, pick
 
 Per = Literal["total", "reference", "demand"]
-BALANCES = ("energy_balance", "net_balance")
-"""Their sum is about zero, so a share is one of all that is supplied."""
+CANCELS = ("net_balance", "revenue")
+"""What some take is subtracted from what others give, so their sum is about zero."""
+NOISE = 1e-9
+"""What is left of a sum that cancels out."""
 LEVELS = ("stored_energy", "storage_capacity", "installed_storage")
 
 
@@ -45,7 +46,6 @@ def relation(
     parts: pd.DataFrame,
     amount: str,
     where: Where | None,
-    chosen: list[Shown] | None,
 ) -> Relation:
     """`parts` has the values of all groups and parts, with one column for each case."""
     info = METRICS[metric]
@@ -54,10 +54,18 @@ def relation(
     if not is_sum(info):
         raise ActionError(f"`per` is only for sums, and '{metric}' is none.")
     if per == "demand":
-        return per_demand(metric, info, compared, amount, where, chosen)
-    if metric in BALANCES:
+        return per_demand(metric, info, compared, amount, where)
+    if metric in CANCELS:
+        raise ActionError(
+            f"The sum of '{metric}' cancels out, so nothing is a share of it. Try "
+            "`energy_balance` or `supply`."
+        )
+    if metric == "energy_balance":
+        # Both sides are shares of all that is supplied.
         parts = parts.clip(lower=0)
-    totals = parts.sum().reindex(range(len(compared.cases)))
+    size = parts.abs().sum()
+    totals = parts.sum().where(lambda sums: sums.abs() > NOISE * size, 0.0)
+    totals = totals.reindex(range(len(compared.cases)))
     if per == "total":
         return Relation(before=nonzero(totals), scale=100.0, unit="%")
     if compared.difference is None:
@@ -74,10 +82,14 @@ def nonzero(totals: pd.Series) -> pd.Series:
     return totals.where(totals != 0)
 
 
-def has_demand(metric: str) -> bool:
-    """Whether the metric can be compared with the energy that is needed."""
+def relations(metric: str) -> list[Per]:
+    """What the values of a metric can be shown in relation to."""
     info = METRICS[metric]
-    return is_sum(info) and (info.theme != "Capacity" or metric in LEVELS)
+    if not is_sum(info):
+        return []
+    has_demand = info.theme != "Capacity" or metric in LEVELS
+    found: list[Per] = [] if metric in CANCELS else ["total", "reference"]
+    return [*found, "demand"] if has_demand else found
 
 
 def per_demand(
@@ -86,43 +98,38 @@ def per_demand(
     compared: Comparison,
     amount: str,
     where: Where | None,
-    chosen: list[Shown] | None,
 ) -> Relation:
-    if not has_demand(metric):
+    """The demand is that of the network, also if only a part of it is selected."""
+    if "demand" not in relations(metric):
         raise ActionError("`per` demand is only for energy, storage and money.")
     kinds = {
         key: values
         for key, values in (where or {}).items()
         if key.removeprefix(EXCEPT) == "bus_carrier"
     }
-    totals = {}
+    demand, days = {}, {}
     for i, case in enumerate(compared.cases):
-        totals[i] = sum(
-            source.weight("years")
-            * demand_of(source.known, info, kinds, compared, chosen)
-            for source in case.sources
+        # Weighted like the values that it divides.
+        each = [(x.known, x.weight(weighting_of(info))) for x in case.sources]
+        demand[i] = sum(
+            weight * demand_of(known, info, kinds) for known, weight in each
         )
-    demand = nonzero(pd.Series(totals, dtype=float))
+        days[i] = sum(
+            weight * float(known.n.snapshot_weightings.generators.sum()) / 24
+            for known, weight in each
+        )
+    needed = nonzero(pd.Series(demand, dtype=float))
     unit = units.adapt(info.unit, amount)
     if metric in LEVELS and unit == units.ENERGY:
-        n = compared.known.n
-        days = float(n.snapshot_weightings.generators.sum()) / 24
-        return Relation(before=demand, scale=days, unit="days of demand")
+        return Relation(before=needed / pd.Series(days), unit="days of demand")
     if unit == units.ENERGY:
-        return Relation(before=demand, scale=100.0, unit="% of demand")
-    return Relation(before=demand, unit=f"{unit} per MWh of demand".strip())
+        return Relation(before=needed, scale=100.0, unit="% of demand")
+    return Relation(before=needed, unit=f"{unit} per MWh of demand".strip())
 
 
-def demand_of(
-    known: Any,
-    info: MetricInfo,
-    kinds: Where,
-    compared: Comparison,
-    chosen: list[Shown] | None,
-) -> float:
+def demand_of(known: Any, info: MetricInfo, kinds: Where) -> float:
     """The energy that loads take in one case."""
     used = METRICS["demand" if info.source == "inputs" else "withdrawal"]
-    loads = {**kinds, "type": ["Load"]}
-    rows = pick(known, used, loads, compared.chosen_in(known, chosen))
+    rows = pick(known, used, {**kinds, "type": ["Load"]}, None)
     rows = rows[known.rows.unit.reindex(rows.index) == units.ENERGY]
     return float(getattr(known, used.values).reindex(rows.index).sum())
