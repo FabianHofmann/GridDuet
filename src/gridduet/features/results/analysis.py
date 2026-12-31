@@ -104,12 +104,16 @@ SEVERAL = "Several limits have no price together. Group by component"
 def several_limits(
     compared: Comparison, picked: list[tuple[Rows, pd.DataFrame]]
 ) -> list[int]:
-    """The cases with the prices of more than one limit."""
+    """The cases with the prices of more than one limit, also in what is subtracted."""
     names = {id(each): set(rows["name"]) for each, rows in picked}
-    return [
+    several = {
         i
         for i, case in enumerate(compared.cases)
         if len(set().union(*(names[id(source.known)] for source in case.sources))) > 1
+    }
+    # Its reference is subtracted.
+    return [
+        i for i in range(len(compared.cases)) if {i, compared.reference(i)} & several
     ]
 
 
@@ -230,6 +234,9 @@ def analyze(
     mixed = several_limits(compared, counted_in) if metric == LIMIT_PRICE else []
     if group_by != "name":
         cells[mixed], totals[mixed] = np.nan, np.nan
+    elif metric == LIMIT_PRICE:
+        cells[cells.index.get_level_values("group") == REST] = np.nan
+        totals[totals.index == REST] = np.nan
     is_mixed = metric == "price" and not found.is_one_energy
     totals_of = [
         None if is_mixed or i in mixed else to_json(float(whole[i].get(0, np.nan)))

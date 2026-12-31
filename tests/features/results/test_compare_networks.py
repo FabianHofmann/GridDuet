@@ -635,6 +635,35 @@ def test_what_is_new_in_another_network_has_the_label_of_its_bus(both: Any) -> N
         "power": 5 * HOURS,
         "heat": 2 * HOURS,
     }
+    # One label is enough, and buses with other names have it, too.
+    call("edit_group", name="warm", energy_carriers={"yes": ["heat"]})
+    call("show_cases", networks=[base])
+    village = {"bus": "village"}
+    call(
+        "create_components",
+        components=[
+            {"type": "Bus", "name": "village", "values": {"carrier": "heat"}},
+            {"type": "Load", "name": "homes", "values": village | {"p_set": 1}},
+            {"type": "Generator", "name": "stove", "values": village | {"p_nom": 9}},
+        ],
+    )
+    solve(call)
+    call("show_cases", networks=[home])
+    found = call("get_analysis", **ask | {"group_by": "warm"})["groups"]
+    totals = {g["key"]: g["total"] for g in found}
+    assert totals == {"yes": 3 * HOURS, "": 5 * HOURS}
+
+
+def test_a_network_with_scenarios_lends_its_groups(both: Any) -> None:
+    call, base, exit_ = both
+    call("set_scenarios", weights={"calm": 0.5, "peak": 0.5})
+    solve(call)
+    call("edit_group", name="fuel", technologies={"fluid": ["gas"]})
+    cases = {"networks": [exit_, base]}
+    ask = {"metric": "supply", "group_by": "fuel", "cases": cases}
+    found = call("get_analysis", **ask)["groups"]
+    totals = {(g["key"], g["case"]): g["total"] for g in found}
+    assert totals["fluid", "Exit, calm"] == totals["", "Base"] == 5 * HOURS
 
 
 def test_a_label_or_column_of_its_own_counts_first(both: Any) -> None:

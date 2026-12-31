@@ -14,7 +14,7 @@ from gridduet.core import groups
 from gridduet.core.catalogue import CATALOGUE
 from gridduet.core.grid import components
 from gridduet.core.parts import copy_network
-from gridduet.features.results.facts import OWN, Rows, label_rows
+from gridduet.features.results.facts import Rows, label_rows
 
 TYPES = [type_ for type_ in CATALOGUE if type_ not in groups.NO_MEMBERS]
 OF_GROUPS = {"rows", "regions", "labels", "limits", "lent", "lent_members"}
@@ -28,9 +28,8 @@ def lend(home: Rows, known: Rows, inputs: pypsa.Network) -> Rows:
     """
     wanted = [
         group
-        for group in groups.custom(home.n)
-        if group not in OWN
-        and not groups.keys(home.n, group)
+        for group in (*home.regions, *home.labels)
+        if group in groups.custom(home.n)
         and not any(has(n, group) for n in (known.n, inputs))
     ]
     if not wanted:
@@ -50,11 +49,13 @@ def lend(home: Rows, known: Rows, inputs: pypsa.Network) -> Rows:
             own = dict(own_labels(home.n, group))
         except ValueError:  # Impossible to resolve, as in a cycle.
             continue
-        put(own, n, group, list(groups.labels_of(home.n, group)))
-        members = groups.members(n, group)
-        if not members:
-            continue
-        view.lent_members = {**view.lent_members, group: members}
+        # The inputs of one scenario still have the labels of each.
+        known_labels = list(dict.fromkeys(groups.labels_of(home.n, group)))
+        put(own, n, group, known_labels)
+        view.lent_members = {
+            **view.lent_members,
+            group: groups.members(n, group),
+        }
         view.rows = view.rows.assign(**{group: label_rows(n, group, view.rows)})
         at_bus = groups.belongs(n, "Bus", group)
         if len(at_bus):
@@ -90,8 +91,8 @@ def put(
         names = c.static.index.get_level_values("name")
         carrier = c.static.get("carrier", pd.Series("", c.static.index)).fillna("")
         if type_ == "Bus":
-            # One label for all buses with electricity can be a country by chance.
-            is_by_carrier = depends(at_bus) and nunique(at_bus) > 1
+            # If all buses have the same label, it can be that of a country, too.
+            is_by_carrier = depends(at_bus) and at_bus.label.nunique() > 1
             by = at_bus.set_index("carrier").label if is_by_carrier else at_bus.label
             given = pd.Series(carrier if is_by_carrier else names, c.static.index)
         elif is_by_technology:
