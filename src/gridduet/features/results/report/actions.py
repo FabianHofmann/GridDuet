@@ -14,6 +14,7 @@ from gridduet.features.results.changes.actions import (
     both_cases,
     explain_changes,
 )
+from gridduet.features.results.painting import tell_numbers
 from gridduet.features.results.report import charts
 from gridduet.features.results.report import report as reports
 from gridduet.features.results.report.blocks import BlockChange, NewBlock
@@ -32,13 +33,37 @@ from gridduet.features.results.statistics import main_kind
 ONLY_CHART = ("metric", "group_by", "split_by", "where", "cases", "in_groups", "part")
 
 
-@action()
+@action(tell=tell_numbers)
 def get_setup_summary(s: Session) -> SetupSummary:
     """Sum up the inputs: time, demand, technologies with their costs, and limits."""
     return summarize(settings.optimized(s.period_inputs), s.state_id, s.inputs)
 
 
-@action()
+def tell_report(s: Session, answer: Any) -> Any:
+    """Each kind of block has only some of the fields."""
+    if answer is None:
+        return None
+    blocks = [
+        {
+            key: value
+            for key, value in block.items()
+            if value is not None and not (key == "chart" and block["kind"] != "chart")
+        }
+        for block in answer["blocks"]
+    ]
+    return {**answer, "blocks": blocks}
+
+
+def tell_blocks(s: Session, answer: Any) -> Any:
+    """After a change, the agent needs the new ids, and not its own text once more."""
+    if answer is None:
+        return None
+    kept = ("id", "kind", "title", "is_stale")
+    blocks = [{key: block[key] for key in kept} for block in answer["blocks"]]
+    return {"title": answer["title"], "blocks": blocks}
+
+
+@action(tell=tell_report)
 def get_report(
     s: Session,
     numbers_of: Annotated[
@@ -191,7 +216,10 @@ def answer(s: Session) -> Report:
     return found
 
 
-@action(summary=lambda s, template="summary", **_: f"Start a report ({template})")
+@action(
+    summary=lambda s, template="summary", **_: f"Start a report ({template})",
+    tell=tell_blocks,
+)
 def start_report(
     s: Session,
     template: Annotated[
@@ -280,7 +308,7 @@ def name_edit(
     return f"Edit the report{': ' if parts else ''}{', '.join(parts)}"
 
 
-@action(summary=name_edit)
+@action(summary=name_edit, tell=tell_blocks)
 def edit_report(
     s: Session,
     title: str | None = None,
@@ -375,7 +403,10 @@ def edit_report(
     return answer(s)
 
 
-@action(summary=lambda s: "Undo the last change of the report")
+@action(
+    summary=lambda s: "Undo the last change of the report",
+    tell=tell_blocks,
+)
 def undo_report(s: Session) -> Report | None:
     """Take back the last change of the report, of the human or of you."""
     s.undo_note(reports.NAME)

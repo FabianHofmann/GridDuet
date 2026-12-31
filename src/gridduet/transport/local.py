@@ -137,6 +137,8 @@ def local_command(
         "CLAUDE_CODE_USE_MANTLE": "",
         "CLAUDE_CODE_USE_ANTHROPIC_AWS": "",
         "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+        # Only the models of Anthropic can load tools later.
+        "ENABLE_TOOL_SEARCH": "false",
     }
     if is_here(address):
         changes |= without_proxy(kept)

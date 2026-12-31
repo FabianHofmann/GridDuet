@@ -502,6 +502,117 @@ def save_copy(o: Outcome) -> Iterable[str]:
         yield "the file has another network"
 
 
+# Features that few requests need ------------------------------------------------------
+
+
+def battery_in_frankfurt(o: Outcome) -> Iterable[str]:
+    n = o.after
+    stores = n.stores.loc[n.stores.index.difference(o.before.stores.index)]
+    units = n.storage_units.loc[n.storage_units.index]
+    found = [
+        (one.bus, one.e_nom / one.max_hours, one.max_hours)
+        for one in stores.itertuples()
+    ] + [(one.bus, one.p_nom, one.max_hours) for one in units.itertuples()]
+    if found != [("Frankfurt", 200, 4)]:
+        yield f"new batteries: {found}"
+    yield from only(o, added=["Store", "StorageUnit"])
+
+
+def longer_storage(o: Outcome) -> Iterable[str]:
+    composite = o.after.composites["hydrogen_storage"].static
+    if composite.min_hours["Hamburg storage"] != 40:
+        yield f"it lasts {composite.min_hours['Hamburg storage']:g} hours"
+    if len(composite) != 1:
+        yield "there is another storage"
+
+
+def calm_and_windy(o: Outcome) -> Iterable[str]:
+    n = o.after
+    if set(n.scenarios) != {"calm", "windy"}:
+        yield f"the scenarios are {list(n.scenarios)}"
+        return
+    if not np.allclose(n.scenario_weightings.weight, 0.5):
+        yield "they are not equally likely"
+    wind = [
+        n.generators.p_nom[name, "Hamburg wind"]
+        * n.get_switchable_as_dense("Generator", "p_max_pu")[name, "Hamburg wind"]
+        for name in ("calm", "windy")
+    ]
+    if not np.allclose(wind[0] * 2, wind[1], atol=10):
+        yield "calm has not half as much wind"
+
+
+def tested_capacities(o: Outcome) -> Iterable[str]:
+    yield from only(o)
+    batch = o.document.batch
+    if batch is None or batch.kind != "workflow" or len(batch.solved) < 2:
+        yield "no workflow with two stages was solved"
+        return
+    first, *_, last = batch.solved.values()
+    demand = [n.loads_t.p.sum().sum() for n in (first, last)]
+    if not np.isclose(demand[1], demand[0] * 1.1, rtol=1e-3):
+        yield "the last stage has not 10 % more demand"
+    for table, column in (("links", "p_nom_opt"), ("stores", "e_nom_opt")):
+        built = [getattr(n, table)[column] for n in (first, last)]
+        yield from wrong(f"the capacity in the last stage, {column},", *built[::-1])
+
+
+def without_storage(o: Outcome) -> Iterable[str]:
+    yield from only(o)
+    solved = [d.solved for d in o.session.documents if d.solved is not None]
+    solved += [n for d in o.session.documents for n in d.runs.values()]
+    built = [n.links.p_nom_opt[n.links.carrier == "hydrogen"].sum() > 1 for n in solved]
+    if set(built) != {True, False}:
+        yield "there are no results with and without the storage"
+    cases = o.session.cases
+    if max(len(cases.networks), len(cases.runs)) < 2:
+        yield "the views do not compare two cases"
+    if not any(name == "show_statistics" for name, _ in viewed(o)):
+        yield "it showed no chart"
+
+
+def zones_by_price(o: Outcome) -> Iterable[str]:
+    yield from only(o)
+    yield from expect_results(o)
+    shown = [a.get("colors") for name, a in viewed(o) if name == "show_shapes"]
+    if not shown or shown[-1] != "price":
+        yield f"the zones have the colours {shown}"
+
+
+def only_electricity(o: Outcome) -> Iterable[str]:
+    yield from only(o)
+    drawn = [a["carriers"] for name, a in viewed(o) if name == "look_at"]
+    if ["AC"] not in drawn:
+        yield f"it draws {drawn}"
+
+
+def dark_and_folded(o: Outcome) -> Iterable[str]:
+    yield from only(o)
+    if ("set_theme", {"theme": "dark"}) not in viewed(o):
+        yield "it is not dark"
+    folded = [
+        a["panel"]
+        for name, a in viewed(o)
+        if name == "open_panel" and a["size"] == "folded"
+    ]
+    if not set(folded) & {"cases", "groups", "component_lists"}:
+        yield f"folded are {folded}"
+
+
+def short_report(o: Outcome) -> Iterable[str]:
+    yield from only(o)
+    yield from expect_results(o)
+    blocks = (o.document.notes.get("report") or {"blocks": []})["blocks"]
+    kinds = {block["kind"] for block in blocks}
+    if "text" not in kinds or not kinds & {"chart", "numbers", "explanation"}:
+        yield f"the report has {sorted(kinds)}"
+    texts = " ".join(block["text"] for block in blocks)
+    if not re.search("lignite", texts, re.IGNORECASE):
+        yield "it does not say that lignite drives the price"
+    if not any(a.get("panel") == "report" for _, a in viewed(o)):
+        yield "the report is not open"
+
+
 REQUESTS = [
     Request(
         "double-solar",
@@ -666,5 +777,68 @@ REQUESTS = [
         ("Save this as cities-backup.nc",),
         save_copy,
         tags=("file",),
+    ),
+    Request(
+        "battery-in-frankfurt",
+        ("Put a battery with 200 MW and 4 hours in Frankfurt",),
+        battery_in_frankfurt,
+        tags=("rare",),
+    ),
+    Request(
+        "longer-storage",
+        ("The hydrogen storage in Hamburg should last at least 40 hours",),
+        longer_storage,
+        tags=("rare",),
+    ),
+    Request(
+        "calm-and-windy",
+        (
+            "Add two equally likely scenarios, calm and windy. In calm there is only "
+            "half as much wind.",
+        ),
+        calm_and_windy,
+        tags=("rare",),
+    ),
+    Request(
+        "tested-capacities",
+        (
+            "Find the best capacities, then keep them and test them with 10 % more "
+            "demand. Do it as a workflow and leave my network as it is.",
+        ),
+        tested_capacities,
+        tags=("rare",),
+    ),
+    Request(
+        "without-storage",
+        (
+            "Compare the costs with and without the hydrogen storage side by side in "
+            "a chart. Keep my network as it is.",
+        ),
+        without_storage,
+        tags=("rare",),
+    ),
+    Request(
+        "zones-by-price",
+        ("Colour the zones on the map by the power price",),
+        zones_by_price,
+        tags=("rare",),
+    ),
+    Request(
+        "only-electricity",
+        ("Draw only the electricity grid, without the hydrogen",),
+        only_electricity,
+        tags=("rare",),
+    ),
+    Request(
+        "dark-and-folded",
+        ("Make it dark and fold the panel on the left",),
+        dark_and_folded,
+        tags=("rare",),
+    ),
+    Request(
+        "short-report",
+        ("Write a short report on what this costs and what drives the power price",),
+        short_report,
+        tags=("rare",),
     ),
 ]

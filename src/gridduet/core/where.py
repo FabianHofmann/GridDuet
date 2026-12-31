@@ -33,13 +33,12 @@ Where = Annotated[
     Field(
         min_length=1,
         description="What all of them have in common, for example "
-        '{"carrier": ["solar", "onwind"], "country": "DE"}. Each key is `name`, an '
-        "attribute, a column, or a group such as `bus_carrier` or an added one, also "
-        "one that only the buses have. A list means any of its values, `*` in a text "
-        'stands for any characters, null for empty, and {"min": 1, "max": 5} for a '
-        "range. A line or link has the `bus` and `bus_carrier` of each of its ends, "
-        "but a country only if all ends are in it: for one end, use `bus0` or `bus1`. "
-        "Results such as `p_nom_opt` are no keys",
+        '{"carrier": ["solar", "onwind"], "country": "DE"}. A key is `name`, an '
+        "attribute, a column, or a group such as `bus_carrier`, also one that only the "
+        "buses have. A list means any of its values, `*` in a text any characters, "
+        'null empty, and {"min": 1, "max": 5} a range with both ends. A line or link '
+        "has the `bus` of each end, but a country only if all ends are in it: for one "
+        "end, use `bus0` or `bus1`. Results such as `p_nom_opt` are no keys",
     ),
 ]
 

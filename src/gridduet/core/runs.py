@@ -23,6 +23,7 @@ import pypsa
 from pydantic import ConfigDict
 
 from gridduet.core import parts
+from gridduet.core.grid import Json
 
 Actor = Literal["human", "agent"]
 RunKind = Literal["optimization", "sensitivity", "workflow"]
@@ -65,6 +66,12 @@ class Run:
     kind: RunKind = "optimization"
     batch: int | None = None
     """The `id` of the sensitivity or the workflow that it is for."""
+
+
+def tell_run(_: Any, run: Json) -> Json:
+    """For the agent. A single step says the same as the run."""
+    kept = ["kind", "status", "message"] + ["steps"] * (len(run["steps"]) > 1)
+    return {key: run[key] for key in kept}
 
 
 class StepFailed(Exception):

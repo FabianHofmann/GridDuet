@@ -53,15 +53,10 @@ def open_panel(
         Field(description="Only for the panel on the left: its width in pixels"),
     ] = None,
 ) -> ViewRequest:
-    """Open a panel in the GUI of the human.
+    """Open or fold a panel in the GUI of the human.
 
-    The views have two groups: Input with its Overview, as a map or a schematic,
-    statistics of the inputs, the components in a table, composites, and the setup of
-    the optimization with its constraints. Output has the overview, the statistics of
-    the results, what changes between two cases, and the report.
-    The human first sees the map, or the schematic if no bus has coordinates in degrees
-    at the start.
-    To show results on the map, use show_overview. To highlight components, use select.
+    The human first sees the map, or the schematic if no bus has coordinates. To
+    show results on the map, use show_overview. To highlight components, use select.
     """
     if size is not None and panel not in FOLDED:
         raise ActionError(f"`size` is only for {', '.join(sorted(FOLDED))}.")

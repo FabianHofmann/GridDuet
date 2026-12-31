@@ -183,5 +183,10 @@ def test_claude_code_may_be_missing(session: Any, monkeypatch: Any) -> None:
 
 def test_the_chat_gets_only_the_pypsa_tools() -> None:
     command = chat_command(["claude"], "/tmp/mcp.json")
-    assert {"--tools=", "--strict-mcp-config", "--setting-sources=user"} <= set(command)
+    # ToolSearch only loads PyPSA tools: Claude Code gets no files and no shell.
+    assert {
+        "--tools=ToolSearch",
+        "--strict-mcp-config",
+        "--setting-sources=user",
+    } <= set(command)
     assert {"propose_changes", "open_panel"} <= set(registry.ACTIONS)

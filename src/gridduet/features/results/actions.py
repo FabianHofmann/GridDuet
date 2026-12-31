@@ -2,7 +2,7 @@
 
 from collections.abc import Iterable
 from dataclasses import replace
-from typing import Annotated, Literal, cast
+from typing import Annotated, Any, Literal, cast
 
 import pandas as pd
 import pypsa
@@ -37,6 +37,7 @@ from gridduet.features.results.facts import Rows, covered, facts
 from gridduet.features.results.inputs import input_facts
 from gridduet.features.results.metrics import METRICS, Metric, Source
 from gridduet.features.results.over_time import AnalysisOverTime, DayPattern
+from gridduet.features.results.painting import tell_numbers
 from gridduet.features.results.sensitivity import Sensitivity, sensitivity
 from gridduet.features.results.stages import KnownWorkflow, results_of
 from gridduet.features.results.statistics import (
@@ -246,13 +247,14 @@ def dimensions(s: Session, source: Source, step: str | None) -> dict[Dimension, 
 MetricOverTime = Annotated[
     Metric,
     Field(
-        description="Only these have values over time: "
-        + ", ".join(key for key, each in METRICS.items() if each.over_time)
+        json_schema_extra={
+            "enum": [key for key, each in METRICS.items() if each.over_time]
+        }
     ),
 ]
 
 
-@action()
+@action(tell=tell_numbers)
 def get_results(
     s: Session,
     type: ComponentType | None = None,
@@ -328,7 +330,7 @@ def select_shown(s: Session, components: list[Shown]) -> None:
     )
 
 
-@action()
+@action(tell=tell_numbers)
 def get_statistics(
     s: Session,
     components: Chosen = None,
@@ -413,7 +415,7 @@ def set_currency(
     return {"currency": name}
 
 
-@action()
+@action(tell=tell_numbers)
 def get_dispatch(
     s: Session,
     components: Chosen = None,
@@ -462,7 +464,7 @@ def order_of_all(s: Session) -> dict[tuple[str, str], float] | None:
     return statistics.ranks(solved) if len(solved) > 1 else None
 
 
-@action()
+@action(tell=tell_numbers)
 def get_snapshot(
     s: Session,
     index: Annotated[int, Field(ge=0, description="Number of the snapshot")],
@@ -474,7 +476,17 @@ def get_snapshot(
     return cast(SnapshotState, head | statistics.snapshot_state(results, index, limit))
 
 
-@action()
+def tell_sensitivity(s: Session, answer: Any) -> Any:
+    """`results` has all that is in `runs`."""
+    told = tell_numbers(s, answer)
+    return told and {key: value for key, value in told.items() if key != "runs"}
+
+
+def tell_workflow(s: Session, answer: Any) -> Any:
+    return tell_numbers(s, flows.without_yaml(s, answer))
+
+
+@action(tell=tell_sensitivity)
 def get_sensitivity(s: Session) -> Sensitivity | None:
     """Compare the runs of the last run_sensitivity. None if there was none.
 
@@ -491,7 +503,7 @@ def get_sensitivity(s: Session) -> Sensitivity | None:
     return sensitivity(info, batch.setup, solved, s.inputs, s.shown_in(first)[1])
 
 
-@action()
+@action(tell=tell_workflow)
 def get_workflow(
     s: Session,
     results: Annotated[
@@ -516,7 +528,7 @@ class Explanation(Head, Explained):
     """What drives a result."""
 
 
-@action()
+@action(tell=tell_numbers)
 def explain_result(
     s: Session,
     components: Chosen = None,
@@ -589,7 +601,7 @@ GroupBy = Annotated[
 ]
 
 
-@action()
+@action(tell=tell_numbers)
 def get_analysis_choices(
     s: Session,
     source: Annotated[
@@ -603,7 +615,7 @@ def get_analysis_choices(
     return choices.choices(known, s.inputs, source, dimensions(s, source, step))
 
 
-@action()
+@action(tell=tell_numbers)
 def get_analysis(
     s: Session,
     metric: Metric,
@@ -656,7 +668,7 @@ def get_analysis(
     return cast(Analysis, head | found)
 
 
-@action()
+@action(tell=tell_numbers)
 def get_analysis_over_time(
     s: Session,
     metric: MetricOverTime,
@@ -702,7 +714,7 @@ def get_analysis_over_time(
     return cast(AnalysisOverTime, head | found)
 
 
-@action()
+@action(tell=tell_numbers)
 def get_day_pattern(
     s: Session,
     metric: MetricOverTime,
@@ -1062,13 +1074,19 @@ def show_statistics(
     split_by: Annotated[
         str | None, Field(description="Only for bars and table, like `group_by`")
     ] = None,
-    where: Where = None,
+    where: Annotated[
+        dict[str, list[str]] | None,
+        Field(
+            description="Keep only these groups, for example "
+            '{"carrier": ["wind", "solar"]}. For one energy carrier, use select with '
+            "the group `bus_carrier` before this"
+        ),
+    ] = None,
     components: Annotated[
         list[Shown] | None,
         Field(
             description="Select these first, to show only them, or nothing with an "
-            "empty list, to show the whole network. By default both stay. For one "
-            "energy carrier, select the group `bus_carrier` with select before this"
+            "empty list, to show the whole network. By default the selection stays"
         ),
     ] = None,
     part: Annotated[
@@ -1098,7 +1116,11 @@ def show_statistics(
         raise ActionError("`save_csv` is only for table.")
     is_apart = chart == "map" and not metrics.is_sum(METRICS[metric])
     if where and "bus_carrier" in where and not is_apart:
-        raise ActionError("Use select with the group `bus_carrier`, not `where`.")
+        first = {"group": "bus_carrier", "label": where["bus_carrier"][0]}
+        raise ActionError(
+            f"Use select with `groups` {[first]} first, and leave `bus_carrier` out of "
+            "`where`: a chart shows the energy carrier that is selected."
+        )
     require_all(s, components)
     shown = components
     if shown is None:

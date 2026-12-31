@@ -1,6 +1,7 @@
 """Offer every action as an MCP tool, all at once or most of them on request."""
 
 import json
+import math
 from difflib import get_close_matches
 from typing import Any
 
@@ -25,7 +26,8 @@ a file always does. You can do everything that the human can do in the GUI: sele
 look_at, open_panel, show_overview, show_shapes, show_statistics and show_table control
 what they see. One call can change, add, group or delete thousands of components: say
 what they have in common with `where`, `all_of` or `for_each_bus`, or give all in one
-list. Never do the same for one component after another. Units: MW, MWh, kV, Ohm;
+list. Never do the same for one component after another. Answers leave out what is
+empty or null. Units: MW, MWh, kV, Ohm;
 currency per MWh. At a bus with another `unit`, such as t_co2, it is t, t/h and currency
 per t instead.
 """
@@ -50,6 +52,9 @@ EVERYDAY = (
     "propose_changes",
 )
 """What a local model gets at once. Each one costs memory in every turn."""
+AT_ONCE = {*EVERYDAY, "change_many", "get_analysis", "show_statistics"}
+"""What Claude Code gives to Claude at once. Of the others, Claude sees only the names
+until it needs one, because all of them together are longer than most conversations."""
 FIND, USE = "find_tools", "use_tool"
 
 PROPOSED = (
@@ -66,8 +71,9 @@ class ActionTool(Tool):
     def build(cls, session: Session, action: registry.Action) -> "ActionTool":
         tool = cls(
             name=action.name,
+            meta={"anthropic/alwaysLoad": True} if action.name in AT_ONCE else None,
             description=action.description,
-            parameters=action.parameters.model_json_schema(),
+            parameters=shorten(action.parameters.model_json_schema()),
             annotations=ToolAnnotations(
                 read_only_hint=action.read_only,
                 destructive_hint=action.confirm is not None,
@@ -91,10 +97,59 @@ async def run_action(
         )
     except ActionError as error:
         raise ToolError(str(error)) from error
-    texts = [json.dumps(result)]
+    if action.tell and not is_waiting(result):
+        with session.lock:
+            result = action.tell(session, result)
+    texts = [write(result)]
     if action.edits_network and session.proposal is not None:
         texts.append(PROPOSED)
     return ToolResult(content=[TextContent(type="text", text=t) for t in texts])
+
+
+def is_waiting(result: Any) -> bool:
+    return isinstance(result, dict) and "confirmation_id" in result
+
+
+EXACT = {"values", "before", "after"}
+"""Here, null is an input that is not set, and not something that is missing."""
+DIGITS = 12
+"""More of them are only noise, such as 0.30000000000000004."""
+
+
+def write(answer: Any) -> str:
+    """As JSON with as few tokens as possible. What is empty is left out."""
+    return json.dumps(lean(answer), ensure_ascii=False, separators=(",", ":"))
+
+
+def lean(answer: Any) -> Any:
+    if isinstance(answer, dict):
+        return {
+            key: exact(value) if key in EXACT else lean(value)
+            for key, value in answer.items()
+            if key in EXACT or not (value is None or value in ("", [], {}))
+        }
+    if isinstance(answer, list):
+        return [lean(each) for each in answer]
+    return round_off(answer)
+
+
+def exact(answer: Any) -> Any:
+    if isinstance(answer, dict):
+        return {key: exact(value) for key, value in answer.items()}
+    if isinstance(answer, list):
+        return [exact(each) for each in answer]
+    return round_off(answer)
+
+
+def round_off(value: Any) -> Any:
+    if not isinstance(value, float) or not math.isfinite(value):
+        return value
+    value = float(f"{value:.{DIGITS}g}")
+    return int(value) if value.is_integer() and abs(value) < 1e15 else value
+
+
+def is_choice(schema: Json) -> bool:
+    return schema.keys() in ({"type", "enum"}, {"type", "const"})
 
 
 def shorten(schema: Any, is_names: bool = False) -> Any:
@@ -111,12 +166,18 @@ def shorten(schema: Any, is_names: bool = False) -> Any:
         else shorten(value, key in {"properties", "$defs"})
         for key, value in schema.items()
         if key != "title"
-        and (key, value) not in [("default", None), ("additionalProperties", False)]
+        and (key, value) != ("default", None)
+        and not (key == "additionalProperties" and isinstance(value, bool))
     }
     null = {"type": "null"}
     if null in short.get("anyOf", []):
         others = [each for each in short.pop("anyOf") if each != null]
         short = (others[0] if len(others) == 1 else {"anyOf": others}) | short
+    options = short.get("anyOf", [])
+    if options and all(o.get("type") == "string" and is_choice(o) for o in options):
+        del short["anyOf"]
+        names = [name for o in options for name in o.get("enum", [o.get("const")])]
+        short = {"type": "string", "enum": names} | short
     return short
 
 
@@ -158,12 +219,11 @@ def build_small_mcp(session: Session) -> FastMCP:
     mcp: FastMCP = FastMCP("GridDuet", instructions=INSTRUCTIONS + FEW)
     for name in EVERYDAY:
         tool = ActionTool.build(session, registry.ACTIONS[name])
-        tool.parameters = shorten(tool.parameters)
         mcp.add_tool(tool)
 
     async def find_tools(names: list[str]) -> str:
         found = [find_action(name) for name in names]
-        return json.dumps(
+        return write(
             [
                 {
                     "name": each.name,

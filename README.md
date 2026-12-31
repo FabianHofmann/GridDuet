@@ -391,7 +391,7 @@ A model on your own computer can answer instead of Claude. What you write and wh
 3. Download a model there that can call tools.
 4. Give it a context length of at least 16,000 tokens, better 32,000 or more, for example with `OLLAMA_CONTEXT_LENGTH=32000`. Ollama often takes only 4,096 by itself, and then leaves out the start of what it was told without a word. GridDuet says so after the first answer. LM Studio and llama.cpp tell it as well.
 
-- **It starts with few tools.** All tools need about 35,000 tokens before your first question. With *Start with few tools* it is about 7,000: the model gets those for everyday work, and looks up the others when it needs them. It can still do everything. Turn this off for a model with 64,000 tokens or more.
+- **It starts with few tools.** All tools need about 30,000 tokens before your first question. With *Start with few tools* it is about 7,000: the model gets those for everyday work, and looks up the others when it needs them. It can still do everything. Turn this off for a model with 64,000 tokens or more.
 - **Expect more mistakes than with Claude**, above all in long tasks such as variants, comparisons and reports. Keep *Preview changes first* on.
 - Another model does not know what was said before in the chat.
 - **Models with `cloud` in their name are not local.** Ollama lists them beside the others, but runs them on its own servers. GridDuet never picks one by itself, and the agent has to ask you.
@@ -509,6 +509,16 @@ The code has three layers in the backend and four in the frontend. Each may use 
 ### Links in answers
 
 `create_links` in `features/links/actions.py` makes the links that the agent writes into the chat. A link is a list of actions that only change the views, with their arguments. It is tried when it is made, and a `ViewLink` keeps what it leaves out, such as the selection, as it was then. It follows a new name, as the selection does. What only the browser knows, such as the drawing, is not kept. The chat calls `open_link` for a click. If another action only shows something, add it to `ViewName`, and say with `shows` in its `@action` if its numbers depend on the shown cases. The links end with the server, as the conversation does.
+
+### What the agent reads
+
+All that a tool says costs context in each later turn of the conversation, so `transport/mcp.py` keeps it short:
+
+- **Definitions.** Claude Code gets the tools in `AT_ONCE` in full, and of the others only the names. It loads one with its own tool `ToolSearch` when it needs it. So give an action a name that says what it does, and a first sentence that is enough to choose it. Add one to `AT_ONCE` only if most conversations need it.
+- **Answers.** They leave out what is empty, and have no digits that are only noise. If an answer also has what only the page needs, such as colours, or repeats something, give the action a `tell`. It gets the answer and returns what an agent reads. The page still gets all of it.
+- **Waiting.** `optimize`, `run_sensitivity` and `run_workflow` have `wait`, so that the agent need not ask again whether they have ended.
+
+After a change here, [try the agent on real requests](#try-the-agent-on-real-requests).
 
 ### Few tools for local models
 
@@ -641,7 +651,7 @@ Then open the printed address with port 5173 instead of 8765.
 
 ### Try the agent on real requests
 
-The tests play the agent with a script, so they cannot tell if a real one understands its tools. `evals` can: it sends 24 typical requests, such as *double all solar in Germany*, through the chat to the real agent. It plays the human too, who applies what is proposed, and then looks at the network, the results and the views. Do this after a change of the tools or of the prompt. It needs a model, so CI does not run it.
+The tests play the agent with a script, so they cannot tell if a real one understands its tools. `evals` can: it sends 33 typical requests, such as *double all solar in Germany*, through the chat to the real agent. It plays the human too, who applies what is proposed, and then looks at the network, the results and the views. Do this after a change of the tools or of the prompt. It needs a model, so CI does not run it.
 
 ```bash
 uv run python -m evals.run --jobs 4 --save claude.json
@@ -651,7 +661,7 @@ uv run python -m evals.run double-solar question --repeat 3
 
 - The first one uses Claude Code with your sign-in, and so your plan. `--claude 'claude --model sonnet'` takes another model.
 - `--local` takes the address of a local model, `--model` its name, and `--with-pi` runs it with Pi. On a computer without a graphics card, a request can take 10 minutes, so also raise `--timeout`.
-- Words choose requests by their name or tag, such as `many`, `few`, `limit`, `question` and `view`.
+- Words choose requests by their name or tag, such as `many`, `few`, `limit`, `question`, `view` and `rare`.
 - `--save` keeps each call with its arguments and errors. Look at the errors also if a request went well: each one is a tool that the agent has misunderstood.
 
 To add a request, write it into `evals/requests.py` as a person would say it, with a check of what should be different. A check must fail if the agent does nothing, which a test makes sure of for the example network.
