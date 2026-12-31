@@ -163,7 +163,7 @@ def test_the_agent_is_silent_while_someone_talks(
 
 
 def test_stop_and_a_new_conversation_silence_the_agent(
-    talking_server: Any, speech: FakeSpeech
+    talking_server: Any, speech: FakeSpeech, call: Any
 ) -> None:
     speech.texts = ["Do it slowly.", "Hello."]
     with (
@@ -177,7 +177,7 @@ def test_stop_and_a_new_conversation_silence_the_agent(
         w.talk()
         w.until(lambda: w.state["held"] == "Hello.")
         before = w.state["hushed"]
-        buttons.send(json.dumps({"restart": True}))
+        call("clear_chat")
         w.until(lambda: w.state["hushed"] > before and w.state["held"] is None)
         w.until(lambda: not read()[0])
         assert ("human", "Hello.") not in read()[1]

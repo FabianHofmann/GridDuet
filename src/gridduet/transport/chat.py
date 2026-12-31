@@ -18,7 +18,7 @@ from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from gridduet.core import registry
 from gridduet.core.grid import Json
-from gridduet.core.model import Choice
+from gridduet.core.model import ChatContext, Choice
 from gridduet.core.session import Session
 from gridduet.transport import local
 from gridduet.transport import pi as pi_agent
@@ -36,6 +36,11 @@ SECONDS_TO_STOP = 5
 SECONDS_BETWEEN_UPDATES = 0.05
 SECONDS_BETWEEN_CHECKS = 5
 SECONDS_FOR_A_CHECK = 20
+NO_COMMANDS = "--disable-slash-commands"
+SHORTEN = "/compact"
+"""The command of Claude Code. It works without `NO_COMMANDS` only."""
+TOO_SHORT = ("not enough messages", "nothing to compact", "already compacted")
+"""How Claude Code and Pi say that there is nothing to sum up."""
 
 Readiness = Literal["ready", "not installed", "signed out", "no model"]
 
@@ -114,7 +119,7 @@ def chat_command(
         f"--tools={LOOK_UP}",
         "--allowedTools=mcp__pypsa",
         "--permission-mode=dontAsk",
-        "--disable-slash-commands",
+        NO_COMMANDS,
         "--setting-sources=user",
         f"--system-prompt={PROMPT + FEW if small else PROMPT}",
     ]
@@ -141,6 +146,8 @@ class ChatUpdate(TypedDict):
     """The last turn has failed, and can start once more."""
     models: list[str]
     """To choose from, see `available` of set_chat_model."""
+    context: ChatContext | None
+    """None until there is an answer."""
     entries: list[Entry]
     """The ones that are new or have changed."""
 
@@ -169,6 +176,7 @@ class Chat:
         self._reset(1)
         self.process: asyncio.subprocess.Process | None = None
         self.task: asyncio.Task[None] | None = None
+        self._restart: asyncio.Task[None] | None = None
 
     def _reset(self, conversation: int) -> None:
         self.conversation = conversation
@@ -189,6 +197,17 @@ class Chat:
         self._news = ""
         self._last: tuple[str, str] | None = None
         self._failed = False
+        self._shortens = False
+        """This turn sums up the conversation, and answers nothing."""
+        self._has_shortened = False
+        self._had_failed = False
+        """The turn before it has failed, and can still start once more."""
+        self._limit: int | None = None
+        self._usage: Json = {}
+        self._counts = False
+        """This turn has told its tokens."""
+        self._counted_model = ""
+        self.session.chat_context = None
 
     def _last_decision(self) -> int | None:
         decision = self.session.decision
@@ -208,6 +227,8 @@ class Chat:
         if who == before:
             return
         self._knows_context = False
+        self._limit = None
+        self.session.chat_context = None
         if self.claude_session is None:
             return
         self.claude_session = None
@@ -232,6 +253,7 @@ class Chat:
             "readiness": self.readiness,
             "can_retry": self._failed and not self.working,
             "models": self.session.model.available,
+            "context": self.session.chat_context,
             "entries": [e for e in self.entries if self.versions[e["id"]] > version],
         }
 
@@ -273,6 +295,22 @@ class Chat:
         if self.working or self.closing or not self._failed or self._last is None:
             return
         self._start(*self._last)
+
+    def shorten(self) -> None:
+        """Go on with a summary of the conversation."""
+        if self.working or self.closing:
+            return
+        self._meet_model()
+        if self.claude_session is None:
+            self._add("note", "There is nothing to shorten yet.")
+            return
+        self._had_failed, self._failed = self._failed, False
+        self.stopping = False
+        self._shortens = True
+        self._has_shortened = False
+        self.status = "Shortening the conversation …"
+        self.task = asyncio.create_task(self._turn(""))
+        self._changed()
 
     def is_writing(self, entry: Entry) -> bool:
         return self._streamed is entry
@@ -327,6 +365,8 @@ class Chat:
         try:
             await self.close()
             self._reset(self.conversation + 1)
+            # Whoever asked for it meanwhile has it now.
+            self.session.clearing = None
         finally:
             self.closing = False
         self.check()
@@ -346,12 +386,14 @@ class Chat:
         self.task = None
 
     async def _turn(self, prompt: str) -> None:
+        self._counts = False
         try:
             await self._find_model()
             if self.stopping:
                 self._add("note", "Stopped.")
             else:
                 await self._answer(prompt)
+                self._check_shortened()
         except FileNotFoundError:
             self._not_installed()
         except Exception as error:
@@ -362,6 +404,13 @@ class Chat:
             self.status = None
             self._streamed = None
             self._unread = []
+            if self._shortens:
+                self._shortens = False
+                self._failed = self._had_failed
+            elif not self._counts and not self._failed and not self.stopping:
+                self._set_context(None)
+            if self.stopping and self.session.clearing == ("keep summary", "agent"):
+                self.session.clearing = None
             for entry in self._steps.values():
                 if entry["status"] == "running":
                     entry["status"] = "failed"
@@ -381,7 +430,16 @@ class Chat:
         elif choice.local:
             await self._run_local(choice, resume, prompt)
         else:
-            await self._run([*self.command, *resume], prompt, os.environ)
+            command = [*self._for_claude(self.command), *resume]
+            await self._run(command, prompt or SHORTEN, os.environ)
+
+    def _for_claude(self, command: Sequence[str]) -> list[str]:
+        return [c for c in command if not (self._shortens and c == NO_COMMANDS)]
+
+    def _check_shortened(self) -> None:
+        done = self._has_shortened or self._failed or self.stopping
+        if self._shortens and not done:
+            self._fail("The agent could not shorten the conversation.")
 
     async def _find_model(self) -> None:
         """Ask the server for a model if nobody has chosen one, also after a new
@@ -398,9 +456,9 @@ class Chat:
             return
         options, environment = local.local_command(address, model, os.environ)
         command = self.small_command if choice.few_tools else self.command
-        await self._run([*command, *options, *resume], prompt, environment)
-        if not self._knows_context:
-            await self._check_context(choice, model)
+        command = [*self._for_claude(command), *options, *resume]
+        await self._run(command, prompt or SHORTEN, environment)
+        await self._check_context(choice, model)
 
     async def _run_pi(self, choice: Choice, prompt: str) -> None:
         if self.pi is None:
@@ -429,13 +487,18 @@ class Chat:
             choice.local,
         )
         translator = pi_agent.Translator(session)
-        await self._run(command, prompt, environment, translator.read)
-        if choice.local and not self._knows_context:
+        text = prompt or pi_agent.SHORTEN
+        await self._run(command, text, environment, translator.read)
+        if choice.local:
             await self._check_context(choice, model)
 
     async def _check_context(self, choice: Choice, model: str) -> None:
         """A server with too little room leaves out the start without a word."""
         length = await local.read_context(choice.address, model)
+        # The human may have started the server again, with another length.
+        self._set_limit(length)
+        if self._knows_context:
+            return
         self._knows_context = length is not None
         needed = local.ENOUGH if choice.few_tools else local.PLENTY
         if length is not None and length < needed:
@@ -628,10 +691,14 @@ class Chat:
             return
         kind = event.get("type")
         if kind == "system":
-            if event.get("subtype") == "api_retry":
-                self.status = "The connection is slow. Trying again …"
-                self._changed()
+            self._read_status(event)
             return
+        if kind == "window":
+            if not self._is_local:
+                self._set_limit(event["tokens"])
+            return
+        if self._shortens and kind != "result":
+            return  # The summary is for the model only.
         if kind == "stream_event":
             self._read_part(event["event"])
         elif kind == "assistant":
@@ -647,20 +714,99 @@ class Chat:
                 if step is not None:
                     step["status"] = "failed" if block.get("is_error") else "done"
                     self._changed(step)
-        elif (
-            kind == "result"
-            and event.get("is_error")
-            and not self.stopping
-            and not self._failed  # It has said why already.
-        ):
-            text = event.get("result") or "; ".join(event.get("errors") or [])
-            self._fail(text or "The agent could not finish.")
+        elif kind == "result":
+            if not self._is_local:
+                self._read_limit(event.get("modelUsage") or {})
+            # Otherwise, it has said why already.
+            if event.get("is_error") and not self.stopping and not self._failed:
+                text = event.get("result") or "; ".join(event.get("errors") or [])
+                self._fail(text or "The agent could not finish.")
+
+    @property
+    def _is_local(self) -> bool:
+        """Only the server of a local model knows its limit. The programs guess."""
+        return self._answering is not None and bool(self._answering[1])
+
+    def _set_context(self, tokens: int | None, shortened: bool = False) -> None:
+        new: ChatContext = {
+            "tokens": tokens,
+            "limit": self._limit,
+            "shortened": shortened,
+        }
+        if new != self.session.chat_context:
+            self.session.chat_context = new
+            self._changed()
+
+    def _set_limit(self, limit: int | None) -> None:
+        """Without a count, it only waits for one."""
+        self._limit = limit
+        if context := self.session.chat_context:
+            self._set_context(context["tokens"], context["shortened"])
+
+    def _count(self, part: Json) -> None:
+        """Some servers estimate the tokens at the start of a message, and count them at
+        its end."""
+        if part["type"] == "message_start":
+            message = part.get("message") or {}
+            self._counted_model = str(message.get("model"))
+            self._usage = {}
+            part = message
+        self._usage |= {k: v for k, v in (part.get("usage") or {}).items() if v}
+        names = "input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"
+        tokens = sum(self._usage.get(name, 0) for name in names)
+        if tokens:
+            self._counts = True
+            self._set_context(tokens)
+
+    def _read_limit(self, models: Json) -> None:
+        """Claude Code tells it at the end of a turn, for each model of it."""
+        limits = {
+            name.removesuffix("[1m]"): each.get("contextWindow")
+            for name, each in models.items()
+        }
+        only = next(iter(limits.values())) if len(limits) == 1 else None
+        if limit := limits.get(self._counted_model, only):
+            self._set_limit(limit)
+
+    def _read_status(self, event: Json) -> None:
+        kind = event.get("subtype")
+        if kind == "api_retry":
+            self.status = "The connection is slow. Trying again …"
+        elif kind == "compact_boundary":
+            self._has_shortened = self._counts = True
+            self._set_context(None, shortened=True)
+            by_itself = (event.get("compact_metadata") or {}).get("trigger") == "auto"
+            self._add(
+                "note",
+                "The conversation got too long for the agent, so it goes on with a "
+                "summary."
+                if by_itself
+                else "The agent goes on with a summary of what was said.",
+            )
+        elif event.get("status") == "compacting":
+            self.status = "Shortening the conversation …"
+        elif event.get("compact_result"):
+            self.status = None
+            if self._shortens and event["compact_result"] == "failed":
+                self._tell_not_shortened(str(event.get("compact_error") or ""))
+        else:
+            return
+        self._changed()
+
+    def _tell_not_shortened(self, problem: str) -> None:
+        self._has_shortened = True
+        if any(text in problem.lower() for text in TOO_SHORT):
+            self._add("note", "The conversation is too short to sum it up.")
+        else:
+            self._fail(f"The agent could not shorten the conversation. {problem}")
 
     def _read_part(self, part: Json) -> None:
         """Text arrives in small parts first, and then once more as a whole.
 
         With llama.cpp, the whole only comes after the parts of the next blocks.
         """
+        if part["type"] in {"message_start", "message_delta"}:
+            self._count(part)
         if part["type"] == "message_start":
             self._unread = []
         if part["type"] == "content_block_start":
@@ -739,6 +885,31 @@ class Chat:
                 self._check = None
             self.check()
             self._changed()
+        if (
+            not self.working
+            and self.session.chat_context is not None
+            and self._who() != self._answering
+        ):
+            # These are the tokens of another model.
+            self.session.chat_context = None
+            self._changed()
+        self._follow_decision()
+        self._follow_clearing()
+
+    def _follow_clearing(self) -> None:
+        """What clear_chat has asked for. The agent first ends its turn."""
+        if self.session.clearing is None or self.closing:
+            return
+        how, actor = self.session.clearing
+        if self.working and (actor == "agent" or how == "keep summary"):
+            return
+        self.session.clearing = None
+        if how == "keep summary":
+            self.shorten()
+        else:
+            self._restart = asyncio.create_task(self.restart())
+
+    def _follow_decision(self) -> None:
         proposal, decision = self.session.proposal, self.session.decision
         if self.working:
             if proposal is not None:
@@ -802,8 +973,6 @@ async def serve_chat(websocket: WebSocket, chat: Chat) -> None:
                 chat.retry()
             elif "stop" in message:
                 chat.stop()
-            elif "restart" in message:
-                await chat.restart()
 
     chat.listeners.append(changed.set)
     chat.check()

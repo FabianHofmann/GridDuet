@@ -56,7 +56,36 @@ def fail(text: str) -> None:
     raise SystemExit(1)
 
 
+def count(read: int, cached: int = 0) -> None:
+    """As at the start of each message of the model."""
+    usage = {"input_tokens": read, "cache_read_input_tokens": cached}
+    message = {"model": MODEL, "usage": usage}
+    emit(type="stream_event", event={"type": "message_start", "message": message})
+
+
+def shorten() -> None:
+    assert OPTIONS.resume
+    if "--disable-slash-commands" in sys.argv:
+        say("/compact isn't available in this environment.", model="<synthetic>")
+        return
+    emit(type="system", subtype="status", status="compacting")
+    told: dict[str, Any] = {"type": "system", "subtype": "status", "status": None}
+    if problem := os.environ.get("FAKE_CLAUDE_COMPACT_ERROR"):
+        emit(**told, compact_result="failed", compact_error=problem)
+        say(problem, model="<synthetic>")
+        return
+    emit(**told, compact_result="success")
+    metadata = {"trigger": "manual", "pre_tokens": 1406, "post_tokens": 406}
+    emit(type="system", subtype="compact_boundary", compact_metadata=metadata)
+    emit(type="user", message={"content": "Summary: they said hello."})
+
+
 async def answer(prompt: str, tools: Any) -> None:
+    if prompt == "/compact":
+        shorten()
+        return
+    if "uncounted" not in prompt:
+        count(2_000, 38_000)
     if "Go on" in prompt:
         await use(tools, "optimize")
         await use(tools, "get_state", wait=50)
@@ -112,6 +141,16 @@ async def answer(prompt: str, tools: Any) -> None:
         steps = [{"action": "show_statistics", "arguments": chosen | c} for c in charts]
         await use(tools, "create_links", links=[[step] for step in steps])
         say("- [On the map](#view-1)\n- [Over time](#view-2)\n- [Gone](#view-9)")
+    elif "much to read" in prompt:
+        # Some servers only estimate at first.
+        count(10)
+        usage = {"input_tokens": 170_000, "output_tokens": 7}
+        event = {"type": "message_delta", "delta": {}, "usage": usage}
+        emit(type="stream_event", event=event)
+        say("I have read it.")
+    elif "forget" in prompt or "sum up" in prompt:
+        await use(tools, "clear_chat", keep_summary="sum up" in prompt)
+        say("I will.")
     elif "rare" in prompt:
         await use(tools, "find_tools", names=["show_table"])
         wanted = {"name": "show_table", "arguments": '{"type": "Line"}'}
@@ -130,9 +169,11 @@ async def main() -> None:
     except asyncio.CancelledError:
         emit(type="result", subtype="error_during_execution", is_error=True)
         raise SystemExit(1) from None
-    emit(type="result", subtype="success", is_error=False, result="")
+    models = {MODEL: {"contextWindow": 200_000}, "small": {"contextWindow": 9}}
+    emit(type="result", subtype="success", is_error=False, result="", modelUsage=models)
 
 
+MODEL = "claude-fake"
 if sys.argv[1:] == ["auth", "status"]:
     # A file that says if someone is signed in. Without it, someone is.
     status = os.environ.get("FAKE_CLAUDE_STATUS")

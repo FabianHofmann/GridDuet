@@ -33,7 +33,7 @@ export function useConversation() {
       socket.current?.close();
     };
   }, []);
-  const tell = (message: { send: string } | { stop: true } | { retry: true } | { restart: true }) =>
+  const tell = (message: { send: string } | { stop: true } | { retry: true }) =>
     socket.current?.send(JSON.stringify(message));
   return { conversation, tell };
 }

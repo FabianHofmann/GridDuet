@@ -135,6 +135,72 @@ def test_the_chat_clears_the_field_once_a_message_is_sent(page: Page) -> None:
     expect(field).to_have_value("Then this")
 
 
+def test_slash_commands_and_tokens(server: Any, page: Page) -> None:
+    field = page.get_by_label("Message to the agent")
+    chat = page.get_by_role("log", name="Conversation")
+    commands = page.get_by_role("listbox", name="Commands")
+    context = page.get_by_role("group", name="Context of the agent")
+    expect(chat).to_contain_text("Ask about the network")
+    expect(context).to_have_count(0)
+    field.press_sequentially("There is much to read")
+    field.press("Enter")
+    expect(chat).to_contain_text("I have read it.")
+    expect(context).to_have_text("170,000 of 200K tokens. Try /compact")
+
+    # A part of the name is only completed. The first one would clear the chat.
+    field.press_sequentially("/")
+    expect(commands.get_by_role("option")).to_have_count(3)
+    first = commands.get_by_role("option", selected=True)
+    expect(first).to_contain_text("/compact")
+    field.press("ArrowUp")
+    expect(first).to_contain_text("/clear")
+    field.fill("")
+    field.press_sequentially("/")
+    expect(first).to_contain_text("/compact")
+    field.press("Escape")
+    expect(commands).to_have_count(0)
+    expect(field).to_have_value("/")
+    field.press_sequentially("c")
+    page.keyboard.down("Enter")
+    page.keyboard.down("Enter")  # It is held down, and repeats.
+    page.keyboard.up("Enter")
+    expect(field).to_have_value("/compact")
+    expect(chat).not_to_contain_text("summary")
+    expect(commands.get_by_role("option")).to_have_attribute("aria-disabled", "false")
+    field.press("Enter")
+    expect(field).to_have_value("")
+    expect(chat).to_contain_text("The agent goes on with a summary")
+    expect(context).to_contain_text("Shortened")
+
+    field.press_sequentially("/optimize")
+    page.get_by_role("button", name="Send").click()
+    eventually(page, lambda: server.session.run is not None, True)
+    assert server.session.run.actor == "human"
+
+    # What is disabled while the agent works is not so afterwards.
+    field.press_sequentially("Do it slowly")
+    field.press("Enter")
+    expect(chat).to_contain_text("One moment.")
+    field.press_sequentially("/compact")
+    option = commands.get_by_role("option")
+    expect(option).to_have_attribute("aria-disabled", "true")
+    page.get_by_role("button", name="Stop").click()
+    expect(option).to_have_attribute("aria-disabled", "false")
+
+    # Closing the list once does not turn the command into a message.
+    field.fill("/clear")
+    field.press("Escape")
+    field.fill("")
+    field.press_sequentially("/clear")
+    expect(option).to_have_count(1)
+    field.fill("")
+
+    field.press_sequentially("/cl")
+    commands.get_by_text("/clear").click()
+    expect(chat).to_contain_text("Ask about the network")
+    expect(context).to_have_count(0)
+
+
 def test_changes_and_deletions_are_marked(server: Any, page: Page) -> None:
     server.session.preview = True
     load = {"type": "Load", "name": "Berlin load"}

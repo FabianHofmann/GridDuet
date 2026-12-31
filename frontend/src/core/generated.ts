@@ -739,6 +739,12 @@ export type ChartFreshness = {
   over: string | null;
 };
 
+export type ChatContext = {
+  tokens: number | null;
+  limit: number | null;
+  shortened: boolean;
+};
+
 export type ChatUpdate = {
   conversation: number;
   working: boolean;
@@ -746,6 +752,7 @@ export type ChatUpdate = {
   readiness: "ready" | "not installed" | "signed out" | "no model" | null;
   can_retry: boolean;
   models: Array<string>;
+  context: ChatContext | null;
   entries: Array<Entry>;
 };
 
@@ -757,6 +764,10 @@ export type Choice = {
   label: string;
   color: string;
   components: number;
+};
+
+export type ClearChatArgs = {
+  keep_summary?: boolean;
 };
 
 export type CloseNetworkArgs = {
@@ -1952,6 +1963,7 @@ export type SessionState = {
   results: ResultsInfo | null;
   waiting_for_confirmation: Array<Pending>;
   chat_model: ModelState;
+  chat_context: ChatContext | null;
   preview: boolean;
   proposal: ProposalInfo | null;
   notes_id: number;
@@ -2453,6 +2465,7 @@ export interface Actions {
   cancel_optimization: { arguments: CancelOptimizationArgs; result: Record<string, unknown> };
   change_many: { arguments: ChangeManyArgs; result: Record<string, unknown> };
   check_network: { arguments: CheckNetworkArgs; result: NetworkCheck };
+  clear_chat: { arguments: ClearChatArgs; result: string | Waiting };
   close_network: { arguments: CloseNetworkArgs; result: Array<OpenNetwork> | Waiting };
   create_areas: { arguments: CreateAreasArgs; result: CreatedAreas | Waiting };
   create_components: { arguments: CreateComponentsArgs; result: Created };
