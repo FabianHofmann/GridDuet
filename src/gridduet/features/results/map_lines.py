@@ -1,0 +1,133 @@
+"""Lines of a map: how much flows between two places, or how much could."""
+
+from typing import Literal, TypedDict, cast
+
+import numpy as np
+import pandas as pd
+
+from gridduet.core.grid import Amount, to_json
+from gridduet.core.refs import Shown
+from gridduet.features.results import carriers, units
+from gridduet.features.results.cases import Comparison, add_up
+from gridduet.features.results.facts import Facts, Rows, covered
+from gridduet.features.results.picking import EXCEPT, Where, passing, table
+
+LineValue = Literal["flow", "capacity"]
+KEYS = ["from", "to", "kind"]
+
+
+class MapLine(TypedDict):
+    start: list[float]
+    """The energy goes from here."""
+    end: list[float]
+    label: str
+    color: str
+    value: Amount
+
+
+class MapLines(TypedDict):
+    unit: str
+    lines: list[MapLine]
+
+
+def map_lines(
+    compared: Comparison,
+    what: LineValue,
+    place: str,
+    places: dict[str, list[float]],
+    where: Where | None,
+    chosen: list[Shown] | None,
+) -> MapLines:
+    """All connections of an energy carrier between two places are one line.
+
+    Of the filters, only that for energy carriers counts, because the others are about
+    what the places have.
+    """
+    kinds = {
+        key: values
+        for key, values in (where or {}).items()
+        if key.removeprefix(EXCEPT) == "bus_carrier"
+    }
+    tables = {
+        id(each): connections(
+            cast(Facts, each), what, place, kinds, compared.chosen_in(each, chosen)
+        )
+        for each in compared.sources
+    }
+    amounts = pd.concat([found.amount for found in tables.values()])
+    amount = units.preferred(amounts)
+    by_case = {
+        i: add_up(
+            [
+                found[found.amount == amount].groupby(KEYS)[["value"]].sum()
+                for source in case.sources
+                for found in [tables[id(source.known)]]
+            ],
+            [
+                source.weight("years") if what == "flow" else source.probability
+                for source in case.sources
+            ],
+        ).value
+        for i, case in enumerate(compared.cases)
+    }
+    values = compared.subtract(pd.DataFrame(by_case), 0.0)
+    shown = values[compared.shown[0]].dropna()
+    # Nothing on a map can be as wide as an infinite capacity.
+    shown = shown[np.isfinite(shown)]
+    most = shown.abs().max()
+    lines: list[MapLine] = []
+    n = compared.known.n
+    for (start, end, kind), value in shown[shown.abs() > 1e-6 * most].items():
+        if start not in places or end not in places:
+            continue
+        # A flow the other way round. A smaller capacity stays negative.
+        ends = [end, start] if what == "flow" and value < 0 else [start, end]
+        between = " to " if what == "capacity" else " → "
+        lines.append(
+            {
+                "start": places[ends[0]],
+                "end": places[ends[1]],
+                "label": f"{between.join(ends)}, {carriers.label(n, '', kind)}",
+                "color": carriers.color(n, kind),
+                "value": to_json(abs(value) if what == "flow" else float(value)),
+            }
+        )
+    lines.sort(key=lambda line: abs(float(cast(float, line["value"]))))
+    unit = "MWh" if what == "flow" else "MW"
+    return {"unit": units.adapt(unit, amount), "lines": lines}
+
+
+def connections(
+    known: Facts,
+    what: LineValue,
+    place: str,
+    kinds: Where,
+    chosen: list[Shown] | None,
+) -> pd.DataFrame:
+    """Each branch between two buses of one energy carrier at different places."""
+    rows = table(cast(Rows, known))
+    mask = passing(rows, kinds) & rows.type.isin(known.n.branch_components)
+    if chosen is not None:
+        mask &= covered(rows, chosen)
+    rows = rows[mask]
+    first, last = (rows[rows.port == port] for port in ("0", "1"))
+    both = first.merge(last, on=["type", "name"], suffixes=("", "_1"))
+    ends = both[[place, f"{place}_1"]].astype(str)
+    both = both.assign(low=ends.min(axis=1), high=ends.max(axis=1))
+    both = both[(both.low != both.high) & (both.bus_carrier == both.bus_carrier_1)]
+    index = pd.MultiIndex.from_arrays([both.type, both["name"], both.port])
+    if what == "flow":
+        # What a branch takes at its first end goes to the other one.
+        value = -known.balance.reindex(index).to_numpy()
+        value = value * (both[place] == both.low).map({True: 1, False: -1}).to_numpy()
+    else:
+        value = known.capacity.where(~known.is_reversed, 0.0).reindex(index).to_numpy()
+    return pd.DataFrame(
+        {
+            "from": both.low.to_numpy(object),
+            "to": both.high.to_numpy(object),
+            "kind": both.bus_carrier.to_numpy(object),
+            "amount": both.unit.to_numpy(object),
+            "value": value,
+        }
+    ).dropna()

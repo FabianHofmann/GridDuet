@@ -339,6 +339,35 @@ class Facts(Rows):
         return self._statistic("expanded_capacity")
 
     @cached_property
+    def is_reversed(self) -> pd.Series:
+        """The second link of a pipeline that has one for each direction.
+
+        PyPSA-Eur marks these. It is the same pipe, so its size counts once.
+        """
+        rows, links = self.rows, self.n.c.links.static
+        if "reversed" not in links:
+            return pd.Series(False, index=rows.index)
+        marked = links.index[links.reversed.fillna(False).astype(bool)]
+        return (rows.type == "Link") & rows["name"].isin(marked)
+
+    def _times_length(self, capacity: pd.Series) -> pd.Series:
+        parts = []
+        for type_ in ("Line", "Link"):
+            static = components(self.n, type_).static
+            if "length" in static:
+                known = static.length[static.length > 0]
+                parts.append(self._at_first_port(type_, known.index, known))
+        return self._joined(parts) * capacity.mask(self.is_reversed)
+
+    @cached_property
+    def grid_size(self) -> pd.Series:
+        return self._times_length(self.capacity)
+
+    @cached_property
+    def grid_added(self) -> pd.Series:
+        return self._times_length(self.capacity_added)
+
+    @cached_property
     def storage_capacity(self) -> pd.Series:
         return self._statistic("optimal_capacity", storage=True)
 

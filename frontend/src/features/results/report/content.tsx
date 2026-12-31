@@ -131,7 +131,7 @@ export function Shows(props: { id: string; block: Content; kept: Block["kept"]; 
         {block.kind === "setup" && <SetupTable />}
         {block.kind === "numbers" && <Numbers components={block.components} />}
         {block.kind === "chart" &&
-          (keptChart ? <KeptChart key={keptChart.key} id={id} block={block} /> : <Chart key={known} block={block} onPart={onPart} />)}
+          (keptChart ? <KeptChart key={keptChart.key} id={id} block={block} about={keptChart} /> : <Chart key={known} block={block} onPart={onPart} />)}
         {block.kind === "explanation" && <Explained components={block.components} snapshot={at} />}
         {block.kind === "comparison" && (kept ? <ChangesAnswer topics={kept.topics} note={kept.note} /> : <Compared before={block.before} after={block.after} />)}
       </SourceContext>
@@ -163,15 +163,15 @@ function Compared({ before, after }: Pick<Content, "before" | "after">) {
 }
 
 /** Nothing in particular, so the scenario and the period that all views show. */
-const SHOWN: ShownCases = { networks: [], runs: [], scenarios: [], expected: false, periods: [], total: false, difference: null, reference: null };
+export const SHOWN: ShownCases = { networks: [], runs: [], scenarios: [], expected: false, periods: [], total: false, difference: null, reference: null };
 
 /** What a chart draws, and the store for the choices of a click in it. */
 function useSetupOf(block: Content) {
-  const { metric, chart, group_by, split_by, where, part } = block;
+  const { metric, chart, group_by, split_by, where, per, most, lines, part } = block;
   const components = block.components?.length ? block.components : null;
   const network = useStore((s) => s.session!.network.id);
   const store = useMemo(
-    () => storeOf(setupOf(network, { metric: metric!, chart, group_by, split_by, where, part }, components)),
+    () => storeOf(setupOf(network, { metric: metric!, chart, group_by, split_by, where, per, most, lines, part }, components)),
     [],
   );
   return { store, components };
@@ -198,7 +198,8 @@ function Chart({ block, onPart }: { block: Content; onPart: (part: string) => vo
 const [HEAD, PANE] = [40, 150];
 
 /** It compares networks or runs, and shows the numbers of when it was made. */
-function KeptChart({ id, block }: { id: string; block: Content }) {
+function KeptChart({ id, block, about }: { id: string; block: Content; about: NonNullable<Block["kept_chart"]> }) {
+  const network = useStore((s) => s.session!.network.id);
   const { store, components } = useSetupOf(block);
   const { data } = useResult("get_report", { numbers_of: id });
   const kept = data?.numbers;
@@ -209,14 +210,20 @@ function KeptChart({ id, block }: { id: string; block: Content }) {
     view: block.chart,
     groupBy: group_by,
     splitBy: split_by,
-    place: "bus",
+    place: group_by,
     where: block.where ?? {},
+    per: block.per,
+    most: block.most,
+    lines: block.lines,
     filters: 0,
+    carrier: null,
     carriers: [],
   };
   // The page says which scenario and period the others show, but this one stays as it was.
   const { scenarios, expected, periods, total } = kept.cases;
   const single = [
+    // Of several networks, the chart itself has the names.
+    about.networks.length === 1 && about.ids[0] !== network && about.networks[0],
     scenarios.length === 1 && !expected && group_by !== "scenario" && `the scenario ${scenarios[0]}`,
     periods.length === 1 && !total && group_by !== "period" && `the period ${periods[0]}`,
   ].filter(Boolean);
@@ -244,7 +251,7 @@ function Drawing({ height, ...props }: Omit<ComponentProps<typeof ChartView>, "o
   return (
     <>
       <div className="report-chart" data-view={setup.view} style={{ height }}>
-        <ChartView {...props} onTip={onTip} onEmpty={setEmpty} />
+        <ChartView {...props} isFixed onTip={onTip} onEmpty={setEmpty} />
       </div>
       {isEmpty && only && <p className="muted">There is nothing of this in {nameOf(only)}.</p>}
       <Tooltip tip={tip} />

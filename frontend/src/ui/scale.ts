@@ -57,6 +57,8 @@ const LARGER: Record<string, readonly [string, string]> = {
   MWh: ["TWh", "GWh"],
   t: ["Mt", "kt"],
   "t/h": ["Mt/h", "kt/h"],
+  "MW km": ["TW km", "GW km"],
+  "t/h km": ["Mt/h km", "kt/h km"],
 };
 
 /** Bring values to the largest unit that keeps them readable, such as GWh for MWh. */

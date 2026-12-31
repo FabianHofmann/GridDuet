@@ -220,10 +220,10 @@ def rename_arguments(arguments: Json, change: selecting.Rename) -> Json:
     found: Json = selecting.rename_in(arguments, change)
     if isinstance(where := found.get("where"), dict):
         found["where"] = {
-            group: new(labels)
-            if kind in (group, groups.BUILT_IN.get(group))
-            else labels
-            for group, labels in where.items()
+            key: new(labels) if kind in (group, groups.BUILT_IN.get(group)) else labels
+            for key, labels in where.items()
+            # What is left out follows, too.
+            for group in [key.removeprefix("not ")]
         }
     if kind == "Carrier" and "carriers" in found:
         found["carriers"] = new(found["carriers"])

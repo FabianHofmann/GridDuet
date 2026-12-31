@@ -36,7 +36,11 @@ const EMPTY: Omit<Content, "kind"> = {
   where: null,
   cases: null,
   in_groups: null,
+  per: null,
+  most: null,
+  lines: null,
   part: null,
+  width: null,
   before: null,
   after: null,
 };
@@ -372,7 +376,7 @@ function BlockView(props: {
     </div>
   );
   return (
-    <section className="report-block" id={`block-${id}`} aria-label={name} data-kind={kind} data-untitled={!title}>
+    <section className="report-block" id={`block-${id}`} aria-label={name} data-kind={kind} data-width={block.width ?? undefined} data-untitled={!title}>
       <div className="block-tools" data-screen role="group" aria-label={`Change ${name}`}>
         {["chart", "numbers", "explanation"].includes(kind) && (
           <button

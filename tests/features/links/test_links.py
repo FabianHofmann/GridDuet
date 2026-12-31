@@ -245,6 +245,12 @@ def test_a_link_follows_the_new_name_of_a_carrier(call: Any, session: Any) -> No
             [step("show_statistics", **installed)],
             [wind],
             [step("look_at", carriers=["AC"])],
+            [
+                step(
+                    "show_statistics",
+                    **installed | {"where": {"not carrier": ["wind"]}},
+                )
+            ],
         ],
     )
     for old, new in (("wind", "onwind"), ("AC", "power")):
@@ -257,6 +263,9 @@ def test_a_link_follows_the_new_name_of_a_carrier(call: Any, session: Any) -> No
     assert session.selection == [{"type": "Generator", "name": "Hamburg wind"}]
     call("open_link", link="#view-3")
     assert session.view_requests[-1]["arguments"]["carriers"] == ["power"]
+    call("open_link", link="#view-4")
+    where = session.view_requests[-1]["arguments"]["where"]
+    assert where == {"not carrier": ["onwind"]}
 
 
 def test_a_link_keeps_a_scenario_that_only_the_results_have(

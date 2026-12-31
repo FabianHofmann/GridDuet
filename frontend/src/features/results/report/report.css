@@ -10,10 +10,15 @@ input.report-title:hover, input.report-title:focus { border-color: var(--line); 
 /* The field takes its place on the screen, and the heading stands in the file. */
 .report-page:has(input.report-title) h1.report-title { display: none; }
 
+.report-page { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 28px; align-content: start; }
+.report-page > * { grid-column: 1 / -1; min-width: 0; }
+.report-page > [data-width="half"] { grid-column: auto; }
+.report-page > p { margin: 0 0 14px; }
+
 .report-block { position: relative; margin: 0 0 30px; }
 .report-block > h2 { margin: 0 0 8px; font-size: 16px; }
-.report-block > .report-section { margin: 34px 0 0; font-size: 21px; font-weight: 700; }
-.report-block > h3.report-section { margin-top: 10px; font-size: 17px; font-weight: 650; }
+.report-block > .report-section { margin: 4px 0 0; font-size: 21px; font-weight: 700; }
+.report-block > h3.report-section { margin-top: 0; font-size: 17px; font-weight: 650; }
 .report-block[data-kind="section"] { margin-bottom: 14px; }
 .report-block[data-found] { outline: 2px solid var(--accent); outline-offset: 8px; border-radius: var(--radius-small); }
 .report-page .caption { margin: 10px 0 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
@@ -43,6 +48,22 @@ input.report-title:hover, input.report-title:focus { border-color: var(--line); 
 
 .report-chart { display: flex; }
 .report-chart[data-view="time"], .report-chart[data-view="duration"], .report-chart[data-view="runs"], .report-chart[data-view="days"] { height: 300px; }
+.report-chart .pie-map { min-height: 460px; }
+.report-page .unplaced-note { left: 8px; top: 8px; padding: 2px 8px; font-size: 11px; }
+[data-width="half"] .pie-map { flex: none; min-height: 340px; }
+[data-width="half"] .map-scale { padding: 4px 8px; font-size: 11px; }
+/* There is no room beside the chart. */
+[data-width="half"] .analysis-body { flex-direction: column; gap: 10px; }
+[data-width="half"] .analysis-body > .analysis-key { width: 100%; }
+/* In two columns below the chart. */
+[data-width="half"] .analysis-body > .analysis-key :is(thead, tbody) { display: block; }
+[data-width="half"] .analysis-body > .analysis-key tbody { columns: 2; column-gap: 16px; font-size: 12px; }
+[data-width="half"] .analysis-body > .analysis-key tr { display: flex; justify-content: space-between; gap: 8px; break-inside: avoid; }
+[data-width="half"] .analysis-body > .analysis-key td { border: 0; }
+.report-chart .maplibregl-ctrl-attrib { font-size: 10px; }
+/* Every second mark has room. */
+[data-width="half"] .bars-axis > div span:nth-child(even) { display: none; }
+[data-width="half"] .analysis-body > .bars { flex: none; }
 .report-chart .analysis-chart > header h2 { font-size: 13px; }
 /* The caption says it. */
 .report-block[data-untitled="true"] .analysis-chart > header h2 { display: none; }
@@ -79,6 +100,7 @@ input.report-title:hover, input.report-title:focus { border-color: var(--line); 
 .button.bars-row { display: grid; }
 .button.link { display: inline-flex; align-items: baseline; }
 .button.name { display: inline; }
+.pie-map img.canvas { position: absolute; inset: 0; width: 100% !important; height: 100% !important; }
 .heatmap img.canvas { width: 100%; height: 100%; min-height: 0; image-rendering: pixelated; }
 
 .outline { flex: 1; min-height: 0; overflow: auto; }

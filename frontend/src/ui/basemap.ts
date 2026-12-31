@@ -91,20 +91,24 @@ function makeRoom(container: HTMLElement) {
 type OnBox = (from: Point, to: Point, event: MouseEvent) => void;
 
 /** A map that cannot be turned. Without internet its background stays plain. */
-export function createMap(container: HTMLElement, onBox?: OnBox) {
+export function createMap(container: HTMLElement, onBox?: OnBox, isFixed = false) {
+  // Paper is light, and a file takes the picture as it is.
+  const isDarkNow = () => !isFixed && useTheme.getState().isDark;
   const map = new MapLibre({
     container,
-    style: blank((useTheme.getState().isDark ? DARK : LIGHT).plain),
+    style: blank((isDarkNow() ? DARK : LIGHT).plain),
     center: [10, 51],
     zoom: 4.5,
     dragRotate: false,
     touchPitch: false,
     boxZoom: onBox ? { boxZoomEnd: (_, from, to, event) => onBox(from, to, event) } : false,
-    attributionControl: { compact: true },
+    attributionControl: { compact: !isFixed },
+    interactive: !isFixed,
+    canvasContextAttributes: { preserveDrawingBuffer: isFixed },
   });
   map.touchZoomRotate.disableRotation();
   map.keyboard.disableRotation();
-  map.addControl(new NavigationControl({ showCompass: false }), "bottom-left");
+  if (!isFixed) map.addControl(new NavigationControl({ showCompass: false }), "bottom-left");
   const stopRoom = makeRoom(container);
   let reserved: Reserved[] = [];
   // In time for the first names, unlike the event for a missing image.
@@ -120,19 +124,26 @@ export function createMap(container: HTMLElement, onBox?: OnBox) {
     stop = new AbortController();
     const { signal } = stop;
     const address = `${BASEMAP}/${(isDark ? DARK : LIGHT).style}`;
-    fetch(address, { signal })
+    return fetch(address, { signal })
       .then((response) => {
         if (response.ok && !signal.aborted)
           map.setStyle(address, { transformStyle: (_, style) => withReserved(style, reserved) });
       })
       .catch(() => undefined);
   };
-  load(useTheme.getState().isDark);
+  /** When all of it is there, or as much as can be loaded. */
+  const drawn = load(isDarkNow()).then(
+    () =>
+      new Promise<void>((resolve) => {
+        map.once("idle", () => resolve());
+        map.triggerRepaint();
+      }),
+  );
   const stopTheme = useTheme.subscribe(({ isDark }, before) => {
-    if (isDark === before.isDark) return;
+    if (isFixed || isDark === before.isDark) return;
     // Until the other background has loaded, or without internet.
     map.setStyle(blank((isDark ? DARK : LIGHT).plain));
-    load(isDark);
+    void load(isDark);
   });
   const remove = () => {
     stop.abort();
@@ -145,7 +156,7 @@ export function createMap(container: HTMLElement, onBox?: OnBox) {
     reserved = boxes;
     map.getSource<GeoJSONSource>(RESERVED)?.setData(featuresOf(boxes));
   };
-  return { map, remove, reserve };
+  return { map, remove, reserve, drawn };
 }
 
 export type Padding = Record<"top" | "right" | "bottom" | "left", number>;

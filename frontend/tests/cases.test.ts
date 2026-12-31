@@ -99,7 +99,10 @@ test("the chart over the runs has all of them, unless some were chosen", () => {
   assert.match(note!, /shows calm, 2030$/);
   const alone = { ...one, scenarios: [], expected: false, periods: [], total: false, runs: ["20", "10"], difference: "run" as const };
   assert.deepEqual(casesOf(alone, "runs", supply, [], sweep), { cases: alone, note: null, problem: null });
-  assert.deepEqual(casesOf(alone, "map", supply, [], sweep).cases.runs, ["20"]);
+  // The difference of two runs is one map, and without it there is room for one.
+  assert.deepEqual(casesOf(alone, "map", supply, [], sweep), { cases: alone, note: null, problem: null });
+  assert.deepEqual(casesOf({ ...alone, difference: null }, "map", supply, [], sweep).cases.runs, ["20"]);
+  assert.deepEqual(casesOf({ ...alone, runs: ["20", "10", "0"] }, "map", supply, [], sweep).cases.runs, ["20"]);
   assert.deepEqual(references(alone, [], sweep), [{ key: "run", name: "CO2 limit 20" }]);
   assert.deepEqual(ofOneNetwork(alone).runs, []);
 });

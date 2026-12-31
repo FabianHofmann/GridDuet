@@ -31,7 +31,7 @@ function still(page: HTMLElement): string {
     const image = document.createElement("img");
     image.src = drawn[i]!.toDataURL();
     image.alt = canvas.getAttribute("aria-label") ?? "";
-    image.className = "canvas";
+    image.className = `canvas ${canvas.className}`;
     canvas.replaceWith(image);
   });
   copy.querySelectorAll("[data-screen], .cursor, .hover").forEach((element) => element.remove());
@@ -50,6 +50,14 @@ function still(page: HTMLElement): string {
 }
 
 function drawChartsToScale(copy: HTMLElement, page: HTMLElement) {
+  const maps = page.querySelectorAll<HTMLElement>(".pie-map");
+  copy.querySelectorAll<HTMLElement>(".pie-map").forEach((map, i) => {
+    const { width, height } = maps[i]!.getBoundingClientRect();
+    const isAbove = getComputedStyle(maps[i]!.parentElement!).flexDirection === "column";
+    map.style.cssText += `; aspect-ratio: ${width} / ${height}; min-height: 0; align-self: ${isAbove ? "stretch" : "flex-start"};`;
+    // What is drawn over the picture shrinks with it.
+    map.querySelector(":scope > svg")!.setAttribute("viewBox", `0 0 ${width} ${height}`);
+  });
   const shown = page.querySelectorAll<SVGSVGElement>("svg.time-chart");
   copy.querySelectorAll<SVGSVGElement>("svg.time-chart").forEach((svg, i) => {
     const { width, height } = shown[i]!.getBoundingClientRect();

@@ -1,23 +1,35 @@
 import { ListFilter } from "lucide-react";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { visible } from "../../../core/colors";
 import type { AnalysisChoices } from "../../../core/generated";
-import { useChange, type Resolved, type Where } from "./state";
-
-/** An energy carrier is a selection on the left, with the same numbers. */
-const ELSEWHERE = "bus_carrier";
+import { EXCEPT, isApart, useChange, useSetup, type Resolved, type Where } from "./state";
 
 /** One type of composite is a choice, too, because most components are in none. */
 const isChoice = (key: string, count: number) => count > (key === "composite_type" ? 0 : 1);
 
-/** Keep only some groups. Nothing ticked in a column means all of it. */
+/** Keep only some groups, or leave them out. Nothing ticked in a column means all of it. */
 export function Filter({ choices, setup }: { choices: AnalysisChoices; setup: Resolved }) {
   const change = useChange();
   const menu = useRef<HTMLDivElement>(null);
   const columns = choices.groupings.filter(
-    ({ key, values }) => key !== ELSEWHERE && isChoice(key, values.length),
+    // A map of prices has a choice of its own for the energy carrier.
+    ({ key, values }) => !(key === "bus_carrier" && isApart(setup)) && isChoice(key, values.length),
   );
-  const { where } = setup;
+  const own = useSetup((chosen) => chosen.where.bus_carrier);
+  const { bus_carrier: shown, ...others } = setup.where;
+  // Not the one that such a map has chosen by itself.
+  const kinds = isApart(setup) ? own : shown;
+  const where: Where = kinds ? { ...others, bus_carrier: kinds } : others;
+  /** Columns that will leave out what is ticked there. */
+  const [excepts, setExcepts] = useState<string[]>([]);
+  const nameIn = (key: string) => (`${EXCEPT}${key}` in where || (!(key in where) && excepts.includes(key)) ? `${EXCEPT}${key}` : key);
+  const turn = (key: string) => {
+    const old = nameIn(key);
+    const next = old === key ? `${EXCEPT}${key}` : key;
+    setExcepts(next === key ? excepts.filter((one) => one !== key) : [...excepts, key]);
+    const { [old]: values, ...others } = where;
+    if (values) change({ where: { ...others, [next]: values }, part: null });
+  };
 
   const toggle = (key: string, value: string) => {
     const old = where[key] ?? [];
@@ -46,13 +58,17 @@ export function Filter({ choices, setup }: { choices: AnalysisChoices; setup: Re
           {columns.map(({ key, label, values }) => (
             <fieldset key={key}>
               <legend>{label}</legend>
+              <label className="except">
+                <input data-agent="show_statistics.where" type="checkbox" role="switch" aria-label={`Leave out ${label}`} checked={nameIn(key) !== key} onChange={() => turn(key)} />
+                {nameIn(key) === key ? "Only these" : "All but these"}
+              </label>
               {values.map((value) => (
                 <label key={value.key}>
                   <input
                     data-agent="show_statistics.where"
                     type="checkbox"
-                    checked={where[key]?.includes(value.key) ?? false}
-                    onChange={() => toggle(key, value.key)}
+                    checked={where[nameIn(key)]?.includes(value.key) ?? false}
+                    onChange={() => toggle(nameIn(key), value.key)}
                   />
                   {(key === "carrier" || key === "type") && (
                     <i className="dot" style={{ background: visible(value.color) }} />
@@ -66,7 +82,7 @@ export function Filter({ choices, setup }: { choices: AnalysisChoices; setup: Re
         <button
           data-agent="show_statistics.where"
           disabled={setup.filters === 0}
-          onClick={() => change({ where: {}, part: null })}
+          onClick={() => (setExcepts([]), change({ where: {}, part: null }))}
         >
           Show everything
         </button>

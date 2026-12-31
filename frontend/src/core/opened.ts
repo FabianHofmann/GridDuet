@@ -171,9 +171,9 @@ function follow({ action, arguments: asked }: Omit<ViewRequest, "id">) {
     return openPanel("overview");
   }
   if (name === "show_report_block") {
-    const { id, in_analyze, note } = given as unknown as ShowReportBlockArgs & { note?: string };
+    const { id, in_analyze } = given as unknown as ShowReportBlockArgs;
     // The views that show it have a request of their own.
-    if (in_analyze) return openFigure({ network: useStore.getState().session!.network.id, id, note: note ?? "" });
+    if (in_analyze) return openFigure({ network: useStore.getState().session!.network.id, id });
   }
   if (name === "show_statistics") {
     // Of an open figure this is another version, also before the view has shown it.

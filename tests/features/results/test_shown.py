@@ -57,7 +57,6 @@ def test_show_statistics(call: Any, session: Any) -> None:
         ({"chart": "map", "split_by": "type"}, "split_by"),
         ({"where": {"carrier": ["tea"]}}, "tea"),
         ({"where": {"bus": ["Berlin"]}}, "components"),
-        ({"where": {"bus_carrier": ["AC"]}}, "Use select with"),
         ({"where": {"colour": ["red"]}}, "Cannot group"),
         ({"save_csv": True}, "only for table"),
         ({"snapshot": 1}, "only for time"),

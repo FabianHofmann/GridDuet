@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from gridduet.core.parts import Cases
 from gridduet.core.refs import GroupRef, Shown
+from gridduet.features.results.actions import Lines, Most, RelativeTo
 from gridduet.features.results.changes.actions import OneCase
 from gridduet.features.results.metrics import Metric
 
@@ -29,7 +30,7 @@ KINDS = {
     "and why, as explain_changes says it. With another network or a run it stays as it "
     "is now, until you `renew` it",
 }
-ReportChart = Literal["bars", "runs", "time", "duration", "days", "table"]
+ReportChart = Literal["bars", "runs", "time", "duration", "days", "map", "table"]
 
 
 class BlockContent(BaseModel):
@@ -80,16 +81,24 @@ class BlockContent(BaseModel):
         Cases | None,
         Field(
             description="For chart. By default the scenario and period shown now. With "
-            "`networks` or `runs` it keeps its numbers, because these may be gone "
-            "later, until you `renew` it. The chart `runs` takes all of them by default"
+            "`networks`, also a single other one, or `runs` it keeps its numbers, "
+            "because these may be gone later, until you `renew` it. The chart `runs` "
+            "takes all of them by default"
         ),
     ] = None
     in_groups: Annotated[
         list[GroupRef] | None,
         Field(description="For chart, as in get_analysis with several networks"),
     ] = None
+    per: RelativeTo = None
+    most: Most = None
+    lines: Lines = None
     part: Annotated[
         str | None, Field(description="Only for days, as in show_statistics")
+    ] = None
+    width: Annotated[
+        Literal["half"] | None,
+        Field(description="half: two that follow each other stand side by side"),
     ] = None
     before: Annotated[
         OneCase | None,

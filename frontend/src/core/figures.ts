@@ -4,7 +4,7 @@ import type { NewBlock } from "./generated";
 /** The way between Analyze and the report: what is taken there, and what came from there. */
 interface Figures {
   /** A part of the report that is open in Analyze, to look closer or to change it. */
-  open: { network: number; id: string; note: string; isChanged?: boolean } | null;
+  open: { network: number; id: string; isChanged?: boolean } | null;
   /** What was added last, which a card asks a title for. */
   added: { network: number; id: string } | null;
   /** Those that were added to the report of each network since it was last open. */

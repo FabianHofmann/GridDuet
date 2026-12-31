@@ -38,7 +38,18 @@ from gridduet.features.results.report.report import Report
 from gridduet.features.results.report.setup import SetupSummary, summarize
 from gridduet.features.results.statistics import main_kind
 
-ONLY_CHART = ("metric", "group_by", "split_by", "where", "cases", "in_groups", "part")
+ONLY_CHART = (
+    "metric",
+    "group_by",
+    "split_by",
+    "where",
+    "cases",
+    "in_groups",
+    "per",
+    "most",
+    "lines",
+    "part",
+)
 
 
 @action(tell=without_drawing)
@@ -129,6 +140,11 @@ def require_words(block: dict[str, Any]) -> None:
             raise ActionError("A section has only a `title`. Add a text after it.")
 
 
+def require_width(block: dict[str, Any]) -> None:
+    if block["kind"] == "section" and block["width"] is not None:
+        raise ActionError("A section has the whole `width`.")
+
+
 def check(s: Session, block: dict[str, Any], known: KeptChart | None = None) -> None:
     """Say what is wrong with a block before the human sees it.
 
@@ -138,6 +154,7 @@ def check(s: Session, block: dict[str, Any], known: KeptChart | None = None) -> 
     require_words(block)
     if kind != "section" and block["level"] is not None:
         raise ActionError("`level` is only for a section.")
+    require_width(block)
     if kind in {"section", "text", "setup", "comparison"} and block["components"]:
         raise ActionError(f"`components` is not for {kind}.")
     if kind != "chart":
@@ -387,7 +404,8 @@ def edit_report(
             given = {"in_groups": None} | given
         block |= given
         # What it shows may be gone, but its text can still be corrected.
-        if not given.keys() <= {"title", "text"}:
+        require_width(block)
+        if not given.keys() <= {"title", "text", "width"}:
             content = {k: v for k, v in block.items() if k not in reports.BESIDE}
             if block["kind"] == "chart":
                 is_same = block["kept"] is not None and "cases" not in given
@@ -494,12 +512,13 @@ def show_report_block(
     block = next((b for b in found["blocks"] if b["id"] == id), None)
     if block is None:
         raise ActionError(f"There is no block '{id}'. See get_report.")
-    note = open_in_analyze(s, block) if in_analyze else ""
-    return s.show("show_report_block", id=id, in_analyze=in_analyze, note=note)
+    if in_analyze:
+        open_in_analyze(s, block)
+    return s.show("show_report_block", id=id, in_analyze=in_analyze)
 
 
-def open_in_analyze(s: Session, block: dict[str, Any]) -> str:
-    """Show the same in the live views. Says what is different there."""
+def open_in_analyze(s: Session, block: dict[str, Any]) -> None:
+    """Show the same in the live views."""
     content = NewBlock.model_validate(
         {k: v for k, v in block.items() if k not in reports.BESIDE}
     )
@@ -507,19 +526,19 @@ def open_in_analyze(s: Session, block: dict[str, Any]) -> str:
         explained = True if content.kind == "explanation" else None
         moment = reports.moment(s, block)
         show_overview(s, content.components or [], snapshot=moment, explained=explained)
-        return ""
+        return
     if content.kind != "chart":
         raise ActionError("Only a chart, numbers or an explanation opens in Analyze.")
     known = KeptChart.model_validate(block["kept"]) if block["kept"] else None
     before = (s.cases, s.scenario, s.period, s.chosen, s.charted)
     try:
-        return open_chart(s, content, known)
+        open_chart(s, content, known)
     except ActionError:
         s.cases, s.scenario, s.period, s.chosen, s.charted = before
         raise
 
 
-def open_chart(s: Session, content: NewBlock, known: KeptChart | None) -> str:
+def open_chart(s: Session, content: NewBlock, known: KeptChart | None) -> None:
     own = s.document.id
     cases = charts.to_keep(s, content, known)
     if cases is None:
@@ -528,28 +547,19 @@ def open_chart(s: Session, content: NewBlock, known: KeptChart | None) -> str:
         cases = (content.cases or Cases()).model_copy(
             update={"runs": [] if shown is None else [shown]}
         )
+    if cases.networks and own not in cases.networks:
+        name = s.names()[cases.networks[0]]
+        raise ActionError(
+            f"This is about {name} and not about this network. Go there to look closer."
+        )
     # The first one is shown, and the report belongs to it.
     networks = [own, *(id_ for id_ in cases.networks if id_ != own)]
     show_cases = registry.ACTIONS["show_cases"].run
     show_cases(s, **cases.model_dump() | {"networks": networks})
-    where = dict(content.where or {})
-    carriers = where.pop("bus_carrier", [])
-    components, note = content.components or [], ""
-    # In Analyze, an energy carrier is selected, and not a filter.
     if content.in_groups:
         s.choose(labels=[(ref.group, ref.label) for ref in content.in_groups])
-    elif carriers and not components:
-        s.choose(labels=[("bus_carrier", carrier) for carrier in carriers])
     else:
-        select_shown(s, components)
-    if carriers:
-        only = ", ".join(carriers)
-        note = (
-            f"The figure has only {only}. Here you see all of the selection."
-            if components or content.in_groups
-            else f"The figure has only the {only} side of each component. Here you see "
-            f"what is selected by {only}, which can give other numbers."
-        )
+        select_shown(s, content.components or [])
     assert content.metric is not None
     show_statistics(
         s,
@@ -557,7 +567,9 @@ def open_chart(s: Session, content: NewBlock, known: KeptChart | None) -> str:
         content.chart,
         content.group_by,
         content.split_by,
-        where,
+        content.where,
+        per=content.per,
+        most=content.most,
+        lines=content.lines,
         part=content.part,
     )
-    return note

@@ -325,7 +325,10 @@ The main area has three parts. **Prepare** is what goes into the optimization: a
 - **Energy balance** has supply and withdrawal in one chart, with what each technology gives and takes. A battery is on both sides. **Net balance** is the difference, in which what is stored and used again cancels out. A line counts where it brings energy from one bus or region to another, and else only with its losses.
 - **Pick a chart** from the list: bars, values over time, a duration curve, a pattern by day and hour, a map with a pie for each place, which adds up all buses there, or a table that you can save as CSV.
 - **Group and split** by technology, component type, energy carrier, bus or component. If your buses have a column such as `country`, you can group by it too.
-- **Filter** by any of these groups. To see one energy carrier, select it in the panel on the left. A chart that adds up several of them says so. Group or split by energy carrier to tell them apart.
+- **Filter** by any of these groups, or switch a column to **All but these** to leave some out, such as the pipelines of a balance. An energy carrier in the filter counts what is at its buses. If you select it in the panel on the left instead, the other views follow, too. A chart that adds up several of them says so. Group or split by energy carrier to tell them apart.
+- **Relative to** shows shares of the total in %, how much a case differs from the reference in % of its total, or values for each MWh of demand of the network: what it costs, or how many days a storage lasts.
+- **Show the largest** 3 to 30 groups or parts. *Other* sums up the rest.
+- **Lines on a map** are as wide as the net flow between two places, with an arrow, or as the capacity. A map can also show the difference of two networks, runs, scenarios or periods. *Grid size* is the capacity times the length, as in *TW km*, and counts a pipeline once that has a link for each direction.
 - **Click a bar, a pie or an entry of the legend** to select the components behind it. The chart stays as it is, so that you can still compare, and what you clicked stays marked. The line below the tabs names it. Press **Only the selection** there to see just that.
 
 **Explain**, below the drawing in *Overview*, opens a section with what drives the results. For a selected component, it also has its numbers and its values over time.
@@ -357,11 +360,12 @@ To keep a comparison, or to read one without the agent, press **Comparison** in 
 
 **Report** holds a report about the network. Let the agent write it, start with a summary, or put it together on your own.
 
-- **Add** a section, text, a chart, numbers, an explanation, a comparison or the setup with the buttons above the page. **Add to report** beside a chart in *Statistics* and in an explanation takes what you see there, also several networks, scenarios, periods or runs side by side, and the chart over the values of a [sensitivity](#sensitivity-to-one-value). Only maps are missing.
+- **Add** a section, text, a chart, numbers, an explanation, a comparison or the setup with the buttons above the page. **Add to report** beside a chart in *Statistics* and in an explanation takes what you see there, also several networks, scenarios, periods or runs side by side, and the chart over the values of a [sensitivity](#sensitivity-to-one-value). A map can go in, too, and needs one energy carrier if it is about prices.
 - **A card says what was added.** Give it a title there, choose its section, or take it out again, without leaving *Analyze*. The next one goes to the same section. A number beside *Report* counts what is new.
 - **Sections, figures and tables have numbers**, which stay right when something moves. The title of a chart and the text below it are its caption. **Refer to** in the form of a text puts in a link such as *Figure 3*. It is written as `[@id]`, and the report marks a link whose target is gone.
 - **The outline** is on the left while the report is open. Click a part to go there. A dot says that it needs a look, for example because its numbers are of an earlier run.
-- **Open in Analyze** shows a figure in the live views, with its networks, runs and selection. If it can have other numbers there, because an energy carrier is selected and not filtered, the bar says so. Look closer, or change the chart. A bar above it leads back to the report, and has **Update Figure 3**, which keeps the title and the text, and **Add as a new one**. Or ask the agent: *Open Figure 3 in Analyze*.
+- **Open in Analyze** shows a figure in the live views, with its networks, runs and selection. Look closer, or change the chart. A bar above it leads back to the report, and has **Update Figure 3**, which keeps the title and the text, and **Add as a new one**. Or ask the agent: *Open Figure 3 in Analyze*.
+- **Two figures side by side**: choose *Half* for the **Width** of both in their forms. A map can also show another open network than that of the report. So a report has, for example, the hydrogen grid of two scenarios beside each other.
 - **Edit** what the pointer is on: change it, move it or remove it. You and the agent work on the same report. What you have typed stays while the agent works on the rest. The report has its own undo.
 - **Charts and numbers follow each run.** Text does not. If its numbers were not written for the last run, the report says so, and the agent can correct them.
 - **What compares networks or runs keeps its numbers**, as a chart or a comparison. It is still there without the other network, and after the next sensitivity. So a report can have the charts of several sensitivities. If something has changed since, the report says so, and **Update it** takes the new numbers. Or ask the agent: *Update the charts in the report*.
@@ -710,7 +714,7 @@ Use the browser for daily work. To check the desktop window without building an 
 - The other ways of PyPSA to optimize, such as a rolling horizon, are not in the settings.
 - A number that a custom constraint reads from a component is the same in all scenarios.
 - The results do not show the shadow price of a custom constraint yet. An explanation counts its effect as part of the cost of a unit.
-- A report has no maps yet. Its day patterns show one case only.
+- Day patterns in a report show one case only.
 - Undo goes back 50 steps. A new change ends redo.
 - Solver options that could write files are refused. Options are supported for HiGHS and Gurobi.
 - The conversation with the agent ends when the server stops.

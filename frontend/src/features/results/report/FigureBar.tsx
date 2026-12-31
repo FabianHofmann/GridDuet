@@ -26,7 +26,7 @@ export default function FigureBar() {
   const report = useReport(open !== null);
   const index = report?.found?.blocks.findIndex(({ id }) => id === open?.id) ?? -1;
   if (!open || isReport || index < 0) return null;
-  return <Bar key={open.id} block={report!.found!.blocks[index]!} index={index} note={open.note} wasChanged={open.isChanged ?? false} />;
+  return <Bar key={open.id} block={report!.found!.blocks[index]!} index={index} wasChanged={open.isChanged ?? false} />;
 }
 
 /** The view shows the figure a moment after it was asked for. */
@@ -34,7 +34,7 @@ const SETTLES = 400;
 const fits = (now: NewBlock, block: Block) =>
   now.kind === block.kind && (block.kind !== "chart" || (now.metric === block.metric && now.chart === block.chart));
 
-function Bar({ block, index, note, wasChanged }: { block: Block; index: number; note: string; wasChanged: boolean }) {
+function Bar({ block, index, wasChanged }: { block: Block; index: number; wasChanged: boolean }) {
   const { id, label, title, kind } = block;
   const now = useFigures((s) => s.now);
   // What the view offers for the figure as it is, to see later what was changed there.
@@ -48,7 +48,7 @@ function Bar({ block, index, note, wasChanged }: { block: Block; index: number; 
   useTold("open_figure", { id, label });
   const name = label || title || usualTitle(block);
   const canBecome = now !== null && now.kind === kind;
-  const changes = canBecome && (before || wasChanged) ? changesFrom(before ?? {}, now, block.where) : {};
+  const changes = canBecome && (before || wasChanged) ? changesFrom(before ?? {}, now) : {};
   const isChanged = Object.keys(changes).length > 0;
   const isOld = Boolean(block.kept_chart?.is_outdated && !block.kept_chart.missing);
   const update = async () => {
@@ -64,7 +64,6 @@ function Bar({ block, index, note, wasChanged }: { block: Block; index: number; 
       <span className="figure-name">
         <strong>{name}</strong> {label && title}
       </span>
-      {note && <small className="muted">{note}</small>}
       <span className="spacer" />
       {canBecome && (
         <>

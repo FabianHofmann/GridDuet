@@ -18,6 +18,19 @@ export const VIEWS = {
   table: "Table",
 } as const;
 export type View = keyof typeof VIEWS;
+/** A filter with this before its name has what is left out, see `picking.py`. */
+export const EXCEPT = "not ";
+export type Per = NonNullable<ShowStatisticsArgs["per"]>;
+/** What values can be shown in relation to. */
+export const RELATIVE: Record<Per, string> = {
+  total: "the total, in %",
+  reference: "the reference, in %",
+  demand: "the demand",
+};
+export type LineValue = NonNullable<ShowStatisticsArgs["lines"]>;
+export const LINES: Record<LineValue, string> = { flow: "net flow", capacity: "capacity" };
+/** How many groups or parts stay before the rest is summed up. */
+export const MOST = [3, 5, 8, 12, 20, 30];
 export type Where = NonNullable<Actions["get_analysis"]["arguments"]["where"]>;
 
 /** What the user has chosen. It outlives the view, which closes with its tab. */
@@ -34,6 +47,12 @@ export interface Setup {
   /** Where the map puts its symbols. */
   place: string;
   where: Where;
+  /** The energy carrier that was picked on a map with one at a time. Other charts do not take it over. */
+  carrier: string | null;
+  per: Per | null;
+  most: number | null;
+  /** What the lines of a map show. */
+  lines: LineValue | null;
   span: Span;
   /** The part that the day pattern shows, and the components of which it is a part. */
   part: { key: string; of: Shown[] | null } | null;
@@ -50,6 +69,10 @@ const START: Setup = {
   splitOf: null,
   place: "bus",
   where: {},
+  carrier: null,
+  per: null,
+  most: null,
+  lines: null,
   span: "All",
   part: null,
   at: 0,
@@ -116,6 +139,9 @@ export function setupOf(network: number, request: ShowStatisticsArgs, shown: Sho
       : { groupBy: request.group_by ?? undefined }),
     splitBy: request.split_by ?? null,
     where: request.where ?? {},
+    per: request.per ?? null,
+    most: request.most ?? null,
+    lines: request.lines ?? null,
     span: request.span ?? "All",
     part: request.part ? { key: request.part, of: shown } : null,
     at: request.snapshot ?? 0,
@@ -133,6 +159,13 @@ export const comparesComposites = (metric: MetricChoice, choices: AnalysisChoice
   only.every(({ type }) => type === "Composite") &&
   groupingsOf(metric, choices).some(({ key }) => key === "composite");
 
+/** The group that a filter is about. */
+export const nameOf = (key: string) => (key.startsWith(EXCEPT) ? key.slice(EXCEPT.length) : key);
+const NEEDS_TIME: View[] = ["time", "duration", "days"];
+/** Whether these values can be shown in relation to something. */
+export const fitsPer = (metric: MetricChoice, view: View, per: Per) =>
+  !NEEDS_TIME.includes(view) && (metric.relations ?? []).includes(per);
+
 /** The choices that fit the network, which may have changed since they were made. */
 export function resolve(setup: Setup, choices: AnalysisChoices, only: Shown[] | null) {
   const metric = choices.metrics.find(({ key }) => key === setup.metric)!;
@@ -141,13 +174,12 @@ export function resolve(setup: Setup, choices: AnalysisChoices, only: Shown[] | 
   const where: Where = {};
   for (const [key, values] of Object.entries(setup.where)) {
     // Also a statistic that cannot be grouped by composites can show only some of them.
-    const known = new Set(choices.groupings.find((g) => g.key === key)?.values.map((value) => value.key));
+    const known = new Set(choices.groupings.find((g) => g.key === nameOf(key))?.values.map((value) => value.key));
     const left = values.filter((value) => known.has(value));
     if (left.length > 0) where[key] = left;
   }
   const filters = Object.values(where).reduce((sum, values) => sum + values.length, 0);
-  const needsTime = ["time", "duration", "days"].includes(setup.view);
-  const isMissing = (needsTime && !metric.over_time) || (setup.view === "runs" && !grouping("run"));
+  const isMissing = (NEEDS_TIME.includes(setup.view) && !metric.over_time) || (setup.view === "runs" && !grouping("run"));
   const view = isMissing ? ("bars" as const) : setup.view;
   const chosen = grouping(setup.groupBy);
   const by = chosen && !(chosen.is_case && ["days", "runs"].includes(view)) ? chosen.key : null;
@@ -161,7 +193,11 @@ export function resolve(setup: Setup, choices: AnalysisChoices, only: Shown[] | 
     splitBy: usual.splitBy === usual.groupBy ? null : usual.splitBy,
     place: grouping(setup.place)?.is_place ? setup.place : "bus",
     where,
-    filters: filters - (where.bus_carrier?.length ?? 0),
+    filters,
+    carrier: setup.carrier,
+    per: setup.per && fitsPer(metric, view, setup.per) ? setup.per : null,
+    most: NEEDS_TIME.includes(view) ? null : setup.most,
+    lines: view === "map" ? setup.lines : null,
     /** Those that a map can choose from, if it shows one at a time. */
     carriers: [] as string[],
   };
@@ -170,18 +206,12 @@ export function resolve(setup: Setup, choices: AnalysisChoices, only: Shown[] | 
 /** Means of different energy carriers, such as the prices of power and hydrogen, share no scale. */
 export const isApart = (setup: Resolved) => setup.view === "map" && !setup.metric.is_sum;
 
-/** Other charts show an energy carrier that is selected. A filter for it would be out of sight there. */
-export function onAllCarriers(setup: Resolved): Resolved {
-  const { bus_carrier: _, ...where } = setup.where;
-  return { ...setup, where, carriers: [] };
-}
-
 /**
  * A map of means shows one energy carrier at a time, at first that with the most buses.
  * `known` has those with a value, once the server has said so.
  */
 export function onOneCarrier(setup: Resolved, only: Shown[] | null, items: Item[], known: string[]): Resolved {
-  if (!isApart(setup)) return onAllCarriers(setup);
+  if (!isApart(setup)) return setup;
   const buses = only && new Set(busesOf(items, only));
   const counts = new Map<string, number>();
   for (const { type, name, values } of items) {
@@ -189,13 +219,16 @@ export function onOneCarrier(setup: Resolved, only: Shown[] | null, items: Item[
     if (type === "Bus" && (!buses || buses.has(name))) counts.set(carrier, (counts.get(carrier) ?? 0) + 1);
   }
   const all = [...counts].sort((a, b) => b[1] - a[1]).map(([carrier]) => carrier);
-  const wanted = setup.where.bus_carrier ?? [];
+  const wanted = setup.carrier ? [setup.carrier] : (setup.where.bus_carrier ?? []);
   // One that was asked for by name stays, also if it has no value.
   const found = known.length > 0 ? all.filter((carrier) => known.includes(carrier) || wanted.includes(carrier)) : [];
   const carriers = found.length > 0 ? found : all;
-  if (carriers.length < 2) return onAllCarriers(setup);
+  const isAlone = new Set(items.filter(({ type }) => type === "Bus").map(({ values }) => String(values.carrier ?? "AC"))).size < 2;
+  if (isAlone || carriers.length === 0) return setup;
   const shown = carriers.find((carrier) => wanted.includes(carrier)) ?? carriers[0]!;
-  return { ...setup, where: { ...setup.where, bus_carrier: [shown] }, carriers };
+  const { [`${EXCEPT}bus_carrier`]: _, ...where } = setup.where;
+  // It has a choice of its own, so it is no filter.
+  return { ...setup, where: { ...where, bus_carrier: [shown] }, carriers, filters: setup.filters - (setup.where.bus_carrier?.length ?? 0) };
 }
 export type Resolved = ReturnType<typeof resolve>;
 
@@ -211,12 +244,21 @@ export function questionOf(setup: Resolved, only: Shown[] | null, cases: ShownCa
   const isMap = setup.view === "map";
   const groupBy = isMap ? setup.place : setup.groupBy;
   const onMap = setup.metric.is_sum ? "carrier" : null;
+  const splitBy = isMap ? onMap : setup.splitBy === groupBy ? null : setup.splitBy;
+  // Of a split, the parts are those that a chart can have too many of. `keep` in `charts.py` does the same.
+  const isSplit = splitBy !== null && setup.view !== "runs";
+  // The rest is one more.
+  const { most } = setup;
   return {
     metric: setup.metric.key,
     group_by: groupBy,
-    split_by: isMap ? onMap : setup.splitBy === groupBy ? null : setup.splitBy,
-    limit: isMap || withAll ? ALL : setup.view === "table" ? MOST_ROWS : setup.view === "runs" ? MOST_LINES : MOST_BARS,
+    split_by: splitBy,
+    limit: isMap || withAll ? ALL : most && !isSplit ? most + 1 : setup.view === "table" ? MOST_ROWS : setup.view === "runs" ? MOST_LINES : MOST_BARS,
+    ...(most && isSplit ? { most_parts: most } : {}),
     where: setup.where,
+    // Without a difference there is no reference.
+    per: setup.per === "reference" && !cases.difference ? null : setup.per,
+    lines: setup.lines,
     components: only,
     cases,
   };

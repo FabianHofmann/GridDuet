@@ -4,7 +4,7 @@ from functools import partial
 from typing import Any
 
 import pytest
-from gui_parts import in_thread, use_tool
+from gui_parts import eventually, in_thread, use_tool
 from playwright.sync_api import Page, expect
 
 pytestmark = pytest.mark.e2e
@@ -475,3 +475,73 @@ def test_adding_after_the_section_is_gone(server: Any, page: Page) -> None:
     assert server.session.notes["report"]["blocks"][0]["group_by"] == "bus"
     bar.get_by_role("button", name="Close").click()
     expect(bar).to_have_count(0)
+
+
+def test_a_map_goes_into_the_report(server: Any, page: Page, tmp_path: Any) -> None:
+    in_thread(use_tool, server, "optimize")
+    in_thread(use_tool, server, "get_state", wait=50)
+    asked = {"metric": "net_balance", "chart": "map", "lines": "flow"}
+    in_thread(use_tool, server, "show_statistics", **asked)
+    area = page.get_by_role("region", name="Statistics", exact=True)
+    expect(area.locator(".pie-map .flow").first).to_be_attached()
+    expect(area.get_by_label("Lines")).to_have_value("flow")
+    area.get_by_label("Lines").select_option("capacity")
+    area.get_by_label("Relative to").select_option("demand")
+    expect(area.locator(".map-scale")).to_contain_text("%")
+    area.get_by_role("button", name="Filter").click()
+    area.get_by_label("Leave out Technology").check()
+    area.get_by_role("group", name="Technology").get_by_label("wind").check()
+    eventually(
+        page,
+        lambda: server.session.view["statistics"]["where"],
+        {"not carrier": ["wind"]},
+    )
+    page.keyboard.press("Escape")
+    area.get_by_role("button", name="Add to report").click()
+    expect(page.get_by_role("group", name="Added to the report")).to_be_visible()
+    [block] = server.session.notes["report"]["blocks"]
+    assert (block["chart"], block["lines"], block["per"]) == (
+        "map",
+        "capacity",
+        "demand",
+    )
+    assert block["where"] == {"not carrier": ["wind"]}
+
+    # The user puts it beside another one, and the file has both.
+    in_thread(use_tool, server, "open_panel", panel="report")
+    report = page.get_by_role("region", name="Report", exact=True)
+    figure = report.locator(".report-block").first
+    figure.hover()
+    figure.get_by_role("button", name="Edit").click()
+    report.get_by_label("Width").select_option("half")
+    report.get_by_label("Lines").select_option("flow")
+    report.get_by_role("button", name="Save", exact=True).click()
+    cost = {"kind": "chart", "metric": "total_cost", "width": "half", "most": 1}
+    in_thread(use_tool, server, "edit_report", add=[cost])
+    blocks = report.locator(".report-block")
+    expect(blocks).to_have_count(2)
+    expect(blocks.last.locator(".bars-row")).to_have_count(2)
+    first, second = (blocks.nth(i).bounding_box() for i in range(2))
+    assert first and second and first["y"] == second["y"] and first["x"] < second["x"]
+    with page.expect_download() as download:
+        in_thread(use_tool, server, "export_report", format="html")
+    file = tmp_path / "report.html"
+    download.value.save_as(file)
+    assert page.context.browser
+    alone = page.context.browser.new_page()
+    alone.goto(file.as_uri())
+    picture = alone.locator(".pie-map img")
+    expect(picture).to_be_visible()
+    # It has a background and is not just empty.
+    colour = picture.evaluate(
+        """(image) => {
+          const canvas = document.createElement("canvas");
+          [canvas.width, canvas.height] = [1, 1];
+          const drawing = canvas.getContext("2d");
+          drawing.drawImage(image, 0, 0, 1, 1);
+          return drawing.getImageData(0, 0, 1, 1).data[3];
+        }"""
+    )
+    assert colour == 255
+    expect(alone.locator(".pie-map .spot").first).to_be_visible()
+    alone.close()

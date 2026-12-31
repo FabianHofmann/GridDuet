@@ -17,17 +17,14 @@ export function movedTo(blocks: Block[], id: string, section: string | null): st
 export const headingOf = ({ label, title }: Block) => `${label.replace("Section ", "")} ${title}`;
 
 /** What was changed in Analyze since the figure was opened there, as a change of its block. */
-export function changesFrom(before: Taken, now: Taken, where: Taken["where"]): Taken {
+export function changesFrom(before: Taken, now: Taken): Taken {
   const isSame = (key: keyof Taken) => JSON.stringify(before[key] ?? null) === JSON.stringify(now[key] ?? null);
   const changes: Record<string, unknown> = {};
   for (const key of KEYS) if (!isSame(key)) changes[key] = now[key];
   // What suits another statistic by itself is not what was shown.
   if ("metric" in changes || "chart" in changes) for (const key of ["group_by", "split_by", "part"] as const) changes[key] = now[key];
-  // In Analyze an energy carrier is selected, while the figure has it as a filter.
-  if ("components" in changes || "in_groups" in changes) changes.where = now.where;
-  else if ("where" in changes && where?.bus_carrier) changes.where = { ...now.where, bus_carrier: where.bus_carrier };
   return changes;
 }
 
-const KEYS = ["metric", "chart", "group_by", "split_by", "where", "components", "cases", "in_groups", "part", "snapshot"] as const;
+const KEYS = ["metric", "chart", "group_by", "split_by", "where", "components", "cases", "in_groups", "per", "most", "lines", "part", "snapshot"] as const;
 type Taken = Pick<NewBlock, (typeof KEYS)[number]>;

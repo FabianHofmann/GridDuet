@@ -3,7 +3,7 @@
 All other charts ask for their numbers each time. These keep the answer, see `kept.py`.
 """
 
-from typing import Any, TypedDict
+from typing import Any, TypedDict, cast
 
 from pydantic import TypeAdapter
 
@@ -23,13 +23,13 @@ from gridduet.features.results.actions import (
 )
 from gridduet.features.results.analysis import Analysis
 from gridduet.features.results.choices import AnalysisChoices
-from gridduet.features.results.metrics import METRICS, Metric
+from gridduet.features.results.metrics import METRICS, Metric, is_sum
 from gridduet.features.results.over_time import AnalysisOverTime
 from gridduet.features.results.report import kept as keeping
 from gridduet.features.results.report.blocks import NewBlock
 from gridduet.features.results.report.kept import Kept, Mark
 
-LIMITS = {"bars": 25, "runs": 12, "table": 500}
+LIMITS = {"bars": 25, "runs": 12, "table": 500, "map": 2000}
 """How many groups each chart has, as in `state.ts`."""
 POINTS = 300
 """Over time. A chart in a report is not wider."""
@@ -159,11 +159,9 @@ def to_keep(
             "A day pattern has room for one case, the one that the views show. Leave "
             "out `networks` and `runs`, or choose another chart."
         )
-    if cases.networks and own not in cases.networks:
-        raise ActionError(
-            "One of the networks has to be the one that has this report, "
-            f"'{s.names()[own]}'."
-        )
+    is_several = max(len(cases.networks), len(cases.runs)) > 1
+    if block.chart == "map" and cases.difference is None and is_several:
+        raise ActionError("A map has room for one case, or the `difference` of two.")
     if block.chart == "runs":
         if cases.networks:
             raise ActionError("The chart 'runs' shows the runs of one network.")
@@ -217,9 +215,21 @@ def keep(s: Session, block: NewBlock, cases: Cases) -> KeptChart:
         "in_groups": in_groups,
         "cases": cases,
     }
+    if chart == "map":
+        split = "carrier" if is_sum(METRICS[metric]) else None
     if chart in LIMITS:
+        # Of a split, the parts are those that a chart can have too many of.
+        most = {} if block.most is None else {"most_parts": block.most}
+        is_all = split or chart == "map" or block.most is None
+        limit = LIMITS[chart] if is_all else cast(int, block.most) + 1
         found = get_analysis(
-            s, metric, group, split_by=split, limit=LIMITS[chart], **common
+            s,
+            metric,
+            group,
+            split_by=split,
+            per=block.per,
+            lines=block.lines,
+            **{"limit": limit} | (most if split else {}) | common,
         )
     else:
         over_time = get_analysis_over_time(
@@ -303,10 +313,18 @@ def check(s: Session, block: NewBlock, cases: Cases | None) -> None:
 
 
 def ask(s: Session, block: NewBlock, cases: Cases) -> None:
-    names = ("metric", "chart", "group_by", "split_by", "where", "part")
+    info = METRICS[metric_of(block)]
+    named = (block.where or {}).get("bus_carrier", [])
+    has_several = s.network.buses.carrier.nunique() > 1
+    if block.chart == "map" and not is_sum(info) and has_several and len(named) != 1:
+        # Such as the prices of power and of hydrogen, which share no scale.
+        raise ActionError(
+            f"Name one `bus_carrier` in `where` for a map of {block.metric}."
+        )
+    names = ("metric", "chart", "group_by", "split_by", "where", "per", "most", "lines")
     check_chart(
         s,
         block.components or [],
         cases=cases,
-        **{name: getattr(block, name) for name in names},
+        **{name: getattr(block, name) for name in (*names, "part")},
     )

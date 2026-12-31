@@ -30,6 +30,8 @@ from gridduet.features.results.metrics import (
 )
 
 Where = dict[str, list[str]]
+EXCEPT = "not "
+"""Before the name of a group in a filter: all but these."""
 COMPOSITES = {COMPOSITE: "Composite", KIND: "Composite type"}
 """Groups in which each composite is one element."""
 
@@ -61,7 +63,7 @@ def table(known: Rows) -> pd.DataFrame:
 def check(networks: Sequence[Rows], *keys: str | None) -> None:
     names = groupings(networks)
     for key in keys:
-        if key is not None and key not in names:
+        if key is not None and key.removeprefix(EXCEPT) not in names:
             raise ActionError(
                 f"Cannot group by '{key}'. Choose from {list(names)}. Results get a "
                 "new group when it is applied, or with the next optimization if they "
@@ -78,6 +80,15 @@ def by_composite(metric: str, rows: pd.DataFrame, *keys: str | None) -> pd.DataF
             f"The parts of a composite have no common '{metric}'. Group by name."
         )
     return rows[rows.composite != ""]
+
+
+def passing(rows: pd.DataFrame, where: Where) -> pd.Series:
+    """Which rows pass the filters."""
+    mask = pd.Series(True, index=rows.index)
+    for key, values in where.items():
+        found = rows[key.removeprefix(EXCEPT)].isin(values)
+        mask &= ~found if key.startswith(EXCEPT) else found
+    return mask
 
 
 def pick(
@@ -98,7 +109,10 @@ def pick(
     rows = table(known)
     refs = [(ref.type, ref.name) for ref in chosen or []]
     composites = [ref.name for ref in chosen or [] if ref.type == "Composite"]
-    as_one = bool(COMPOSITES.keys() & {*keys, *where}) and info.values in CROSSING
+    as_one = (
+        bool(COMPOSITES.keys() & {*keys, *(key.removeprefix(EXCEPT) for key in where)})
+        and info.values in CROSSING
+    )
     if info.types is not None:
         rows = rows[rows.type.isin(info.types)]
     else:
@@ -110,9 +124,7 @@ def pick(
         if as_one:
             hidden &= ~rows.crosses
         rows = rows[~hidden & ~rows.type.isin(("Bus", *info.never))]
-    mask = pd.Series(True, index=rows.index)
-    for key, values in where.items():
-        mask &= rows[key].isin(values)
+    mask = passing(rows, where)
     if as_one:
         mask &= rows.crosses | (rows.composite == "")
     if chosen is not None:

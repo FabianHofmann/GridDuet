@@ -29,7 +29,9 @@ export function casesOf(cases: ShownCases, view: View, metric: MetricChoice, net
     const all = solvedRuns(batch);
     next = { ...next, runs: [...next.runs, ...all.filter((run) => !next.runs.includes(run))] };
   }
-  if (SINGLE.includes(view) && Object.entries(countOf(next)).some(([key, count]) => count > 1 && !(isOverRuns && key === "run"))) {
+  // The difference of two cases is one map.
+  const isPair = view === "map" && Object.entries(countOf(next)).every(([key, count]) => (key === next.difference ? count === 2 : count < 2)) && next.difference !== null;
+  if (!isPair && SINGLE.includes(view) && Object.entries(countOf(next)).some(([key, count]) => count > 1 && !(isOverRuns && key === "run"))) {
     const isSeveral = next.networks.length > 1;
     const { runs, difference } = next;
     next = {
@@ -95,7 +97,8 @@ export function byCase<T extends { case: string }>(parts: T[]): [string, T[]][] 
 /** What a chart in a report compares, or null for what all views show. Only one of several networks or runs is left out. */
 export function forReport(cases: ShownCases, view: View): ShownCases | null {
   const isSeveral = cases.networks.length > 1;
-  const isKept = view !== "days" && (isSeveral || cases.runs.length > 1);
+  const hasRoom = view !== "days" && (view !== "map" || cases.difference !== null);
+  const isKept = hasRoom && (isSeveral || cases.runs.length > 1);
   const found = isKept ? { ...cases, networks: isSeveral ? cases.networks : [] } : ofOneNetwork(cases);
   return isCompared(found) ? found : null;
 }

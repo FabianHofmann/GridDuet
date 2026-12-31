@@ -5,7 +5,7 @@ Most are those of a run. Some describe the inputs, see `inputs.py`.
 
 from dataclasses import replace
 from itertools import product
-from typing import Any, cast
+from typing import Any, NotRequired, cast
 
 import numpy as np
 import pandas as pd
@@ -19,6 +19,7 @@ from gridduet.core.session import Selected
 from gridduet.features.results import units
 from gridduet.features.results.cases import DIMENSIONS, Comparison, add_up
 from gridduet.features.results.facts import Rows
+from gridduet.features.results.map_lines import LineValue, MapLines, map_lines
 from gridduet.features.results.metrics import (
     SIDES,
     Metric,
@@ -26,7 +27,6 @@ from gridduet.features.results.metrics import (
     Side,
     grows_with_time,
     is_sum,
-    scale_of,
     weighting_of,
 )
 from gridduet.features.results.painting import (
@@ -51,6 +51,7 @@ from gridduet.features.results.picking import (
     require_cases,
     resolve,
 )
+from gridduet.features.results.relative import Per, relation
 from gridduet.features.results.tables import Head
 
 
@@ -92,6 +93,8 @@ class Analysis(Head):
     """The largest first. The last one may sum up the rest."""
     left_out: int
     """The number of groups in the rest."""
+    map_lines: NotRequired[MapLines | None]
+    """What connects the places, if it was asked for."""
 
 
 def analyze(
@@ -104,12 +107,15 @@ def analyze(
     chosen: list[Shown] | None,
     limit: int,
     regions: dict[str, str] | None = None,
+    *,
+    per: Per | None = None,
+    most_parts: int = MOST_PARTS,
+    lines: LineValue | None = None,
 ) -> Json:
     """Sum up the metric for each group.
 
     `regions` puts the groups into larger ones, and leaves out those that it lacks.
     """
-    known = compared.known
     info = resolve(metric, where, chosen)
     compared = require_cases(info, compared, group_by, split_by)
     if split_by in DIMENSIONS:
@@ -164,7 +170,13 @@ def analyze(
         return values.unstack("case")
 
     # How large each group is in all cases together.
-    values = combined("group", "part", "side")
+    raw = combined("group", "part", "side")
+    related = relation(per, metric, compared, raw, found.amount, where)
+
+    def finished(values: pd.DataFrame) -> pd.DataFrame:
+        return related.finish(compared.subtract(related.prepare(values), fill))
+
+    values = cast(Any, related.prepare(raw))
     cells = compared.subtract(values, fill)
     if is_sum(info):
         # A capacity can be infinite, next to which everything would be negligible.
@@ -183,7 +195,7 @@ def analyze(
         order = sums.sort_values(ascending=False, kind="stable").index
         group_of = {str(name): kept[str(name)] for name in order}
     parts_size = cells.abs().sum(axis=1).groupby(level="part").sum()
-    part_of = keep_largest(parts_size, MOST_PARTS + 1)
+    part_of = keep_largest(parts_size, most_parts + 1)
     left_out = sum(name == REST for name in group_of.values())
     data = data.assign(group=data.group.map(group_of), part=data.part.map(part_of))
     names = sorted(dict.fromkeys(group_of.values()), key=lambda name: name == REST)
@@ -192,12 +204,11 @@ def analyze(
     used = set(zip(data.part, data.side, strict=True))
     parts = [(part, side) for side in sides for part in kinds if (part, side) in used]
 
-    scale = scale_of(info)
-    cells = compared.subtract(combined("group", "part", "side"), fill) * scale
-    totals = compared.subtract(combined("group"), fill) * scale
+    cells = finished(combined("group", "part", "side"))
+    totals = finished(combined("group"))
     painted = [] if dimension else Painter(everywhere, colors, group_by)(names)
-    places = locate(known, group_by, names)
-    whole = compared.subtract(combined(), fill) * scale
+    places = locate(compared, group_by)
+    whole = finished(combined())
     is_mixed = metric == "price" and not found.is_one_energy
     totals_of = [
         None if is_mixed else to_json(float(whole[i].get(0, np.nan)))
@@ -233,7 +244,7 @@ def analyze(
     return {
         "metric": metric,
         "label": info.label,
-        "unit": units.adapt(info.unit, found.amount),
+        "unit": related.unit or units.adapt(info.unit, found.amount),
         "other_units": found.others,
         "energy_carriers": found.kinds,
         "is_sum": is_sum(info),
@@ -264,6 +275,16 @@ def analyze(
         ],
         "groups": groups,
         "left_out": left_out,
+        "map_lines": map_lines(
+            compared,
+            lines,
+            group_by,
+            places,
+            where,
+            chosen,
+        )
+        if lines
+        else None,
     }
 
 
@@ -299,16 +320,18 @@ def sum_rows(
     return data.groupby(["group", "part", "side"])[["value", "base"]].sum()
 
 
-def locate(known: Rows, key: str, names: list[str]) -> dict[str, list[float]]:
-    n = known.n
-    if key != "bus" and key not in known.regions:
-        return {}
-    by = n.buses.index if key == "bus" else known.regions[key]
-    places = n.buses[["x", "y"]].groupby(by).mean().dropna()
-    return {
-        str(name): [float(row.x), float(row.y)]
-        for name, row in places.reindex(names).dropna().iterrows()
-    }
+def locate(compared: Comparison, key: str) -> dict[str, list[float]]:
+    """All places, also those that only one of the networks has."""
+    found: dict[str, list[float]] = {}
+    for known in compared.each_network:
+        n = known.n
+        if key != "bus" and key not in known.regions:
+            continue
+        by = n.buses.index if key == "bus" else known.regions[key]
+        places = n.buses[["x", "y"]].groupby(by).mean().dropna()
+        for name, row in places.iterrows():
+            found.setdefault(str(name), [float(row.x), float(row.y)])
+    return found
 
 
 def members(
