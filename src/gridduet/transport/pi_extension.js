@@ -46,6 +46,17 @@ export default async function (pi) {
     return answer.result;
   };
 
+  // Only the text of `SHORTEN` in `pi.py` runs this, which is no message to the model.
+  pi.registerCommand("gridduet-shorten", {
+    description: "Sum up the conversation",
+    // The events of Pi say how it ended.
+    handler: (_, ctx) => new Promise((done) => ctx.compact({ onComplete: done, onError: done })),
+  });
+  // Pi knows how much the model reads at once, but does not tell it in its events.
+  pi.on("agent_start", (_, ctx) => {
+    pi.appendEntry("gridduet-window", { tokens: ctx.model?.contextWindow ?? null });
+  });
+
   const { tools } = await ask("tools/list", {});
   for (const tool of tools)
     pi.registerTool({

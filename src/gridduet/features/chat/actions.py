@@ -11,6 +11,29 @@ from gridduet.core.registry import action
 from gridduet.core.session import Session
 
 
+def name_clearing(s: Session, keep_summary: bool) -> str:
+    return "Shorten the conversation" if keep_summary else "Start a new conversation"
+
+
+def ask_to_forget(s: Session, keep_summary: bool) -> str | None:
+    if s.actor != "agent" or keep_summary:
+        return None
+    return "Start a new conversation. What was said in the chat is gone."
+
+
+@action(summary=name_clearing, confirm=ask_to_forget, any_network=True)
+def clear_chat(
+    s: Session,
+    keep_summary: Annotated[
+        bool, Field(description="Go on with a summary, to save tokens")
+    ] = False,
+) -> str:
+    """Start a new conversation in the chat, or only shorten this one. It happens once
+    your turn has ended."""
+    s.clearing = "keep summary" if keep_summary else "all", s.actor
+    return "It happens once the turn of the agent has ended."
+
+
 def chosen(
     s: Session,
     agent: Agent | None = None,

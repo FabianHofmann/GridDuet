@@ -31,6 +31,7 @@ export function OptimizeButtons() {
       title: "Optimize",
       section: "Network",
       words: "solve run",
+      slash: "optimize",
       // Without Shift, it adds the entry of a list that has the cursor to the selection.
       keys: ["Mod+Shift+Enter"],
       isDisabled: isBusy,

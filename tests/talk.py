@@ -16,6 +16,7 @@ class Talk:
         self.can_retry = False
         self.readiness: str | None = None
         self.models: list[str] = []
+        self.context: Any = None
 
     def tell(self, **message: Any) -> None:
         self.socket.send(json.dumps(message))
@@ -32,6 +33,7 @@ class Talk:
             self.can_retry = update["can_retry"]
             self.readiness = update["readiness"]
             self.models = update["models"]
+            self.context = update["context"]
             self.entries |= {entry["id"]: entry for entry in update["entries"]}
 
     def ask(self, text: str) -> list[tuple[str, str]]:

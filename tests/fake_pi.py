@@ -32,13 +32,24 @@ def say(text: str, then_calls: bool = False) -> None:
 
 
 def end(reason: str, problem: str | None = None) -> None:
+    counted = {"input": 1_000, "cacheRead": 6_000, "cacheWrite": 500, "output": 9}
     message = {"role": "assistant", "stopReason": reason, "errorMessage": problem}
-    emit("message_end", message=message)
+    emit("message_end", message=message | {"usage": counted})
 
 
 async def main() -> None:
     setup = json.loads(os.environ["GRIDDUET_PI"])
     prompt = sys.stdin.read()
+    if prompt == "/gridduet-shorten":
+        emit("compaction_start", reason="manual")
+        done = {"reason": "manual", "aborted": False, "willRetry": False}
+        if problem := os.environ.get("FAKE_PI_COMPACT_ERROR"):
+            emit("compaction_end", **done, errorMessage=f"Compaction failed: {problem}")
+        else:
+            emit("compaction_end", **done, result={"summary": "They said hello."})
+        return
+    entry = {"customType": "gridduet-window", "data": {"tokens": 400_000}}
+    emit("entry_appended", entry=entry)
     emit("agent_start")
     async with Client(json.loads(Path(setup["mcp"]).read_text())) as tools:
         if "wrong" in prompt:

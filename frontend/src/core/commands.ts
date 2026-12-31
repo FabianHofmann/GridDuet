@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 
 /** The order in which the command palette lists them. */
 export const SECTIONS = ["Go to", "Network", "View", "Add"] as const;
@@ -11,6 +11,8 @@ export interface Command {
   keys?: string[];
   /** Other words to find it by. */
   words?: string;
+  /** After a slash, this runs it in the chat. */
+  slash?: string;
   /** Its keys do not work in a field, where they mean something else. */
   notInFields?: boolean;
   /** Runs again and again while its keys are held down. */
@@ -35,7 +37,7 @@ export const allCommands = (): Command[] => {
  */
 export function useCommands(commands: Command[]) {
   const latest = useRef(commands);
-  useEffect(() => {
+  useLayoutEffect(() => {
     latest.current = commands;
   });
   useEffect(() => {

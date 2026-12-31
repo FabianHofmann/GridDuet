@@ -382,6 +382,23 @@ The agent is always on the right. Write what you want. For example:
 
 The chat runs the [Claude Code](https://code.claude.com/docs) on your computer with your own sign-in. The app never sees your password or key. It was tested with version 2.1.358, and older ones may miss an option that keeps the chat away from your files. If you are not signed in yet, the **Terminal** tab starts Claude Code, which asks you to.
 
+### Tokens and commands
+
+The line below the message says how many tokens the agent has read for its last step, for example *41,203 of 200K tokens*. That is its instructions, its tools and the conversation, also what came from the cache of the provider. It reads them again for each step, so a long conversation makes it slower and uses more of your plan.
+
+- The number is what the model has counted, never an estimate. If a model does not tell it, the line says so. The limit is that of the model. Claude Code tells it at the end of the first answer, and some servers of local models never do.
+- From 80 % of the limit on, the line suggests to shorten the conversation.
+
+Type `/` for the commands:
+
+| Command | |
+| --- | --- |
+| `/clear` | Start a new conversation, like the button below the chat |
+| `/compact` | Go on with a summary of the conversation, which has fewer tokens. The messages stay on the page. The agent writes the summary, so this takes a moment, and it helps only if the conversation is long |
+| `/optimize` | The same as the button **Optimize**, with your solver settings |
+
+With more words, such as `/optimize only the first week`, it is a message to the agent. Or ask the agent: *Shorten our conversation*. It does so after its answer. Before it starts a new conversation, you confirm it.
+
 ### Use a local model
 
 A model on your own computer can answer instead of Claude. What you write and what it reads of your network then go only to that model. Press the button with the name of the model below the chat, choose *A local model*, and pick one. Or ask the agent: *Let a local model answer from now on*. You confirm it, because it decides who gets the conversation.
@@ -514,6 +531,8 @@ The code has three layers in the backend and four in the frontend. Each may use 
 
 `build_small_mcp` in `transport/mcp.py` offers the same actions at `/mcp/small/`. Those in `EVERYDAY` are tools of their own, with shorter schemas. `find_tools` lists all others and describes them, and `use_tool` calls them. So a new action is there without any other change, and confirmations and the preview work as usual. Add one to `EVERYDAY` only if most conversations need it. `transport/local.py` has what Claude Code needs to use another model, and `core/model.py` the choice.
 
+The chat reads the tokens from the events of each message, see `_count` in `chat.py`. To shorten a conversation, it sends `/compact` to Claude Code, or runs the command that `pi_extension.js` adds to Pi. A summary has no count of its own, so the number is missing until the next answer.
+
 For Pi, `transport/pi.py` starts it and translates its events into those of Claude Code, which `chat.py` reads. `pi_extension.js` runs inside Pi and gives it the tools.
 
 ### Open networks
@@ -580,7 +599,7 @@ export default defineFeature({
 
 In the component, `act("scale_loads", { factor: 1.1 })` calls the action. Its button gets `data-agent="scale_loads"`, see [the golden rule](#the-golden-rule). The slots are listed in `core/panels.ts`. With `keys: "Mod+L"`, keys open it. Add the id of the panel to `src/gridduet/core/panels.py`, so that the agent can open it. Tests go to `tests/features/<name>/`.
 
-Offer a button in the command palette, too, with `useCommands([{ title: "Scale loads", section: "Network", run }])`. It can have `keys`. The line above says how the agent does the same, as for a control: `// data-agent: scale_loads`.
+Offer a button in the command palette, too, with `useCommands([{ title: "Scale loads", section: "Network", run }])`. It can have `keys`, and `slash: "scale"` also makes it `/scale` in the chat. The line above says how the agent does the same, as for a control: `// data-agent: scale_loads`.
 
 The look is in `shell/theme.css`: colours, corners and shadows. Colours on the map are in `core/colors.ts`, and those of the component types in the catalogue.
 

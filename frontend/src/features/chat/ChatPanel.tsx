@@ -4,11 +4,14 @@ import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { useQuestion } from "../../core/ask";
 import type { ChatUpdate, Entry } from "../../core/generated";
+import { useCommands } from "../../core/commands";
 import { openPanel, useFocusRequest } from "../../core/opened";
 import { useRight } from "../../core/right";
 import { act, useStore } from "../../core/store";
 import { inBlocks } from "./conversation";
 import { ModelButton, ModelSettings } from "./ModelSettings";
+import { ContextLine } from "./ContextLine";
+import { SlashList, useSlash } from "./slash";
 import { useConversation } from "./useConversation";
 import "./chat.css";
 
@@ -93,9 +96,30 @@ export default function ChatPanel(props: { visible: boolean }) {
     if (working || !conversation.connected) setText((now) => (now.trim() ? `${now}\n${question}` : question));
     else send(question);
   }, [question, isLoaded]);
+  // data-agent: clear_chat clear_chat.keep_summary
+  useCommands([
+    {
+      title: "New conversation",
+      section: "View",
+      words: "clear chat agent forget",
+      slash: "clear",
+      isDisabled: entries.length === 0,
+      run: () => act("clear_chat"),
+    },
+    {
+      title: "Shorten the conversation",
+      section: "View",
+      words: "compact chat agent context tokens summary",
+      slash: "compact",
+      isDisabled: entries.length === 0 || working,
+      run: () => act("clear_chat", { keep_summary: true }),
+    },
+  ]);
+  const slash = useSlash(text, setText);
   const onKeyDown = (event: KeyboardEvent) => {
     // With some keyboards, Enter first ends the word that is being composed.
-    if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+    if (event.nativeEvent.isComposing || slash.onKeyDown(event)) return;
+    if (event.key !== "Enter" || event.shiftKey) return;
     event.preventDefault();
     send(text);
   };
@@ -144,20 +168,22 @@ export default function ChatPanel(props: { visible: boolean }) {
           </p>
         )}
       </div>
+      <SlashList {...slash} />
       <form
         data-agent="conversation"
         className="write"
         onSubmit={(event) => {
           event.preventDefault();
-          send(text);
+          if (!slash.runTyped()) send(text);
         }}
       >
         <textarea
           data-agent="conversation"
           ref={field}
           rows={1}
+          {...slash.field}
           aria-label="Message to the agent"
-          placeholder={selected ? `Ask about ${selected}` : "Ask or tell the agent"}
+          placeholder={selected ? `Ask about ${selected}` : "Ask or tell the agent, or type /"}
           value={text}
           onChange={(event) => setText(event.target.value)}
           onKeyDown={onKeyDown}
@@ -177,6 +203,7 @@ export default function ChatPanel(props: { visible: boolean }) {
           </button>
         )}
       </form>
+      <ContextLine context={conversation?.context ?? null} />
       {isChoosing && <ModelSettings available={conversation?.models ?? []} />}
       <div className="chat-options">
         <label title="Changes of the agent wait until you apply them. Without this, they happen at once, and you can undo them.">
@@ -190,12 +217,12 @@ export default function ChatPanel(props: { visible: boolean }) {
         </label>
         <ModelButton isOpen={isChoosing} onClick={() => setIsChoosing(!isChoosing)} />
         <button
-          data-agent="conversation"
+          data-agent="clear_chat"
           className="quiet icon"
           aria-label="New conversation"
-          title="New conversation"
+          title="New conversation (/clear)"
           disabled={entries.length === 0}
-          onClick={() => tell({ restart: true })}
+          onClick={() => act("clear_chat")}
         >
           <SquarePen />
         </button>
