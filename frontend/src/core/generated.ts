@@ -2408,7 +2408,7 @@ export type ViewRequest = {
 };
 
 export type ViewStep = {
-  action: "show_overview" | "show_statistics" | "show_shapes" | "show_changes" | "show_table" | "show_time_series" | "show_optimization" | "open_panel" | "look_at" | "select" | "show_cases";
+  action: "show_overview" | "show_statistics" | "show_shapes" | "show_changes" | "show_table" | "show_time_series" | "show_optimization" | "show_report_block" | "open_panel" | "look_at" | "select" | "show_cases";
   arguments?: Record<string, unknown>;
 };
 

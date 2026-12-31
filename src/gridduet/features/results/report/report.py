@@ -215,4 +215,9 @@ def read(s: Session) -> Report | None:
 def write(s: Session, title: str, blocks: list[dict[str, Any]]) -> None:
     if len(blocks) > MOST_BLOCKS:
         raise ActionError(f"A report has at most {MOST_BLOCKS} blocks.")
-    s.note(NAME, {"title": title, "blocks": blocks})
+    # An older version knows no `level`, and leaves out a block that has one.
+    kept = [
+        {k: v for k, v in block.items() if k != "level" or v is not None}
+        for block in blocks
+    ]
+    s.note(NAME, {"title": title, "blocks": kept})

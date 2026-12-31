@@ -542,8 +542,14 @@ def open_chart(s: Session, content: NewBlock, known: KeptChart | None) -> str:
         s.choose(labels=[("bus_carrier", carrier) for carrier in carriers])
     else:
         select_shown(s, components)
-    if carriers and (components or content.in_groups):
-        note = f"The figure has only {', '.join(carriers)}. Here you see all of it."
+    if carriers:
+        only = ", ".join(carriers)
+        note = (
+            f"The figure has only {only}. Here you see all of the selection."
+            if components or content.in_groups
+            else f"The figure has only the {only} side of each component. Here you see "
+            f"what is selected by {only}, which can give other numbers."
+        )
     assert content.metric is not None
     show_statistics(
         s,

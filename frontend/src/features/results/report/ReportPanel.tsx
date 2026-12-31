@@ -15,7 +15,7 @@ import { useTold } from "../../../core/view";
 import { useChosen } from "../../../core/useChosen";
 import { loading } from "../useResult";
 import { BlockForm } from "./BlockForm";
-import { isOfInputs, Prose, Shows, usualTitle, type Content } from "./content";
+import { isOfInputs, Prose, scrollToBlock, Shows, usualTitle, type Content } from "./content";
 import { changeForm, changesOf, closeForm, formKey, openForm, useForms } from "./forms";
 import { print, saveHtml } from "./save";
 import { headingOf } from "./sections";
@@ -167,8 +167,7 @@ function Page({ report }: { report: Report }) {
   }, [blocks]);
   const labels = Object.fromEntries(blocks.filter(({ label }) => label).map(({ id, label }) => [id, label]));
   useRequest("show_report_block", ({ id }) => {
-    const block = document.getElementById(`block-${id}`);
-    block?.scrollIntoView({ block: "start" });
+    const block = scrollToBlock(id);
     if (!block) return;
     // It is seen among the others for a moment.
     block.dataset.found = "true";
@@ -367,6 +366,7 @@ function BlockView(props: {
     <div className="caption">
       <strong>
         {label}. {name}
+        {/[.?!]$/.test(name) ? "" : "."}
       </strong>
       {text && <Prose text={text} labels={labels} />}
     </div>

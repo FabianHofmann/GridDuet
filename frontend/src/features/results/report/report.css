@@ -20,7 +20,7 @@ input.report-title:hover, input.report-title:focus { border-color: var(--line); 
 .report-page .caption:has(+ .report-shows) { margin: 0 0 10px; }
 .caption strong { color: var(--ink); }
 /* The rest of the caption goes on in the same line. */
-.caption > strong::after { content: ". "; }
+.caption > strong::after { content: " "; }
 .caption .prose, .caption .prose > p:first-child { display: inline; }
 /* The form has its text. In a file it takes its place again. */
 .report-block:is([data-kind="text"], [data-kind="section"]):has(+ .block-form) { display: none; }

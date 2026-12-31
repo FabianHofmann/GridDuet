@@ -53,6 +53,8 @@ const MISSING = "#missing";
 const references = (labels: Record<string, string>) => () => (tree: Node) => {
   const visit = (node: Node) => {
     node.children = node.children?.flatMap((child) => {
+      // A link cannot have another one inside.
+      if (child.type === "link") return [child];
       if (child.type !== "text") return visit(child), [child];
       const parts = child.value!.split(REFERENCE);
       // Every second part is an id.
@@ -66,6 +68,14 @@ const references = (labels: Record<string, string>) => () => (tree: Node) => {
   visit(tree);
 };
 const NONE = {};
+
+/** Go to a block of the report, or to its form, which can hide it. */
+export function scrollToBlock(id: string, how: ScrollIntoViewOptions = { block: "start" }): HTMLElement | null {
+  const block = document.getElementById(`block-${id}`);
+  const shown = block?.offsetParent ? block : ((block?.nextElementSibling as HTMLElement | null) ?? null);
+  shown?.scrollIntoView(how);
+  return shown;
+}
 
 export const Prose = ({ text, labels = NONE }: { text: string; labels?: Record<string, string> }) => (
   <div className="prose">
@@ -82,7 +92,7 @@ export const Prose = ({ text, labels = NONE }: { text: string; labels?: Record<s
             href={href}
             onClick={(event) => {
               event.preventDefault();
-              document.getElementById(href.slice(1))?.scrollIntoView({ block: "center", behavior: "smooth" });
+              scrollToBlock(href.slice("#block-".length), { block: "center", behavior: "smooth" });
             }}
           >
             {children}

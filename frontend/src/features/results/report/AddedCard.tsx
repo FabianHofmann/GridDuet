@@ -1,6 +1,6 @@
 import { Undo2, X } from "lucide-react";
-import { useEffect, useState } from "react";
-import { useFigures } from "../../../core/figures";
+import { useEffect, useRef, useState } from "react";
+import { forget, useFigures } from "../../../core/figures";
 import type { Block } from "../../../core/generated";
 import { openPanel } from "../../../core/opened";
 import { act, useStore } from "../../../core/store";
@@ -17,12 +17,21 @@ const close = () => useFigures.setState({ added: null });
 export default function AddedCard() {
   const added = useFigures((s) => s.added);
   const network = useStore((s) => s.session!.network.id);
-  const report = useReport(added !== null);
+  const news = useFigures((s) => s.news[network]);
+  const report = useReport(added !== null || Boolean(news?.length));
   const blocks = report?.found?.blocks ?? [];
   const index = blocks.findIndex(({ id }) => id === added?.id);
   useEffect(() => {
     if (added && added.network !== network) close();
   }, [added, network]);
+  // What was there and is gone is no news. The report may still be on its way.
+  const seen = useRef(new Set<string>());
+  useEffect(() => {
+    const ids = new Set(report?.found?.blocks.map(({ id }) => id));
+    const gone = (news ?? []).filter((id) => seen.current.has(id) && !ids.has(id));
+    for (const id of ids) seen.current.add(id);
+    if (report && gone.length > 0) forget(network, gone);
+  }, [report, news]);
   if (!added || added.network !== network || index < 0) return null;
   return <Card key={added.id} block={blocks[index]!} blocks={blocks} index={index} />;
 }
@@ -38,17 +47,31 @@ function Card({ block, blocks, index }: { block: Block; blocks: Block[]; index: 
     const timer = window.setTimeout(close, STAYS);
     return () => clearTimeout(timer);
   }, [isUsed]);
-  const save = () => text.trim() === title || act("edit_report", { change: [{ id, title: text.trim() }] });
+  const saved = useRef(title);
+  const save = async () => {
+    const next = text.trim();
+    if (next === saved.current) return;
+    // At once, because the button beside it takes the focus away and saves, too.
+    saved.current = next;
+    await act("edit_report", { change: [{ id, title: next }] });
+  };
+  const card = useRef<HTMLDivElement>(null);
+  const isIn = (element: EventTarget | null) => element instanceof Node && card.current!.contains(element);
   return (
     <div
+      ref={card}
       data-agent="page"
       className="added-card"
       role="group"
       aria-label="Added to the report"
       onPointerEnter={() => setUsed(true)}
+      onPointerLeave={() => setUsed(isIn(document.activeElement))}
       onFocus={() => setUsed(true)}
+      onBlur={(event) => setUsed(isIn(event.relatedTarget))}
       onKeyDown={(event) => {
-        if (event.key === "Escape") close();
+        if (event.key !== "Escape") return;
+        void save();
+        close();
       }}
     >
       <header>
@@ -107,7 +130,6 @@ function Card({ block, blocks, index }: { block: Block; blocks: Block[]; index: 
           data-agent="edit_report.remove"
           onClick={async () => {
             if (!(await act("edit_report", { remove: [id] }))) return;
-            useFigures.setState(({ news }) => ({ news: { ...news, [network]: Math.max(0, (news[network] ?? 0) - 1) } }));
             close();
           }}
         >

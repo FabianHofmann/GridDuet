@@ -252,7 +252,7 @@ export function MainArea() {
 /** How many figures were added since the report was last open. */
 function NewInReport() {
   const network = useStore((s) => s.session!.network.id);
-  const count = useFigures((s) => s.news[network] ?? 0);
+  const count = useFigures((s) => s.news[network]?.length ?? 0);
   return count > 0 ? <small className="count" aria-label={`${count} new`}>{count}</small> : null;
 }
 

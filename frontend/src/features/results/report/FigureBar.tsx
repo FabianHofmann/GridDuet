@@ -1,4 +1,4 @@
-import { ArrowLeft, FilePlus2, RefreshCw } from "lucide-react";
+import { ArrowLeft, FilePlus2, RefreshCw, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useArea } from "../../../core/area";
 import { reportIsOpen, openFigure, useFigures } from "../../../core/figures";
@@ -26,7 +26,7 @@ export default function FigureBar() {
   const report = useReport(open !== null);
   const index = report?.found?.blocks.findIndex(({ id }) => id === open?.id) ?? -1;
   if (!open || isReport || index < 0) return null;
-  return <Bar key={open.id} block={report!.found!.blocks[index]!} index={index} note={open.note} />;
+  return <Bar key={open.id} block={report!.found!.blocks[index]!} index={index} note={open.note} wasChanged={open.isChanged ?? false} />;
 }
 
 /** The view shows the figure a moment after it was asked for. */
@@ -34,21 +34,21 @@ const SETTLES = 400;
 const fits = (now: NewBlock, block: Block) =>
   now.kind === block.kind && (block.kind !== "chart" || (now.metric === block.metric && now.chart === block.chart));
 
-function Bar({ block, index, note }: { block: Block; index: number; note: string }) {
+function Bar({ block, index, note, wasChanged }: { block: Block; index: number; note: string; wasChanged: boolean }) {
   const { id, label, title, kind } = block;
   const now = useFigures((s) => s.now);
   // What the view offers for the figure as it is, to see later what was changed there.
   const [before, setBefore] = useState<NewBlock | null>(null);
   const shown = JSON.stringify(now);
   useEffect(() => {
-    if (before || !now || !fits(now, block)) return;
+    if (before || wasChanged || !now || !fits(now, block)) return;
     const timer = window.setTimeout(() => setBefore(now), SETTLES);
     return () => clearTimeout(timer);
-  }, [shown, before]);
+  }, [shown, before, wasChanged]);
   useTold("open_figure", { id, label });
   const name = label || title || usualTitle(block);
   const canBecome = now !== null && now.kind === kind;
-  const changes = canBecome && before ? changesFrom(before, now, block.where) : {};
+  const changes = canBecome && (before || wasChanged) ? changesFrom(before ?? {}, now, block.where) : {};
   const isChanged = Object.keys(changes).length > 0;
   const isOld = Boolean(block.kept_chart?.is_outdated && !block.kept_chart.missing);
   const update = async () => {
@@ -66,9 +66,9 @@ function Bar({ block, index, note }: { block: Block; index: number; note: string
       </span>
       {note && <small className="muted">{note}</small>}
       <span className="spacer" />
-      {(kind === "chart" || kind === "explanation") && (
+      {canBecome && (
         <>
-          <button data-agent="edit_report.add edit_report.position" disabled={!canBecome} onClick={() => addToReport(now!, index + 1)}>
+          <button data-agent="edit_report.add edit_report.position" onClick={() => addToReport(now, index + 1)}>
             <FilePlus2 /> Add as a new one
           </button>
           <button
@@ -82,6 +82,9 @@ function Bar({ block, index, note }: { block: Block; index: number; note: string
           </button>
         </>
       )}
+      <button data-agent="page" className="quiet icon" aria-label="Close" title="Go on without the figure" onClick={() => openFigure(null)}>
+        <X />
+      </button>
     </div>
   );
 }

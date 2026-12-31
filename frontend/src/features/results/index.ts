@@ -48,6 +48,6 @@ export default defineFeature({
     { id: "compare-cases", title: "Changes", slot: "main-status", order: 20, component: CompareCases },
     { id: "report-outline", title: "Outline of the report", slot: "left", order: 20, component: lazy(() => import("./report/Outline")) },
     { id: "report-figure", title: "From the report", slot: "main-header", order: 10, component: lazy(() => import("./report/FigureBar")) },
-    { id: "report-added", title: "Added to the report", slot: "main-footer", order: 90, component: lazy(() => import("./report/AddedCard")) },
+    { id: "report-added", title: "Added to the report", slot: "beside-views", order: 90, component: lazy(() => import("./report/AddedCard")) },
   ],
 });

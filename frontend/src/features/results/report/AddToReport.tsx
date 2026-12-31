@@ -1,5 +1,6 @@
 import { FilePlus2 } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import { callAction } from "../../../core/api";
 import { setAdded, useFigures } from "../../../core/figures";
 import type { NewBlock } from "../../../core/generated";
 import { act, useStore } from "../../../core/store";
@@ -11,12 +12,17 @@ const newId = () => `fig-${Math.random().toString(36).slice(2, 10)}`;
 export async function addToReport(block: NewBlock, position: number | null = null) {
   const network = useStore.getState().session!.network.id;
   const id = newId();
-  const section = position === null ? useFigures.getState().sections[network] : undefined;
+  let section = position === null ? useFigures.getState().sections[network] : undefined;
+  if (section && !(await callAction("get_report").catch(() => null))?.blocks.some((one) => one.id === section && one.kind === "section")) {
+    section = undefined;
+    useFigures.setState(({ sections: { [network]: _, ...sections } }) => ({ sections }));
+  }
   if (await act("edit_report", { add: [{ ...block, id }], ...(position !== null && { position }), ...(section && { section }) })) setAdded(network, id);
 }
 
 /** Put what is shown here into the report. */
 export function AddToReport({ block, disabled }: { block: NewBlock; disabled?: string }) {
+  const [isAdding, setAdding] = useState(false);
   const content = JSON.stringify(block);
   // An open figure of the report can become this, see `FigureBar`.
   useEffect(() => {
@@ -28,9 +34,14 @@ export function AddToReport({ block, disabled }: { block: NewBlock; disabled?: s
     <button
       data-agent="edit_report.add edit_report.section"
       className="add-to-report"
-      disabled={disabled !== undefined}
+      disabled={disabled !== undefined || isAdding}
       title={disabled ?? "Add this to the report"}
-      onClick={() => addToReport(block)}
+      onClick={async () => {
+        // A double click is meant once.
+        setAdding(true);
+        await addToReport(block);
+        setAdding(false);
+      }}
     >
       <FilePlus2 /> Add to report
     </button>

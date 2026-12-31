@@ -348,6 +348,7 @@ def test_from_analyze_to_the_report_and_back(server: Any, page: Page) -> None:
     card.get_by_role("button", name="Take it out").click()
     expect(card).to_have_count(0)
     assert len(server.session.notes["report"]["blocks"]) == 4
+    expect(tab).to_contain_text("1")
 
     tab.click()
     report = page.get_by_role("region", name="Report", exact=True)
@@ -425,3 +426,52 @@ def test_a_section_and_a_reference_by_hand(server: Any, page: Page) -> None:
     block.get_by_role("button", name="Open in Prepare").click()
     inputs = page.get_by_role("region", name="Statistics of the inputs")
     expect(inputs).to_be_visible()
+
+
+def test_adding_after_the_section_is_gone(server: Any, page: Page) -> None:
+    show = partial(in_thread, use_tool, server)
+    show("optimize")
+    show("get_state", wait=50)
+    show("edit_report", add=[{"kind": "section", "title": "One", "id": "one"}])
+    show("show_statistics", metric="supply")
+    statistics = page.get_by_role("region", name="Statistics", exact=True)
+    add = statistics.get_by_role("button", name="Add to report")
+    card = page.get_by_role("group", name="Added to the report")
+    tab = page.get_by_role("tab", name="Report")
+    add.click()
+    card.get_by_label("Section").select_option(label="Before the first one")
+    card.get_by_label("Section").select_option(label="1 One")
+    # It can be answered while the card is there.
+    server.session.preview = True
+    name = {"type": "Load", "name": "Berlin load"}
+    show("update_components", components=[{**name, "values": {"p_set": 1}}])
+    page.get_by_role("button", name="Discard").click()
+    server.session.preview = False
+    show("edit_report", remove=["one"])
+    expect(card.get_by_label("Section")).to_have_count(0)
+    add.dblclick()
+    expect(card).to_contain_text("as Figure 2")
+    blocks = server.session.notes["report"]["blocks"]
+    assert len(blocks) == 2
+    expect(tab).to_contain_text("2")
+    # Nothing is lost with Escape, and what is gone does not count.
+    title = card.get_by_label("Title")
+    title.fill("Kept")
+    title.press("Escape")
+    expect(card).to_have_count(0)
+    expect(tab).to_contain_text("2")
+    page.wait_for_timeout(300)
+    assert server.session.notes["report"]["blocks"][1]["title"] == "Kept"
+    show("edit_report", remove=[blocks[0]["id"]])
+    expect(tab).to_contain_text("1")
+
+    # The agent shows another version before the view was ready.
+    figure = blocks[1]["id"]
+    show("show_report_block", id=figure, in_analyze=True)
+    show("show_statistics", metric="supply", group_by="bus")
+    bar = page.get_by_role("group", name="From the report")
+    bar.get_by_role("button", name="Update Figure 1").click()
+    expect(page.get_by_label("What has just happened")).to_contain_text("is updated")
+    assert server.session.notes["report"]["blocks"][0]["group_by"] == "bus"
+    bar.get_by_role("button", name="Close").click()
+    expect(bar).to_have_count(0)

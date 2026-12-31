@@ -3,7 +3,7 @@ import { create } from "zustand";
 import { chooseDrawing } from "./area";
 import { partsByComposite } from "./composites";
 import { drawChanges } from "./changes";
-import { openFigure } from "./figures";
+import { openFigure, useFigures } from "./figures";
 import { drawCarriers, openAround, openComposites, reveal } from "./drawn";
 import { INPUT_METRICS, type Actions, type LookAtArgs, type OpenPanelArgs, type PanelName, type PlaceInSchematicArgs, type PlayResultsArgs, type Ref, type ShowChangesArgs, type SetThemeArgs, type ShowReportBlockArgs, type ShowShapesArgs, type Shown, type ViewRequest } from "./generated";
 import { drawShapes, isOfResults } from "./shapes";
@@ -174,6 +174,11 @@ function follow({ action, arguments: asked }: Omit<ViewRequest, "id">) {
     const { id, in_analyze, note } = given as unknown as ShowReportBlockArgs & { note?: string };
     // The views that show it have a request of their own.
     if (in_analyze) return openFigure({ network: useStore.getState().session!.network.id, id, note: note ?? "" });
+  }
+  if (name === "show_statistics") {
+    // Of an open figure this is another version, also before the view has shown it.
+    const { open } = useFigures.getState();
+    if (open) openFigure({ ...open, isChanged: true });
   }
   ask(name, given);
   const isOfInputs = name === "show_statistics" && INPUT_METRICS.includes(String(given.metric));

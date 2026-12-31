@@ -115,7 +115,7 @@ header > button:not(.quiet) { margin-left: 8px; padding: 7px 16px; }
 .block p.none { margin: 4px 6px 6px; font-size: 12px; }
 .left button.icon { padding: 4px; color: var(--muted); }
 .left button.icon svg { width: 14px; height: 14px; }
-main { position: relative; display: flex; flex-direction: column; overflow: hidden; }
+main { display: flex; flex-direction: column; overflow: hidden; }
 footer {
   grid-row: 4;
   grid-column: 1 / -1;
@@ -149,9 +149,14 @@ footer.folded { height: auto; }
 .group { display: flex; gap: 2px; }
 .group [aria-selected="true"], .group [aria-selected="true"]:hover:enabled { background: var(--accent-soft); color: var(--accent-hover); }
 main > .tabs { flex-wrap: wrap; padding-bottom: 5px; }
+/* All tabs of Prepare in one row, because a second one takes room from the drawing. */
+@media (max-width: 1400px) {
+  main > .tabs .group [role="tab"] { padding: 5px 7px; }
+  main > .tabs .groups [role="tab"] { padding: 3px 8px; }
+}
 .views { flex: 1; display: flex; min-height: 0; border-top: 1px solid var(--line); }
 /* In a low window it scrolls, so that both parts stay large enough to use. */
-.split { flex: 1; min-height: 0; display: flex; }
+.split { position: relative; flex: 1; min-height: 0; display: flex; }
 .stack { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
 .drawing { container-type: inline-size; position: relative; flex: 11; min-height: 190px; overflow: hidden; }
 .drawing .unplaced { top: 52px; }
