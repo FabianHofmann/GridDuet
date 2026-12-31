@@ -1210,7 +1210,7 @@ export type GetSetupSummaryArgs = {
 
 export type GetShapesArgs = {
   layers?: Array<string> | null;
-  colors?: "layer" | "shape" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "grid_size" | "grid_added" | "total_cost" | "capital_cost" | "fixed_cost" | "operating_cost" | "revenue" | "market_value" | "price" | "limit_price" | "demand" | "available_energy" | "installed_capacity" | "installed_storage" | "expansion_limit" | "availability" | "marginal_cost" | "investment_cost" | "installed_cost";
+  colors?: "layer" | "shape" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "grid_size" | "grid_added" | "total_cost" | "capital_cost" | "fixed_cost" | "operating_cost" | "revenue" | "market_value" | "price" | "demand" | "available_energy" | "installed_capacity" | "installed_storage" | "expansion_limit" | "availability" | "marginal_cost" | "investment_cost" | "installed_cost";
   snapshot?: number | null;
   limit?: number;
   with_geometry?: boolean;
@@ -1581,6 +1581,7 @@ export type OpenNetwork = {
   unsaved_changes: boolean;
   status: "queued" | "running" | "solved" | "outdated" | "unsolved";
   has_proposal: boolean;
+  currency: string | null;
   scenarios: Array<string>;
   periods: Array<number>;
 };
@@ -2224,7 +2225,7 @@ export type ShowReportBlockArgs = {
 
 export type ShowShapesArgs = {
   layers?: Array<string> | null;
-  colors?: "layer" | "shape" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "grid_size" | "grid_added" | "total_cost" | "capital_cost" | "fixed_cost" | "operating_cost" | "revenue" | "market_value" | "price" | "limit_price" | "demand" | "available_energy" | "installed_capacity" | "installed_storage" | "expansion_limit" | "availability" | "marginal_cost" | "investment_cost" | "installed_cost" | null;
+  colors?: "layer" | "shape" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "grid_size" | "grid_added" | "total_cost" | "capital_cost" | "fixed_cost" | "operating_cost" | "revenue" | "market_value" | "price" | "demand" | "available_energy" | "installed_capacity" | "installed_storage" | "expansion_limit" | "availability" | "marginal_cost" | "investment_cost" | "installed_cost" | null;
 };
 
 export type ShowStatisticsArgs = {

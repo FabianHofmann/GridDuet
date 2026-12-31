@@ -221,6 +221,9 @@ def counted(info: MetricInfo, picked: list[tuple[Rows, pd.DataFrame]]) -> Counte
         used.append(amounts[-1][values.notna() & (values != 0)])
     everything = pd.concat(used)
     amount = units.preferred(everything if len(everything) else pd.concat(amounts))
+    if info.types == ("GlobalConstraint",) and "t" in set(everything):
+        # Most ask for the price of carbon. A selected limit shows any other one.
+        amount = "t"
     others = sorted(set(everything) - {amount})
     kinds: list[str] = []
     energies = set()

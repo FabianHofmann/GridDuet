@@ -84,9 +84,8 @@ class Painter:
         if self.key in {"carrier", "bus_carrier"}:
             # The shown network first, because the user edits that one.
             shown = [self.colors, *(known.n for known in self.networks)]
-            labels = (carriers.label(n, "", name) for n in shown)
-            own = (label for label in labels if label != name)
-            return next(own, name) or "No carrier"
+            own = (carriers.own_label(n, name) for n in shown)
+            return next(filter(None, own), name) or "No carrier"
         return self.given(name, "nice_name") or name or "None"
 
     def given(self, name: str, column: str) -> str:

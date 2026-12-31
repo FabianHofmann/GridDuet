@@ -4,7 +4,7 @@ import { comparable, nameOf as nameOfCase } from "../../../core/changes";
 import type { AnalysisChoices, Block, OneCase, ShownCases } from "../../../core/generated";
 import { useShortTime } from "../../../ui/useShortTime";
 import { useStore } from "../../../core/store";
-import { comparesComposites, fitsPer, groupingsOf, LINES, MOST, RELATIVE, VIEWS, type LineValue, type Metric, type Per } from "../analysis/state";
+import { comparesComposites, fitsPer, fitsView, groupingsOf, LINES, MOST, RELATIVE, VIEWS, type LineValue, type Metric, type Per } from "../analysis/state";
 import { usualGroups } from "../analysis/usual";
 import { forReport, namesOf } from "../analysis/compared";
 import { nameOf } from "../../../core/chosen";
@@ -217,7 +217,7 @@ function Fields({ block, change, all }: FieldsProps & { all: AnalysisChoices[] }
           }
         >
           {charts.map((key) => (
-            <option key={key} value={key} disabled={(["time", "duration", "days"].includes(key) && !metric.over_time) || (key === "runs" && !isResult)}>
+            <option key={key} value={key} disabled={!fitsView(metric, key) || (key === "runs" && !isResult)}>
               {key === "runs" && sensitivity ? `Over ${sensitivity.title}` : VIEWS[key]}
             </option>
           ))}

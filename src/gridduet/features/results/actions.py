@@ -36,7 +36,7 @@ from gridduet.features.results.explain.explain import Explained, explain_kept
 from gridduet.features.results.facts import Rows, covered, facts
 from gridduet.features.results.inputs import input_facts
 from gridduet.features.results.map_lines import LineValue
-from gridduet.features.results.metrics import METRICS, Metric, Source
+from gridduet.features.results.metrics import LIMIT_PRICE, METRICS, Metric, Source
 from gridduet.features.results.over_time import AnalysisOverTime, DayPattern
 from gridduet.features.results.painting import MOST_PARTS, without_drawing
 from gridduet.features.results.picking import EXCEPT
@@ -180,9 +180,9 @@ def compared(
     difference = (cases or s.cases).difference
     asked = (cases or s.cases).reference
     is_missing = asked in chosen and asked not in networks
-    if difference == "network" and asked is not None and asked not in chosen:
+    if asked is not None and asked not in chosen and difference == "network" and cases:
         raise ActionError(
-            f"The reference '{names.get(asked, asked)}' must be one of `networks`."
+            f"The reference '{names.get(asked, str(asked))}' must be one of `networks`."
         )
     if difference == "network" and is_missing and wanted.reference is not None:
         notes.append(f"'{names[wanted.reference]}' is the reference instead")
@@ -1075,6 +1075,8 @@ def check_chart(
         split_by,
         choices.compares_composites(rows.each_network, metric, shown),
     )
+    if chart == "map" and metric == LIMIT_PRICE:
+        raise ActionError("A limit has no place on a map. Choose another chart.")
     is_over_time = chart in {"time", "duration", "days"}
     if is_over_time and info.over_time is None:
         raise ActionError(f"'{metric}' has no values over time.")
@@ -1118,7 +1120,8 @@ def check_chart(
         if any(g["key"] == key and not g["values"] for g in groupings):
             raise ActionError(f"Use `components` instead of {key} in `where`.")
     # Says what else is wrong with the arguments before the human sees it.
-    chosen = [ref for ref in shown if ref.type != "GlobalConstraint"] or None
+    is_limit = metric == LIMIT_PRICE
+    chosen = [r for r in shown if is_limit or r.type != "GlobalConstraint"] or None
     analysis.analyze(
         rows, s.inputs, metric, group, split_by, where, chosen, 1, per=per, lines=lines
     )

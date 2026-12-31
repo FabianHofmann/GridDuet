@@ -344,7 +344,7 @@ The panel at the bottom says what the app is doing: the **Log** of all changes, 
 
 Units come from the column `unit` of the buses, and are MWh without one. So carbon is in tonnes, if its buses have a unit such as `t_co2`. A chart adds up one unit only, and says so if it leaves out another.
 
-Charts call a technology by the *Shown name* of its carrier and paint it in its *Colour*. Changing them keeps the results up to date.
+Charts call a technology by the *Shown name* of its carrier and paint it in its *Colour*. Changing them keeps the results up to date. A chart in a report that keeps its numbers has the names from when it was made or renewed.
 
 The numbers are those of PyPSA's own `n.statistics`, and the agent reads the same ones. Ask it, for example, why the price rises in the evening.
 

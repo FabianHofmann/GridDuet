@@ -296,6 +296,8 @@ METRICS: dict[str, MetricInfo] = {
         note="without unlimited capacities",
     ),
 }
+LIMIT_PRICE = "limit_price"
+"""The only one of the limits, which are at no bus."""
 INPUT_METRICS = [key for key, info in METRICS.items() if info.source == "inputs"]
 CROSSING = {"balance", "supply", "withdrawal", "revenue", "price"}
 """Of a composite, these are only what it exchanges with the rest of the network."""

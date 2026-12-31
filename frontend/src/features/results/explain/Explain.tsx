@@ -6,7 +6,7 @@ import { useShortTime } from "../../../ui/useShortTime";
 import { choose, select, useStore } from "../../../core/store";
 import { format } from "../../../ui/scale";
 import type { Chosen } from "../../../core/chosen";
-import { useChosen } from "../../../core/useChosen";
+import { useChosen, useChosenLimits } from "../../../core/useChosen";
 import { useResult } from "../useResult";
 import { SelectedNumbers, SelectedSeries, useOnly } from "../SelectedResults";
 import { AddToReport } from "../report/AddToReport";
@@ -18,11 +18,9 @@ const number = (value: unknown) => (typeof value === "number" ? value : 0);
 /** The selection. A limit has a price to explain, but no other results. */
 function useExplained(): Chosen {
   const chosen = useChosen();
-  const selection = useStore((s) => s.session!.selection);
-  const isLimit = selection.length > 0 && selection.every(({ type }) => type === "GlobalConstraint");
-  if (!isLimit) return chosen;
-  const refs = selection.map(({ type, name }) => ({ type, name }));
-  return { refs, name: refs.length === 1 ? refs[0]!.name : `${refs.length} limits` };
+  const limits = useChosenLimits();
+  if (!limits) return chosen;
+  return { refs: limits, name: limits.length === 1 ? limits[0]!.name : `${limits.length} limits` };
 }
 
 /** What drives the results of the selection, now or in the whole period, and its own numbers. */
@@ -32,6 +30,8 @@ export function Explain() {
   const snapshot = moment?.index ?? null;
   const { data, isCurrent } = useResult("explain_result", { components: chosen.refs, snapshot });
   const only = useOnly();
+  // The price of a limit is the same at all times.
+  const isLimit = chosen.refs?.[0]?.type === "GlobalConstraint";
   const period = useStore((s) => s.session!.results?.period ?? null);
   const whole = period === null ? "Whole period" : `All of ${period}`;
   const shortTime = useShortTime();
@@ -45,7 +45,7 @@ export function Explain() {
           <span className="muted">{data.snapshot ? shortTime(data.snapshot) : whole}</span>
           {data.outdated && <span className="warning">outdated</span>}
         </header>
-        {(!chosen.refs || !moment) && (
+        {(!chosen.refs || !(moment || isLimit)) && (
           <p className="muted">
             {moment ? "Select something" : chosen.refs ? "Click a time in a chart" : "Click a time in a chart, or select something,"} to see what
             drives it.

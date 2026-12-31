@@ -26,7 +26,6 @@ from gridduet.features.results.explain.operation import Operation
 from gridduet.features.results.explain.price import Price, PriceDrivers
 from gridduet.features.results.explain.solution import Solution
 from gridduet.features.results.explain.wording import (
-    SAME,
     Finding,
     finding,
     listed,
@@ -40,6 +39,9 @@ from gridduet.features.results.statistics import main_kind
 from gridduet.features.results.tables import output
 
 MOST_COMPONENTS = 6
+NOTHING = 1e-7
+"""A smaller price of a limit comes from the tolerance of the solver. It can be small,
+as in millions for each tonne."""
 NO_PLACE = {"Bus", "Load", "Carrier", "GlobalConstraint"}
 Topic = Literal["price", "operation", "capacity"]
 
@@ -76,21 +78,26 @@ def explain(
     return Explainer(Solution(n, colors)).explain(chosen, bus_carrier, index)
 
 
-def about_limit(n: pypsa.Network, name: str) -> str:
+def about_limit(solution: Solution, name: str) -> str:
     """Whether a limit binds, and what it costs."""
+    n = solution.n
     limit = cast(pd.Series, limits_of(n).loc[name])
     price = float(prices_of(n)[name])
     unit = unit_of(n, limit)
-    if pd.isna(price):
+    year = limit.investment_period
+    if solution.has_prices and pd.isna(price) and pd.notna(year):
+        return f"The limit {name} holds only in {year:.0f}."
+    if pd.isna(price) or not solution.has_prices:
         return f"The run has no price of the limit {name}."
-    if abs(price) < SAME:
+    if abs(price) < NOTHING:
         return f"The limit {name} does not bind, so another one would change nothing."
     words = "more" if limit.sense == ">=" else "less"
-    is_cost = "add" if price > 0 else "save"
+    does = "cost" if price > 0 else "save"
+    value = money(abs(price)) if abs(price) >= 0.1 else f"{abs(price):.2g}"
     amount = size(float(limit.constant))
     return (
         f"The limit {name} of {amount} {unit} binds. One {unit} {words} "
-        f"would {is_cost} {money(abs(price))} to the total cost, which is its price."
+        f"would {does} {value}, which is its price."
     )
 
 
@@ -152,7 +159,7 @@ class Explainer:
                 "type": "GlobalConstraint",
                 "name": name,
                 "topic": "price",
-                "findings": [finding(about_limit(self.solution.n, name))],
+                "findings": [finding(about_limit(self.solution, name))],
             }
             for name in limits
             if name in limits_of(self.solution.n).index

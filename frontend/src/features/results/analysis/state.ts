@@ -162,6 +162,11 @@ export const comparesComposites = (metric: MetricChoice, choices: AnalysisChoice
 /** The group that a filter is about. */
 export const nameOf = (key: string) => (key.startsWith(EXCEPT) ? key.slice(EXCEPT.length) : key);
 const NEEDS_TIME: View[] = ["time", "duration", "days"];
+/** The only statistic of limits, which are at no bus. */
+export const LIMIT_PRICE = "limit_price";
+/** Whether a chart can show these values. */
+export const fitsView = ({ key, over_time }: MetricChoice, view: View) =>
+  (over_time || !NEEDS_TIME.includes(view)) && !(key === LIMIT_PRICE && view === "map");
 /** Whether these values can be shown in relation to something. */
 export const fitsPer = (metric: MetricChoice, view: View, per: Per) =>
   !NEEDS_TIME.includes(view) && (metric.relations ?? []).includes(per);
@@ -179,7 +184,7 @@ export function resolve(setup: Setup, choices: AnalysisChoices, only: Shown[] | 
     if (left.length > 0) where[key] = left;
   }
   const filters = Object.values(where).reduce((sum, values) => sum + values.length, 0);
-  const isMissing = (NEEDS_TIME.includes(setup.view) && !metric.over_time) || (setup.view === "runs" && !grouping("run"));
+  const isMissing = !fitsView(metric, setup.view) || (setup.view === "runs" && !grouping("run"));
   const view = isMissing ? ("bars" as const) : setup.view;
   const chosen = grouping(setup.groupBy);
   const by = chosen && !(chosen.is_case && ["days", "runs"].includes(view)) ? chosen.key : null;

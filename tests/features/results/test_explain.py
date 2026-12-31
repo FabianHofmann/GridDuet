@@ -345,13 +345,14 @@ def test_times_have_their_year_if_there_are_several() -> None:
 def test_a_limit_has_a_price(call: Any, session: Session) -> None:
     n = pypsa.Network(snapshots=range(2))
     n.set_investment_periods([2030, 2040])
-    n.investment_period_weightings["objective"] = [1.0, 0.5]
+    n.investment_period_weightings["objective"] = [10.0, 5.0]
+    n.investment_period_weightings["years"] = 10
     n.add("Carrier", ["coal", "gas"], co2_emissions=[1.0, 0.2])
     n.add("Bus", "town")
     n.add("Load", "homes", bus="town", p_set=100)
     n.add("Generator", "coal", bus="town", p_nom=200, marginal_cost=10, carrier="coal")
     n.add("Generator", "gas", bus="town", p_nom=200, marginal_cost=50, carrier="gas")
-    for year, amount in ((2030, 1000), (2040, 120)):
+    for year, amount in ((2030, 10_000), (2040, 1200)):
         name, about = f"climate {year}", {"investment_period": year}
         n.add("GlobalConstraint", name, sense="<=", constant=amount, **about)
     solve(session, n, multi_investment_periods=True)
@@ -373,7 +374,52 @@ def test_a_limit_has_a_price(call: Any, session: Session) -> None:
     found = call("explain_result", components=limits)
     assert found["price"] is None
     text = texts(found["components"][1])
-    assert "One t less would add 50.00 to the total cost" in text
+    assert "One t less would cost 50.00" in text
     call("show_cases", periods=[2030])
     text = texts(call("explain_result", components=limits[:1])["components"][0])
     assert "does not bind" in text
+
+
+def with_limits(session: Session, **options: Any) -> pypsa.Network:
+    """Gas costs 0.04 more than coal and saves 0.8 t. Biomass must give 10 MWh."""
+    n = pypsa.Network(snapshots=range(2))
+    n.add("Carrier", ["coal", "gas", "biomass"], co2_emissions=[1.0, 0.2, 0.0])
+    n.add("Bus", "town")
+    n.add("Load", "homes", bus="town", p_set=100)
+    for name, cost in (("coal", 0.01), ("gas", 0.05), ("biomass", 0.09)):
+        about = {"p_nom": 200, "marginal_cost": cost, "carrier": name}
+        n.add("Generator", name, bus="town", **about, **options)
+    n.add("GlobalConstraint", "co2", sense="<=", constant=100)
+    about = {"type": "operational_limit", "carrier_attribute": "biomass"}
+    n.add("GlobalConstraint", "biomin", sense=">=", constant=10, **about)
+    return solve(session, n)
+
+
+def test_a_small_price_is_a_price_and_carbon_comes_first(
+    call: Any, session: Session
+) -> None:
+    with_limits(session)
+    co2, biomin = ([{"type": "GlobalConstraint", "name": x}] for x in ("co2", "biomin"))
+    found = call("get_analysis", metric="limit_price", group_by="name")
+    assert [g["key"] for g in found["groups"]] == ["co2"]
+    assert (found["unit"], found["other_units"]) == ("per t", ["MWh"])
+    assert found["total"] == pytest.approx(0.05)
+    text = texts(call("explain_result", components=co2)["components"][0])
+    assert "One t less would cost 0.05" in text
+    # A selected limit shows its own price, also in the view.
+    asked = {"metric": "limit_price", "components": biomin}
+    found = call("get_analysis", group_by="name", **asked)
+    assert [g["key"] for g in found["groups"]] == ["biomin"]
+    assert found["unit"] == "per MWh"
+    call("show_statistics", **asked)
+    with pytest.raises(ActionError, match="no place"):
+        call("show_statistics", chart="map", **asked)
+
+
+def test_a_run_without_prices_has_none_of_limits(call: Any, session: Session) -> None:
+    with_limits(session, committable=True)
+    found = call("get_analysis", metric="limit_price", group_by="name")
+    assert found["groups"] == []
+    chosen = [{"type": "GlobalConstraint", "name": "co2"}]
+    text = texts(call("explain_result", components=chosen)["components"][0])
+    assert text == "The run has no price of the limit co2."

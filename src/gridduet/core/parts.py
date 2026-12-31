@@ -19,6 +19,7 @@ import xarray as xr
 from pydantic import BaseModel, ConfigDict, Field
 
 from gridduet.core.catalogue import CATALOGUE, ComponentType
+from gridduet.core.limits import counts_energy
 
 
 class Scenario(TypedDict):
@@ -203,7 +204,11 @@ def period_results(n: pypsa.Network, period: int) -> pypsa.Network:
         if not c.static.empty and "mu" in c.static:
             of_period = c.static.investment_period
             is_other = of_period.notna() & (of_period != period)
-            c.static = c.static.assign(mu=c.static.mu.mask(is_other))
+            # Such a limit counts the energy of all years, but the costs are of one.
+            years = float(n.investment_period_weightings.years[period])
+            rows = [row for _, row in c.static.iterrows()]
+            factors = [years if counts_energy(row) else 1.0 for row in rows]
+            c.static = c.static.assign(mu=c.static.mu.mask(is_other) * factors)
     return part
 
 

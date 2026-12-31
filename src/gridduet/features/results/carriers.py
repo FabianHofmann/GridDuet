@@ -64,9 +64,15 @@ def color(n: pypsa.Network, carrier: str) -> str:
     return UNKNOWN[crc32(carrier.encode()) % len(UNKNOWN)]
 
 
-def label(n: pypsa.Network, type_: str, carrier: str) -> str:
+def own_label(n: pypsa.Network, carrier: str) -> str | None:
     if carrier in n.carriers.index and n.carriers.at[carrier, "nice_name"]:
         return str(n.carriers.at[carrier, "nice_name"])
+    return None
+
+
+def label(n: pypsa.Network, type_: str, carrier: str) -> str:
+    if own := own_label(n, carrier):
+        return own
     if type_ == "Load" and not carrier:
         return "Demand"
     return carrier or type_

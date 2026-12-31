@@ -555,6 +555,13 @@ def test_money_has_its_currency_and_a_tall_key_is_below(
     show("get_state", wait=50)
     show("set_currency", currency="EUR")
     show("start_report", template="empty", title="CO₂ and costs")
+    show("show_statistics", metric="total_cost")
+    total = page.get_by_role("region", name="Statistics", exact=True)
+    expect(total).to_contain_text("thousand EUR")
+    # An open chart follows a change.
+    show("set_currency", currency="USD")
+    expect(total).to_contain_text("thousand USD")
+    show("set_currency", currency="EUR")
     chart = {"kind": "chart", "metric": "total_cost", "title": "Costs", "id": "costs"}
     show("edit_report", add=[{**chart, "group_by": "type", "split_by": "name"}])
     show("open_panel", panel="report")

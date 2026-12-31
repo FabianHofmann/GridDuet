@@ -22,7 +22,8 @@ import { AddedUp, Key, NOTHING, Notes, OtherUnits, RelativeTo, Tooltip, useEmpty
 import { useScope } from "../../../core/scope";
 import { EmptyNote } from "./EmptyNote";
 import { entriesOf, hasSides } from "./sides";
-import { follow, groupingsOf, fitsPer, isApart, LINES, MOST, onOneCarrier, partOf, questionOf, RELATIVE, resolve, restart, useChange, useSetup, VIEWS, type LineValue, type Per, type Resolved, type View } from "./state";
+import { useChosenLimits } from "../../../core/useChosen";
+import { follow, groupingsOf, fitsPer, fitsView, LIMIT_PRICE, isApart, LINES, MOST, onOneCarrier, partOf, questionOf, RELATIVE, resolve, restart, useChange, useSetup, VIEWS, type LineValue, type Per, type Resolved, type View } from "./state";
 import { useTold } from "../../../core/view";
 import { AddToReport } from "../report/AddToReport";
 import { InputTimeBar } from "./InputTimeBar";
@@ -34,7 +35,7 @@ const PieMap = lazy(() => import("./PieMap"));
 const THEMES = ["Energy", "Capacity", "Money"] as const;
 /** Groups that a colour can tell apart. */
 const COLOURED = ["carrier", "type", "bus_carrier"];
-const NEEDS_PRICES = ["price", "revenue", "market_value"];
+const NEEDS_PRICES = ["price", "revenue", "market_value", LIMIT_PRICE];
 const NOT_OF_STORES: string[] = ["capacity", "capacity_added", "installed_capacity"];
 const NEEDS_EXPANSION = ["expansion_limit", "investment_cost"];
 const ACCENT = "var(--accent)";
@@ -68,7 +69,7 @@ function Panel() {
     const only = chosenOf(
       { selection: components, selected_groups: [], selected_components: components },
       useStore.getState().items,
-    ).refs;
+    ).refs ?? (request.metric === LIMIT_PRICE && components.length ? components : null);
     const setup = follow(source, network, request, only);
     if (!isInput) {
       setPlaying(false);
@@ -99,7 +100,9 @@ function Panel() {
 function Loaded() {
   const { refs } = useScope().shown;
   const { data } = useResult("get_analysis_choices", { source: useSource() });
-  return data && <Analysis choices={data} only={refs} />;
+  const limits = useChosenLimits();
+  const isOfLimits = useSetup().metric === LIMIT_PRICE;
+  return data && <Analysis choices={data} only={(isOfLimits && limits) || refs} />;
 }
 
 function Analysis({ choices, only }: { choices: AnalysisChoices; only: Shown[] | null }) {
@@ -360,7 +363,7 @@ function Controls(props: { choices: AnalysisChoices; setup: Resolved; only: Show
               <option
                 key={key}
                 value={key}
-                disabled={["time", "duration", "days"].includes(key) && !metric.over_time}
+                disabled={!fitsView(metric, key)}
               >
                 {key === "runs" && batch ? `Over ${batch.title}` : VIEWS[key]}
               </option>
@@ -608,7 +611,7 @@ function Comparison(props: {
           <span className="muted">The same in all cases</span>
         )}
         <Notes notes={data.notes} />
-        <OtherUnits units={data.other_units} />
+        <OtherUnits units={data.other_units} areLimits={data.metric === LIMIT_PRICE} />
         <AddedUp data={data} by={[groupBy, splitBy]} />
         {data.left_out > 0 && !isMap && (
           <span className="muted">“Other” sums up the {data.left_out} smallest groups</span>

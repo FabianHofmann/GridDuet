@@ -129,6 +129,7 @@ class OpenNetwork(TypedDict):
     status: Status
     """Whether it has results, and whether these are up to date."""
     has_proposal: bool
+    currency: str | None
     scenarios: list[str]
     periods: list[int]
 
@@ -1038,10 +1039,12 @@ class Session:
         self._start_next()
         left = [i for i in self.cases.networks if i != document.id]
         is_gone = self.cases.difference == "network" and len(left) < 2
+        reference = self.cases.reference
         self.cases = self.cases.model_copy(
             update={
                 "networks": left if len(left) > 1 else [],
                 "difference": None if is_gone else self.cases.difference,
+                "reference": None if reference == document.id else reference,
             }
         )
 
@@ -1415,6 +1418,7 @@ class Session:
                     "unsaved_changes": d.dirty,
                     "status": d.status,
                     "has_proposal": d.proposal is not None,
+                    "currency": d.notes.get("currency"),
                     "scenarios": [each["name"] for each in parts.scenarios(d.network)],
                     "periods": [each["year"] for each in parts.periods(d.network)],
                 }

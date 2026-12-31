@@ -294,7 +294,9 @@ class Rows:
     def limits(self) -> pd.DataFrame:
         """Like `rows`, for the limits, which are at no bus. Only their price needs
         them."""
+        # Without prices, as in a run with whole units, PyPSA leaves them at zero.
         found = limits.limits(self.n)
+        found = found[found.mu.notna() & self.has_prices]
         rows = pd.DataFrame(
             {
                 "type": "GlobalConstraint",
@@ -531,7 +533,8 @@ class Facts(Rows):
 
     @cached_property
     def limit_price(self) -> pd.Series:
-        return pd.Series(limits.prices(self.n).to_numpy(), index=self.limits.index)
+        found = limits.prices(self.n).reindex(self.limits["name"])
+        return pd.Series(found.to_numpy(), index=self.limits.index)
 
     @cached_property
     def stored(self) -> pd.Series:

@@ -537,3 +537,14 @@ def test_a_report_of_another_network_is_found(both: Any) -> None:
     with pytest.raises(ActionError, match=r"but 'Exit' \(network \d+\) has one"):
         call("export_report")
     assert "'Exit'" in tell_report(call.session, call("get_report"))["note"]
+
+
+def test_closing_the_reference_leaves_the_others(both: Any) -> None:
+    call, base, exit_ = both
+    third = call("duplicate_network", name="Third")["id"]
+    solve(call)
+    chosen = {"networks": [base, exit_, third], "difference": "network"}
+    call("show_cases", reference=base, **chosen)
+    call.confirm(call("close_network", network=base))
+    found = call("get_analysis", metric="supply")
+    assert (found["relative_to"], found["cases"]) == ("Exit", ["Third"])
