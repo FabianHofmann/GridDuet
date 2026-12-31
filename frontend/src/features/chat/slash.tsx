@@ -9,7 +9,13 @@ export function useSlash(text: string, setText: (text: string) => void) {
   const [picked, setPicked] = useState(0);
   const [closedAt, setClosedAt] = useState<string | null>(null);
   const found = closedAt === text ? [] : findSlash(text, allCommands());
-  if (closedAt !== null && closedAt !== text) setClosedAt(null);
+  // What was picked or closed counts for this text only.
+  const [lastText, setLastText] = useState(text);
+  if (lastText !== text) {
+    setLastText(text);
+    setClosedAt(null);
+    setPicked(0);
+  }
   // A command tells only after this render if it is disabled now.
   const [, setSeen] = useState("");
   useEffect(() => {
@@ -19,7 +25,6 @@ export function useSlash(text: string, setText: (text: string) => void) {
   const run = (command: Command | undefined) => {
     if (!command || command.isDisabled) return;
     setText("");
-    setPicked(0);
     void command.run();
   };
   const isComplete = () => text.trim().toLowerCase() === `/${found[at]!.slash}`;

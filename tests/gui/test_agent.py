@@ -150,6 +150,13 @@ def test_slash_commands_and_tokens(server: Any, page: Page) -> None:
     # A part of the name is only completed. The first one would clear the chat.
     field.press_sequentially("/")
     expect(commands.get_by_role("option")).to_have_count(3)
+    first = commands.get_by_role("option", selected=True)
+    expect(first).to_contain_text("/compact")
+    field.press("ArrowUp")
+    expect(first).to_contain_text("/clear")
+    field.fill("")
+    field.press_sequentially("/")
+    expect(first).to_contain_text("/compact")
     field.press("Escape")
     expect(commands).to_have_count(0)
     expect(field).to_have_value("/")
