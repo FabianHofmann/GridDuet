@@ -18,7 +18,8 @@ import { BlockForm } from "./BlockForm";
 import { isOfInputs, Prose, scrollToBlock, Shows, usualTitle, type Content } from "./content";
 import { changeForm, changesOf, closeForm, formKey, openForm, useForms } from "./forms";
 import { print, saveHtml } from "./save";
-import { headingOf } from "./sections";
+import { headingOf, rowsOfMaps } from "./sections";
+import { BesideContext } from "../analysis/beside";
 import { useReport } from "./useReport";
 import "../results.css";
 import "./report.css";
@@ -169,6 +170,7 @@ function Page({ report }: { report: Report }) {
     known.current = new Set(blocks.map(({ id }) => id));
     if (added) document.getElementById(`block-${added.id}`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }, [blocks]);
+  const beside = rowsOfMaps(blocks);
   const labels = Object.fromEntries(blocks.filter(({ label }) => label).map(({ id, label }) => [id, label]));
   useRequest("show_report_block", ({ id }) => {
     const block = scrollToBlock(id);
@@ -302,13 +304,15 @@ function Page({ report }: { report: Report }) {
           )}
           {blocks.map((block, i) => (
             <Fragment key={block.id}>
-              <BlockView
-                block={block}
-                labels={labels}
-                onEdit={() => openForm(network, block.id, contentOf(block))}
-                onUp={i > 0 ? () => move(i, -1) : null}
-                onDown={i < blocks.length - 1 ? () => move(i, 1) : null}
-              />
+              <BesideContext value={beside[i]!}>
+                <BlockView
+                  block={block}
+                  labels={labels}
+                  onEdit={() => openForm(network, block.id, contentOf(block))}
+                  onUp={i > 0 ? () => move(i, -1) : null}
+                  onDown={i < blocks.length - 1 ? () => move(i, 1) : null}
+                />
+              </BesideContext>
               {forms[formKey(network, block.id)] && formOf(formKey(network, block.id), false)}
             </Fragment>
           ))}

@@ -368,6 +368,17 @@ def test_a_limit_has_a_price(call: Any, session: Session) -> None:
     assert prices["climate 2030", "2040"] is None
     by_year = call("get_analysis", group_by="period", **asked)["groups"]
     assert [g["total"] for g in by_year] == pytest.approx([0, 50])
+    # Both limits count in all periods together, and their mean says nothing.
+    both = {"metric": "limit_price", "cases": {"total": True}}
+    found = call("get_analysis", group_by="type", **both)
+    assert found["totals"] == [g["total"] for g in found["groups"]] == [None]
+    assert "Group by component" in found["notes"][-1]
+    # Nor is it subtracted from another price.
+    both["cases"] |= {"periods": [2040], "difference": "period"}
+    found = call("get_analysis", group_by="type", **both)
+    assert {g["total"] for g in found["groups"]} == {None}
+    only = call("get_analysis", group_by="name", limit=1, metric="limit_price")
+    assert only["groups"][-1]["total"] is None or only["left_out"] == 0
 
     limits = [
         {"type": "GlobalConstraint", "name": f"climate {y}"} for y in (2030, 2040)

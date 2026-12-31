@@ -28,3 +28,12 @@ export function changesFrom(before: Taken, now: Taken): Taken {
 
 const KEYS = ["metric", "chart", "group_by", "split_by", "where", "components", "cases", "in_groups", "per", "most", "lines", "part", "snapshot"] as const;
 type Taken = Pick<NewBlock, (typeof KEYS)[number]>;
+
+/** For each map of half the width, the first one of those that follow each other. They have the same scale. */
+export function rowsOfMaps(blocks: Pick<Block, "id" | "kind" | "chart" | "width">[]) {
+  let row: string | null = null;
+  return blocks.map(({ id, kind, chart, width }) => {
+    row = kind === "chart" && chart === "map" && width === "half" ? (row ?? id) : null;
+    return row === null ? null : { id, row };
+  });
+}

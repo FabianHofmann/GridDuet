@@ -8,6 +8,7 @@ from gridduet.core.grid import ActionError
 from gridduet.features.results.report.actions import tell_report
 
 HOURS = 3
+COAL_COST = {"type": "Generator", "name": "old", "values": {"marginal_cost": 21}}
 
 
 def solve(call: Any) -> None:
@@ -548,3 +549,171 @@ def test_closing_the_reference_leaves_the_others(both: Any) -> None:
     call.confirm(call("close_network", network=base))
     found = call("get_analysis", metric="supply")
     assert (found["relative_to"], found["cases"]) == ("Exit", ["Third"])
+
+
+def test_a_group_of_the_shown_network_is_enough_for_all(both: Any) -> None:
+    call, base, exit_ = both
+    # One with the technology of the other network, under another name.
+    coal = {"bus": "b", "carrier": "coal", "p_nom": 1, "marginal_cost": 90}
+    plant = {"type": "Generator", "name": "spare", "values": coal}
+    call("create_components", components=[plant])
+    solve(call)
+    call("edit_group", name="fuel", labels={"solid": {"color": "#111111"}, "fluid": {}})
+    for name, label in (("spare", "solid"), ("new", "fluid")):
+        of = [{"type": "Generator", "name": name}]
+        call("assign_group", group="fuel", components=of, label=label)
+    ask = {"metric": "supply", "cases": {"networks": [exit_, base]}}
+    found = call("get_analysis", group_by="fuel", **ask)
+    totals = {(g["key"], g["case"]): g["total"] for g in found["groups"]}
+    assert totals["fluid", "Exit"] == totals["solid", "Base"] == 5 * HOURS
+    assert any("'Base' has no group 'fuel'" in note for note in found["notes"])
+    assert not call("get_analysis", group_by="carrier", **ask)["notes"]
+    where = {"fuel": ["solid"]}
+    found = call("get_analysis", group_by="name", where=where, **ask)["groups"]
+    totals = {(g["key"], g["case"]): g["total"] for g in found}
+    assert totals["old", "Base"] == 5 * HOURS
+    assert ("new", "Exit") not in totals
+    refs = [{"group": "fuel", "label": "solid"}]
+    chosen = call("get_analysis", group_by="name", in_groups=refs, **ask)["groups"]
+    assert "old" in {group["key"] for group in chosen}
+    # The other network stays as it is.
+    call("show_cases", networks=[base])
+    assert "fuel" not in {group["name"] for group in call("get_groups")["groups"]}
+
+
+def test_places_of_the_shown_network_need_the_same_names(both: Any) -> None:
+    call, base, exit_ = both
+    call("edit_group", name="country", labels={"DE": {}})
+    bus = [{"type": "Bus", "name": "b"}]
+    call("assign_group", group="country", components=bus, label="DE")
+    call("show_cases", networks=[base])
+    elsewhere = {"type": "Bus", "name": "far", "values": {"carrier": "AC"}}
+    plant = {"bus": "far", "carrier": "coal", "p_nom": 10}
+    load = {"bus": "far", "p_set": 1}
+    call(
+        "create_components",
+        components=[
+            elsewhere,
+            {"type": "Generator", "name": "there", "values": plant},
+            {"type": "Load", "name": "need", "values": load},
+        ],
+    )
+    solve(call)
+    call("show_cases", networks=[exit_])
+    ask = {"metric": "supply", "group_by": "country"}
+    found = call("get_analysis", cases={"networks": [exit_, base]}, **ask)
+    totals = {(g["key"], g["case"]): g["total"] for g in found["groups"]}
+    assert totals["DE", "Base"] == 5 * HOURS
+    assert totals["", "Base"] == HOURS
+
+
+def test_what_is_new_in_another_network_has_the_label_of_its_bus(both: Any) -> None:
+    call, base, _ = both
+    call("show_cases", networks=[base])
+    heat = {"type": "Bus", "name": "h", "values": {"carrier": "heat"}}
+    call("create_components", components=[heat])
+    home = call("duplicate_network", name="Home")["id"]
+    call("show_cases", networks=[base])
+    boiler = {"bus": "h", "carrier": "gas", "p_nom": 9}
+    nuclear = {"bus": "b", "carrier": "nuclear", "p_nom": 2}
+    call(
+        "create_components",
+        components=[
+            {"type": "Generator", "name": "boiler", "values": boiler},
+            {"type": "Generator", "name": "nuclear", "values": nuclear},
+            {"type": "Load", "name": "warm", "values": {"bus": "h", "p_set": 2}},
+        ],
+    )
+    solve(call)
+    call("show_cases", networks=[home])
+    solve(call)
+    sectors = {"power": ["AC"], "heat": ["heat"]}
+    call("edit_group", name="sector", energy_carriers=sectors)
+    ask = {"metric": "supply", "group_by": "sector", "cases": {"networks": [base]}}
+    found = call("get_analysis", **ask)["groups"]
+    assert {g["key"]: g["total"] for g in found} == {
+        "power": 5 * HOURS,
+        "heat": 2 * HOURS,
+    }
+    # One label is enough, and buses with other names have it, too.
+    call("edit_group", name="warm", energy_carriers={"yes": ["heat"]})
+    call("show_cases", networks=[base])
+    village = {"bus": "village"}
+    call(
+        "create_components",
+        components=[
+            {"type": "Bus", "name": "village", "values": {"carrier": "heat"}},
+            {"type": "Load", "name": "homes", "values": village | {"p_set": 1}},
+            {"type": "Generator", "name": "stove", "values": village | {"p_nom": 9}},
+        ],
+    )
+    solve(call)
+    call("show_cases", networks=[home])
+    found = call("get_analysis", **ask | {"group_by": "warm"})["groups"]
+    totals = {g["key"]: g["total"] for g in found}
+    assert totals == {"yes": 3 * HOURS, "": 5 * HOURS}
+
+
+def test_a_network_with_scenarios_lends_its_groups(both: Any) -> None:
+    call, base, exit_ = both
+    call("set_scenarios", weights={"calm": 0.5, "peak": 0.5})
+    solve(call)
+    call("edit_group", name="fuel", technologies={"fluid": ["gas"]})
+    cases = {"networks": [exit_, base]}
+    ask = {"metric": "supply", "group_by": "fuel", "cases": cases}
+    found = call("get_analysis", **ask)["groups"]
+    totals = {(g["key"], g["case"]): g["total"] for g in found}
+    assert totals["fluid", "Exit, calm"] == totals["", "Base"] == 5 * HOURS
+
+
+def test_a_label_or_column_of_its_own_counts_first(both: Any) -> None:
+    call, base, exit_ = both
+    call("show_cases", networks=[base])
+    call("update_components", components=[COAL_COST])
+    call("edit_group", name="fuel", labels={"mine": {}})
+    old = [{"type": "Generator", "name": "old"}]
+    call("assign_group", group="fuel", components=old, label="mine")
+    call("show_cases", networks=[exit_])
+    call("edit_group", name="fuel", labels={"theirs": {}})
+    new = [{"type": "Generator", "name": "new"}]
+    call("assign_group", group="fuel", components=new, label="theirs")
+    # The results of the other one are older than its group.
+    with pytest.raises(ActionError, match="with the next optimization"):
+        call(
+            "get_analysis",
+            metric="supply",
+            group_by="fuel",
+            cases={"networks": [exit_, base]},
+        )
+
+
+def test_a_copy_has_the_same_with_a_lent_group(call: Any) -> None:
+    home = call.session.document.id
+    solve(call)
+    copy = call("duplicate_network", name="Copy")["id"]
+    solve(call)
+    call("show_cases", networks=[home])
+    call("edit_group", name="land", labels={"A": {}, "B": {}})
+    north = [{"type": "Bus", "name": name} for name in ("Hamburg", "Berlin")]
+    call("assign_group", group="land", components=north, label="A")
+    south = [{"type": "Bus", "name": "Munich"}]
+    call("assign_group", group="land", components=south, label="B")
+    asked: list[dict[str, Any]] = [
+        {"group_by": "land"},
+        {"group_by": "carrier", "where": {"land": ["A"]}},
+        {
+            "group_by": "name",
+            "components": [],
+            "in_groups": [{"group": "land", "label": "A"}],
+        },
+    ]
+    for ask in asked:
+        for metric in ("supply", "withdrawal", "capacity"):
+            cases = {"networks": [home, copy]}
+            found = call("get_analysis", metric=metric, cases=cases, **ask)
+            totals: dict[str, list[float]] = {}
+            for each in found["groups"]:
+                totals.setdefault(each["key"], []).append(each["total"])
+            assert totals
+            for own, lent in totals.values():
+                assert own == pytest.approx(lent)

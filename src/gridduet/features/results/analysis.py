@@ -98,6 +98,25 @@ class Analysis(Head):
     """What connects the places, if it was asked for."""
 
 
+SEVERAL = "Several limits have no price together. Group by component"
+
+
+def several_limits(
+    compared: Comparison, picked: list[tuple[Rows, pd.DataFrame]]
+) -> list[int]:
+    """The cases with the prices of more than one limit, also in what is subtracted."""
+    names = {id(each): set(rows["name"]) for each, rows in picked}
+    several = {
+        i
+        for i, case in enumerate(compared.cases)
+        if len(set().union(*(names[id(source.known)] for source in case.sources))) > 1
+    }
+    # Its reference is subtracted.
+    return [
+        i for i in range(len(compared.cases)) if {i, compared.reference(i)} & several
+    ]
+
+
 def analyze(
     compared: Comparison,
     colors: pypsa.Network,
@@ -210,12 +229,17 @@ def analyze(
     painted = [] if dimension else Painter(everywhere, colors, group_by)(names)
     places = locate(compared, group_by)
     whole = finished(combined())
-    is_mixed = (metric == "price" and not found.is_one_energy) or (
-        # The mean of two limits says nothing.
-        metric == LIMIT_PRICE and any(len(rows) > 1 for rows in found.rows)
-    )
+    # The mean of two limits says nothing.
+    counted_in = list(zip([each for each, _ in picked], found.rows, strict=True))
+    mixed = several_limits(compared, counted_in) if metric == LIMIT_PRICE else []
+    if group_by != "name":
+        cells[mixed], totals[mixed] = np.nan, np.nan
+    elif metric == LIMIT_PRICE:
+        cells[cells.index.get_level_values("group") == REST] = np.nan
+        totals[totals.index == REST] = np.nan
+    is_mixed = metric == "price" and not found.is_one_energy
     totals_of = [
-        None if is_mixed else to_json(float(whole[i].get(0, np.nan)))
+        None if is_mixed or i in mixed else to_json(float(whole[i].get(0, np.nan)))
         for i in compared.shown
     ]
     groups = []
@@ -256,6 +280,8 @@ def analyze(
         "relative_to": compared.relative_to,
         "notes": [
             *compared.notes,
+            *compared.lent_notes(key, split_by, *(where or {})),
+            *([SEVERAL] * (bool(mixed) and group_by != "name")),
             *(compared.differing_lengths() if grows_with_time(info) else []),
         ],
         "total": totals_of[0] if len(totals_of) == 1 else None,

@@ -10,7 +10,7 @@ import weakref
 from collections.abc import Sequence
 from contextlib import suppress
 from functools import cached_property
-from typing import Any, Literal, cast
+from typing import Any, Literal, Self, cast
 
 import numpy as np
 import pandas as pd
@@ -220,6 +220,9 @@ class Rows:
         self._network = weakref.ref(n)
         self.regions = regions(n)
         """The groups of buses, which are places."""
+        self.lent_members: dict[str, groups.Members] = {}
+        """Of the groups of the shown network that this one lacks, see `lent.py`."""
+        self.lent: tuple[weakref.ref[Rows], list[str], Self] | None = None
 
     @cached_property
     def labels(self) -> list[str]:

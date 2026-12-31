@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Block } from "../src/core/generated.ts";
-import { changesFrom, movedTo, sectionAt } from "../src/features/results/report/sections.ts";
+import { together, type Box, type Reach } from "../src/features/results/analysis/beside.ts";
+import { changesFrom, movedTo, rowsOfMaps, sectionAt } from "../src/features/results/report/sections.ts";
 
 const blocks = [["a", "text"], ["one", "section"], ["b", "chart"], ["two", "section"], ["c", "chart"]].map(
   ([id, kind]) => ({ id, kind }) as Block,
@@ -25,4 +26,23 @@ test("a figure takes only what was changed since it was opened", () => {
   // Another chart may group in its own way, so it takes the groups that are shown.
   const { group_by, split_by, chart } = changesFrom(before, { ...before, chart: "time" });
   assert.deepEqual([group_by, split_by, chart], ["carrier", undefined, "time"]);
+});
+
+test("maps beside each other share their scale and area", () => {
+  const map = { kind: "chart", chart: "map", width: "half" } as const;
+  const blocks = [{ ...map, id: "a" }, { ...map, id: "b" }, { ...map, id: "c", width: null }, { ...map, id: "d" }];
+  assert.deepEqual(rowsOfMaps(blocks), [{ id: "a", row: "a" }, { id: "b", row: "a" }, null, { id: "d", row: "d" }]);
+
+  const own: Reach = { circles: "cost", low: 1, high: 5, most: 5, count: 3, lines: "MW", widest: 10, box: [[0, 10], [40, 50]] };
+  const larger: Reach = { ...own, low: 0, high: 4, most: 9, count: 5, widest: 30, box: [[-5, 8], [42, 55]] };
+  assert.deepEqual(together(own, [larger]), { ...larger, high: 5, box: [[-5, 10], [40, 55]] });
+  // Circles of something else keep their own scale, but the lines are the same.
+  const other = together(own, [{ ...larger, circles: "price" }]);
+  assert.deepEqual([other.most, other.widest], [5, 30]);
+  // Also through one in between, and without a place of its own.
+  const boxes = [[[0, 5], [0, 5]], [[4, 10], [0, 5]], [[9, 15], [0, 5]]] as Box[];
+  for (const box of [...boxes, null])
+    assert.deepEqual(together({ ...own, box }, boxes.map((box) => ({ ...own, box }))).box, [[0, 15], [0, 5]]);
+  // A map elsewhere would only make both small.
+  assert.deepEqual(together(own, [{ ...own, box: [[100, 110], [40, 50]] }]).box, own.box);
 });

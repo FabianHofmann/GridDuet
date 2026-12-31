@@ -5,6 +5,7 @@ import pandas as pd
 import pypsa
 import pytest
 
+from gridduet.core import groups
 from gridduet.core.grid import ActionError
 from gridduet.core.session import Session
 from gridduet.features.results import carriers, choices
@@ -706,3 +707,18 @@ def test_an_unknown_technology_is_not_like_the_rest() -> None:
     n = pypsa.Network()
     assert carriers.color(n, "xyz") != carriers.OTHER
     assert carriers.color(n, "") == carriers.OTHER
+
+
+def test_one_call_combines_technologies(call: Any, session: Session) -> None:
+    n = session.network
+    carriers = {"plants": ["wind", "lignite"]}
+    call("edit_group", name="kind", technologies=carriers)
+    found = groups.members(n, "kind")["plants"]
+    wanted = n.generators.index[n.generators.carrier.isin(carriers["plants"])]
+    assert {name for type_, name in found if type_ == "Generator"} == set(wanted)
+    assert not any(type_ == "Bus" for type_, _ in found)
+    call("edit_group", name="kind", technologies={"": ["wind"]})
+    left = {name for _, name in groups.members(n, "kind")["plants"]}
+    assert left == set(n.generators.index[n.generators.carrier == "lignite"])
+    with pytest.raises(ActionError, match="only be in one"):
+        call("edit_group", name="kind", technologies={"a": ["wind"], "b": ["wind"]})

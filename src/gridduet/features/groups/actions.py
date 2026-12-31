@@ -380,12 +380,23 @@ def edit_group(
             "New labels are added. An empty text as the label takes them out"
         ),
     ] = None,
+    technologies: Annotated[
+        dict[str, list[str]] | None,
+        Field(
+            description="The same for all components with these carriers, except for "
+            'buses, for example {"renewable": ["solar", "onwind"]}'
+        ),
+    ] = None,
 ) -> Json:
     """Add a group, such as countries or operators, or change its labels.
 
     To combine energy carriers, such as all kinds of heat, one call with
     `energy_carriers` is enough, however many buses they have. `without_label` then
     lists the energy carriers of which some buses are in no label.
+
+    To combine technologies, one call with `technologies` is enough in the same way. A
+    comparison of networks uses the groups of the shown one for those that have no group
+    of that name, so do not add it to each of them.
 
     Put other components into it with assign_group. What is at a bus belongs to the same
     label as the bus, so it is mostly enough to assign the buses.
@@ -438,21 +449,42 @@ def edit_group(
         placed = groups.belongs(n, "Bus", name).index
         energy = groups.energy_carriers(n)
         result["without_label"] = list(energy[~energy.index.isin(placed)].unique())
+    if technologies is not None:
+        place_technologies(n, name, technologies)
     return result | {"labels": [str(x) for x in groups.table(n, name).index]}
+
+
+def labels_by_carrier(
+    n: Any, group: str, kind: str, chosen: dict[str, list[str]]
+) -> dict[str, str]:
+    """Which label each carrier gets. Adds the labels that are new."""
+    require_no_keys(n, group)
+    found: dict[str, str] = {}
+    for label, carriers in chosen.items():
+        if label and not label.strip():
+            raise ActionError("A label needs a name.")
+        groups.require_label(n, kind, *carriers)
+        for carrier in carriers:
+            if found.setdefault(carrier, label) != label:
+                raise ActionError(f"'{carrier}' can only be in one label.")
+    write(n, group, {label: {} for label in chosen if label})
+    return found
+
+
+def place_technologies(n: Any, group: str, chosen: dict[str, list[str]]) -> None:
+    """Put all that has these carriers into labels, but not the buses."""
+    by_carrier = labels_by_carrier(n, group, "carrier", chosen)
+    for type_ in CATALOGUE:
+        static = groups.first_scenario(n, grid.components(n, type_).static)
+        if type_ in {"Bus", *groups.NO_MEMBERS} or "carrier" not in static:
+            continue
+        for label, found in static.carrier.groupby(static.carrier.map(by_carrier)):
+            groups.assign(n, group, {type_: list(found.index)}, str(label))
 
 
 def place_carriers(n: Any, group: str, chosen: dict[str, list[str]]) -> None:
     """Put the buses of energy carriers into labels, or in none with an empty text."""
-    require_no_keys(n, group)
-    label_by_carrier: dict[str, str] = {}
-    for label, carriers in chosen.items():
-        if label and not label.strip():
-            raise ActionError("A label needs a name.")
-        groups.require_label(n, "bus_carrier", *carriers)
-        for carrier in carriers:
-            if label_by_carrier.setdefault(carrier, label) != label:
-                raise ActionError(f"'{carrier}' can only be in one label.")
-    write(n, group, {label: {} for label in chosen if label})
+    label_by_carrier = labels_by_carrier(n, group, "bus_carrier", chosen)
     labels = groups.energy_carriers(n).map(label_by_carrier).dropna()
     groups.place_buses(n, group, {str(bus): label for bus, label in labels.items()})
 
