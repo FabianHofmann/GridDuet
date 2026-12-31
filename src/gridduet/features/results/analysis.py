@@ -16,6 +16,7 @@ from gridduet.core.grid import ActionError, Amount, Json, to_json
 from gridduet.core.parts import Dimension
 from gridduet.core.refs import Shown
 from gridduet.core.session import Selected
+from gridduet.core.shapes import has_place
 from gridduet.features.results import units
 from gridduet.features.results.cases import DIMENSIONS, Comparison, add_up
 from gridduet.features.results.facts import Rows
@@ -357,10 +358,17 @@ def locate(compared: Comparison, key: str) -> dict[str, list[float]]:
         n = known.n
         if key != "bus" and key not in known.regions:
             continue
-        by = n.buses.index if key == "bus" else known.regions[key]
-        places = n.buses[["x", "y"]].groupby(by).mean().dropna()
+        by = n.buses.index.to_series() if key == "bus" else known.regions[key]
+        buses = n.buses[["x", "y"]]
+        # Often only some buses of a region have a place. The others are at zero, and
+        # would pull it there.
+        placed = has_place(buses).groupby(by).transform("any")
+        buses = buses[has_place(buses) | ~placed]
+        places = buses.groupby(by.reindex(buses.index)).mean().dropna()
         for name, row in places.iterrows():
-            found.setdefault(str(name), [float(row.x), float(row.y)])
+            place = [float(row.x), float(row.y)]
+            if found.get(str(name), [0.0, 0.0]) == [0.0, 0.0]:
+                found[str(name)] = place
     return found
 
 
