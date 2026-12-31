@@ -150,7 +150,8 @@ class Translator:
             # Pi may try again, and then this part stands above the whole answer.
             is_whole = self.problem is None and reason != "aborted"
             yield from self._close("" if is_whole else " …")
-            yield from self._count(message.get("usage") or {})
+            if usage := message.get("usage"):
+                yield from self._count(usage)
         elif kind == "entry_appended" and event["entry"].get("customType") == WINDOW:
             yield {"type": "window", "tokens": event["entry"]["data"]["tokens"]}
         elif kind == "compaction_start":

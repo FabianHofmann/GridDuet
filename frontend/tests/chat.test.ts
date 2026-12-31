@@ -54,8 +54,8 @@ test("the line about the context says only what was counted", () => {
 test("a slash finds commands, and more words are a message", () => {
   const commands = ["optimize", "compact", "clear", undefined].map((slash): Command => ({ title: "", section: "View", slash, run: () => {} }));
   const names = (text: string) => findSlash(text, commands).map(({ slash }) => slash);
-  assert.deepEqual(names("/"), ["clear", "compact", "optimize"]);
-  assert.deepEqual(names("/C"), ["clear", "compact"]);
+  assert.deepEqual(names("/"), ["compact", "optimize", "clear"]);
+  assert.deepEqual(names("/C"), ["compact", "clear"]);
   assert.deepEqual(names("/clear "), ["clear"]);
   for (const text of ["", "clear", "/optimize only May", "/path/to", " /clear", "/x"]) assert.deepEqual(names(text), []);
 });

@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent } from "react";
+import { useEffect, useState, type KeyboardEvent } from "react";
 import { allCommands, type Command } from "../../core/commands";
 import { findSlash } from "./findSlash";
 
@@ -9,6 +9,12 @@ export function useSlash(text: string, setText: (text: string) => void) {
   const [picked, setPicked] = useState(0);
   const [closedAt, setClosedAt] = useState<string | null>(null);
   const found = closedAt === text ? [] : findSlash(text, allCommands());
+  if (closedAt !== null && closedAt !== text) setClosedAt(null);
+  // A command tells only after this render if it is disabled now.
+  const [, setSeen] = useState("");
+  useEffect(() => {
+    setSeen(found.length === 0 ? "" : findSlash(text, allCommands()).map((c) => `${c.slash}${c.isDisabled}`).join());
+  });
   const at = Math.min(picked, found.length - 1);
   const run = (command: Command | undefined) => {
     if (!command || command.isDisabled) return;
@@ -16,12 +22,13 @@ export function useSlash(text: string, setText: (text: string) => void) {
     setPicked(0);
     void command.run();
   };
+  const isComplete = () => text.trim().toLowerCase() === `/${found[at]!.slash}`;
   const complete = () => setText(`/${found[at]!.slash}`);
   /** Whether the text is a command, and no message. A part of its name is only completed,
    *  so that a slash and Enter do not clear the chat. */
   const runTyped = () => {
     if (found.length === 0) return false;
-    if (text.trim().toLowerCase() === `/${found[at]!.slash}`) run(found[at]);
+    if (isComplete()) run(found[at]);
     else complete();
     return true;
   };
@@ -37,14 +44,19 @@ export function useSlash(text: string, setText: (text: string) => void) {
       if (key === "ArrowDown") setPicked((at + 1) % found.length);
       else if (key === "ArrowUp") setPicked((at + found.length - 1) % found.length);
       else if (key === "Escape") setClosedAt(text);
-      else if (key === "Tab") complete();
-      else if (key === "Enter") runTyped();
+      else if (key === "Tab" && !isComplete()) complete();
+      else if (key === "Enter") {
+        // A key that is held down must not also run what it has completed.
+        if (!event.repeat) runTyped();
+      }
       else return false;
       event.preventDefault();
       event.stopPropagation();
       return true;
     },
     field: {
+      "aria-autocomplete": "list" as const,
+      "aria-haspopup": "listbox" as const,
       "aria-controls": found.length > 0 ? LIST : undefined,
       "aria-activedescendant": found.length > 0 ? `${LIST}-${at}` : undefined,
     },

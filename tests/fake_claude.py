@@ -64,6 +64,7 @@ def count(read: int, cached: int = 0) -> None:
 
 
 def shorten() -> None:
+    assert OPTIONS.resume
     if "--disable-slash-commands" in sys.argv:
         say("/compact isn't available in this environment.", model="<synthetic>")
         return

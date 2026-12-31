@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 
 /** The order in which the command palette lists them. */
 export const SECTIONS = ["Go to", "Network", "View", "Add"] as const;
@@ -37,7 +37,7 @@ export const allCommands = (): Command[] => {
  */
 export function useCommands(commands: Command[]) {
   const latest = useRef(commands);
-  useEffect(() => {
+  useLayoutEffect(() => {
     latest.current = commands;
   });
   useEffect(() => {

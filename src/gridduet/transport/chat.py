@@ -197,6 +197,9 @@ class Chat:
         self._shortens = False
         """This turn sums up the conversation, and answers nothing."""
         self._has_shortened = False
+        self._had_failed = False
+        """The turn before it has failed, and can still start once more."""
+        self._limit: int | None = None
         self._usage: Json = {}
         self._counts = False
         """This turn has told its tokens."""
@@ -221,6 +224,7 @@ class Chat:
         if who == before:
             return
         self._knows_context = False
+        self._limit = None
         self.session.chat_context = None
         if self.claude_session is None:
             return
@@ -297,7 +301,7 @@ class Chat:
         if self.claude_session is None:
             self._add("note", "There is nothing to shorten yet.")
             return
-        self._failed = False
+        self._had_failed, self._failed = self._failed, False
         self.stopping = False
         self._shortens = True
         self._has_shortened = False
@@ -358,6 +362,8 @@ class Chat:
         try:
             await self.close()
             self._reset(self.conversation + 1)
+            # Whoever asked for it meanwhile has it now.
+            self.session.clearing = None
         finally:
             self.closing = False
         self.check()
@@ -397,9 +403,11 @@ class Chat:
             self._unread = []
             if self._shortens:
                 self._shortens = False
-                self._failed = False  # A second try would send the last message.
+                self._failed = self._had_failed
             elif not self._counts and not self._failed and not self.stopping:
-                self._set_context(tokens=None, shortened=False)
+                self._set_context(None)
+            if self.stopping and self.session.clearing == ("keep summary", "agent"):
+                self.session.clearing = None
             for entry in self._steps.values():
                 if entry["status"] == "running":
                     entry["status"] = "failed"
@@ -485,7 +493,7 @@ class Chat:
         """A server with too little room leaves out the start without a word."""
         length = await local.read_context(choice.address, model)
         # The human may have started the server again, with another length.
-        self._set_context(limit=length)
+        self._set_limit(length)
         if self._knows_context:
             return
         self._knows_context = length is not None
@@ -684,7 +692,7 @@ class Chat:
             return
         if kind == "window":
             if not self._is_local:
-                self._set_context(limit=event["tokens"])
+                self._set_limit(event["tokens"])
             return
         if self._shortens and kind != "result":
             return  # The summary is for the model only.
@@ -716,13 +724,21 @@ class Chat:
         """Only the server of a local model knows its limit. The programs guess."""
         return self._answering is not None and bool(self._answering[1])
 
-    def _set_context(self, **changes: Any) -> None:
-        old = self.session.chat_context
-        new: ChatContext = {"tokens": None, "limit": None, "shortened": False}
-        new = {**new, **(old or {}), **changes}  # type: ignore[typeddict-item]
-        if new != old:
+    def _set_context(self, tokens: int | None, shortened: bool = False) -> None:
+        new: ChatContext = {
+            "tokens": tokens,
+            "limit": self._limit,
+            "shortened": shortened,
+        }
+        if new != self.session.chat_context:
             self.session.chat_context = new
             self._changed()
+
+    def _set_limit(self, limit: int | None) -> None:
+        """Without a count, it only waits for one."""
+        self._limit = limit
+        if context := self.session.chat_context:
+            self._set_context(context["tokens"], context["shortened"])
 
     def _count(self, part: Json) -> None:
         """Some servers estimate the tokens at the start of a message, and count them at
@@ -737,7 +753,7 @@ class Chat:
         tokens = sum(self._usage.get(name, 0) for name in names)
         if tokens:
             self._counts = True
-            self._set_context(tokens=tokens, shortened=False)
+            self._set_context(tokens)
 
     def _read_limit(self, models: Json) -> None:
         """Claude Code tells it at the end of a turn, for each model of it."""
@@ -747,7 +763,7 @@ class Chat:
         }
         only = next(iter(limits.values())) if len(limits) == 1 else None
         if limit := limits.get(self._counted_model, only):
-            self._set_context(limit=limit)
+            self._set_limit(limit)
 
     def _read_status(self, event: Json) -> None:
         kind = event.get("subtype")
@@ -755,7 +771,7 @@ class Chat:
             self.status = "The connection is slow. Trying again …"
         elif kind == "compact_boundary":
             self._has_shortened = self._counts = True
-            self._set_context(tokens=None, shortened=True)
+            self._set_context(None, shortened=True)
             by_itself = (event.get("compact_metadata") or {}).get("trigger") == "auto"
             self._add(
                 "note",
@@ -863,6 +879,14 @@ class Chat:
                 self._check.cancel()
                 self._check = None
             self.check()
+            self._changed()
+        if (
+            not self.working
+            and self.session.chat_context is not None
+            and self._who() != self._answering
+        ):
+            # These are the tokens of another model.
+            self.session.chat_context = None
             self._changed()
         self._follow_decision()
         self._follow_clearing()

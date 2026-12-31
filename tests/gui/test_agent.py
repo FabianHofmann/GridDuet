@@ -154,10 +154,12 @@ def test_slash_commands_and_tokens(server: Any, page: Page) -> None:
     expect(commands).to_have_count(0)
     expect(field).to_have_value("/")
     field.press_sequentially("c")
-    field.press("ArrowDown")
-    field.press("Enter")
+    page.keyboard.down("Enter")
+    page.keyboard.down("Enter")  # It is held down, and repeats.
+    page.keyboard.up("Enter")
     expect(field).to_have_value("/compact")
     expect(chat).not_to_contain_text("summary")
+    expect(commands.get_by_role("option")).to_have_attribute("aria-disabled", "false")
     field.press("Enter")
     expect(field).to_have_value("")
     expect(chat).to_contain_text("The agent goes on with a summary")
@@ -167,6 +169,24 @@ def test_slash_commands_and_tokens(server: Any, page: Page) -> None:
     page.get_by_role("button", name="Send").click()
     eventually(page, lambda: server.session.run is not None, True)
     assert server.session.run.actor == "human"
+
+    # What is disabled while the agent works is not so afterwards.
+    field.press_sequentially("Do it slowly")
+    field.press("Enter")
+    expect(chat).to_contain_text("One moment.")
+    field.press_sequentially("/compact")
+    option = commands.get_by_role("option")
+    expect(option).to_have_attribute("aria-disabled", "true")
+    page.get_by_role("button", name="Stop").click()
+    expect(option).to_have_attribute("aria-disabled", "false")
+
+    # Closing the list once does not turn the command into a message.
+    field.fill("/clear")
+    field.press("Escape")
+    field.fill("")
+    field.press_sequentially("/clear")
+    expect(option).to_have_count(1)
+    field.fill("")
 
     field.press_sequentially("/cl")
     commands.get_by_text("/clear").click()

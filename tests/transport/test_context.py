@@ -1,5 +1,6 @@
 """How much the agent reads for each step, and how to make it less."""
 
+import json
 from typing import Any
 
 import pytest
@@ -75,13 +76,16 @@ def test_shorten_the_conversation(
 
     with talking(server) as talk:
         assert shorten() == ("note", "There is nothing to shorten yet.")
-        talk.ask("Hello")
+        before = talk.ask("Hello")[-1][1]
         assert shorten() == SUMMARY
         assert talk.context["tokens"] is None
         assert talk.context["shortened"]
         assert talk.conversation == 1
         answer = talk.ask("Hello")[-1][1]
-        assert "Resumed: None" not in answer
+        if agent == "pi":
+            assert json.loads(answer)["session"] == json.loads(before)["session"]
+        else:
+            assert "Resumed: None" in before and "Resumed: None" not in answer
         assert talk.context["tokens"] and not talk.context["shortened"]
 
         for name in ("FAKE_CLAUDE_COMPACT_ERROR", "FAKE_PI_COMPACT_ERROR"):
@@ -115,3 +119,46 @@ def test_the_agent_asks_before_it_forgets(server: Any, session: Any) -> None:
         registry.resolve(session, waiting, True)
         talk.until(lambda talk: talk.conversation == 2)
         assert talk.texts() == []
+
+
+def test_stop_also_stops_what_the_agent_wants_next(
+    server: Any, session: Any, call: Any
+) -> None:
+    with talking(server) as talk:
+        talk.tell(send="Do it slowly")
+        talk.until(lambda talk: ("agent", "One moment.") in talk.texts())
+        call("clear_chat", actor="agent", keep_summary=True)
+        talk.tell(stop=True)
+        talk.until(lambda talk: not talk.working)
+        assert talk.texts()[-1] == ("note", "Stopped.")
+        assert session.clearing is None
+
+
+def test_a_failed_message_can_be_sent_again_after_shortening(
+    server: Any, call: Any
+) -> None:
+    with talking(server) as talk:
+        talk.ask("Hello")
+        talk.ask("Now crash")
+        assert talk.can_retry
+        call("clear_chat", keep_summary=True)
+        talk.until(lambda talk: SUMMARY in talk.texts() and not talk.working)
+        assert talk.can_retry
+
+
+def test_a_failure_does_not_blame_the_model(
+    server: Any, call: Any, models: ModelServer
+) -> None:
+    models.context = 24_000
+    call("set_chat_model", local=True, address=models.address)
+    with talking(server) as talk:
+        talk.ask("An uncounted crash")
+        assert talk.context is None
+
+
+def test_the_tokens_of_another_model_go_away(server: Any, call: Any) -> None:
+    with talking(server) as talk:
+        talk.ask("Hello")
+        call("set_chat_model", agent="pi")
+        talk.until(lambda talk: talk.context is None)
+        assert call("get_state")["chat_context"] is None
