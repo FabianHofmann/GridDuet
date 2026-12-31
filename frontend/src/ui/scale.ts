@@ -10,10 +10,17 @@ export function ticks(low: number, high: number, count = 3): number[] {
 
 /** The month, day and hour of a snapshot, or its name if it has no date.
     With an investment period, that comes first. */
-export function shortTime(snapshot: string): string {
-  const [, period = "", date, clock] =
-    /^(\d+ )?\d{4}-(\d\d-\d\d)T(\d\d:\d\d)/.exec(snapshot) ?? [];
-  return date ? `${period}${date} ${clock}` : snapshot;
+export function shortTime(snapshot: string, withYear = false): string {
+  const [, period = "", year, date, clock] =
+    /^(\d+ )?(\d{4}-)(\d\d-\d\d)T(\d\d:\d\d)/.exec(snapshot) ?? [];
+  return date ? `${period}${withYear ? year : ""}${date} ${clock}` : snapshot;
+}
+
+/** Whether a time spans several years, so that a date without its year says too little.
+    Investment periods come before a date anyway. */
+export function hasYears(first = "", last = ""): boolean {
+  const [from, to] = [first, last].map((name) => /^\d{4}(?=-\d\d-\d\dT)/.exec(name)?.[0]);
+  return from !== undefined && to !== undefined && from !== to;
 }
 
 const HOUR = 3_600_000;

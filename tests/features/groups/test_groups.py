@@ -7,6 +7,9 @@ import pytest
 
 from gridduet.core.grid import ActionError
 from gridduet.core.session import Session
+from gridduet.features.results import carriers, choices
+from gridduet.features.results.facts import facts as facts_of
+from gridduet.features.results.inputs import InputFacts
 
 NORTH = [{"type": "Bus", "name": name} for name in ("Hamburg", "Hannover")]
 
@@ -560,3 +563,146 @@ def test_groups_of_attributes_follow_other_edits(call: Any, session: Session) ->
     call("undo")
     labels = session.network.buses.location
     assert session.solved.buses.location.to_dict() == labels.to_dict()
+
+
+def totals(call: Any, metric: str = "supply", **options: Any) -> dict[str, float]:
+    found = call("get_analysis", metric=metric, group_by="kind", **options)
+    return {each["key"]: each["total"] for each in found["groups"]}
+
+
+def test_technologies_alone_can_be_a_group(call: Any) -> None:
+    call("optimize")
+    call.wait_for_run()
+    generators = [
+        {"type": "Generator", "name": f"{name} {carrier}"}
+        for name, carrier in (("Hamburg", "wind"), ("Munich", "solar"))
+    ]
+    before = call("get_analysis", metric="supply", group_by="name")["groups"]
+    supply = {each["key"]: each["total"] for each in before}
+    wanted = [each["name"] for each in generators]
+    call("edit_group", name="kind", labels={"green": {}})
+    call("assign_group", group="kind", label="green", components=generators)
+
+    found = totals(call)
+    assert found["green"] == pytest.approx(sum(supply.get(x, 0) for x in wanted))
+    assert sum(found.values()) == pytest.approx(sum(supply.values()))
+    only = totals(call, where={"kind": ["green"]})
+    assert only == {"green": pytest.approx(found["green"])}
+    # No bus has a label, so none of them has a place on the map.
+    (kind,) = [
+        each
+        for each in call("get_analysis_choices")["groupings"]
+        if each["key"] == "kind"
+    ]
+    assert not kind["is_place"]
+    counts = {each["key"]: each["components"] for each in kind["values"]}
+    assert counts["green"] == 2
+
+
+def test_an_own_label_wins_over_that_of_the_bus(call: Any, session: Session) -> None:
+    session.network.add(
+        "Link", ["cable", "tie"], bus0="Hamburg", bus1="Munich", carrier="DC", p_nom=9
+    )
+    call("optimize")
+    call.wait_for_run()
+    call("edit_group", name="kind", labels={"north": {}, "green": {}, "wire": {}})
+    call("assign_group", group="kind", label="north", components=NORTH)
+    wind = [{"type": "Generator", "name": "Hamburg wind"}]
+    chosen = {"where": {"type": ["Generator"]}}
+    everything = totals(call, **chosen)
+    call("assign_group", group="kind", label="green", components=wind)
+    found = totals(call, **chosen)
+    assert found["green"] > 0
+    assert found["green"] + found.get("north", 0) == pytest.approx(everything["north"])
+
+    # The other link still belongs to the north at one end only.
+    cable = [{"type": "Link", "name": "cable"}]
+    call("assign_group", group="kind", label="wire", components=cable)
+    rows = facts_of(session.solved).rows
+    kinds = (
+        rows[rows.name.isin(["cable", "tie"])]
+        .set_index(["name", "port"], drop=True)
+        .kind
+    )
+    assert kinds.to_dict() == {
+        ("cable", "0"): "wire",
+        ("cable", "1"): "wire",
+        ("tie", "0"): "north",
+        ("tie", "1"): "",
+    }
+
+
+def test_lines_on_the_map_go_from_bus_to_bus(call: Any, session: Session) -> None:
+    call("optimize")
+    call.wait_for_run()
+    call("edit_group", name="kind", labels={"north": {}, "south": {}, "wire": {}})
+    places = {"north": ["Hamburg", "Hannover"], "south": ["Munich", "Cologne"]}
+    for label, buses in places.items():
+        chosen = [{"type": "Bus", "name": name} for name in buses]
+        call("assign_group", group="kind", label=label, components=chosen)
+
+    def lines() -> Any:
+        asked = {"metric": "supply", "group_by": "kind", "lines": "flow"}
+        return call("get_analysis", **asked)["map_lines"]["lines"]
+
+    before = lines()
+    assert before
+    chosen = [{"type": "Line", "name": x} for x in session.network.lines.index]
+    call("assign_group", group="kind", label="wire", components=chosen)
+    assert lines() == before
+
+
+def test_a_group_with_two_ways_to_it_breaks_nothing(call: Any) -> None:
+    buses = [
+        {"type": "Bus", "name": each["name"]}
+        for each in call("get_components", type="Bus")["items"]
+    ]
+    wind = [{"type": "Generator", "name": "Hamburg wind"}]
+    call("edit_group", name="kind", labels={"a": {}, "b": {}})
+    call("assign_group", group="kind", label="b", components=wind)
+    for name in ("country", "operator"):
+        call("edit_group", name=name, labels={"one": {"kind": "a"}})
+        call("assign_group", group=name, label="one", components=buses)
+    call("optimize")
+    call.wait_for_run()
+    assert call("get_analysis", metric="supply")["groups"]
+    assert totals(call)["b"] > 0
+
+
+def test_without_a_label_there_is_none_of_the_outer_group(
+    call: Any, session: Session
+) -> None:
+    call("edit_group", name="kind", labels={"zone": {}})
+    call("edit_group", name="region", labels={"north": {"kind": "zone"}})
+    call("assign_group", group="region", label="north", components=NORTH)
+    wind = [{"type": "Generator", "name": "Hamburg wind"}]
+    call("assign_group", group="region", components=wind)
+    call("optimize")
+    call.wait_for_run()
+    rows = facts_of(session.solved).rows
+    assert rows.loc[("Generator", "Hamburg wind", ""), "kind"] == ""
+    loads = rows[(rows.type == "Load") & (rows.bus == "Hamburg")]
+    assert list(loads.kind) == ["zone"]
+
+
+def test_a_place_in_one_network_is_one_in_any_order() -> None:
+    networks = []
+    for type_ in ("Bus", "Generator"):
+        n = pypsa.Network()
+        n.add("Bus", ["a", "b"], x=[1, 2], y=[1, 2])
+        n.add("Generator", "g", bus="a", carrier="Bus Bar")
+        n.groups.add("kind", ["one"])
+        n.components[type_].static["kind"] = "one"
+        networks.append(InputFacts(n))
+    for order in (networks, networks[::-1]):
+        found = choices.choices(order, order[0].n)["groupings"]
+        (kind,) = [each for each in found if each["key"] == "kind"]
+        assert kind["is_place"]
+        counts = {each["key"]: each["components"] for each in kind["values"]}
+        assert counts == {"one": 3, "": 2}
+
+
+def test_an_unknown_technology_is_not_like_the_rest() -> None:
+    n = pypsa.Network()
+    assert carriers.color(n, "xyz") != carriers.OTHER
+    assert carriers.color(n, "") == carriers.OTHER

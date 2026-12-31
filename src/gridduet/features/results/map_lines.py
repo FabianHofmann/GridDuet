@@ -110,6 +110,10 @@ def connections(
     if chosen is not None:
         mask &= covered(rows, chosen)
     rows = rows[mask]
+    # A branch can have a label of its own, but it goes from bus to bus.
+    if place != "bus":
+        labels = known.regions.get(place, pd.Series(dtype=object))
+        rows = rows.assign(**{place: rows.bus.map(labels).astype(object).fillna("")})
     first, last = (rows[rows.port == port] for port in ("0", "1"))
     both = first.merge(last, on=["type", "name"], suffixes=("", "_1"))
     ends = both[[place, f"{place}_1"]].astype(str)

@@ -2,8 +2,9 @@ import { ArrowLeft, MessageCircleQuestion } from "lucide-react";
 import { visible } from "../../../core/colors";
 import { askAgent } from "../../../core/ask";
 import type { Explanation, Finding, PriceDrivers, Ref, SelectArgs } from "../../../core/generated";
+import { useShortTime } from "../../../ui/useShortTime";
 import { choose, select, useStore } from "../../../core/store";
-import { format, shortTime } from "../../../ui/scale";
+import { format } from "../../../ui/scale";
 import type { Chosen } from "../../../core/chosen";
 import { useChosen } from "../../../core/useChosen";
 import { useResult } from "../useResult";
@@ -23,6 +24,7 @@ export function Explain() {
   const only = useOnly();
   const period = useStore((s) => s.session!.results?.period ?? null);
   const whole = period === null ? "Whole period" : `All of ${period}`;
+  const shortTime = useShortTime();
   if (!data) return null;
   return (
     <section className="explain explanation" aria-label="Explanation" data-waiting={!isCurrent}>
@@ -184,6 +186,7 @@ function Back() {
 }
 
 function AskWhy({ chosen, data, isCurrent }: { chosen: Chosen; data: Explanation; isCurrent: boolean }) {
+  const shortTime = useShortTime();
   const when = data.snapshot ? `at ${shortTime(data.snapshot)}` : "in the whole period";
   const what = chosen.refs ? chosen.name : "the whole network";
   const usual = data.components.length ? `What drives ${what} ${when}?` : `What drives the price of ${what} ${when}?`;

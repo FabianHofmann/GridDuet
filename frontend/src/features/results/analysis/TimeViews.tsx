@@ -2,8 +2,9 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerE
 import type { AnalysisChoices, AnalysisOverTime, GetAnalysisOverTimeArgs, ShownCases } from "../../../core/generated";
 import { isAmong, useMarks } from "../../../core/marks";
 import { showMoment } from "../../../core/moment";
+import { useShortTime } from "../../../ui/useShortTime";
 import { useStore } from "../../../core/store";
-import { meanOf, shortTime } from "../../../ui/scale";
+import { meanOf } from "../../../ui/scale";
 import { rangeOf, TimeChart } from "../../../ui/TimeChart";
 import { useSource } from "../source";
 import { spans } from "../spans";
@@ -99,6 +100,7 @@ function Chart(props: Picking & {
   /** The case under the pointer. The numbers beside the chart are of this one. */
   const [pane, setPane] = useState(0);
   const [focus, setFocus] = useState<string | null>(null);
+  const shortTime = useShortTime(data.snapshots);
   const isStacked = data.is_sum && !isSorted;
   const { panes, unit, range } = useMemo(() => {
     const raw = data.parts.map((part) => part.values.map(number));
@@ -173,7 +175,7 @@ function Chart(props: Picking & {
               : <>{unit}{hint && <span data-screen>. {hint}</span>}</>}
         </span>
         {note && <span className="muted">({note})</span>}
-        {each && <span className="muted">Each point is the {each}, so peaks can be higher. Show a shorter time to see them</span>}
+        {each && <span className="muted">Each point is the {each}, so peaks can be higher<span data-screen>. Show a shorter time to see them</span></span>}
         {data.left_out > 0 && (
           <span className="muted">
             {data.is_sum

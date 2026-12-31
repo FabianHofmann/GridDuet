@@ -58,7 +58,7 @@ export interface Entry {
 /** Says that a chart cannot add up everything, such as tonnes and MWh. */
 export const OtherUnits = ({ units }: { units: string[] }) =>
   units.length > 0 && (
-    <span className="muted">Without what is counted in {units.join(" or ")}. Select its energy carrier to see it</span>
+    <span className="muted">Without what is counted in {units.join(" or ")}<span data-screen>. Select its energy carrier to see it</span></span>
   );
 
 /** Says that the numbers are differences. */

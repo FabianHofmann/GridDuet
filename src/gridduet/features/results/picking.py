@@ -40,8 +40,8 @@ def groupings(networks: Sequence[Rows]) -> dict[str, str]:
     """What rows can be grouped by, with a label. All networks must know the region."""
     regions = [
         region
-        for region in networks[0].regions
-        if all(region in known.regions for known in networks[1:])
+        for region in (*networks[0].regions, *networks[0].labels)
+        if all(region in known.rows for known in networks[1:])
     ]
     has_composites = any((known.rows.composite != "").any() for known in networks)
     return {

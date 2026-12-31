@@ -4,6 +4,7 @@ import re
 from functools import partial
 from typing import Any
 
+import pandas as pd
 import pytest
 from gui_parts import (
     MUNICH,
@@ -521,3 +522,26 @@ def test_a_price_map_of_a_part_goes_into_the_report(server: Any, page: Page) -> 
     expect(page.get_by_role("group", name="Added to the report")).to_be_visible()
     [block] = server.session.notes["report"]["blocks"]
     assert block["where"] == {"bus_carrier": ["AC"]}
+
+
+def test_a_time_of_several_years_shows_them(server: Any, page: Page) -> None:
+    n = server.session.network
+    varying = {
+        (c.name, attr): table.to_numpy()
+        for c in n.components
+        for attr, table in c.dynamic.items()
+        if len(table.columns)
+    }
+    n.set_snapshots(pd.date_range("1950-01-01", periods=len(n.snapshots), freq="YS"))
+    for (type_, attr), values in varying.items():
+        n.components[type_].dynamic[attr][:] = values
+    show = partial(in_thread, use_tool, server)
+    show("optimize")
+    show("get_state", wait=50)
+    show("show_statistics", metric="supply", chart="time")
+    results = page.get_by_role("region", name="Statistics", exact=True)
+    chart = results.get_by_role("img", name="Supply over time")
+    expect(chart).to_contain_text("1950-01-01")
+    expect(chart).to_contain_text("1973-01-01")
+    show("show_overview", snapshot=1)
+    expect(page.locator(".time-bar .time")).to_have_text("1951-01-01 00:00")

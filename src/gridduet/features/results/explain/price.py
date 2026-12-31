@@ -310,7 +310,7 @@ class Price:
         values = prices.to_numpy(float)
         found = []
         low, high = int(np.nanargmin(values)), int(np.nanargmax(values))
-        labels = [when(self.solution.n.snapshots[i]) for i in (low, high)]
+        labels = [when(self.solution.n.snapshots, i) for i in (low, high)]
         if values[high] - values[low] <= SAME:
             found.append(finding("The price is the same all the time."))
         else:
@@ -419,7 +419,7 @@ class Price:
             if static.at[name, f"{CATALOGUE[ref[0]].capacity}_extendable"]:
                 text += ", and from what its capacity costs"
             return [finding(f"{text}.", [ref])]
-        times = listed([when(self.solution.n.snapshots[i]) for i in others])
+        times = listed([when(self.solution.n.snapshots, i) for i in others])
         mean = float(np.mean(price[others]))
         if is_giving:
             text = (

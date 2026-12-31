@@ -6,8 +6,9 @@ import { INPUT_METRICS, type Block, type SetupSummary, type Shown, type ShownCas
 import { between } from "../../../core/cases";
 import { keptNames, namesOf } from "../../../core/changes";
 import { explain } from "../../../core/explained";
+import { useShortTime } from "../../../ui/useShortTime";
 import { useStore } from "../../../core/store";
-import { format, formatShort, readable, shortTime } from "../../../ui/scale";
+import { format, formatShort, hasYears, readable, shortTime } from "../../../ui/scale";
 import { ChartView } from "../analysis/AnalysisPanel";
 import { Tooltip, type OnTip, type ShownTip, type Tip } from "../analysis/parts";
 import { resolve, setupOf, SetupContext, storeOf, type Resolved } from "../analysis/state";
@@ -146,6 +147,7 @@ function Numbers({ components }: { components: Shown[] | null }) {
 
 function Explained({ components, snapshot }: { components: Shown[] | null; snapshot: number | null }) {
   const { data } = useResult("explain_result", { components, snapshot });
+  const shortTime = useShortTime();
   return (
     data && (
       <div className="explain">
@@ -332,10 +334,11 @@ export function inWords({ counts, snapshots, hours, demand }: SetupSummary): str
   if (counts.Line) size.push(several(counts.Line, "line", "lines"));
   if (counts.Transformer) size.push(several(counts.Transformer, "transformer", "transformers"));
   const { count, first, last } = snapshots;
+  const withYear = hasYears(first, last);
   const time =
     count === 1
       ? `one snapshot, ${shortTime(first)}`
-      : `${count.toLocaleString()} snapshots from ${shortTime(first)} to ${shortTime(last)}`;
+      : `${count.toLocaleString()} snapshots from ${shortTime(first, withYear)} to ${shortTime(last, withYear)}`;
   const weighted = number(hours) !== null && Math.abs(number(hours)! - count) > 1e-6 * count;
   const stands = weighted ? `, which stand for ${format(number(hours)!)} hours` : "";
   const needs = demand.map(({ bus_carrier, energy, unit }) => `${amount(energy, unit)}${bus_carrier ? ` of ${bus_carrier}` : ""}`);

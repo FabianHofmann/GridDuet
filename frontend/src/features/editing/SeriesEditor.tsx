@@ -5,7 +5,8 @@ import { useRequest } from "../../core/opened";
 import { useTold } from "../../core/view";
 import { inputsVersion, loadSchema, showError, useStore } from "../../core/store";
 import { editedScenario } from "../../core/parts";
-import { formatShort, shortTime } from "../../ui/scale";
+import { useShortTime } from "../../ui/useShortTime";
+import { formatShort } from "../../ui/scale";
 import { isOther } from "../../ui/AttributeName";
 import { TimeChart } from "../../ui/TimeChart";
 import { chooseCsv, openSeries, parseSeries, repeat, seriesText, useSeries, type SeriesRef } from "./series";
@@ -42,6 +43,7 @@ function Series({ of }: { of: SeriesRef }) {
   const version = useStore((s) => inputsVersion(s.session!));
   const schema = useStore((s) => s.schemas[type])?.find((a) => a.name === attribute);
   const [labels, setLabels] = useState<string[]>([]);
+  const shortTime = useShortTime(labels);
   const [text, setText] = useState("");
   /** What the network has. A change by the agent does not replace what the user types. */
   const known = useRef("");

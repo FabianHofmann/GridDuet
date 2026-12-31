@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { amountOf, rateOf } from "../src/core/units.ts";
-import { dayOrNight, readable, shortEnds, shortTime, ticks } from "../src/ui/scale.ts";
+import { dayOrNight, hasYears, readable, shortEnds, shortTime, ticks } from "../src/ui/scale.ts";
 
 test("ticks are round and enclose the range", () => {
   assert.deepEqual(ticks(-480, 9270), [-5000, 0, 5000, 10000]);
@@ -17,6 +17,17 @@ test("large energies get a larger unit", () => {
 test("a snapshot without a date keeps its name", () => {
   assert.equal(shortTime("2030-06-01T14:00:00"), "06-01 14:00");
   assert.equal(shortTime("17"), "17");
+});
+
+test("a time over several years has them in its dates", () => {
+  assert.equal(shortTime("1950-01-01T00:00:00", true), "1950-01-01 00:00");
+  assert.ok(hasYears("1950-01-01T00:00:00", "2020-10-11T01:00:00"));
+  assert.ok(!hasYears("2030-01-01T00:00:00", "2030-12-31T23:00:00"));
+  // The investment period comes first anyway.
+  assert.ok(!hasYears("2030 2030-01-01T00:00:00", "2040 2040-12-31T23:00:00"));
+  assert.ok(!hasYears("0", "17"));
+  assert.ok(!hasYears());
+  assert.deepEqual(shortEnds("1950-01-01 00:00", "2020-10-11 01:00", 150), ["1950-01-01", "2020-10-11"]);
 });
 
 test("a snapshot is by day or by night if the steps are short enough to tell", () => {

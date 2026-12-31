@@ -175,6 +175,41 @@ def regions(n: pypsa.Network) -> dict[str, pd.Series]:
     return found
 
 
+def has_labels(n: pypsa.Network, group: str) -> bool:
+    for type_ in CATALOGUE:
+        with suppress(ValueError):
+            if type_ not in groups.NO_MEMBERS and len(groups.belongs(n, type_, group)):
+                return True
+    return False
+
+
+def label_rows(n: pypsa.Network, group: str, table: pd.DataFrame) -> pd.Series:
+    """The label of each row: that of the component, or else that of the bus.
+
+    What connects buses of several labels has none of its own, so each of its rows
+    belongs to the label of its bus.
+    """
+    try:
+        at_bus = groups.belongs(n, "Bus", group)
+    except ValueError:  # Impossible to resolve, as in a cycle.
+        at_bus = pd.Series(dtype=object)
+    found = table.bus.map(at_bus).astype(object).fillna("")
+    for type_ in table.type.unique():
+        if type_ == "Bus":
+            continue
+        try:
+            own = groups.belongs(n, type_, group)
+        except ValueError:
+            continue
+        here = table.type == type_
+        name, by_bus = table.name[here], found[here]
+        # No label means none, also if the bus has one. Only between buses of several
+        # labels does it say nothing.
+        by_bus = by_bus.where(by_bus.groupby(name).transform("nunique") > 1, "")
+        found[here] = name.map(own).fillna(by_bus)
+    return found
+
+
 class Rows:
     """What can be grouped: the components of a network and the buses they are at."""
 
@@ -184,6 +219,14 @@ class Rows:
         # Not the network itself, or neither of them could be forgotten.
         self._network = weakref.ref(n)
         self.regions = regions(n)
+        """The groups of buses, which are places."""
+
+    @cached_property
+    def labels(self) -> list[str]:
+        """The groups that no bus is in, but other components are."""
+        n = self.n
+        known = [g for g in groups.custom(n) if g not in {*self.regions, *OWN}]
+        return [g for g in known if not groups.keys(n, g) and has_labels(n, g)]
 
     @property
     def n(self) -> pypsa.Network:
@@ -242,6 +285,9 @@ class Rows:
         for region in self.regions:
             labels = self.regions[region].reindex(table.bus)
             table[region] = labels.fillna("").to_numpy(object)
+        for group in (*self.regions, *self.labels):
+            if group in groups.custom(n):
+                table[group] = label_rows(n, group, table)
         return table.set_index(KEY, drop=False).rename_axis(["_type", "_name", "_port"])
 
     @cached_property
