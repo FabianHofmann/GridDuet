@@ -483,7 +483,9 @@ def tell_sensitivity(s: Session, answer: Any) -> Any:
 
 
 def tell_workflow(s: Session, answer: Any) -> Any:
-    return tell_numbers(s, flows.without_yaml(s, answer))
+    """The stages stay as they are, since the agent changes them and sends them back."""
+    told = flows.without_yaml(s, answer)
+    return {**told, "last": tell_numbers(s, told["last"])}
 
 
 @action(tell=tell_sensitivity)
@@ -1116,7 +1118,8 @@ def show_statistics(
         raise ActionError("`save_csv` is only for table.")
     is_apart = chart == "map" and not metrics.is_sum(METRICS[metric])
     if where and "bus_carrier" in where and not is_apart:
-        first = {"group": "bus_carrier", "label": where["bus_carrier"][0]}
+        label = next(iter(where["bus_carrier"]), "AC")
+        first = {"group": "bus_carrier", "label": label}
         raise ActionError(
             f"Use select with `groups` {[first]} first, and leave `bus_carrier` out of "
             "`where`: a chart shows the energy carrier that is selected."

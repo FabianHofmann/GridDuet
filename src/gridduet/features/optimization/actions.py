@@ -275,6 +275,8 @@ def until_done(s: Session, run: Run, wait: int) -> Run:
     def follow() -> Run:
         end = time.monotonic() + min(wait, LONGEST_WAIT)
         while run.status in {"queued", "running"} and time.monotonic() < end:
+            if not any(document.run is run for document in s.documents):
+                raise ActionError("Its network was closed, so this run has stopped.")
             time.sleep(0.05)
         with s.lock:
             return run

@@ -110,8 +110,9 @@ def is_waiting(result: Any) -> bool:
     return isinstance(result, dict) and "confirmation_id" in result
 
 
-EXACT = {"values", "before", "after"}
-"""Here, null is an input that is not set, and not something that is missing."""
+EXACT = {"values", "before", "after", "stages", "key"}
+"""Here, null is an input that is not set or a constraint that is taken away, and an
+empty name is one, too."""
 DIGITS = 12
 """More of them are only noise, such as 0.30000000000000004."""
 
@@ -170,7 +171,8 @@ def shorten(schema: Any, is_names: bool = False) -> Any:
         and not (key == "additionalProperties" and isinstance(value, bool))
     }
     null = {"type": "null"}
-    if null in short.get("anyOf", []):
+    # Where null is not the default, it says something, such as "show everything".
+    if null in short.get("anyOf", []) and schema.get("default", null) is None:
         others = [each for each in short.pop("anyOf") if each != null]
         short = (others[0] if len(others) == 1 else {"anyOf": others}) | short
     options = short.get("anyOf", [])

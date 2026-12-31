@@ -94,8 +94,9 @@ def set_workflow(
     them, and takes what `handover` says from its solution. So a usual one is: first
     expand the capacities, then keep them and optimize the dispatch with another demand,
     and then a power flow with that dispatch. The network itself stays as it is, so this
-    is not proposed but done at once. A file keeps the workflow. The action `undo` does
-    not take it back. To run it, call run_workflow.
+    is never part of a proposal: it happens at once, but not while one waits. A file
+    keeps the workflow. The action `undo` does not take it back. To run it, call
+    run_workflow.
     """
     if undo:
         if stages or yaml is not None:

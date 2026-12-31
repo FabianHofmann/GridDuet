@@ -2,9 +2,15 @@
 
 import asyncio
 import json
-from typing import Any
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from typing import Any, cast
 
-from gridduet.core.registry import ACTIONS
+import pytest
+
+from gridduet.core.grid import ActionError
+from gridduet.core.registry import ACTIONS, Later
+from gridduet.features.optimization.actions import until_done
 from gridduet.transport.mcp import AT_ONCE, ActionTool, lean, shorten, write
 
 
@@ -97,3 +103,71 @@ def test_a_new_block_of_a_report_is_told_by_its_id(server: Any) -> None:
     assert block["id"] and text not in json.dumps(report)
     [block] = ask(server, "get_report")["blocks"]
     assert block["text"] == text and "chart" not in block
+
+
+def test_none_stays_where_it_says_something() -> None:
+    """Null is left out of a schema only where it is what happens without it."""
+    text, null = {"type": "string"}, {"type": "null"}
+    assert shorten({"anyOf": [text, null], "default": None}) == text
+    for says in ({}, {"default": "constraints"}):
+        assert shorten({"anyOf": [text, null], **says}) == {
+            "anyOf": [text, null],
+            **says,
+        }
+
+
+def test_the_stages_that_the_agent_reads_can_be_sent_back(
+    server: Any, session: Any, call: Any
+) -> None:
+    stage = {
+        "name": "exact",
+        "inputs": {
+            "Generator": {
+                "marginal_cost": {"Munich gas": 1234567.891},
+                "carrier": {"Munich gas": "solar"},
+            },
+            "Carrier": {"color": {"gas": "#ff0000"}},
+        },
+        "overrides": [{"constraints": {"Line-fix-s-upper": None}}],
+    }
+    call("set_workflow", stages=[stage])
+    before = json.dumps(session.notes)
+    told = ask(server, "get_workflow")["stages"]
+    call("set_workflow", stages=[{"name": "other"}])
+    assert json.dumps(session.notes) != before
+    ask(server, "set_workflow", stages=told)
+    assert json.dumps(session.notes) == before
+
+
+def test_a_price_says_where_it_is(server: Any, call: Any) -> None:
+    call("optimize")
+    call.wait_for_run()
+    for where in ({}, {"components": [{"type": "Bus", "name": "Munich"}]}):
+        place = call("explain_result", **where)["price"]["place"]
+        assert ask(server, "explain_result", **where)["price"]["place"] == place
+
+
+def test_an_answer_that_waits_ends_with_its_run(session: Any, call: Any) -> None:
+    def run_until(end: Callable[[], Any]) -> Any:
+        call("optimize")
+        with ThreadPoolExecutor() as pool:
+            answer = pool.submit(cast(Later, until_done(session, session.run, 50)).run)
+            end()
+            return answer.result(timeout=5)
+
+    assert run_until(lambda: call("cancel_optimization")).status == "cancelled"
+    call("duplicate_network")
+    with pytest.raises(ActionError, match="was closed"):
+        run_until(lambda: session.close_network(session.document))
+
+
+def test_a_changed_report_says_what_is_old(server: Any, call: Any) -> None:
+    demand = {"type": "Load", "attribute": "p_set", "change": "multiply"}
+    call("run_sensitivity", **demand, values=[1, 1.1])
+    call.wait_for_run()
+    chart = {"kind": "chart", "chart": "runs", "metric": "total_cost"}
+    call("edit_report", add=[chart])
+    call("run_sensitivity", **demand, values=[1, 1.2])
+    call.wait_for_run()
+    [block] = ask(server, "edit_report", title="New")["blocks"]
+    assert block["kept_chart"]["is_outdated"]

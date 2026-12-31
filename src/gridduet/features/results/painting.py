@@ -26,7 +26,7 @@ PLAIN = {"Demand": "#7d7168", "Line": "#d8cbbb", "Transformer": "#c7b8a5"}
 """Colours for what has no carrier of its own, apart from the grey of the rest."""
 
 
-DRAWING = {"color", "place", "is_sum"}
+DRAWING = {"color", "is_sum"}
 RESULT_DIGITS = 7
 
 
@@ -34,11 +34,14 @@ def tell_numbers(s: Any, answer: Any) -> Any:
     """What an agent needs of an answer that the page draws: no colours, no label that
     only repeats the name, and no digits that nobody can read."""
     if isinstance(answer, dict):
-        names = {answer.get(key) for key in ("key", "carrier", "name")}
+        names = [answer.get(key) for key in ("key", "carrier", "name")]
         return {
             key: tell_numbers(s, value)
             for key, value in answer.items()
-            if key not in DRAWING and not (key == "label" and value in names)
+            if key not in DRAWING
+            and not (key == "label" and value in names)
+            # The coordinates on the map. The place of a price has a name.
+            and not (key == "place" and isinstance(value, list))
         }
     if isinstance(answer, list):
         return [tell_numbers(s, each) for each in answer]

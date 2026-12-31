@@ -55,11 +55,20 @@ def tell_report(s: Session, answer: Any) -> Any:
 
 
 def tell_blocks(s: Session, answer: Any) -> Any:
-    """After a change, the agent needs the new ids, and not its own text once more."""
+    """After a change, the agent needs the new ids, and not its own text once more. It
+    also needs to know what is still old."""
     if answer is None:
         return None
     kept = ("id", "kind", "title", "is_stale")
-    blocks = [{key: block[key] for key in kept} for block in answer["blocks"]]
+    blocks = [
+        {key: block[key] for key in kept}
+        | {
+            name: {key: block[name][key] for key in ("is_outdated", "missing")}
+            for name in ("kept", "kept_chart")
+            if block[name] and (block[name]["is_outdated"] or block[name]["missing"])
+        }
+        for block in answer["blocks"]
+    ]
     return {"title": answer["title"], "blocks": blocks}
 
 
