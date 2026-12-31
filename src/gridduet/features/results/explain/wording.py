@@ -22,10 +22,18 @@ def money(value: float) -> str:
     return f"{value + 0.0:,.2f}"
 
 
-def when(snapshot: Any) -> str:
-    """The month, day and hour, as the charts write it."""
+def when(snapshots: pd.Index, i: int) -> str:
+    """The month, day and hour, and the year if there are several, as in the charts."""
+    if isinstance(snapshots, pd.DatetimeIndex):
+        has_years = snapshots[0].year != snapshots[-1].year
+        return f"{snapshots[i]:{'%Y-%m-%d' if has_years else '%m-%d'} %H:%M}"
+    return in_words(snapshots[i])
+
+
+def in_words(snapshot: Any) -> str:
     if isinstance(snapshot, tuple):
-        return " ".join(when(level) for level in snapshot)
+        # The investment period comes first, and is a year.
+        return " ".join(in_words(level) for level in snapshot)
     if isinstance(snapshot, pd.Timestamp):
         return f"{snapshot:%m-%d %H:%M}"
     return snapshot_label(snapshot)

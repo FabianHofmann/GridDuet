@@ -9,6 +9,7 @@ import pytest
 from gridduet.core.grid import ActionError
 from gridduet.core.session import Session
 from gridduet.features.results.explain.marginal import units_of
+from gridduet.features.results.explain.wording import when
 from gridduet.features.results.facts import facts
 
 
@@ -330,3 +331,12 @@ def test_power_and_prices_have_their_own_hours(call: Any, session: Session) -> N
     assert use == pytest.approx(0.75)
     found = call("explain_result", components=[{"type": "Generator", "name": "g"}])
     assert "uses 75 % of its capacity" in about(found, "g")
+
+
+def test_times_have_their_year_if_there_are_several() -> None:
+    hours = pd.date_range("2030-01-01", periods=3, freq="h")
+    years = pd.date_range("1950-01-01", periods=3, freq="YS")
+    assert when(hours, 1) == "01-01 01:00"
+    assert when(years, 1) == "1951-01-01 00:00"
+    periods = pd.MultiIndex.from_product([[2030, 2040], hours])
+    assert when(periods, 4) == "2040 01-01 01:00"

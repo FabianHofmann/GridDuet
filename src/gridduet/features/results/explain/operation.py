@@ -232,7 +232,7 @@ class Operation:
             text = (
                 f"{size(lost)} {amount} are not used, {100 * lost / possible:.1f} % of "
                 "what was available. The most at "
-                f"{when(self.solution.n.snapshots[worst])}."
+                f"{when(self.solution.n.snapshots, worst)}."
             )
             found.append(finding(text, [ref]))
             if self.solution.has_prices:
@@ -284,7 +284,7 @@ class Operation:
         found = [finding(text, [ref])]
         others = self.solution.times(ref, t, -1 if gives[t] else 1, "empty")
         if others:
-            times = listed([when(self.solution.n.snapshots[i]) for i in others])
+            times = listed([when(self.solution.n.snapshots, i) for i in others])
             mean = float(np.mean(price[others]))
             text = (
                 f"It has stored this energy at {times}, when the price was "

@@ -300,7 +300,7 @@ export default function PieMap({ data, withLines, isFixed, focus, isMarked, onPi
         </p>
       )}
       {!isUnplaced && lost.length > 0 && (
-        <p className="unplaced-note">Not on the map, without a place: {lost.length > 2 ? `${lost.length} places` : lost.join(" and ")}</p>
+        <p className="unplaced-note">Not on the map, without a place: {lost.length > 3 ? `${lost.slice(0, 2).join(", ")} and ${lost.length - 2} more` : lost.join(", ")}</p>
       )}
       {!isUnplaced && (
         <p className="map-scale">

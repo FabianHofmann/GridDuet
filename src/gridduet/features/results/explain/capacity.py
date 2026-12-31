@@ -155,7 +155,7 @@ class Capacity:
         share = (
             100 * self.solution.hours[order[:needed]].sum() / self.solution.hours.sum()
         )
-        best = when(self.solution.n.snapshots[int(order[0])])
+        best = when(self.solution.n.snapshots, int(order[0]))
         text = (
             f"80 % of that comes from {share:.0f} % of the time. The best moment is "
             f"{best}."

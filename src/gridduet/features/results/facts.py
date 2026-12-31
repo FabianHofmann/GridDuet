@@ -189,21 +189,23 @@ def label_rows(n: pypsa.Network, group: str, table: pd.DataFrame) -> pd.Series:
     What connects buses of several labels has none of its own, so each of its rows
     belongs to the label of its bus.
     """
-    at_bus = groups.belongs(n, "Bus", group)
-    found = table.bus.map(at_bus).fillna("").astype(object)
+    try:
+        at_bus = groups.belongs(n, "Bus", group)
+    except ValueError:  # Impossible to resolve, as in a cycle.
+        at_bus = pd.Series(dtype=object)
+    found = table.bus.map(at_bus).astype(object).fillna("")
     for type_ in table.type.unique():
         if type_ == "Bus":
             continue
         try:
             own = groups.belongs(n, type_, group)
-        except ValueError:  # Impossible to resolve, as in a cycle.
+        except ValueError:
             continue
         here = table.type == type_
         name, by_bus = table.name[here], found[here]
-        if group in components(n, type_).static:
-            # Once one of a type has a label, an empty one means none. Only between
-            # buses of several labels does it say nothing.
-            by_bus = by_bus.where(by_bus.groupby(name).transform("nunique") > 1, "")
+        # No label means none, also if the bus has one. Only between buses of several
+        # labels does it say nothing.
+        by_bus = by_bus.where(by_bus.groupby(name).transform("nunique") > 1, "")
         found[here] = name.map(own).fillna(by_bus)
     return found
 

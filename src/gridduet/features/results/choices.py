@@ -109,13 +109,14 @@ def choices(
     source: Source = "results",
     dimensions: Mapping[Dimension, str] | None = None,
 ) -> AnalysisChoices:
-    known, names_of = networks[0], groupings(networks)
+    names_of = groupings(networks)
     rows = pd.concat([table(each) for each in networks], ignore_index=True)
+    regions = {region for each in networks for region in each.regions}
     found: list[Grouping] = []
     for key, label in names_of.items():
-        is_place = key == "bus" or key in known.regions
+        is_place = key == "bus" or key in regions
         counted = rows
-        if key not in {"bus_carrier", "bus", *known.regions}:
+        if key not in {"bus_carrier", "bus", *regions}:
             counted = rows[rows.type != "Bus"]
         counts = counted.drop_duplicates(["type", "name", key])[key].value_counts()
         values: list[Choice] = []
@@ -170,5 +171,5 @@ def choices(
         ],
         "groupings": found,
         "has_prices": any(each.has_prices for each in networks),
-        "snapshots": snapshots(known.n),
+        "snapshots": snapshots(networks[0].n),
     }
