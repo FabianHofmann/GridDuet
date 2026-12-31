@@ -3,8 +3,9 @@ import { visible } from "../../core/colors";
 import type { Dispatch } from "../../core/generated";
 import { showMoment } from "../../core/moment";
 import { useResultSnapshots } from "../../core/parts";
+import { useShortTime } from "../../ui/useShortTime";
 import { useStore } from "../../core/store";
-import { formatShort, meanOf, readable, shortTime } from "../../ui/scale";
+import { formatShort, meanOf, readable } from "../../ui/scale";
 import { rangeOf, TimeChart } from "../../ui/TimeChart";
 import type { Chosen } from "../../core/chosen";
 import { spans, type Span } from "./spans";
@@ -135,6 +136,7 @@ function Charts({ data, view }: { data: Dispatch; view: string }) {
       shown: range.map((value) => value / factor) as [number, number],
     };
   }, [data, range]);
+  const shortTime = useShortTime(data.snapshots);
   const price = useMemo(
     () => (data.mean_price === null ? null : numbers(data.price)),
     [data],

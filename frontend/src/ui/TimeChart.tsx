@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { visible } from "../core/colors";
-import { shortEnds, shortTime, ticks } from "./scale";
+import { useShortTime } from "./useShortTime";
+import { shortEnds, ticks } from "./scale";
 import "./TimeChart.css";
 
 const LEFT = 50;
@@ -79,6 +80,7 @@ export function TimeChart(props: Props) {
     return () => observer.disconnect();
   }, []);
 
+  const shortTime = useShortTime(labels);
   const count = labels.length;
   const { bands, marks } = useMemo(() => {
     const { bands, above, below } = stack(areas, count);

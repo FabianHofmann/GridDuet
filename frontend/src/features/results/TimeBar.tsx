@@ -5,10 +5,11 @@ import { useIsDrawing } from "../../core/changes";
 import { moveFlows, useMotion } from "../../core/motion";
 import { momentShown, setPlaying, showMoment, usePlaying } from "../../core/moment";
 import { useResultSnapshots } from "../../core/parts";
+import { useShortTime } from "../../ui/useShortTime";
 import { useRequest } from "../../core/opened";
 import { useResultsReady, useStore } from "../../core/store";
 import { useTold } from "../../core/view";
-import { dayOrNight, shortTime } from "../../ui/scale";
+import { dayOrNight } from "../../ui/scale";
 import "./results.css";
 
 /** Milliseconds that each snapshot stays when it plays. */
@@ -18,6 +19,7 @@ const PACE = 250;
 export function TimeBar({ hasMap = false }: { hasMap?: boolean }) {
   const results = useStore((s) => s.results);
   const snapshots = useResultSnapshots();
+  const shortTime = useShortTime();
   const { count } = snapshots;
   const moment = useStore((s) => s.moment);
   const { playing } = usePlaying();

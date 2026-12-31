@@ -7,6 +7,7 @@ import pytest
 
 from gridduet.core.grid import ActionError
 from gridduet.core.session import Session
+from gridduet.features.results.facts import facts as facts_of
 
 NORTH = [{"type": "Bus", "name": name} for name in ("Hamburg", "Hannover")]
 
@@ -560,3 +561,70 @@ def test_groups_of_attributes_follow_other_edits(call: Any, session: Session) ->
     call("undo")
     labels = session.network.buses.location
     assert session.solved.buses.location.to_dict() == labels.to_dict()
+
+
+def totals(call: Any, metric: str = "supply", **options: Any) -> dict[str, float]:
+    found = call("get_analysis", metric=metric, group_by="kind", **options)
+    return {each["key"]: each["total"] for each in found["groups"]}
+
+
+def test_technologies_alone_can_be_a_group(call: Any) -> None:
+    call("optimize")
+    call.wait_for_run()
+    generators = [
+        {"type": "Generator", "name": f"{name} {carrier}"}
+        for name, carrier in (("Hamburg", "wind"), ("Munich", "solar"))
+    ]
+    before = call("get_analysis", metric="supply", group_by="name")["groups"]
+    supply = {each["key"]: each["total"] for each in before}
+    wanted = [each["name"] for each in generators]
+    call("edit_group", name="kind", labels={"green": {}})
+    call("assign_group", group="kind", label="green", components=generators)
+
+    found = totals(call)
+    assert found["green"] == pytest.approx(sum(supply.get(x, 0) for x in wanted))
+    assert sum(found.values()) == pytest.approx(sum(supply.values()))
+    only = totals(call, where={"kind": ["green"]})
+    assert only == {"green": pytest.approx(found["green"])}
+    # No bus has a label, so none of them has a place on the map.
+    (kind,) = [
+        each
+        for each in call("get_analysis_choices")["groupings"]
+        if each["key"] == "kind"
+    ]
+    assert not kind["is_place"]
+    counts = {each["key"]: each["components"] for each in kind["values"]}
+    assert counts["green"] == 2
+
+
+def test_an_own_label_wins_over_that_of_the_bus(call: Any, session: Session) -> None:
+    session.network.add(
+        "Link", ["cable", "tie"], bus0="Hamburg", bus1="Munich", carrier="DC", p_nom=9
+    )
+    call("optimize")
+    call.wait_for_run()
+    call("edit_group", name="kind", labels={"north": {}, "green": {}, "wire": {}})
+    call("assign_group", group="kind", label="north", components=NORTH)
+    wind = [{"type": "Generator", "name": "Hamburg wind"}]
+    chosen = {"where": {"type": ["Generator"]}}
+    everything = totals(call, **chosen)
+    call("assign_group", group="kind", label="green", components=wind)
+    found = totals(call, **chosen)
+    assert found["green"] > 0
+    assert found["green"] + found.get("north", 0) == pytest.approx(everything["north"])
+
+    # The other link still belongs to the north at one end only.
+    cable = [{"type": "Link", "name": "cable"}]
+    call("assign_group", group="kind", label="wire", components=cable)
+    rows = facts_of(session.solved).rows
+    kinds = (
+        rows[rows.name.isin(["cable", "tie"])]
+        .set_index(["name", "port"], drop=True)
+        .kind
+    )
+    assert kinds.to_dict() == {
+        ("cable", "0"): "wire",
+        ("cable", "1"): "wire",
+        ("tie", "0"): "north",
+        ("tie", "1"): "",
+    }

@@ -4,11 +4,11 @@ import { drawChanges, useIsDrawing, largest, nameOf, useChanges } from "../../co
 import { carrierColor, css, palette, shadeGradient } from "../../core/colors";
 import { useDrawnCarriers } from "../../core/drawn";
 import { useCarrierColors, useFocus } from "../../core/focus";
+import { useShortTime } from "../../ui/useShortTime";
 import { movedCarriers } from "../../core/standout";
 import type { ExplainedChanges } from "../../core/generated";
 import { useStore } from "../../core/store";
 import { Ramp } from "../../ui/Ramp";
-import { shortTime } from "../../ui/scale";
 import "./results.css";
 
 const MOST_NAMES = 6;
@@ -24,6 +24,7 @@ export function Legend() {
   const isChange = useIsDrawing();
   const focus = useFocus(false);
   const colorOf = useCarrierColors();
+  const shortTime = useShortTime();
   const items = useStore((s) => s.items);
   const drawn = useDrawnCarriers(items);
   if (!results) return null;

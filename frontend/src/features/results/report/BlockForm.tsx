@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { caseChoices } from "../../../core/cases";
 import { comparable, nameOf as nameOfCase } from "../../../core/changes";
 import type { AnalysisChoices, Block, OneCase, ShownCases } from "../../../core/generated";
+import { useShortTime } from "../../../ui/useShortTime";
 import { useStore } from "../../../core/store";
-import { shortTime } from "../../../ui/scale";
 import { comparesComposites, fitsPer, groupingsOf, LINES, MOST, RELATIVE, VIEWS, type LineValue, type Metric, type Per } from "../analysis/state";
 import { usualGroups } from "../analysis/usual";
 import { forReport, namesOf } from "../analysis/compared";
@@ -435,6 +435,7 @@ function PairFields({ block, kept, change }: FieldsProps & { kept: Block["kept"]
 function Scope({ block, change }: FieldsProps) {
   const { refs, name } = useChosen();
   const moment = useStore((s) => s.moment);
+  const shortTime = useShortTime();
   const { components, snapshot, kind } = block;
   const isSame = JSON.stringify(components ?? null) === JSON.stringify(refs);
   return (

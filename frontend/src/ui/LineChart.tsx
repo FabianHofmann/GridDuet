@@ -1,5 +1,6 @@
 import { useState, type PointerEvent } from "react";
-import { shortTime, ticks } from "./scale";
+import { useShortTime } from "./useShortTime";
+import { ticks } from "./scale";
 import "./LineChart.css";
 
 const WIDTH = 440;
@@ -18,6 +19,7 @@ interface Props {
 
 export function LineChart({ title, unit, labels, values }: Props) {
   const [hover, setHover] = useState<number | null>(null);
+  const shortTime = useShortTime(labels);
   const low = values.reduce((a, b) => Math.min(a, b), 0);
   const high = values.reduce((a, b) => Math.max(a, b), low + 1e-9);
   const marks = ticks(low, high - low < 1e-6 ? low + 1 : high);

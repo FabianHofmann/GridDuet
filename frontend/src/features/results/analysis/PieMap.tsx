@@ -70,7 +70,10 @@ export default function PieMap({ data, withLines, isFixed, focus, isMarked, onPi
         ...slices(values),
       };
     });
-    return [spots, known.filter((group) => !found.includes(group)).map(({ label }) => label)] as const;
+    // A label of technologies alone, such as a kind of store, has no buses and so no place.
+    const nowhere = data.groups.filter(({ key, place, total }) => key && !key.startsWith("\0") && !place && number(total));
+    const lost = [...known.filter((group) => !found.includes(group)), ...nowhere];
+    return [spots, lost.map(({ label }) => label)] as const;
   }, [data]);
   const lines = useMemo(() => {
     if (!withLines || data.map_lines) return [];
