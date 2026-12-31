@@ -6,8 +6,10 @@ import pandas as pd
 import pypsa
 import pytest
 
+from gridduet.core import parts
 from gridduet.core.grid import ActionError
 from gridduet.core.session import Session
+from gridduet.features.results import limits
 from gridduet.features.results.explain.marginal import units_of
 from gridduet.features.results.explain.wording import when
 from gridduet.features.results.facts import facts
@@ -405,7 +407,7 @@ def test_a_small_price_is_a_price_and_carbon_comes_first(
     assert (found["unit"], found["other_units"]) == ("per t", ["MWh"])
     assert found["total"] == pytest.approx(0.05)
     text = texts(call("explain_result", components=co2)["components"][0])
-    assert "One t less would cost 0.05" in text
+    assert "One t less would cost 0.050" in text
     # A selected limit shows its own price, also in the view.
     asked = {"metric": "limit_price", "components": biomin}
     found = call("get_analysis", group_by="name", **asked)
@@ -423,3 +425,23 @@ def test_a_run_without_prices_has_none_of_limits(call: Any, session: Session) ->
     chosen = [{"type": "GlobalConstraint", "name": "co2"}]
     text = texts(call("explain_result", components=chosen)["components"][0])
     assert text == "The run has no price of the limit co2."
+
+
+def test_only_energy_counts_the_years_of_a_period() -> None:
+    n = pypsa.Network(snapshots=range(2))
+    n.set_investment_periods([2030])
+    n.investment_period_weightings["years"] = 10
+    kinds = {
+        "energy": ("primary_energy", "co2_emissions", "t"),
+        "pipes": ("tech_capacity_expansion_limit", "CO2 pipeline", "MW"),
+        "level": ("co2_atmosphere", "", "t"),
+    }
+    for name, (type_, attribute, _) in kinds.items():
+        about = {"type": type_, "carrier_attribute": attribute, "mu": -5.0}
+        n.add("GlobalConstraint", name, sense="<=", constant=1, **about)
+    part = parts.period_results(n, 2030)
+    assert limits.prices(part).to_dict() == {"energy": 50, "pipes": 5, "level": 5}
+    units = {
+        name: limits.unit_of(part, row) for name, row in limits.limits(n).iterrows()
+    }
+    assert units == {name: unit for name, (_, _, unit) in kinds.items()}

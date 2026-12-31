@@ -545,3 +545,25 @@ def test_a_time_of_several_years_shows_them(server: Any, page: Page) -> None:
     expect(chart).to_contain_text("1973-01-01")
     show("show_overview", snapshot=1)
     expect(page.locator(".time-bar .time")).to_have_text("1951-01-01 00:00")
+
+
+def test_a_click_on_the_price_of_a_limit_keeps_the_others(
+    server: Any, page: Page
+) -> None:
+    show = partial(in_thread, use_tool, server)
+    limits = [
+        {"type": "GlobalConstraint", "name": name, "values": {"constant": amount}}
+        for name, amount in (("strict", 1000), ("loose", 1e9))
+    ]
+    show("create_components", components=limits)
+    show("optimize")
+    show("get_state", wait=50)
+    show("show_statistics", metric="limit_price")
+    results = page.get_by_role("region", name="Statistics", exact=True)
+    bars = results.get_by_role("figure", name="Price of limits")
+    bars.get_by_role("button", name="strict").locator(".bars-name").click()
+    eventually(
+        page, lambda: [ref["name"] for ref in server.session.selection], ["strict"]
+    )
+    page.wait_for_timeout(500)
+    expect(bars.get_by_role("button", name="loose")).to_be_visible()

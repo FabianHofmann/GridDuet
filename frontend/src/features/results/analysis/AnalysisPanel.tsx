@@ -100,7 +100,7 @@ function Panel() {
 function Loaded() {
   const { refs } = useScope().shown;
   const { data } = useResult("get_analysis_choices", { source: useSource() });
-  const limits = useChosenLimits();
+  const limits = useChosenLimits(true);
   const isOfLimits = useSetup().metric === LIMIT_PRICE;
   return data && <Analysis choices={data} only={(isOfLimits && limits) || refs} />;
 }

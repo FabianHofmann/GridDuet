@@ -212,7 +212,7 @@ def analyze(
     whole = finished(combined())
     is_mixed = (metric == "price" and not found.is_one_energy) or (
         # The mean of two limits says nothing.
-        metric == LIMIT_PRICE and len(names) > 1 and dimension is None
+        metric == LIMIT_PRICE and any(len(rows) > 1 for rows in found.rows)
     )
     totals_of = [
         None if is_mixed else to_json(float(whole[i].get(0, np.nan)))

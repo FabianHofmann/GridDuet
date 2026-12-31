@@ -1,5 +1,6 @@
 """Say in words what drives a result, with the components that are behind it."""
 
+import math
 import threading
 import weakref
 from collections import OrderedDict
@@ -29,7 +30,6 @@ from gridduet.features.results.explain.wording import (
     Finding,
     finding,
     listed,
-    money,
     size,
 )
 from gridduet.features.results.limits import limits as limits_of
@@ -93,7 +93,9 @@ def about_limit(solution: Solution, name: str) -> str:
         return f"The limit {name} does not bind, so another one would change nothing."
     words = "more" if limit.sense == ">=" else "less"
     does = "cost" if price > 0 else "save"
-    value = money(abs(price)) if abs(price) >= 0.1 else f"{abs(price):.2g}"
+    # Two digits, also of a small one.
+    digits = max(2, 1 - math.floor(math.log10(abs(price))))
+    value = f"{abs(price):,.{digits}f}"
     amount = size(float(limit.constant))
     return (
         f"The limit {name} of {amount} {unit} binds. One {unit} {words} "
