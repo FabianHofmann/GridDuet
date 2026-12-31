@@ -6,15 +6,17 @@ import pandas as pd
 import pypsa
 import pytest
 
+from gridduet.core import parts
 from gridduet.core.grid import ActionError
 from gridduet.core.session import Session
+from gridduet.features.results import limits
 from gridduet.features.results.explain.marginal import units_of
 from gridduet.features.results.explain.wording import when
 from gridduet.features.results.facts import facts
 
 
-def solve(session: Session, n: pypsa.Network) -> pypsa.Network:
-    status = n.optimize(solver_name="highs", log_to_console=False)
+def solve(session: Session, n: pypsa.Network, **options: Any) -> pypsa.Network:
+    status = n.optimize(solver_name="highs", log_to_console=False, **options)
     assert status == ("ok", "optimal")
     n.model.solver_model = None
     session.replace_network(n, None)
@@ -340,3 +342,106 @@ def test_times_have_their_year_if_there_are_several() -> None:
     assert when(years, 1) == "1951-01-01 00:00"
     periods = pd.MultiIndex.from_product([[2030, 2040], hours])
     assert when(periods, 4) == "2040 01-01 01:00"
+
+
+def test_a_limit_has_a_price(call: Any, session: Session) -> None:
+    n = pypsa.Network(snapshots=range(2))
+    n.set_investment_periods([2030, 2040])
+    n.investment_period_weightings["objective"] = [10.0, 5.0]
+    n.investment_period_weightings["years"] = 10
+    n.add("Carrier", ["coal", "gas"], co2_emissions=[1.0, 0.2])
+    n.add("Bus", "town")
+    n.add("Load", "homes", bus="town", p_set=100)
+    n.add("Generator", "coal", bus="town", p_nom=200, marginal_cost=10, carrier="coal")
+    n.add("Generator", "gas", bus="town", p_nom=200, marginal_cost=50, carrier="gas")
+    for year, amount in ((2030, 10_000), (2040, 1200)):
+        name, about = f"climate {year}", {"investment_period": year}
+        n.add("GlobalConstraint", name, sense="<=", constant=amount, **about)
+    solve(session, n, multi_investment_periods=True)
+    # Gas instead of coal costs 40 more and saves 0.8 t, in the money of each period.
+    asked = {"metric": "limit_price", "cases": {"periods": [2030, 2040]}}
+    found = call("get_analysis", group_by="name", **asked)
+    prices = {(g["key"], g["case"]): g["total"] for g in found["groups"]}
+    assert found["unit"] == "per t"
+    assert prices["climate 2030", "2030"] == 0
+    assert prices["climate 2040", "2040"] == pytest.approx(50)
+    assert prices["climate 2030", "2040"] is None
+    by_year = call("get_analysis", group_by="period", **asked)["groups"]
+    assert [g["total"] for g in by_year] == pytest.approx([0, 50])
+
+    limits = [
+        {"type": "GlobalConstraint", "name": f"climate {y}"} for y in (2030, 2040)
+    ]
+    call("show_cases", periods=[2040])
+    found = call("explain_result", components=limits)
+    assert found["price"] is None
+    text = texts(found["components"][1])
+    assert "One t less would cost 50.00" in text
+    call("show_cases", periods=[2030])
+    text = texts(call("explain_result", components=limits[:1])["components"][0])
+    assert "does not bind" in text
+
+
+def with_limits(session: Session, **options: Any) -> pypsa.Network:
+    """Gas costs 0.04 more than coal and saves 0.8 t. Biomass must give 10 MWh."""
+    n = pypsa.Network(snapshots=range(2))
+    n.add("Carrier", ["coal", "gas", "biomass"], co2_emissions=[1.0, 0.2, 0.0])
+    n.add("Bus", "town")
+    n.add("Load", "homes", bus="town", p_set=100)
+    for name, cost in (("coal", 0.01), ("gas", 0.05), ("biomass", 0.09)):
+        about = {"p_nom": 200, "marginal_cost": cost, "carrier": name}
+        n.add("Generator", name, bus="town", **about, **options)
+    n.add("GlobalConstraint", "co2", sense="<=", constant=100)
+    about = {"type": "operational_limit", "carrier_attribute": "biomass"}
+    n.add("GlobalConstraint", "biomin", sense=">=", constant=10, **about)
+    return solve(session, n)
+
+
+def test_a_small_price_is_a_price_and_carbon_comes_first(
+    call: Any, session: Session
+) -> None:
+    with_limits(session)
+    co2, biomin = ([{"type": "GlobalConstraint", "name": x}] for x in ("co2", "biomin"))
+    found = call("get_analysis", metric="limit_price", group_by="name")
+    assert [g["key"] for g in found["groups"]] == ["co2"]
+    assert (found["unit"], found["other_units"]) == ("per t", ["MWh"])
+    assert found["total"] == pytest.approx(0.05)
+    text = texts(call("explain_result", components=co2)["components"][0])
+    assert "One t less would cost 0.050" in text
+    # A selected limit shows its own price, also in the view.
+    asked = {"metric": "limit_price", "components": biomin}
+    found = call("get_analysis", group_by="name", **asked)
+    assert [g["key"] for g in found["groups"]] == ["biomin"]
+    assert found["unit"] == "per MWh"
+    call("show_statistics", **asked)
+    with pytest.raises(ActionError, match="no place"):
+        call("show_statistics", chart="map", **asked)
+
+
+def test_a_run_without_prices_has_none_of_limits(call: Any, session: Session) -> None:
+    with_limits(session, committable=True)
+    found = call("get_analysis", metric="limit_price", group_by="name")
+    assert found["groups"] == []
+    chosen = [{"type": "GlobalConstraint", "name": "co2"}]
+    text = texts(call("explain_result", components=chosen)["components"][0])
+    assert text == "The run has no price of the limit co2."
+
+
+def test_only_energy_counts_the_years_of_a_period() -> None:
+    n = pypsa.Network(snapshots=range(2))
+    n.set_investment_periods([2030])
+    n.investment_period_weightings["years"] = 10
+    kinds = {
+        "energy": ("primary_energy", "co2_emissions", "t"),
+        "pipes": ("tech_capacity_expansion_limit", "CO2 pipeline", "MW"),
+        "level": ("co2_atmosphere", "", "t"),
+    }
+    for name, (type_, attribute, _) in kinds.items():
+        about = {"type": type_, "carrier_attribute": attribute, "mu": -5.0}
+        n.add("GlobalConstraint", name, sense="<=", constant=1, **about)
+    part = parts.period_results(n, 2030)
+    assert limits.prices(part).to_dict() == {"energy": 50, "pipes": 5, "level": 5}
+    units = {
+        name: limits.unit_of(part, row) for name, row in limits.limits(n).iterrows()
+    }
+    assert units == {name: unit for name, (_, _, unit) in kinds.items()}

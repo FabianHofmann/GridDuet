@@ -8,6 +8,7 @@ from pydantic import Field
 
 from gridduet.core import checks, grid, groups, parts, shapes
 from gridduet.core.catalogue import CATALOGUE, ComponentType
+from gridduet.core.digest import LOOKS
 from gridduet.core.grid import ActionError, Attribute, Change, Item, Json
 from gridduet.core.refs import Ref, label
 from gridduet.core.registry import action
@@ -295,6 +296,10 @@ def create_components(
         f"{name_updates(components)}{within(scenario)}"
     ),
     edits_network=True,
+    keeps_results=lambda s, components, **_: all(
+        c.type == "Carrier" and c.new_name is None and LOOKS.issuperset(c.values)
+        for c in components
+    ),
 )
 def update_components(
     s: Session,
@@ -305,6 +310,9 @@ def update_components(
 
     Change all in one call, not one by one. To give many the same value, use
     change_many, which can find them by what they have in common.
+    Charts call technologies and energy carriers by the `nice_name` of their Carrier,
+    and paint them in its `color`. To set only these keeps the results up to date, and
+    charts that compare several networks take them from the shown one.
     """
     require_scenario(s, scenario)
     apply(s, components, scenario)
@@ -350,6 +358,9 @@ def apply(s: Session, components: list[Update], scenario: str | None = None) -> 
         f"{briefly(value)}{by(more.get('times'))}{within(more.get('scenario'))}"
     ),
     edits_network=True,
+    keeps_results=lambda s, type, attribute, **_: (
+        type == "Carrier" and attribute in LOOKS
+    ),
 )
 def change_many(
     s: Session,

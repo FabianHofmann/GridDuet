@@ -2,13 +2,13 @@ import { Download } from "lucide-react";
 import { visible } from "../../../core/colors";
 import type { Analysis } from "../../../core/generated";
 import { byCase } from "./compared";
-import { number, scaleOf, show, toCsv } from "./numbers";
+import { number, scaleOf, show, toCsv, unitOf } from "./numbers";
 import type { IsMarked, OnPick } from "./parts";
 import { hasSides, idOf, nameOf } from "./sides";
 
 /** Let the browser save the numbers of a table. */
 export function saveCsv(data: Analysis, isSplit: boolean) {
-  const title = [data.label, data.relative_to && `difference to ${data.relative_to}`, data.unit].filter(Boolean).join(", ");
+  const title = [data.label, data.relative_to && `difference to ${data.relative_to}`, unitOf(data)].filter(Boolean).join(", ");
   const isComparing = data.groups.some((group) => group.case !== "");
   const isSided = hasSides(data.parts);
   const hasParts = isSplit || isSided;
@@ -39,7 +39,7 @@ interface Props {
 
 export function AnalysisTable({ data, isSplit, isWaiting, isMarked, onPick }: Props) {
   const all = data.groups.flatMap(({ total, values }) => [total, ...values].map(number));
-  const { factor, unit } = scaleOf(all, data.unit);
+  const { factor, unit } = scaleOf(all, data);
   const isComparing = data.groups.some((group) => group.case !== "");
   const isSided = hasSides(data.parts);
   const hasParts = isSplit || isSided;

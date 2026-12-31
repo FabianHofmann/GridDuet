@@ -21,6 +21,7 @@ from gridduet.features.results.cases import DIMENSIONS, Comparison, add_up
 from gridduet.features.results.facts import Rows
 from gridduet.features.results.map_lines import LineValue, MapLines, map_lines
 from gridduet.features.results.metrics import (
+    LIMIT_PRICE,
     SIDES,
     Metric,
     MetricInfo,
@@ -209,7 +210,10 @@ def analyze(
     painted = [] if dimension else Painter(everywhere, colors, group_by)(names)
     places = locate(compared, group_by)
     whole = finished(combined())
-    is_mixed = metric == "price" and not found.is_one_energy
+    is_mixed = (metric == "price" and not found.is_one_energy) or (
+        # The mean of two limits says nothing.
+        metric == LIMIT_PRICE and any(len(rows) > 1 for rows in found.rows)
+    )
     totals_of = [
         None if is_mixed else to_json(float(whole[i].get(0, np.nan)))
         for i in compared.shown

@@ -180,7 +180,7 @@ export default function PieMap({ data, withLines, isFixed, focus, isMarked, onPi
   const low = totals.reduce((a, b) => Math.min(a, b), Infinity);
   const high = totals.reduce((a, b) => Math.max(a, b), -Infinity);
   const most = places.reduce((a, { size }) => Math.max(a, size), 0) || 1;
-  const { factor, unit } = scaleOf(isPie ? places.map(({ size }) => size) : [low, high], data.unit);
+  const { factor, unit } = scaleOf(isPie ? places.map(({ size }) => size) : [low, high], data);
   // Smaller if many places share the map.
   const box = container.current;
   const space = Math.sqrt(((box?.clientWidth || 600) * (box?.clientHeight || 500)) / Math.max(1, places.length));
@@ -217,7 +217,7 @@ export default function PieMap({ data, withLines, isFixed, focus, isMarked, onPi
     };
   }, [places, lines, flows, rest]);
   const widest = flows.reduce((most, { value }) => Math.max(most, Math.abs(extent(value))), 0) || 1;
-  const flowScale = scaleOf([widest], data.map_lines?.unit ?? "");
+  const flowScale = scaleOf([widest], { unit: data.map_lines?.unit ?? "MW" });
   // Of a difference of capacities, some are smaller.
   const hasLess = flows.some(({ value }) => extent(value) < 0);
 

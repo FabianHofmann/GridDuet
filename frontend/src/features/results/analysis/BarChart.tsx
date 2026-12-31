@@ -45,7 +45,7 @@ export function BarChart({ data, isSplit, plain, focus, isMarked, onPick, onTip 
   });
   const low = rows.reduce((least, row) => Math.min(least, row.low), 0);
   const high = rows.reduce((most, row) => Math.max(most, row.high), 0);
-  const { factor, unit } = scaleOf([low, high], data.unit);
+  const { factor, unit } = scaleOf([low, high], data);
   const span = high - low;
   const isComparing = data.groups.some((group) => group.case !== "");
   const longest = Math.max(...data.groups.map((group) => group.case.length), 0);

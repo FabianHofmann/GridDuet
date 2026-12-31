@@ -61,6 +61,12 @@ input.report-title:hover, input.report-title:focus { border-color: var(--line); 
 [data-width="half"] .analysis-body > .analysis-key tr { display: flex; justify-content: space-between; gap: 8px; break-inside: avoid; }
 [data-width="half"] .analysis-body > .analysis-key td { border: 0; }
 .report-chart .maplibregl-ctrl-attrib { font-size: 10px; }
+.report-chart .analysis-body[data-below="true"] > .analysis-key { width: 100%; }
+.report-chart [data-below="true"] > .analysis-key :is(thead, tbody) { display: block; }
+.report-chart [data-below="true"] > .analysis-key tbody { columns: 3; column-gap: 28px; font-size: 12px; }
+.report-chart [data-below="true"] > .analysis-key tr { display: flex; justify-content: space-between; gap: 8px; break-inside: avoid; }
+.report-chart [data-below="true"] > .analysis-key td { border: 0; }
+[data-width="half"] .analysis-body[data-below="true"] > .analysis-key tbody { columns: 2; column-gap: 16px; }
 /* Every second mark has room. */
 [data-width="half"] .bars-axis > div span:nth-child(even) { display: none; }
 [data-width="half"] .analysis-body > .bars { flex: none; }

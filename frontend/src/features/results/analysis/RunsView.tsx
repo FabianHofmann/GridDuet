@@ -56,7 +56,7 @@ export function RunsView({ setup, filter, cases, sensitivity, onRun, onPick, onT
       return number(group.total) ?? (data.is_sum ? 0 : null);
     }),
   }));
-  const { factor, unit } = scaleOf(raw.flatMap(({ values }) => values), data.unit);
+  const { factor, unit } = scaleOf(raw.flatMap(({ values }) => values), data);
   const lines = raw.map((line) => ({
     ...line,
     values: line.values.map((value) => (value === null || !Number.isFinite(value) ? null : value / factor)),

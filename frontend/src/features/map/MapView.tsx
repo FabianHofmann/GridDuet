@@ -30,7 +30,7 @@ import { createMap, lookAt, paddingOf, type Reserved } from "../../ui/basemap";
 import { inWords } from "../../ui/exchange";
 import { Ramp } from "../../ui/Ramp";
 import { useRoom } from "../../ui/room";
-import { formatShort, readable } from "../../ui/scale";
+import { formatShort, scaleOf } from "../../ui/scale";
 import { Tip } from "../../ui/Tip";
 import {
   badgeOffset,
@@ -853,7 +853,8 @@ export default function MapView({ withResults = false }: PanelProps) {
   }, [only?.type, only?.name]);
 
   const measured = scale ? [scale.low, scale.high] : [];
-  const { factor, unit } = readable(measured, shapes?.found.unit ?? "");
+  const currency = useStore((s) => s.session!.currency);
+  const { factor, unit } = scaleOf(measured, { unit: shapes?.found.unit ?? "", currency });
   const amount = (value: number) => formatShort(value / factor);
   const shortTime = useShortTime();
   const label = `${shapes?.found.label}${isPriceNow ? ` at ${shortTime(moment.snapshot)}` : ""}`;

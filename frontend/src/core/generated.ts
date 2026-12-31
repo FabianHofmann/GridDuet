@@ -513,7 +513,8 @@ export type About = {
 export type Analysis = {
   outdated: boolean;
   objective: number | "inf" | "-inf" | null;
-  metric: "energy_balance" | "net_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "grid_size" | "grid_added" | "total_cost" | "capital_cost" | "fixed_cost" | "operating_cost" | "revenue" | "market_value" | "price" | "demand" | "available_energy" | "installed_capacity" | "installed_storage" | "expansion_limit" | "availability" | "marginal_cost" | "investment_cost" | "installed_cost";
+  currency?: string | null;
+  metric: "energy_balance" | "net_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "grid_size" | "grid_added" | "total_cost" | "capital_cost" | "fixed_cost" | "operating_cost" | "revenue" | "market_value" | "price" | "limit_price" | "demand" | "available_energy" | "installed_capacity" | "installed_storage" | "expansion_limit" | "availability" | "marginal_cost" | "investment_cost" | "installed_cost";
   label: string;
   unit: string;
   other_units: Array<string>;
@@ -550,7 +551,8 @@ export type AnalysisGroup = {
 export type AnalysisOverTime = {
   outdated: boolean;
   objective: number | "inf" | "-inf" | null;
-  metric: "energy_balance" | "net_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "grid_size" | "grid_added" | "total_cost" | "capital_cost" | "fixed_cost" | "operating_cost" | "revenue" | "market_value" | "price" | "demand" | "available_energy" | "installed_capacity" | "installed_storage" | "expansion_limit" | "availability" | "marginal_cost" | "investment_cost" | "installed_cost";
+  currency?: string | null;
+  metric: "energy_balance" | "net_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "grid_size" | "grid_added" | "total_cost" | "capital_cost" | "fixed_cost" | "operating_cost" | "revenue" | "market_value" | "price" | "limit_price" | "demand" | "available_energy" | "installed_capacity" | "installed_storage" | "expansion_limit" | "availability" | "marginal_cost" | "investment_cost" | "installed_cost";
   label: string;
   unit: string;
   other_units: Array<string>;
@@ -616,7 +618,7 @@ export type Block = {
   components: Array<Shown> | null;
   snapshot: number | "highest_price" | null;
   at: number | null;
-  metric: "energy_balance" | "net_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "grid_size" | "grid_added" | "total_cost" | "capital_cost" | "fixed_cost" | "operating_cost" | "revenue" | "market_value" | "price" | "demand" | "available_energy" | "installed_capacity" | "installed_storage" | "expansion_limit" | "availability" | "marginal_cost" | "investment_cost" | "installed_cost" | null;
+  metric: "energy_balance" | "net_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "grid_size" | "grid_added" | "total_cost" | "capital_cost" | "fixed_cost" | "operating_cost" | "revenue" | "market_value" | "price" | "limit_price" | "demand" | "available_energy" | "installed_capacity" | "installed_storage" | "expansion_limit" | "availability" | "marginal_cost" | "investment_cost" | "installed_cost" | null;
   chart: "bars" | "runs" | "time" | "duration" | "days" | "map" | "table";
   group_by: string | null;
   split_by: string | null;
@@ -642,7 +644,7 @@ export type BlockChange = {
   text?: string;
   components?: Array<Shown> | null;
   snapshot?: number | "highest_price" | null;
-  metric?: "energy_balance" | "net_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "grid_size" | "grid_added" | "total_cost" | "capital_cost" | "fixed_cost" | "operating_cost" | "revenue" | "market_value" | "price" | "demand" | "available_energy" | "installed_capacity" | "installed_storage" | "expansion_limit" | "availability" | "marginal_cost" | "investment_cost" | "installed_cost" | null;
+  metric?: "energy_balance" | "net_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "grid_size" | "grid_added" | "total_cost" | "capital_cost" | "fixed_cost" | "operating_cost" | "revenue" | "market_value" | "price" | "limit_price" | "demand" | "available_energy" | "installed_capacity" | "installed_storage" | "expansion_limit" | "availability" | "marginal_cost" | "investment_cost" | "installed_cost" | null;
   chart?: "bars" | "runs" | "time" | "duration" | "days" | "map" | "table";
   group_by?: string | null;
   split_by?: string | null;
@@ -877,7 +879,8 @@ export type CreatedAreas = {
 export type DayPattern = {
   outdated: boolean;
   objective: number | "inf" | "-inf" | null;
-  metric: "energy_balance" | "net_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "grid_size" | "grid_added" | "total_cost" | "capital_cost" | "fixed_cost" | "operating_cost" | "revenue" | "market_value" | "price" | "demand" | "available_energy" | "installed_capacity" | "installed_storage" | "expansion_limit" | "availability" | "marginal_cost" | "investment_cost" | "installed_cost";
+  currency?: string | null;
+  metric: "energy_balance" | "net_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "grid_size" | "grid_added" | "total_cost" | "capital_cost" | "fixed_cost" | "operating_cost" | "revenue" | "market_value" | "price" | "limit_price" | "demand" | "available_energy" | "installed_capacity" | "installed_storage" | "expansion_limit" | "availability" | "marginal_cost" | "investment_cost" | "installed_cost";
   label: string;
   unit: string;
   other_units: Array<string>;
@@ -930,6 +933,7 @@ export type DiscardProposalArgs = {
 export type Dispatch = {
   outdated: boolean;
   objective: number | "inf" | "-inf" | null;
+  currency?: string | null;
   bus_carrier: string;
   bus_carriers: Array<string>;
   unit: string;
@@ -1053,6 +1057,7 @@ export type ExplainedChanges = {
 export type Explanation = {
   outdated: boolean;
   objective: number | "inf" | "-inf" | null;
+  currency?: string | null;
   snapshot: string | null;
   title: string;
   price: PriceDrivers | null;
@@ -1072,7 +1077,7 @@ export type Factor = {
 
 export type FindResultComponentsArgs = {
   where?: Record<string, Array<string>> | null;
-  metric?: "energy_balance" | "net_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "grid_size" | "grid_added" | "total_cost" | "capital_cost" | "fixed_cost" | "operating_cost" | "revenue" | "market_value" | "price" | "demand" | "available_energy" | "installed_capacity" | "installed_storage" | "expansion_limit" | "availability" | "marginal_cost" | "investment_cost" | "installed_cost" | null;
+  metric?: "energy_balance" | "net_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "grid_size" | "grid_added" | "total_cost" | "capital_cost" | "fixed_cost" | "operating_cost" | "revenue" | "market_value" | "price" | "limit_price" | "demand" | "available_energy" | "installed_capacity" | "installed_storage" | "expansion_limit" | "availability" | "marginal_cost" | "investment_cost" | "installed_cost" | null;
   components?: Array<Shown> | null;
   groups?: Record<string, Array<string>> | null;
   in_groups?: Array<GroupRef> | null;
@@ -1100,7 +1105,7 @@ export type FormulationEntry = {
 };
 
 export type GetAnalysisArgs = {
-  metric: "energy_balance" | "net_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "grid_size" | "grid_added" | "total_cost" | "capital_cost" | "fixed_cost" | "operating_cost" | "revenue" | "market_value" | "price" | "demand" | "available_energy" | "installed_capacity" | "installed_storage" | "expansion_limit" | "availability" | "marginal_cost" | "investment_cost" | "installed_cost";
+  metric: "energy_balance" | "net_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "grid_size" | "grid_added" | "total_cost" | "capital_cost" | "fixed_cost" | "operating_cost" | "revenue" | "market_value" | "price" | "limit_price" | "demand" | "available_energy" | "installed_capacity" | "installed_storage" | "expansion_limit" | "availability" | "marginal_cost" | "investment_cost" | "installed_cost";
   group_by?: string;
   split_by?: string | null;
   where?: Record<string, Array<string>> | null;
@@ -1441,7 +1446,7 @@ export type Matches = {
 };
 
 export type MetricChoice = {
-  key: "energy_balance" | "net_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "grid_size" | "grid_added" | "total_cost" | "capital_cost" | "fixed_cost" | "operating_cost" | "revenue" | "market_value" | "price" | "demand" | "available_energy" | "installed_capacity" | "installed_storage" | "expansion_limit" | "availability" | "marginal_cost" | "investment_cost" | "installed_cost";
+  key: "energy_balance" | "net_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "grid_size" | "grid_added" | "total_cost" | "capital_cost" | "fixed_cost" | "operating_cost" | "revenue" | "market_value" | "price" | "limit_price" | "demand" | "available_energy" | "installed_capacity" | "installed_storage" | "expansion_limit" | "availability" | "marginal_cost" | "investment_cost" | "installed_cost";
   label: string;
   theme: "Energy" | "Capacity" | "Money";
   unit: string;
@@ -1514,7 +1519,7 @@ export type NewBlock = {
   text?: string;
   components?: Array<Shown> | null;
   snapshot?: number | "highest_price" | null;
-  metric?: "energy_balance" | "net_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "grid_size" | "grid_added" | "total_cost" | "capital_cost" | "fixed_cost" | "operating_cost" | "revenue" | "market_value" | "price" | "demand" | "available_energy" | "installed_capacity" | "installed_storage" | "expansion_limit" | "availability" | "marginal_cost" | "investment_cost" | "installed_cost" | null;
+  metric?: "energy_balance" | "net_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "grid_size" | "grid_added" | "total_cost" | "capital_cost" | "fixed_cost" | "operating_cost" | "revenue" | "market_value" | "price" | "limit_price" | "demand" | "available_energy" | "installed_capacity" | "installed_storage" | "expansion_limit" | "availability" | "marginal_cost" | "investment_cost" | "installed_cost" | null;
   chart?: "bars" | "runs" | "time" | "duration" | "days" | "map" | "table";
   group_by?: string | null;
   split_by?: string | null;
@@ -1576,6 +1581,7 @@ export type OpenNetwork = {
   unsaved_changes: boolean;
   status: "queued" | "running" | "solved" | "outdated" | "unsolved";
   has_proposal: boolean;
+  currency: string | null;
   scenarios: Array<string>;
   periods: Array<number>;
 };
@@ -1840,6 +1846,7 @@ export type Report = {
 export type ResultSeries = {
   outdated: boolean;
   objective: number | "inf" | "-inf" | null;
+  currency?: string | null;
   snapshots: Array<string>;
   series: Record<string, Series>;
 };
@@ -1847,6 +1854,7 @@ export type ResultSeries = {
 export type ResultTables = {
   outdated: boolean;
   objective: number | "inf" | "-inf" | null;
+  currency?: string | null;
   tables: Array<Table>;
   exchanges: Array<Exchange>;
 };
@@ -2221,7 +2229,7 @@ export type ShowShapesArgs = {
 };
 
 export type ShowStatisticsArgs = {
-  metric: "energy_balance" | "net_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "grid_size" | "grid_added" | "total_cost" | "capital_cost" | "fixed_cost" | "operating_cost" | "revenue" | "market_value" | "price" | "demand" | "available_energy" | "installed_capacity" | "installed_storage" | "expansion_limit" | "availability" | "marginal_cost" | "investment_cost" | "installed_cost";
+  metric: "energy_balance" | "net_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "grid_size" | "grid_added" | "total_cost" | "capital_cost" | "fixed_cost" | "operating_cost" | "revenue" | "market_value" | "price" | "limit_price" | "demand" | "available_energy" | "installed_capacity" | "installed_storage" | "expansion_limit" | "availability" | "marginal_cost" | "investment_cost" | "installed_cost";
   chart?: "bars" | "runs" | "time" | "duration" | "days" | "map" | "table";
   group_by?: string | null;
   split_by?: string | null;
@@ -2274,6 +2282,7 @@ export type Size = {
 export type SnapshotState = {
   outdated: boolean;
   objective: number | "inf" | "-inf" | null;
+  currency?: string | null;
   index: number;
   snapshot: string;
   branches: Array<BranchState>;
@@ -2324,6 +2333,7 @@ export type StartReportArgs = {
 export type Statistics = {
   outdated: boolean;
   objective: number | "inf" | "-inf" | null;
+  currency?: string | null;
   total_cost: number | "inf" | "-inf" | null;
   prices: Array<Price>;
   carriers: Array<CarrierRow>;

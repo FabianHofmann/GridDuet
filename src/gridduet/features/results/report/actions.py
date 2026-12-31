@@ -61,7 +61,8 @@ def get_setup_summary(s: Session) -> SetupSummary:
 def tell_report(s: Session, answer: Any) -> Any:
     """Each kind of block has only some of the fields."""
     if answer is None:
-        return None
+        found = elsewhere(s)
+        return {"note": found} if found else None
     blocks = [
         {
             key: value
@@ -77,7 +78,8 @@ def tell_blocks(s: Session, answer: Any) -> Any:
     """After a change, the agent needs the new ids, and not its own text once more. It
     also needs to know what is still old."""
     if answer is None:
-        return None
+        found = elsewhere(s)
+        return {"note": found} if found else None
     kept = ("id", "label", "kind", "title", "is_stale", "broken")
     blocks = [
         {key: block[key] for key in kept}
@@ -243,10 +245,24 @@ def renewed(s: Session, block: dict[str, Any]) -> dict[str, Any]:
         return settle(s, *sides)
 
 
+def elsewhere(s: Session) -> str:
+    """Says which other open networks have a report. Each has its own."""
+    ids = [d.id for d in s.documents if reports.NAME in d.notes]
+    names = [f"'{s.names()[id_]}' (network {id_})" for id_ in ids]
+    return (
+        f"The shown network has no report, but {' and '.join(names)} "
+        f"{'has' if len(names) == 1 else 'have'} one. Show that one with show_cases."
+        if names
+        else ""
+    )
+
+
 def require_report(s: Session) -> dict[str, Any]:
     found = reports.stored(s)
     if found is None:
-        raise ActionError("There is no report yet. Call start_report first.")
+        raise ActionError(
+            elsewhere(s) or "There is no report yet. Call start_report first."
+        )
     return found
 
 

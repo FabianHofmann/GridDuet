@@ -1,10 +1,11 @@
 """Say in words what drives a result, with the components that are behind it."""
 
+import math
 import threading
 import weakref
 from collections import OrderedDict
 from collections.abc import Sequence
-from typing import Literal, TypedDict
+from typing import Literal, TypedDict, cast
 
 import pandas as pd
 import pypsa
@@ -25,11 +26,23 @@ from gridduet.features.results.explain.marginal import CONVERTERS, ONE_PORT, PAS
 from gridduet.features.results.explain.operation import Operation
 from gridduet.features.results.explain.price import Price, PriceDrivers
 from gridduet.features.results.explain.solution import Solution
-from gridduet.features.results.explain.wording import Finding, listed
+from gridduet.features.results.explain.wording import (
+    Finding,
+    finding,
+    listed,
+    size,
+)
+from gridduet.features.results.limits import limits as limits_of
+from gridduet.features.results.limits import prices as prices_of
+from gridduet.features.results.limits import unit_of
 from gridduet.features.results.statistics import main_kind
 from gridduet.features.results.tables import output
 
 MOST_COMPONENTS = 6
+NOTHING = 1e-7
+"""A smaller price of a limit comes from the tolerance of the solver. It can be small,
+as in millions for each tonne."""
+NO_PLACE = {"Bus", "Load", "Carrier", "GlobalConstraint"}
 Topic = Literal["price", "operation", "capacity"]
 
 
@@ -63,6 +76,31 @@ def explain(
     if index is not None and index >= len(n.snapshots):
         raise ActionError(f"There are only {len(n.snapshots)} snapshots.")
     return Explainer(Solution(n, colors)).explain(chosen, bus_carrier, index)
+
+
+def about_limit(solution: Solution, name: str) -> str:
+    """Whether a limit binds, and what it costs."""
+    n = solution.n
+    limit = cast(pd.Series, limits_of(n).loc[name])
+    price = float(prices_of(n)[name])
+    unit = unit_of(n, limit)
+    year = limit.investment_period
+    if solution.has_prices and pd.isna(price) and pd.notna(year):
+        return f"The limit {name} holds only in {year:.0f}."
+    if pd.isna(price) or not solution.has_prices:
+        return f"The run has no price of the limit {name}."
+    if abs(price) < NOTHING:
+        return f"The limit {name} does not bind, so another one would change nothing."
+    words = "more" if limit.sense == ">=" else "less"
+    does = "cost" if price > 0 else "save"
+    # Two digits, also of a small one.
+    digits = max(2, 1 - math.floor(math.log10(abs(price))))
+    value = f"{abs(price):,.{digits}f}"
+    amount = size(float(limit.constant))
+    return (
+        f"The limit {name} of {amount} {unit} binds. One {unit} {words} "
+        f"would {does} {value}, which is its price."
+    )
 
 
 KEPT = 50
@@ -107,9 +145,10 @@ class Explainer:
     def explain(
         self, chosen: Sequence[Shown] | None, bus_carrier: str | None, t: int | None
     ) -> Json:
+        limits = [ref.name for ref in chosen or [] if ref.type == "GlobalConstraint"]
         refs = self._components(chosen or [])
         buses = self._buses(refs, bus_carrier, bool(chosen), t)
-        about = [ref for ref in refs if ref[0] not in {"Bus", "Load", "Carrier"}]
+        about = [ref for ref in refs if ref[0] not in NO_PLACE]
         about.sort(key=lambda ref: -self._weight(ref, t))
         shown = [ref for ref in about if ref[0] in {*ONE_PORT, *CONVERTERS, *PASSIVE}]
         price = (
@@ -117,7 +156,16 @@ class Explainer:
             if len(buses) and self.solution.has_prices
             else None
         )
-        parts = []
+        parts: list[Json] = [
+            {
+                "type": "GlobalConstraint",
+                "name": name,
+                "topic": "price",
+                "findings": [finding(about_limit(self.solution, name))],
+            }
+            for name in limits
+            if name in limits_of(self.solution.n).index
+        ]
         for ref in shown[:MOST_COMPONENTS]:
             topics: list[tuple[Topic, list[Finding]]] = [
                 ("operation", Operation(self.solution).explain(ref, t))

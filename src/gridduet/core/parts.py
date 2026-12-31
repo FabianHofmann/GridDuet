@@ -199,6 +199,15 @@ def period_results(n: pypsa.Network, period: int) -> pypsa.Network:
     if part is not n:
         # The solver sees its cost times its weight. Prices are free of it already.
         divide_duals(part, float(n.investment_period_weightings.objective[period]))
+        c = part.c["GlobalConstraint"]
+        if not c.static.empty and "mu" in c.static:
+            of_period = c.static.investment_period
+            is_other = of_period.notna() & (of_period != period)
+            # Such a limit counts the energy of all years, but the costs are of one.
+            years = float(n.investment_period_weightings.years[period])
+            counts_years = c.static.type.isin(("primary_energy", "operational_limit"))
+            factors = counts_years.map({True: years, False: 1.0})
+            c.static = c.static.assign(mu=c.static.mu.mask(is_other) * factors)
     return part
 
 
@@ -207,6 +216,9 @@ def divide_duals(n: pypsa.Network, weight: float) -> None:
     for c in n.components:
         for attr in [attr for attr in c.dynamic if attr.startswith("mu_")]:
             c.dynamic[attr] = c.dynamic[attr] / (weight or math.nan)
+    c = n.c["GlobalConstraint"]
+    if not c.static.empty and "mu" in c.static:
+        c.static = c.static.assign(mu=c.static.mu / (weight or math.nan))
 
 
 def fit(

@@ -20,6 +20,7 @@ import pypsa
 
 from gridduet.core import grid, groups
 from gridduet.core.catalogue import CATALOGUE
+from gridduet.core.digest import LOOKS
 
 TYPES = {name: name for name in CATALOGUE} | {
     info.plural: name for name, info in CATALOGUE.items()
@@ -205,7 +206,8 @@ def carry(source: pypsa.Network, target: pypsa.Network) -> bool:
 def label_columns(n: pypsa.Network, type_: str) -> list[str]:
     """Also that of a group with the name of an attribute, such as `location`."""
     static = grid.components(n, type_).static
-    found = [*groups.text_columns(n, type_), *groups.custom(n)]
+    looks = sorted(LOOKS) if type_ == "Carrier" else []
+    found = [*looks, *groups.text_columns(n, type_), *groups.custom(n)]
     return [name for name in dict.fromkeys(found) if name in static]
 
 

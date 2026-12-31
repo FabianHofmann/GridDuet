@@ -27,7 +27,7 @@ export function Heatmap({ data, label, onTip }: { data: DayPattern; label: strin
       high: known.reduce((a, b) => Math.max(a, b), -Infinity),
     };
   }, [grid]);
-  const { factor, unit } = scaleOf([low, high], data.unit);
+  const { factor, unit } = scaleOf([low, high], data);
   const { isDark } = useTheme();
   const paint = painter(low, high);
   const [rows, columns] = [data.hours.length, data.days.length];

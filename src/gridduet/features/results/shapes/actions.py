@@ -13,12 +13,13 @@ from gridduet.core.selection import Selected, refs
 from gridduet.core.session import Session, ViewRequest
 from gridduet.features.results import analysis
 from gridduet.features.results.actions import compared
-from gridduet.features.results.metrics import METRICS, Source, Theme
+from gridduet.features.results.metrics import LIMIT_PRICE, METRICS, Source, Theme
 from gridduet.features.results.painting import without_drawing
 from gridduet.features.results.shapes.outlines import outlines, tints
 
-COLORING = [key for key in METRICS if key not in {"energy_balance", "net_balance"}]
-"""With its lines and links, each area is balanced."""
+NO_COLORS = {"energy_balance", "net_balance", LIMIT_PRICE}
+"""With its lines and links, each area is balanced. A limit has no place."""
+COLORING = [key for key in METRICS if key not in NO_COLORS]
 EVERYTHING = 1_000_000
 
 if TYPE_CHECKING:

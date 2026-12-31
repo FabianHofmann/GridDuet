@@ -1,4 +1,6 @@
-import { formatShort, readable } from "../../../ui/scale";
+import { formatShort } from "../../../ui/scale";
+
+export { scaleOf, unitOf } from "../../../ui/scale";
 
 /** A value of the server, which sends what JSON has no number for as a text. */
 export const number = (value: unknown) =>
@@ -9,21 +11,6 @@ export const extent = (value: unknown) => {
   const amount = number(value);
   return amount !== null && Number.isFinite(amount) ? amount : 0;
 };
-
-const LARGE = [
-  [1e9, "billion"],
-  [1e6, "million"],
-  [1e3, "thousand"],
-] as const;
-
-/** Bring values to a unit in which the largest one is easy to read. */
-export function scaleOf(all: (number | null)[], unit: string) {
-  const values = all.filter((value) => value !== null && Number.isFinite(value));
-  if (unit !== "") return readable(values, unit);
-  const largest = values.reduce<number>((most, v) => Math.max(most, Math.abs(v ?? 0)), 0);
-  const [factor, name] = LARGE.find(([factor]) => largest >= 10 * factor) ?? [1, ""];
-  return { factor, unit: name };
-}
 
 /** Rounded for reading. What would be 0.00 or even -0.00 is just zero. */
 export const show = (value: number | null, factor = 1) =>

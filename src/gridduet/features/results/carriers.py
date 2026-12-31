@@ -45,12 +45,18 @@ UNKNOWN = (
 """For technologies whose name says nothing. Muted, so that the known ones stand out."""
 
 
-def color(n: pypsa.Network, carrier: str) -> str:
-    """The colour from the network, or else one that fits the name."""
+def own_color(n: pypsa.Network, carrier: str) -> str | None:
     if carrier in n.carriers.index:
         own = str(n.carriers.at[carrier, "color"])
         if IS_COLOR.fullmatch(own):
             return own
+    return None
+
+
+def color(n: pypsa.Network, carrier: str) -> str:
+    """The colour from the network, or else one that fits the name."""
+    if own := own_color(n, carrier):
+        return own
     known = cast(str | None, find(carrier, "color"))
     if known or not carrier:
         return known or OTHER
@@ -58,9 +64,15 @@ def color(n: pypsa.Network, carrier: str) -> str:
     return UNKNOWN[crc32(carrier.encode()) % len(UNKNOWN)]
 
 
-def label(n: pypsa.Network, type_: str, carrier: str) -> str:
+def own_label(n: pypsa.Network, carrier: str) -> str | None:
     if carrier in n.carriers.index and n.carriers.at[carrier, "nice_name"]:
         return str(n.carriers.at[carrier, "nice_name"])
+    return None
+
+
+def label(n: pypsa.Network, type_: str, carrier: str) -> str:
+    if own := own_label(n, carrier):
+        return own
     if type_ == "Load" and not carrier:
         return "Demand"
     return carrier or type_

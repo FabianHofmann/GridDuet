@@ -106,7 +106,8 @@ def pick(
     what the composite supplies.
     """
     where = where or {}
-    rows = table(known)
+    is_limit = info.types == ("GlobalConstraint",)
+    rows = known.limits if is_limit else table(known)
     refs = [(ref.type, ref.name) for ref in chosen or []]
     composites = [ref.name for ref in chosen or [] if ref.type == "Composite"]
     as_one = (
@@ -215,10 +216,14 @@ def counted(info: MetricInfo, picked: list[tuple[Rows, pd.DataFrame]]) -> Counte
     amounts, used = [], []
     for known, rows in picked:
         values = getattr(known, info.values).reindex(rows.index)
-        amounts.append(known.rows.unit.reindex(rows.index).fillna(units.ENERGY))
+        table = known.limits if info.types == ("GlobalConstraint",) else known.rows
+        amounts.append(table.unit.reindex(rows.index).fillna(units.ENERGY))
         used.append(amounts[-1][values.notna() & (values != 0)])
     everything = pd.concat(used)
     amount = units.preferred(everything if len(everything) else pd.concat(amounts))
+    if info.types == ("GlobalConstraint",) and "t" in set(everything):
+        # Most ask for the price of carbon. A selected limit shows any other one.
+        amount = "t"
     others = sorted(set(everything) - {amount})
     kinds: list[str] = []
     energies = set()
