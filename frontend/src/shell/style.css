@@ -151,10 +151,10 @@ footer.folded { height: auto; }
 main > .tabs { flex-wrap: wrap; padding-bottom: 5px; }
 /* A second row takes room from the drawing. In common windows, the tabs of Prepare need none. */
 @media (max-width: 1550px) {
-  /* A dot stands for the word "outdated", which is still read out and shown on hover. */
-  main > .tabs .groups .warning { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: currentColor; font-size: 0; }
+  /* A ring stands for the word "outdated", which is still read out and shown on hover. */
+  main > .tabs .groups .warning { display: inline-block; width: 8px; height: 8px; box-sizing: border-box; border: 2px solid currentColor; border-radius: 50%; font-size: 0; }
 }
-@media (max-width: 1450px) {
+@media (max-width: 1460px) {
   main > .tabs .groups { margin-right: 4px; }
   main > .tabs .group [role="tab"] { padding: 5px 6px; }
   main > .tabs .groups [role="tab"] { padding: 3px 8px; }

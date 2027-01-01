@@ -565,7 +565,7 @@ def test_the_tabs_fit_into_one_row(server: Any, page: Page) -> None:
     tabs = page.locator("main > .tabs [role=tab]")
 
     def rows_are_one() -> None:
-        for width in (1280, 1366, 1440, 1460, 1500, 1540, 1560, 1600):
+        for width in (1280, 1366, 1440, 1451, 1461, 1500, 1540, 1560, 1600):
             page.set_viewport_size({"width": width, "height": 720})
             tops = tabs.evaluate_all(
                 "all => all.map(tab => tab.getBoundingClientRect().top)"
