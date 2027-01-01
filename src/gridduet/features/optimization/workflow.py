@@ -8,7 +8,7 @@ import pandas as pd
 import pypsa
 from pydantic import Field
 
-from gridduet.core import parts, settings
+from gridduet.core import grouping, parts, settings
 from gridduet.core import workflow as flows
 from gridduet.core.grid import ActionError, Json
 from gridduet.core.registry import action
@@ -30,7 +30,6 @@ from pypsa_workflows import (
     Workflow,
     power_flow,
 )
-from pypsa_workflows.handover import solved_snapshots
 
 
 def from_yaml(text: str) -> list[StageInput]:
@@ -138,7 +137,7 @@ def run_workflow(
         raise ActionError("There is no workflow yet. See set_workflow.")
     if s.network.buses.empty:
         raise ActionError("The network has no buses yet, so there is nothing to run.")
-    settings.window(s.network)
+    settings.require_valid(s.network)
     run = s.start_workflow(chosen(solver, options))
     return until_done(s, run, wait)
 
@@ -154,10 +153,14 @@ def runners(start: pypsa.Network, how: Json) -> dict[str, Runner]:
         settings.write(n, flows.settings_of(start, dict(stage.options)))
         overrides = list(stage.overrides)
         message = optimize(n, how["solver"], how["options"], overrides=overrides)
-        return message, solved_snapshots(n)
+        # The model can be one of a window or of groups, so it does not know them all.
+        chosen = settings.window(n)
+        return message, n.snapshots if chosen is None else n.snapshots[chosen]
 
     def flow_stage(n: pypsa.Network, stage: Stage, snapshots: pd.Index) -> Done:
         n.meta = {key: value for key, value in n.meta.items() if key != OUTCOMES}
+        # It has its own results for each snapshot.
+        grouping.forget(n)
         if window := stage.options.get("snapshots"):
             settings.write(n, {**settings.read(n), "snapshots": window})
         message, solved = power_flow(n, stage, snapshots)

@@ -1,4 +1,4 @@
-import type { ComponentType, SetWorkflowArgs } from "../../core/generated";
+import type { ComponentType, Settings, SetWorkflowArgs } from "../../core/generated";
 
 type Value = number | boolean | string | number[];
 type Patch = Partial<Record<ComponentType, Record<string, Value | Record<string, Value>>>>;
@@ -13,7 +13,11 @@ export interface Stage {
   scale?: Patch;
   inputs?: Patch;
   overrides?: Record<string, unknown>[];
-  options?: { snapshots?: { first?: string | null; last?: string | null } } & Record<string, unknown>;
+  options?: {
+    snapshots?: { first?: string | null; last?: string | null };
+    grouped_hours?: Settings["grouped_hours"];
+    rolling_horizon?: Settings["rolling_horizon"];
+  } & Record<string, unknown>;
 }
 
 /** For the action, whose types want all types of components. */
@@ -40,6 +44,14 @@ export const TEMPLATES: { title: string; hint: string; stages: Stage[] }[] = [
     title: "Expansion, dispatch and power flow",
     hint: "All three, one after the other.",
     stages: [{ name: "expansion" }, { name: "dispatch", handover: kept }, flow("power flow")],
+  },
+  {
+    title: "Large network",
+    hint: "Choose the capacities with grouped hours. Then keep them, and find the dispatch window by window. Needs much less memory.",
+    stages: [
+      { name: "expansion", options: { grouped_hours: { mode: "segments", segments: 1500 }, rolling_horizon: {} } },
+      { name: "dispatch", handover: kept, options: { grouped_hours: { mode: "off" }, rolling_horizon: { horizon: 168, overlap: 24 } } },
+    ],
   },
 ];
 

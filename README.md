@@ -149,6 +149,8 @@ The tab **Optimization** in *Prepare* has all that decides what PyPSA optimizes 
 | | |
 | --- | --- |
 | **First and last snapshot** | Optimize only a part of the time, for example one week to try something. The results then show only this part, and the network keeps all of its snapshots. With investment periods, it counts in each, as they repeat the same hours |
+| **Group hours** | Optimize a large network with fewer snapshots, see [below](#large-networks-on-a-usual-computer) |
+| **Rolling horizon** | Optimize the dispatch in windows, one after the other |
 | **Transmission losses** | Lines and transformers with a resistance lose energy. *Secants* add segments until a tolerance is met, *tangents* use a fixed number |
 | **Let units be partly on** | Units with unit commitment need not be on or off as a whole. This is faster, and the results have prices |
 | **More arguments** | The cost of existing capacity in the objective, the big-M, the scale of the objective, the cycle basis, all shadow prices in the file, and the check of the inputs |
@@ -156,6 +158,23 @@ The tab **Optimization** in *Prepare* has all that decides what PyPSA optimizes 
 **Solver** has the solver, its method, a time limit and more. This stays in your browser and is the same for all networks. The agent chooses its own solver for its runs, and can change yours if you ask it to.
 
 Or ask the agent: *Optimize only the first week, with losses in the lines*.
+
+### Large networks on a usual computer
+
+A year with all its hours often needs more memory than a computer has. Two settings help, alone or together:
+
+- **Group hours** takes neighbouring snapshots together. *Blocks* all have the same length, such as 3 hours. *Segments* have any length: short where demand and weather change fast, and long where little happens. The results have one value for each group, and its hours count.
+- **Rolling horizon** optimizes one window after the other, such as 168 snapshots, and each goes on from where the last one has ended. So it needs the memory of one window only. With an *Overlap*, a window also sees the start of the next one.
+
+A window cannot choose capacities, because it does not know the rest of the year. So let a workflow do that first: **Large network**, in *Workflow*, chooses the capacities with grouped hours, keeps them, and then finds the dispatch in every snapshot window by window.
+
+Take enough segments for the capacities, about one for each 6 hours. They average what is in them, and with too few, nights and calm hours vanish. In a test with six weeks of PyPSA-Eur, 3-hourly with 37 regions, capacities from segments of 6 hours left 0.2 % of the demand unmet, and those from 12 hours 1.6 %. Fewer segments are good for a first look.
+
+Even so, capacities from grouped hours can be too small for a single hour, and then the dispatch has no solution. So the workflow offers to **allow unmet demand** for 10,000 per MWh. This adds a generator at each bus with a load, as large as the highest demand there. The results then show when and where demand stays unmet.
+
+A window also does not know what storage and a CO2 limit are needed for later. So GridDuet first makes a plan for the whole time, with few snapshots. It says how full each storage should be at the end of each window, and how much of a limit each one should use. A window departs from it only if that saves more than three times the highest price of the plan. The result is usually a little dearer than all at once, and the limit holds for the whole time. If storage that should end as it started cannot do so, the run says how much is missing.
+
+Or ask the agent: *This network is too large for my computer. Optimize it in steps*.
 
 ### Sensitivity to one value
 
@@ -581,6 +600,12 @@ The moving arrows on the map are one layer, `features/map/FlowArrows.ts`. The gr
 
 What takes long must not hold the lock of the session, or each click waits for it. So an action can return `later(…)` from `core/registry.py`. It prepares its answer with the lock, and finds the rest without it, from a copy or from results, which do not change. `explain_result` does so. `save_network` writes a copy in a thread, and `optimize` starts its process in one. NetCDF is not safe with threads, so all files go through `load` and `save` in `core/parts.py`. The files of a run are not compressed, because that takes ten times as long.
 
+### Grouped hours and a rolling horizon
+
+`core/grouping.py` takes snapshots together and gives the results back to all of them, because a file has one value for each. Its meta data keep the size of each group, so `settings.optimized` can show what was optimized. Views therefore need not know about groups, as they do not know which snapshots were chosen. Segments use Ward's method as in tsam, which PyPSA uses, but tsam does not work with this version of pandas.
+
+`features/optimization/rolling.py` uses `optimize_with_rolling_horizon` of PyPSA. It adds the plan, as fines in the objective of each window, and stops at a window without a solution. Both are settings of the network, so a sensitivity and the stages of a workflow have them, too.
+
 ### Statistics
 
 `n.statistics` goes through all time series on every call, which takes seconds for a year of a large network. So `features/results/facts.py` calls it once per statistic, for each component and each of its buses, and keeps the result as long as the run. Groups and filters are then sums over a small table. Values over time are products of two matrices, which tests compare with PyPSA.
@@ -688,7 +713,7 @@ Then open the printed address with port 5173 instead of 8765.
 
 ### Try the agent on real requests
 
-The tests play the agent with a script, so they cannot tell if a real one understands its tools. `evals` can: it sends 33 typical requests, such as *double all solar in Germany*, through the chat to the real agent. It plays the human too, who applies what is proposed, and then looks at the network, the results and the views. Do this after a change of the tools or of the prompt. It needs a model, so CI does not run it.
+The tests play the agent with a script, so they cannot tell if a real one understands its tools. `evals` can: it sends 34 typical requests, such as *double all solar in Germany*, through the chat to the real agent. It plays the human too, who applies what is proposed, and then looks at the network, the results and the views. Do this after a change of the tools or of the prompt. It needs a model, so CI does not run it.
 
 ```bash
 uv run python -m evals.run --jobs 4 --save claude.json
@@ -718,7 +743,9 @@ Use the browser for daily work. To check the desktop window without building an 
 - An explanation cannot trace transmission losses. With them, it often finds nothing that sets a price, and says so.
 - A sensitivity has up to 25 values of one number. It can scale a time series, but not replace it with another one. It cannot change two values at once.
 - A workflow cannot repeat stages until something holds, and always runs all of them. Its power flow does not work with scenarios, investment periods or DC grids with lines, and fails if a snapshot does not converge.
-- The other ways of PyPSA to optimize, such as a rolling horizon, are not in the settings.
+- The other ways of PyPSA to optimize, such as with security constraints, are not in the settings.
+- A rolling horizon does not work with scenarios, investment periods, or a custom constraint that adds up the whole time. Its results have no shadow price for a limit over the whole time. If such a limit is very tight, the last window can have no solution.
+- With grouped hours, the shortest times on and off are rounded to groups of the mean length. In the file, all snapshots of a group have the same dispatch.
 - A number that a custom constraint reads from a component is the same in all scenarios.
 - The results do not show the shadow price of a custom constraint yet. An explanation counts its effect as part of the cost of a unit.
 - Day patterns in a report show one case only.

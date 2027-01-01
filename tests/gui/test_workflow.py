@@ -110,6 +110,39 @@ def test_stages_are_changed_and_taken_back(server: Any, page: Page) -> None:
     expect(page.get_by_role("button", name="Run 1 stage")).to_be_enabled()
 
 
+def test_a_large_network_in_two_stages(server: Any, page: Page) -> None:
+    results = open_page(page)
+    page.get_by_role("button", name="Large network").click()
+    expansion = page.get_by_role("listitem", name="expansion")
+    expansion.get_by_label("Number of segments").fill("8")
+    page.keyboard.press("Enter")
+    dispatch = page.get_by_role("listitem", name="dispatch")
+    dispatch.get_by_label("Snapshots in each window").fill("2")
+    page.keyboard.press("Enter")
+    expect(page.get_by_role("alert")).to_contain_text("less than 'horizon'")
+    expect(dispatch.get_by_label("Snapshots in each window")).to_have_value("168")
+    dispatch.get_by_label("Overlap of the windows").fill("0")
+    page.keyboard.press("Enter")
+    dispatch.get_by_label("Snapshots in each window").fill("12")
+    page.keyboard.press("Enter")
+    windows = {"horizon": 12, "overlap": 0}
+    eventually(page, lambda: stages(server)[1]["options"]["rolling_horizon"], windows)
+    allow = page.get_by_role("button", name="Allow it for 10,000")
+    allow.click()
+    expect(allow).to_be_hidden()
+    n = server.session.network
+    unmet = n.generators.query("carrier == 'load shedding'")
+    assert set(unmet.bus) == set(n.loads.bus)
+    assert (unmet.p_nom > 0).all()
+    page.get_by_role("button", name="Run 2 stages").click()
+    expect(results.get_by_role("button", name="dispatch")).to_be_visible(timeout=60_000)
+    runs = server.session.document.runs
+    sizes = [n.stores.e_nom_opt.sum() for n in runs.values()]
+    assert abs(sizes[0] - sizes[1]) < 1
+    expansion.get_by_label("Group hours").select_option("settings")
+    eventually(page, lambda: "grouped_hours" in stages(server)[0]["options"], False)
+
+
 def test_a_workflow_of_the_agent(server: Any, page: Page) -> None:
     in_thread(use_tool, server, "show_optimization", part="workflow")
     expect(page.get_by_role("heading", name="Workflow")).to_be_visible()

@@ -169,8 +169,37 @@ def test_the_agent_sets_the_arguments(server: Any, page: Page) -> None:
     expect(settings.get_by_label("Transmission losses")).to_have_value("off")
     bar.get_by_role("button", name="Apply").click()
     expect(settings.get_by_label("Transmission losses")).to_have_value("tangents")
-    expect(settings.get_by_label("Segments")).to_have_value("4")
+    expect(settings.get_by_role("spinbutton", name="Segments")).to_have_value("4")
     expect(settings.get_by_label("Scale of the objective")).to_have_value("0.01")
+
+
+def test_hours_are_grouped_and_windows_set(server: Any, page: Page) -> None:
+    page.get_by_role("tab", name="Optimization").click()
+    settings = page.get_by_role("region", name="What to optimize")
+    settings.get_by_label("Group hours").select_option("hours")
+    settings.get_by_label("Hours in each block").fill("2")
+    page.keyboard.press("Enter")
+    expect(settings).to_contain_text("Takes 24 snapshots together into 12.")
+    page.get_by_role("button", name="Optimize", exact=True).click()
+    solved = page.get_by_text("Solved. Objective").first
+    expect(solved).to_be_visible(timeout=60_000)
+    assert len(server.session.results.snapshots) == 12
+
+    settings.get_by_label("Rolling horizon").fill("6")
+    page.keyboard.press("Enter")
+    settings.get_by_label("Overlap").fill("2")
+    page.keyboard.press("Enter")
+    expect(settings).to_contain_text("3 windows have all 12 snapshots")
+    expect(settings.get_by_role("alert")).to_contain_text("can expand")
+    kept = read(server.session.network)
+    assert kept["grouped_hours"] == {"mode": "hours", "hours": 2}
+    assert kept["rolling_horizon"] == {"horizon": 6, "overlap": 2}
+    # The agent does the same, and the page follows.
+    change = partial(in_thread, use_tool, server, "set_optimization_settings")
+    change(grouped_hours={"mode": "segments"}, rolling_horizon={"horizon": None})
+    expect(settings.get_by_label("Number of segments")).to_have_value("1500")
+    expect(settings.get_by_label("Rolling horizon")).to_have_value("")
+    expect(settings.get_by_label("Overlap")).to_be_hidden()
 
 
 def test_a_custom_constraint_from_an_example(server: Any, page: Page) -> None:

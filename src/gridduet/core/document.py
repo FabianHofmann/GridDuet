@@ -328,10 +328,10 @@ class Document:
     ) -> pypsa.Network:
         """The results of a solved network in one scenario and period.
 
-        Without the snapshots that were not optimized.
+        Without the snapshots that were not optimized, and with one for each group.
         """
         wanted = (scenario, period)
-        if wanted == (None, None) and settings.solved_window(n) is None:
+        if wanted == (None, None) and settings.is_as_solved(n):
             return n
         for i, (solved, part, _) in enumerate(self._results):
             if solved is n and part == wanted:

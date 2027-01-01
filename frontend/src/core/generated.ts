@@ -1323,6 +1323,12 @@ export type GroupRef = {
   label: string;
 };
 
+export type GroupedHours = {
+  mode: "off" | "hours" | "segments";
+  hours?: number | null;
+  segments?: number | null;
+};
+
 export type Grouping = {
   key: string;
   label: string;
@@ -1337,6 +1343,11 @@ export type Groups = {
   possible: Array<gridduet__features__groups__actions__Column>;
   composite_types: Array<CompositeTypeInfo>;
   composite_example: string;
+};
+
+export type Horizon = {
+  horizon?: number | null;
+  overlap?: number | null;
 };
 
 export type ImportShapesArgs = {
@@ -1675,6 +1686,9 @@ export type OptimizationSettings = {
   changed: Array<string>;
   snapshots: TimeRange;
   optimized: number;
+  solved: number;
+  windows: number;
+  expandable: number;
   problem: string | null;
   solvers: Array<string>;
 };
@@ -2114,6 +2128,8 @@ export type SetInvestmentPeriodsArgs = {
 
 export type SetOptimizationSettingsArgs = {
   snapshots?: Window | null;
+  grouped_hours?: GroupedHours | null;
+  rolling_horizon?: Horizon | null;
   transmission_losses?: Losses | null;
   linearized_unit_commitment?: boolean | null;
   committable_big_m?: number | "automatic" | null;
@@ -2181,6 +2197,8 @@ export type Setter = {
 
 export type Settings = {
   snapshots: Window;
+  grouped_hours: GroupedHours;
+  rolling_horizon: Horizon;
   transmission_losses: Losses;
   linearized_unit_commitment: boolean;
   committable_big_m: number | "automatic";

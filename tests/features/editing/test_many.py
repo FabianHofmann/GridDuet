@@ -564,3 +564,42 @@ def test_the_human_reads_what_changes(call: Any, session: Session) -> None:
     assert session.undo_steps[-1].summary == (
         "Edit Bus 'München'. Rename Bus 'München' to 'M'"
     )
+
+
+@pytest.mark.parametrize("scenarios", [False, True])
+def test_a_generator_for_the_highest_demand_of_each_bus(
+    call: Any, session: Session, scenarios: bool
+) -> None:
+    n = session.network
+    demand = n.get_switchable_as_dense("Load", "p_set")
+    peaks = demand.T.groupby(n.loads.bus).sum().max(axis=1)
+    call(
+        "create_components",
+        components=[
+            {"type": "Bus", "name": "empty", "values": {"x": 9, "y": 51}},
+            {
+                "type": "Load",
+                "name": "second",
+                "values": {"bus": "Berlin", "p_set": 1000},
+            },
+        ],
+    )
+    peaks["Berlin"] += 1000
+    if scenarios:
+        call("set_scenarios", weights={"calm": 0.5, "windy": 0.5})
+    unmet = {
+        "type": "Generator",
+        "name": "{bus} unmet",
+        "values": {"bus": "{bus}", "p_nom": "{peak_demand}", "marginal_cost": 1e4},
+        "for_each_bus": {"name": "*"},
+    }
+    created = call("create_components", components=[unmet])["created"]
+    assert set(created) == {f"{bus} unmet" for bus in peaks.index}
+    sizes = session.inputs.generators.p_nom[created]
+    for bus, peak in peaks.items():
+        size = np.unique(sizes.filter(like=f"{bus} unmet"))
+        assert len(size) == 1
+        assert peak <= size[0] < peak + 1
+    with pytest.raises(ActionError, match="None of these buses has a load"):
+        alone = unmet | {"for_each_bus": {"name": "empty"}}
+        call("create_components", components=[alone])

@@ -3,6 +3,7 @@
 from contextlib import nullcontext
 from typing import Annotated, Any, Literal, NotRequired, TypedDict
 
+import numpy as np
 import pypsa
 from pydantic import Field
 
@@ -30,6 +31,10 @@ from gridduet.features.editing import csv_series
 Scenario = Annotated[
     str | None, Field(description="Only in this scenario, by default in all")
 ]
+
+
+PEAK = "{peak_demand}"
+"""Stands for the highest demand at the bus in what is repeated for each bus."""
 
 
 def crowd(
@@ -105,7 +110,8 @@ class New(Component):
             '{"bus_carrier": "AC"}, in the form of `where` in change_many. {bus} in '
             "`name` and in texts of `values` stands for the name of the bus. For "
             'example {"type": "Generator", "name": "{bus} solar", "values": {"bus": '
-            '"{bus}", "carrier": "solar"}}. A new bus gets the place of the other one'
+            '"{bus}", "carrier": "solar"}}. A new bus gets the place of the other. '
+            "{peak_demand} is the highest demand there"
         ),
     ] = None
 
@@ -131,6 +137,34 @@ class Imported(TypedDict):
     """How the rows of the file were matched with the snapshots."""
 
 
+def peak_demand(n: pypsa.Network) -> dict[str, float]:
+    """What the loads at each bus need at most in one snapshot, in any scenario."""
+    loads = n.c.loads.static
+    if loads.empty:
+        return {}
+    demand = -n.get_switchable_as_dense("Load", "p_set") * loads["sign"]
+    demand = demand.loc[:, loads["active"].astype(bool)]
+    levels: list[Any] = [loads["bus"].reindex(demand.columns).to_numpy()]
+    if n.has_scenarios:
+        levels.append(demand.columns.get_level_values("scenario"))
+    peaks = demand.T.groupby(levels).sum().max(axis=1)
+    found = peaks.groupby(level=0).max()
+    # Whole numbers, which are easy to read. More than needed does no harm.
+    return {str(bus): float(np.ceil(peak)) for bus, peak in found.items() if peak > 0}
+
+
+def places_for(n: pypsa.Network, c: New) -> tuple[list[str], dict[str, float]]:
+    """The buses to create it at, and the highest demand there if it needs that."""
+    buses = buses_for(n, c.name, c.for_each_bus or {})
+    if PEAK not in c.values.values():
+        return buses, {}
+    peaks = peak_demand(n)
+    buses = [bus for bus in buses if bus in peaks]
+    if not buses:
+        raise ActionError("None of these buses has a load with a demand.")
+    return buses, peaks
+
+
 def expand(n: pypsa.Network, components: list[New]) -> list[New]:
     """With one for each bus where that is asked for."""
     found: list[New] = []
@@ -141,8 +175,12 @@ def expand(n: pypsa.Network, components: list[New]) -> list[New]:
             continue
         if c.type == "Bus" and not places:
             places = groups.places_of_buses(n)
-        for bus in buses_for(n, c.name, c.for_each_bus):
-            values = repeat(c.values, bus)
+        buses, peaks = places_for(n, c)
+        for bus in buses:
+            values = {
+                key: peaks[bus] if value == PEAK else repeat(value, bus)
+                for key, value in c.values.items()
+            }
             if c.type == "Bus":
                 x, y = places[bus]
                 values = {"x": x, "y": y} | values
@@ -158,7 +196,7 @@ def name_new(n: pypsa.Network, components: list[New]) -> str:
     parts = [label(single)] if single else []
     for c in repeated:
         where = c.for_each_bus or {}
-        buses = buses_for(n, c.name, where)
+        buses, _ = places_for(n, c)
         more = f" and {len(buses) - 1} more" if len(buses) > 1 else ""
         first = repeat(c.name, buses[0])
         parts.append(f"{c.type} '{first}'{more}, one for {each_bus(where)}")
@@ -266,15 +304,15 @@ def create_components(
         ),
     ] = None,
 ) -> Created:
-    """Create components. All are created, or none if one is invalid.
+    """Create all components in one call, not one by one.
 
-    Create all in one call, not one by one. To add the same at many buses, list it once
+    All are created, or none. To add the same at many buses, list it once
     with `for_each_bus`. Buses use `x` for longitude and
     `y` for latitude. A link or process can connect more buses with `bus2`, `bus3` and
     so on, each with its own `efficiency2` or `rate2`. Prefer a Store with `max_hours`
     to a StorageUnit, which PyPSA is going to remove. Generators that depend on the
     weather need a profile as `p_max_pu`: take the one of a similar component with
-    `like`, or give a series. Read the `notes` in the answer.
+    `like`, or give a series. Read the `notes`.
     """
     new = expand(s.network, components)
     by_type: dict[ComponentType, list[grid.NewComponent]] = {}

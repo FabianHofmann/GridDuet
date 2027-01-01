@@ -687,7 +687,7 @@ def test_without_a_label_there_is_none_of_the_outer_group(
 
 
 def test_a_place_in_one_network_is_one_in_any_order() -> None:
-    networks = []
+    networks, kept = [], []
     for type_ in ("Bus", "Generator"):
         n = pypsa.Network()
         n.add("Bus", ["a", "b"], x=[1, 2], y=[1, 2])
@@ -695,6 +695,8 @@ def test_a_place_in_one_network_is_one_in_any_order() -> None:
         n.groups.add("kind", ["one"])
         n.components[type_].static["kind"] = "one"
         networks.append(InputFacts(n))
+        # The facts only know their network for as long as somebody else has it.
+        kept.append(n)
     for order in (networks, networks[::-1]):
         found = choices.choices(order, order[0].n)["groupings"]
         (kind,) = [each for each in found if each["key"] == "kind"]
