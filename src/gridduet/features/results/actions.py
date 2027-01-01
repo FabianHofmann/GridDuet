@@ -937,13 +937,12 @@ def get_energy_flows(
 ) -> EnergyFlows:
     """Follow the energy from its sources over each energy carrier to its uses.
 
-    This is the Sankey diagram of show_statistics. Its `links` go from one node to
-    another: from a technology to the energy carrier that it supplies, or from a carrier
-    to what takes from it. A converter, such as an electrolysis, has both, and the
-    difference goes to Losses, or comes from the surroundings, as in a heat pump. What
-    a storage takes and gives back to the same carrier cancels out. It has one case, by
-    default the first that the human compares. Energy and, with the `bus_carrier` of
-    it in `where`, carbon in tonnes.
+    This is the Sankey diagram of show_statistics. Its `links` go from a technology to
+    the energy carrier that it supplies, and from a carrier to what takes from it. What
+    a converter loses goes to Losses, and what a heat pump gains comes from the
+    surroundings. What a storage takes and gives back cancels out. It has one case, by
+    default the first that the human compares. With a `bus_carrier` in tonnes in
+    `where`, it follows those.
     """
     rows, head = compared(s, "results", step, cases, in_groups, single=cases is None)
     found = energy.energy_flows(rows, s.inputs, group_by, where, components, most)
@@ -1152,12 +1151,11 @@ Chart = Annotated[
     ],
     Field(
         description="runs: a line for each group over the values of the sensitivity; "
-        "years: a line for each pathway over the investment periods, or over the "
-        "networks of different years, see set_pathways; "
+        "years: a line for each pathway over the investment periods or the "
+        "networks of each year, see set_pathways; "
         "time: values over time; duration: sorted from high to low; days: "
-        "pattern by day and hour; map: a pie for each place; sankey: the energy flows "
-        "from sources over energy carriers to uses, see get_energy_flows, only for "
-        "energy_balance"
+        "pattern by day and hour; map: a pie for each place; sankey: only for "
+        "energy_balance, see get_energy_flows"
     ),
 ]
 
@@ -1325,8 +1323,8 @@ def show_statistics(
         Field(
             description="As in get_analysis, by default carrier, bus for "
             "demand, or composite if only several of them are shown. The map needs a "
-            "place, by default bus. Over the years it is by default pathway, for one "
-            "line each, and with any other there is a chart for each pathway. Bars "
+            "place, by default bus. Over the years it is by default pathway, and any "
+            "other has a chart for each pathway. Bars "
             "of energy_balance are by default grouped by bus_carrier and split by "
             "carrier"
         ),
