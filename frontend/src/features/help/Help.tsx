@@ -54,7 +54,7 @@ export function Help() {
           </p>
           <ol>
             <li>
-              <strong>Prepare</strong> has the network: its map, its components in a table, and the settings of the
+              <strong>Prepare</strong> has the network: its map, its components in a table, its time axis, and the settings of the
               optimization.
             </li>
             <li>

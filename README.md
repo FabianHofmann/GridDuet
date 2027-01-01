@@ -98,9 +98,9 @@ Press **Ctrl+K** for the command palette, a small window that finds all commands
 | --- | --- |
 | F1 | Help, with all keys |
 | Ctrl+K, Ctrl+P or Ctrl+Shift+P | Command palette |
-| Ctrl+1 to Ctrl+5 | *Prepare*: Overview, Statistics, Components, Composites, Optimization |
-| Ctrl+6, Ctrl+7 | *Analyze*: Overview, Statistics |
-| Ctrl+8 | *Report* |
+| Ctrl+1 to Ctrl+6 | *Prepare*: Overview, Statistics, Components, Composites, Time, Optimization |
+| Ctrl+7, Ctrl+8 | *Analyze*: Overview, Statistics |
+| Ctrl+9 | *Report* |
 | Ctrl+F | Groups and components. The arrows move in the lists, → opens a line and ← folds it. Enter selects, and Ctrl+Enter adds to the selection |
 | Ctrl+E | Edit the selection in the table |
 | Ctrl+I | Agent |
@@ -142,14 +142,21 @@ Groups and composites are those of PyPSA, [`n.groups`](https://github.com/PyPSA/
 
 ## Set up the optimization
 
-The tab **Optimization** in *Prepare* has all that decides what PyPSA optimizes and how: the settings, your own constraints and the formulation.
+The tab **Time** in *Prepare* decides what the optimization sees of the time series. The network keeps all of its snapshots:
+
+| | |
+| --- | --- |
+| **First and last snapshot** | Optimize only a part of the time, for example one week to try something. The results then show only this part. With investment periods, it counts in each, as they repeat the same hours |
+| **Group hours** | Optimize a large network with fewer snapshots, see [below](#large-networks-on-a-usual-computer) |
+
+Below them, charts show demand, wind and sun, before and after the hours are grouped. So you see what grouping loses before you optimize. Of a longer time, they show the week with the highest demand, and the lowest and highest values of all of it. Wind and sun are the mean of all profiles.
+
+The tab **Optimization** has all else that decides what PyPSA optimizes and how: the settings, your own constraints and the formulation.
 
 **What to optimize** has the arguments of [`n.optimize`](https://github.com/PyPSA/PyPSA/blob/v2/pypsa/optimization/optimize.py). They are saved with the network, undo takes them back, and they count for your runs and for those of the agent. So two open networks can differ in them, and a comparison of both says so.
 
 | | |
 | --- | --- |
-| **First and last snapshot** | Optimize only a part of the time, for example one week to try something. The results then show only this part, and the network keeps all of its snapshots. With investment periods, it counts in each, as they repeat the same hours |
-| **Group hours** | Optimize a large network with fewer snapshots, see [below](#large-networks-on-a-usual-computer) |
 | **Rolling horizon** | Optimize the dispatch in windows, one after the other |
 | **Transmission losses** | Lines and transformers with a resistance lose energy. *Secants* add segments until a tolerance is met, *tangents* use a fixed number |
 | **Let units be partly on** | Units with unit commitment need not be on or off as a whole. This is faster, and the results have prices |
@@ -163,8 +170,8 @@ Or ask the agent: *Optimize only the first week, with losses in the lines*.
 
 A year with all its hours often needs more memory than a computer has. Two settings help, alone or together:
 
-- **Group hours** takes neighbouring snapshots together. *Blocks* all have the same length, such as 3 hours. *Segments* have any length: short where demand and weather change fast, and long where little happens. The results have one value for each group, and its hours count.
-- **Rolling horizon** optimizes one window after the other, such as 168 snapshots, and each goes on from where the last one has ended. So it needs the memory of one window only. With an *Overlap*, a window also sees the start of the next one.
+- **Group hours**, in the tab *Time*, takes neighbouring snapshots together. *Blocks* all have the same length, such as 3 hours. *Segments* have any length: short where demand and weather change fast, and long where little happens. The results have one value for each group, and its hours count.
+- **Rolling horizon**, in *Optimization*, optimizes one window after the other, such as 168 snapshots, and each goes on from where the last one has ended. So it needs the memory of one window only. With an *Overlap*, a window also sees the start of the next one.
 
 A window cannot choose capacities, because it does not know the rest of the year. So let a workflow do that first: **Large network**, in *Workflow*, chooses the capacities with grouped hours, keeps them, and then finds the dispatch in every snapshot window by window.
 
@@ -332,10 +339,10 @@ Networks are compared by name:
 
 ## Explore the results
 
-The main area has three parts. **Prepare** is what goes into the optimization: an overview with the network as a map or a schematic (the schematic comes first if no bus has coordinates in degrees), the components in a table, the composites, the setup of the optimization and statistics of the inputs. **Analyze** is what comes out. A dot appears there when a run is done, and it says *outdated* once you change the network. **Show the results** beside *Optimize* leads there. If a run fails, *Analyze* says what may be the cause. **Report** is for what you tell others about it, see [Write a report](#write-a-report).
+The main area has three parts. **Prepare** is what goes into the optimization: an overview with the network as a map or a schematic (the schematic comes first if no bus has coordinates in degrees), the components in a table, the composites, the time axis, the setup of the optimization and statistics of the inputs. **Analyze** is what comes out. A dot appears there when a run is done, and it says *outdated* once you change the network. **Show the results** beside *Optimize* leads there. If a run fails, *Analyze* says what may be the cause. **Report** is for what you tell others about it, see [Write a report](#write-a-report).
 
 - **Overview** draws the network with its flows, as a map or a schematic, above the numbers. Colours show the loading, arrows the direction of flow. On the map, the width of a line is its capacity, compared with the largest one of its energy carrier. At a moment, the part in use is filled. Small arrows then move with the flow, faster where a line is closer to its limit. **»** below the drawing stops them, and they rest from the start if your system asks for less motion. Or ask the agent: *Stop the moving arrows*. Several branches of an energy carrier between the same two places are one line, with their net flow. With many energy carriers, the mean prices are those where most money changes hands, and **Show more** lists the others. *Over time* has supply, demand and price of the main energy carrier. To see another one, select it in the panel on the left. After another run, small numbers say how the cost, the prices and the demand have changed since the run before. If several networks are open, their charts have the same order of technologies and share a scale. Click *currency not set* to say which currency the costs are in. Move the slider or click the chart to go to a moment, which stays after another run. Drag the line below the network to give it more or less room, and double-click it for the usual height. *By technology* and *By component* have energy, capacities, costs and what was earned.
-- **The line below the tabs** says what each view shows: the case, and what is selected of it. Its × goes back to the whole network. *Components*, *Composites*, *Optimization* and *Report* do not follow the selection, and the line says so.
+- **The line below the tabs** says what each view shows: the case, and what is selected of it. Its × goes back to the whole network. *Components*, *Composites*, *Time*, *Optimization* and *Report* do not follow the selection, and the line says so.
 - **The overview follows the selection.** Select a bus, a group or any components, on the left or in the drawing, and all of its numbers are those of the selection. A bus stands for everything at it. With nothing selected, it shows the whole network.
 - **Statistics** answers most other questions with a chart. It follows the selection, too, in *Prepare* and *Analyze*. If the selection has nothing in the chart, a line above it says so:
 

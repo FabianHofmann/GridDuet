@@ -266,7 +266,7 @@ export const CATALOGUE = {
 
 export type ComponentType = keyof typeof CATALOGUE;
 
-export type PanelName = "schematic" | "map" | "components" | "composites" | "optimization" | "input_statistics" | "overview" | "statistics" | "report" | "cases" | "groups" | "component_lists" | "outline" | "agent" | "help" | "log" | "solver" | "terminal" | "proposal";
+export type PanelName = "schematic" | "map" | "components" | "composites" | "time" | "optimization" | "input_statistics" | "overview" | "statistics" | "report" | "cases" | "groups" | "component_lists" | "outline" | "agent" | "help" | "log" | "solver" | "terminal" | "proposal";
 
 export const INPUT_METRICS: readonly string[] = ["demand", "available_energy", "installed_capacity", "installed_storage", "expansion_limit", "availability", "marginal_cost", "investment_cost", "installed_cost"];
 
@@ -1028,6 +1028,11 @@ export type ElementChange = {
   unit: string | null;
 };
 
+export type Ends = {
+  lowest: number;
+  highest: number;
+};
+
 export type EnergyFlows = {
   outdated: boolean;
   objective: number | "inf" | "-inf" | null;
@@ -1243,6 +1248,7 @@ export type GetGroupsArgs = {
 };
 
 export type GetOptimizationSettingsArgs = {
+  profiles?: boolean;
 };
 
 export type GetOverridesArgs = {
@@ -1691,6 +1697,7 @@ export type OptimizationSettings = {
   expandable: number;
   problem: string | null;
   solvers: Array<string>;
+  profiles?: Profiles | null;
 };
 
 export type OptimizeArgs = {
@@ -1832,6 +1839,22 @@ export type PriceDrivers = {
   others: number;
   rest: number | "inf" | "-inf" | null;
   findings: Array<Finding>;
+};
+
+export type Profile = {
+  name: string;
+  color: string;
+  before: Array<number>;
+  after: Array<number> | null;
+  ends_before: Ends;
+  ends_after: Ends | null;
+};
+
+export type Profiles = {
+  snapshots: Array<string>;
+  is_part: boolean;
+  mean_hours: number;
+  profiles: Array<Profile>;
 };
 
 export type Property = {

@@ -6,6 +6,7 @@ import { NoResults } from "./NoResults";
 import { OptimizeButtons } from "./OptimizeButtons";
 import { RunStatus } from "./RunStatus";
 import { SolverLog } from "./SolverLog";
+import { TimeCommands } from "./TimeCommands";
 
 export default defineFeature({
   panels: [
@@ -19,6 +20,16 @@ export default defineFeature({
       scope: { whole: "The optimization is always about the whole network" },
       component: lazy(() => import("./OptimizationPanel")),
     },
+    {
+      id: "time",
+      title: "Time",
+      slot: "main",
+      group: "prepare",
+      order: 45,
+      scope: { whole: "The time axis is that of the whole network" },
+      component: lazy(() => import("./TimePage")),
+    },
+    { id: "time-commands", title: "Time", slot: "overlay", order: 31, component: TimeCommands },
     { id: "limit-commands", title: "Limits", slot: "overlay", order: 30, component: LimitCommands },
     { id: "no-results", title: "Results", slot: "no-results", order: 10, component: NoResults },
     { id: "old-results", title: "Outdated results", slot: "main-header", order: 20, component: OldResults },

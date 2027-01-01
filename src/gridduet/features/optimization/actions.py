@@ -2,7 +2,7 @@
 
 import time
 from contextlib import suppress
-from typing import Annotated, Any, Literal, TypedDict, cast
+from typing import Annotated, Any, Literal, NotRequired, TypedDict, cast
 
 import linopy
 import pypsa
@@ -25,6 +25,7 @@ from gridduet.core.settings import (
 from gridduet.core.where import Many, Wanted, Where, label, named
 from gridduet.features.optimization.options import Option, check
 from gridduet.features.optimization.outcomes import Outcome, read_outcomes
+from gridduet.features.optimization.profiles import Profiles, read_profiles
 from gridduet.features.optimization.rolling import (
     count_windows,
     not_fixed,
@@ -63,6 +64,8 @@ class OptimizationSettings(TypedDict):
     problem: str | None
     """Why the chosen snapshots do not fit the network any more."""
     solvers: list[str]
+    profiles: NotRequired[Profiles | None]
+    """Only if asked for. None if the chosen snapshots do not fit."""
     """Those that are installed. HiGHS is always there."""
 
 
@@ -107,7 +110,16 @@ def chosen(solver: str, options: dict[str, Option] | None) -> Json:
 
 
 @action()
-def get_optimization_settings(s: Session) -> OptimizationSettings:
+def get_optimization_settings(
+    s: Session,
+    profiles: Annotated[
+        bool,
+        Field(
+            description="Also demand, wind and sun before and after the hours are "
+            "grouped, in % of the highest value, to see what that loses"
+        ),
+    ] = False,
+) -> OptimizationSettings:
     """Get the arguments that PyPSA optimizes the network with, and the solvers.
 
     The solver that the human has chosen is `solver_settings` in `view` of get_state.
@@ -123,7 +135,7 @@ def get_optimization_settings(s: Session) -> OptimizationSettings:
             windows = count_windows(solved, *rolling)
     except ActionError as error:
         problem = str(error)
-    return {
+    found: OptimizationSettings = {
         "settings": settings.read(n),
         "changed": list(settings.changed(n)),
         "snapshots": {
@@ -139,6 +151,18 @@ def get_optimization_settings(s: Session) -> OptimizationSettings:
         "problem": problem,
         "solvers": list(linopy.available_solvers),
     }
+    if not profiles:
+        return found
+    if problem is not None:
+        found["profiles"] = None
+        return found
+    copy = parts.copy_network(n)
+
+    def look() -> OptimizationSettings:
+        found["profiles"] = read_profiles(copy)
+        return found
+
+    return later(look)
 
 
 def merge_losses(before: Losses, given: Losses) -> Losses:

@@ -12,6 +12,9 @@ export const useNetworkSettings = create<{
   answered: number;
 }>(() => ({ found: null, answered: 0 }));
 
+/** The settings that the tab *Time* has. */
+export const TIME = ["snapshots", "grouped_hours"];
+
 /** Change some of them. False if the server refuses. */
 export async function change(given: SetOptimizationSettingsArgs): Promise<boolean> {
   const isDone = await act("set_optimization_settings", given);

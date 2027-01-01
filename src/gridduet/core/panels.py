@@ -10,7 +10,10 @@ PANELS: dict[str, str] = {
     "show_table",
     "composites": "the composite types with their parts and math, and a table of the "
     "composites with their parameters. See get_groups, edit_composite",
-    "optimization": "the settings of the optimization and its solver, the "
+    "time": "the time axis: the first and last snapshot to optimize and grouped "
+    "hours, with charts of what grouping does to demand, wind and sun. See "
+    "set_optimization_settings",
+    "optimization": "the other settings of the optimization and its solver, the "
     "sensitivity, the workflow, custom constraints and the formulation. See "
     "show_optimization",
     "input_statistics": "charts and maps of the inputs, such as demand and capacities, "
