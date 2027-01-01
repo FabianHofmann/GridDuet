@@ -14,6 +14,7 @@ import { spans, type Span } from "../spans";
 import { TimeBar } from "../TimeBar";
 import { PathwayTable } from "./PathwayTable";
 import { RunsView } from "./RunsView";
+import { SankeyView } from "./SankeyView";
 import { useResult } from "../useResult";
 import { BarChart } from "./BarChart";
 import { casesOf, forReport, isSame, references } from "./compared";
@@ -25,7 +26,7 @@ import { useScope } from "../../../core/scope";
 import { EmptyNote } from "./EmptyNote";
 import { entriesOf, hasSides } from "./sides";
 import { useChosenLimits } from "../../../core/useChosen";
-import { follow, groupingsOf, fitsPer, fitsView, LIMIT_PRICE, isApart, lineGroups, LINES, LINES_BY, MOST, NO_CASES, onOneCarrier, partOf, questionOf, RELATIVE, resolve, restart, secondsOf, useChange, useSetup, VIEWS, type LineValue, type Metric, type Per, type Resolved, type View } from "./state";
+import { canGroup, follow, groupingsOf, fitsPer, fitsView, LIMIT_PRICE, isApart, lineGroups, LINES, LINES_BY, MOST, onOneCarrier, partOf, questionOf, RELATIVE, resolve, restart, secondsOf, useChange, useSetup, VIEWS, type LineValue, type Metric, type Per, type Resolved, type View } from "./state";
 import { haveYears, PATHWAY } from "./years";
 import { YearsView } from "./YearsView";
 import { useTold } from "../../../core/view";
@@ -244,26 +245,29 @@ export function ChartView(props: {
       const groups: Resolved["where"] = {};
       if (group !== null) groups[groupBy] = [group].flat();
       if (part !== null && splitBy) groups[splitBy] = [part];
-      if (Object.values(groups).flat().includes(OTHER)) return;
-      // Of what was kept, only the components can still be there.
-      if (kept && (CASES.some((key) => key in groups) || !(hasResults || isInput))) return;
-      const question = { metric, ...filter, cases: kept ? null : { ...cases, difference: null }, groups };
-      const labels = Object.entries(groups).map(([by, keys]) => {
-        const known = choices.groupings.find(({ key }) => key === by)?.values;
-        const names = keys.map((key) => known?.find((value) => value.key === key)?.label || key || "no name");
-        return names.length > 1 ? `${names[0]} and ${names.length - 1} more` : names[0];
-      });
-      let done: ReturnType<typeof startMark>;
-      let refs: Ref[] = [];
-      chooseInChart(async () => {
-        done = startMark({ groups, label: labels.join(", ") }, add);
-        const found = (await callAction("find_result_components", question)) as Ref[];
-        // Another network can have components that the shown one has not.
-        const known = new Set(useStore.getState().items.map(refKey));
-        refs = found.filter((ref) => known.has(refKey(ref)));
-        return refs;
-      }, add, (selection) => done(refs, selection));
+      pick(groups, add, metric);
     };
+  };
+  const pick = (groups: Resolved["where"], add: boolean, metric: Metric = setup.metric.key) => {
+    if (Object.values(groups).flat().includes(OTHER)) return;
+    // Of what was kept, only the components can still be there.
+    if (kept && (CASES.some((key) => key in groups) || !(hasResults || isInput))) return;
+    const question = { metric, ...filter, cases: kept ? null : { ...cases, difference: null }, groups };
+    const labels = Object.entries(groups).map(([by, keys]) => {
+      const known = choices.groupings.find(({ key }) => key === by)?.values;
+      const names = keys.map((key) => known?.find((value) => value.key === key)?.label || key || "no name");
+      return names.length > 1 ? `${names[0]} and ${names.length - 1} more` : names[0];
+    });
+    let done: ReturnType<typeof startMark>;
+    let refs: Ref[] = [];
+    chooseInChart(async () => {
+      done = startMark({ groups, label: labels.join(", ") }, add);
+      const found = (await callAction("find_result_components", question)) as Ref[];
+      // Another network can have components that the shown one has not.
+      const known = new Set(useStore.getState().items.map(refKey));
+      refs = found.filter((ref) => known.has(refKey(ref)));
+      return refs;
+    }, add, (selection) => done(refs, selection));
   };
 
   if (problem) return <p className="muted">{problem}</p>;
@@ -303,6 +307,7 @@ export function ChartView(props: {
       />
     );
   }
+  if (view === "sankey") return <SankeyView setup={setup} filter={filter} cases={cases} isFixed={isFixed} onPick={pick} onTip={onTip} onEmpty={onEmpty} />;
   if (view === "days") return <DayPatternView {...time} />;
   if (view === "time" || view === "duration")
     return (
@@ -369,7 +374,7 @@ function Controls(props: { choices: AnalysisChoices; setup: Resolved; only: Show
   const { snapshots } = choices;
   const { view, metric } = setup;
   const isMap = view === "map";
-  const options = groupingsOf(metric, choices).filter(({ is_place, is_case }) => is_place || (!isMap && !(is_case && NO_CASES.includes(view))));
+  const options = groupingsOf(metric, choices).filter((one) => canGroup(view, one));
   const networks = useStore((s) => s.session!.networks);
   const batch = useStore((s) => batchOf(s.session!));
   const isSweep = useStore((s) => s.session!.sensitivity !== null);

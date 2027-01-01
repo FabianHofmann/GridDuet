@@ -138,3 +138,15 @@ ul.line-key { list-style: none; margin: 0; padding: 0; }
 .pathways summary { cursor: pointer; }
 .pathways :is(th, td) { padding: 3px 16px 3px 0; text-align: left; }
 .pathways input[type="number"] { width: 88px; }
+
+/* Energy flows */
+.sankey { flex: 1; min-width: 0; min-height: 0; overflow: auto; }
+.sankey[data-fixed="true"] { flex: none; overflow: hidden; }
+.sankey svg { display: block; }
+.sankey-link { fill-opacity: 0.38; }
+.sankey-link:hover { fill-opacity: 0.65; }
+.sankey-node[role="button"] { cursor: pointer; }
+.sankey-name { pointer-events: none; font-size: 12px; fill: var(--ink); paint-order: stroke; stroke: var(--surface); stroke-width: 3px; stroke-linejoin: round; }
+.sankey-name tspan { fill: var(--muted); font-size: 11px; }
+.sankey-node:is([aria-pressed="true"], :hover, :focus-visible) rect { stroke: var(--ink); stroke-width: 1.5; }
+:is(.sankey-link, .sankey-node, .sankey-name)[data-dimmed="true"] { opacity: 0.25; }

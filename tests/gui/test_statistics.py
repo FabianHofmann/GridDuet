@@ -727,3 +727,48 @@ def test_years_have_a_line_for_each_pathway(server: Any, page: Page) -> None:
     expect(last).to_be_visible()
     fits = "s => s.scrollWidth <= s.clientWidth"
     eventually(page, lambda: figure.locator(".year-panels").evaluate(fits), True)
+
+
+def test_a_sankey_diagram_has_the_flows(server: Any, page: Page) -> None:
+    n = pypsa.Network(snapshots=[0, 1])
+    for name, color in {"AC": "#e0b11e", "gas": "#c75a2b", "H2": "#b054a8"}.items():
+        n.add("Carrier", name, color=color)
+        n.add("Bus", name, carrier=name)
+    n.add("Carrier", ["wind", "electrolysis", "turbine", "tank"])
+    n.add("Generator", "gas field", bus="gas", carrier="gas", p_nom=900)
+    wind = pd.Series([1.0, 0.0], n.snapshots)
+    n.add("Generator", "wind", bus="AC", carrier="wind", p_nom=300, p_max_pu=wind)
+    ends = {"plant": ("gas", "AC", "gas", 0.5), "cell": ("AC", "H2", "electrolysis", 1)}
+    ends["turbine"] = ("H2", "AC", "turbine", 0.5)
+    for name, (start, end, carrier, rate) in ends.items():
+        about = {"carrier": carrier, "efficiency": rate, "p_nom": 900}
+        # Gas is dear, so that hydrogen gives power, too.
+        cost = 99 if name == "plant" else 1
+        n.add("Link", name, bus0=start, bus1=end, **about, marginal_cost=cost)
+    n.add("Store", "tank", bus="H2", carrier="tank", e_nom=100)
+    n.add("Load", "town", bus="AC", p_set=100)
+    n.add("Load", "factory", bus="H2", p_set=pd.Series([50.0, 0.0], n.snapshots))
+    n.optimize(log_to_console=False)
+    in_thread(server.session.add_network, n, None)
+    show = partial(in_thread, use_tool, server)
+    show("show_statistics", metric="supply")
+    area = page.get_by_role("region", name="Statistics", exact=True)
+    option = area.get_by_label("Chart", exact=True).locator("option", has_text="Sankey")
+    expect(option).to_be_disabled()
+    area.get_by_role("button", name="Energy balance").click()
+    area.get_by_label("Chart", exact=True).select_option("Sankey diagram")
+    chart = area.get_by_role("group", name="Energy flows")
+    expect(chart.get_by_role("img", name="wind to AC: 250 MWh")).to_be_visible()
+    # 100 MWh of hydrogen wait in the tank for the hour without wind.
+    expect(chart.get_by_role("img", name="turbine to AC: 50.0 MWh")).to_be_visible()
+    expect(chart.get_by_role("img", name="turbine to Losses: 50.0 MWh")).to_be_visible()
+
+    # A node selects what is behind it. The chart stays.
+    chart.get_by_role("button", name="gas (Link)").click()
+    eventually(page, lambda: [r["name"] for r in server.session.selection], ["plant"])
+    expect(chart.get_by_role("button", name="wind")).to_be_visible()
+
+    area.get_by_role("button", name="Add to report").click()
+    page.get_by_role("tab", name="Report").click()
+    figure = page.locator('.report-chart[data-view="sankey"]')
+    expect(figure.get_by_role("img", name="wind to AC: 250 MWh")).to_be_visible()

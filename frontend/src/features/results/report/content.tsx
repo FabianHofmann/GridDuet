@@ -29,7 +29,7 @@ const placeOf = (components: Shown[] | null) => (components?.length ? nameOf(com
 /** What a block is called that has no title of its own. */
 export function usualTitle({ kind, metric, chart, second, components, before, after }: Content, kept: Block["kept"] = null, over: string | null = null): string {
   const place = placeOf(components);
-  const statistic = [metric ?? "chart", ...(second ? [second] : [])].join(" and ").replaceAll("_", " ");
+  const statistic = chart === "sankey" ? "energy flows" : [metric ?? "chart", ...(second ? [second] : [])].join(" and ").replaceAll("_", " ");
   return {
     section: "Section",
     text: "Text",
@@ -207,7 +207,7 @@ function KeptChart({ id, block, about }: { id: string; block: Content; about: No
   const { data } = useResult("get_report", { numbers_of: id });
   const kept = data?.numbers;
   if (!kept) return null;
-  const { choices, group_by, split_by, analysis, over_time } = kept;
+  const { choices, group_by, split_by, analysis, over_time, flows } = kept;
   const setup: Resolved = {
     metric: choices.metrics[0]!,
     view: block.chart,
@@ -236,7 +236,7 @@ function KeptChart({ id, block, about }: { id: string; block: Content; about: No
   const rows = Math.ceil(count / (count > 3 ? 2 : 1));
   return (
     <SetupContext value={store}>
-      <AnswersContext value={{ get_analysis: analysis ?? undefined, get_analysis_over_time: over_time ?? undefined }}>
+      <AnswersContext value={{ get_analysis: analysis ?? undefined, get_analysis_over_time: over_time ?? undefined, get_energy_flows: flows ?? undefined }}>
         {single.length > 0 && <p className="muted">Shows {single.join(" and ")}.</p>}
         <Drawing choices={choices} setup={setup} only={components} wanted={kept.cases} hint={null} kept={kept} height={rows > 1 ? HEAD + rows * PANE : undefined} />
       </AnswersContext>
