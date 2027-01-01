@@ -180,3 +180,14 @@ function spread(column: PlacedNode[], padding: number, bottom: number) {
     end = node.y - padding;
   }
 }
+
+/** A name in as many lines as there is room for, with a line for each few words. */
+export function linesOf(name: string, width: number, most: number): string[] {
+  const lines: string[] = [];
+  for (const word of name.split(" ")) {
+    const last = lines.at(-1);
+    if (last !== undefined && (lines.length >= most || last.length + 1 + word.length <= width)) lines[lines.length - 1] = `${last} ${word}`;
+    else lines.push(word);
+  }
+  return lines.map((line) => (line.length > width ? `${line.slice(0, Math.max(3, width - 1))}…` : line));
+}

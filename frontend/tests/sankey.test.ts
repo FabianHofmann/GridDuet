@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { EnergyFlows } from "../src/core/generated";
-import { layersOf, layoutOf } from "../src/features/results/analysis/sankey";
+import { layersOf, layoutOf, linesOf } from "../src/features/results/analysis/sankey";
 
 const link = (source: string, target: string, value: number) => ({ source, target, value });
 const nodesOf = (links: EnergyFlows["links"]): EnergyFlows["nodes"] =>
@@ -40,4 +40,11 @@ test("nodes do not overlap, and links are as wide as their value", () => {
 
 test("nothing has no places", () => {
   assert.deepEqual(layoutOf({ nodes: [], links: [] }, 600, 300), { nodes: [], links: [] });
+});
+
+test("a name takes the lines that it has room for", () => {
+  assert.deepEqual(linesOf("From the surroundings", 9, 3), ["From the", "surround…"]);
+  assert.deepEqual(linesOf("heat pump", 9, 3), ["heat pump"]);
+  assert.deepEqual(linesOf("heat pump", 6, 2), ["heat", "pump"]);
+  assert.deepEqual(linesOf("heat pump", 6, 1), ["heat …"]);
 });

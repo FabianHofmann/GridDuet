@@ -6,13 +6,13 @@ import { useResult } from "../useResult";
 import type { ChartFilter } from "./AnalysisPanel";
 import { number, scaleOf, show } from "./numbers";
 import { NOTHING, Notes, OtherUnits, useEmpty, type OnTip } from "./parts";
-import { layoutOf, NODE_WIDTH } from "./sankey";
+import { layoutOf, linesOf, NODE_WIDTH } from "./sankey";
 import type { Resolved } from "./state";
 
 /** Beside the last nodes, for their names. */
 const NAMES = 130;
-/** The width of a character, and the height of a name with its amount. */
-const [CHARACTER, TWO_LINES] = [6.3, 24];
+/** The width of a character, and the height of a line and of a name with its amount. */
+const [CHARACTER, LINE, TWO_LINES] = [6.3, 13, 24];
 const [LEAST_WIDTH, LEAST_HEIGHT] = [360, 260];
 /** In a report, where the page has no height of its own. */
 const FIXED_HEIGHT = 420;
@@ -122,13 +122,15 @@ function Diagram({ data, isFixed, onPick, onTip }: Pick<Props, "isFixed" | "onPi
             // Up to the next node at this height.
             const next = Math.min(size.width, ...nodes.filter((node) => node.x > x && node.y < at + TWO_LINES / 2 && node.y + node.height > at - TWO_LINES / 2).map((node) => node.x));
             const room = Math.floor((next - left - 2) / CHARACTER);
-            const name = label.length > room ? `${label.slice(0, Math.max(3, room - 1))}…` : label;
             const isHigh = tall >= TWO_LINES;
-            const fits = name.length + amount(value).length + 1 <= room;
+            const names = linesOf(label, room, isHigh ? Math.floor(tall / LINE) - 1 : 1);
+            const fits = label.length + amount(value).length + 1 <= room;
             return (
-              <text key={key} className="sankey-name" aria-hidden x={left} y={at + (isHigh ? -2 : 4)} data-dimmed={isFaint(key, ...near)}>
-                {name}
-                {isHigh ? <tspan x={left} dy={13}>{amount(value)}</tspan> : fits && <tspan> {amount(value)}</tspan>}
+              <text key={key} className="sankey-name" aria-hidden x={left} y={at + (isHigh ? 11 - (LINE * (names.length + 1)) / 2 : 4)} data-dimmed={isFaint(key, ...near)}>
+                {names.map((name, i) => (
+                  <tspan key={i} className="sankey-label" x={left} dy={i && LINE}>{name}</tspan>
+                ))}
+                {isHigh ? <tspan x={left} dy={LINE}>{amount(value)}</tspan> : fits && <tspan> {amount(value)}</tspan>}
               </text>
             );
           })}
