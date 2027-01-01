@@ -261,3 +261,16 @@ def test_a_live_chart_keeps_to_its_network(call: Any, session: Session) -> None:
     assert session.cases.periods == [2030, 2040]
     found = call("get_analysis", metric="supply", over_years=True, group_by="pathway")
     assert set(pathways(found)) == {"plan"}
+
+
+def test_a_chosen_plan_stays_alone_in_a_report(call: Any, session: Session) -> None:
+    plan = session.add_network(planned(10, "plan", [2030, 2040]), None).id
+    session.add_network(network(20, "late_2030"), None)
+    call("show_cases", networks=[plan])
+    cases = {"networks": [plan], "periods": [2030, 2040]}
+    block = {"kind": "chart", "metric": "supply", "chart": "years", "id": "way"}
+    added = call("edit_report", add=[block | {"cases": cases}])["blocks"][-1]
+    assert added["kept_chart"] is None
+    call("show_report_block", id="way", in_analyze=True)
+    found = call("get_analysis", metric="supply", over_years=True, group_by="pathway")
+    assert set(pathways(found)) == {"plan"}
