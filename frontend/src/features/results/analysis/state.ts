@@ -6,12 +6,14 @@ import { busesOf } from "../../../core/look";
 import { useSource, type Source } from "../source";
 import type { Span } from "../spans";
 import { usualGroups } from "./usual";
+import { PATHWAY } from "./years";
 
 type MetricChoice = AnalysisChoices["metrics"][number];
 export type Metric = MetricChoice["key"];
 export const VIEWS = {
   bars: "Bars",
   runs: "Over the runs",
+  years: "Over the years",
   time: "Over time",
   duration: "Duration",
   days: "Day pattern",
@@ -170,6 +172,8 @@ export const comparesComposites = (metric: MetricChoice, choices: AnalysisChoice
 
 /** The group that a filter is about. */
 export const nameOf = (key: string) => (key.startsWith(EXCEPT) ? key.slice(EXCEPT.length) : key);
+/** These have the cases on an axis already, or room for one only. */
+export const NO_CASES: View[] = ["days", "runs", "years"];
 const NEEDS_TIME: View[] = ["time", "duration", "days"];
 /** The only statistic of limits, which are at no bus. */
 export const LIMIT_PRICE = "limit_price";
@@ -208,7 +212,8 @@ export function resolve(setup: Setup, choices: AnalysisChoices, only: Shown[] | 
   const isMissing = !fitsView(metric, setup.view) || (setup.view === "runs" && !grouping("run"));
   const view = isMissing ? ("bars" as const) : setup.view;
   const chosen = grouping(setup.groupBy);
-  const by = chosen && !(chosen.is_case && ["days", "runs"].includes(view)) ? chosen.key : null;
+  const isByPathway = view === "years" && setup.groupBy === PATHWAY;
+  const by = isByPathway ? PATHWAY : chosen && !(chosen.is_case && NO_CASES.includes(view)) ? chosen.key : null;
   const split = grouping(setup.splitBy);
   const splitBy = metric.is_sum && split && !split.is_case ? split.key : null;
   const usual = usualGroups(metric, view, by, splitBy, comparesComposites(metric, choices, only));
@@ -276,7 +281,8 @@ const ALL = 1_000_000;
 export function questionOf(setup: Resolved, only: Shown[] | null, cases: ShownCases, withAll = false) {
   const isMap = setup.view === "map";
   const groupBy = isMap ? setup.place : setup.groupBy;
-  const splitBy = setup.splitBy === groupBy ? null : setup.splitBy;
+  const isOverYears = setup.view === "years";
+  const splitBy = setup.splitBy === groupBy || isOverYears ? null : setup.splitBy;
   // A half of a circle has no room for less than nothing.
   const second = isMap && !cases.difference ? setup.second : null;
   // Of a split, the parts are those that a chart can have too many of. `keep` in `charts.py` does the same.
@@ -287,7 +293,7 @@ export function questionOf(setup: Resolved, only: Shown[] | null, cases: ShownCa
     metric: setup.metric.key,
     group_by: groupBy,
     split_by: splitBy,
-    limit: isMap || withAll ? ALL : most && !isSplit ? most + 1 : setup.view === "table" ? MOST_ROWS : setup.view === "runs" ? MOST_LINES : MOST_BARS,
+    limit: isMap || withAll ? ALL : most && !isSplit ? most + 1 : setup.view === "table" ? MOST_ROWS : setup.view === "runs" || isOverYears ? MOST_LINES : MOST_BARS,
     ...(most && isSplit ? { most_parts: most } : {}),
     where: setup.where,
     // Without a difference there is no reference.
@@ -295,6 +301,7 @@ export function questionOf(setup: Resolved, only: Shown[] | null, cases: ShownCa
     lines: setup.lines,
     lines_by: setup.linesBy,
     second,
+    ...(isOverYears ? { over_years: true } : {}),
     components: only,
     cases,
   };

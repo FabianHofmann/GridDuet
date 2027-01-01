@@ -137,3 +137,5 @@ input.report-title:hover, input.report-title:focus { border-color: var(--line); 
 .added-card label { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
 .added-card select { flex: 1; min-width: 0; }
 .added-card .actions { margin: 0; }
+.report-chart .year-panels { align-self: flex-start; }
+[data-width="half"] .year-panels { align-self: stretch; }

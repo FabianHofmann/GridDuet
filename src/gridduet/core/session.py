@@ -37,6 +37,7 @@ from gridduet.core.grid import ActionError, Amount, Json
 from gridduet.core.groups import Member
 from gridduet.core.model import ChatContext, ChatModel, Clearing, ModelState
 from gridduet.core.parts import Cases, Parts, ShownCases
+from gridduet.core.pathways import Opened, Pathway, pathways_of
 from gridduet.core.proposal import Decision, Proposal, ProposalInfo
 from gridduet.core.runs import (
     Actor,
@@ -132,6 +133,12 @@ class OpenNetwork(TypedDict):
     currency: str | None
     scenarios: list[str]
     periods: list[int]
+    year: int | None
+    """That the whole network stands for, if it has no periods. Its name tells it, or
+    set_pathways."""
+    pathway: str
+    """What is the same in the networks of other years, such as `early` of early_2030.
+    """
 
 
 class ResultsInfo(TypedDict):
@@ -328,7 +335,12 @@ def require_cases(networks: Sequence[pypsa.Network], cases: Cases) -> None:
 
 
 def require_few(cases: Cases) -> None:
-    count = math.prod(max(1, number) for number in parts.count(cases).values())
+    require_few_cases(
+        math.prod(max(1, number) for number in parts.count(cases).values())
+    )
+
+
+def require_few_cases(count: int) -> None:
     if count > MOST_CASES:
         raise ActionError(f"Compare at most {MOST_CASES} cases at once, not {count}.")
 
@@ -594,6 +606,17 @@ class Session:
     def publish(self) -> None:
         for listener in list(self.listeners):
             listener()
+
+    def pathways(self) -> dict[int, Pathway]:
+        """The year and the pathway that each open network stands for."""
+        known = [Opened(d.notes, d.name, d.path, d.network) for d in self.documents]
+        found = pathways_of(known)
+        return {d.id: each for d, each in zip(self.documents, found, strict=True)}
+
+    def note_on(self, document: Document, name: str, value: Any) -> None:
+        """Keep something beside one of the open networks, without undo."""
+        document.notes = {**document.notes, name: value}
+        document.notes_id = next(self._notes_ids)
 
     def note(self, name: str, value: Any) -> None:
         """Keep something beside the network. It has to fit into JSON."""
@@ -1379,7 +1402,7 @@ class Session:
     def summary(self, log_limit: int) -> SessionState:
         n = self.network
         results = self.results
-        known = self.names()
+        known, pathways = self.names(), self.pathways()
         networks = {d.id: d.network for d in self.documents}
         found = {d.id: self.shown_solved(d) for d in self.documents}
         solved = {id_: each for id_, each in found.items() if each is not None}
@@ -1421,6 +1444,8 @@ class Session:
                     "currency": d.notes.get("currency"),
                     "scenarios": [each["name"] for each in parts.scenarios(d.network)],
                     "periods": [each["year"] for each in parts.periods(d.network)],
+                    "year": pathways[d.id].year,
+                    "pathway": pathways[d.id].name,
                 }
                 for d in self.documents
             ],

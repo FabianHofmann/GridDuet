@@ -16,7 +16,7 @@ from gridduet.core import groups, parts
 from gridduet.core.grid import ActionError
 from gridduet.core.parts import Cases, Dimension
 from gridduet.core.refs import GroupRef, Shown
-from gridduet.core.session import require_few
+from gridduet.core.session import require_few_cases
 from gridduet.features.results import carriers
 from gridduet.features.results.facts import Rows
 
@@ -159,6 +159,10 @@ class Comparison:
 
     def keys(self, dimension: Dimension) -> list[str]:
         return list(dict.fromkeys(case.of(dimension) for case in self.cases))
+
+    def is_mixed(self, dimension: Dimension) -> bool:
+        """Some cases have another run or scenario than others, or none."""
+        return len(self.keys(dimension)) > 1
 
     def title(self, dimension: Dimension, key: str) -> str:
         if dimension == "network":
@@ -369,9 +373,20 @@ def compare(
     networks: Sequence[Compared],
     in_groups: Sequence[GroupRef] = (),
     notes: Sequence[str] = (),
+    tells_periods: bool = True,
 ) -> Comparison:
-    """All combinations of what is wanted, as far as the networks have them."""
-    require_few(wanted)
+    """All combinations of what is wanted, as far as the networks have them.
+
+    Without `tells_periods`, nobody has asked for these periods in particular.
+    """
+    require_few_cases(
+        sum(
+            len(runs_of(each, wanted))
+            * len(scenarios_of(each.n, wanted))
+            * len(periods_of(each.n, wanted))
+            for each in networks
+        )
+    )
     cases, notes = [], list(notes)
     for each in networks:
         by_scenario, by_period = (
@@ -381,7 +396,7 @@ def compare(
         if len(networks) > 1:
             lacking = [
                 *(f"scenario '{name}'" for name in wanted.scenarios),
-                *(f"period {year}" for year in wanted.periods),
+                *(f"period {year}" for year in wanted.periods if tells_periods),
             ]
             has = {f"scenario '{key}'" for key, _ in by_scenario}
             has |= {f"period {key}" for key, _ in by_period}

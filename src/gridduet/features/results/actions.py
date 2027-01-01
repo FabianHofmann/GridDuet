@@ -20,7 +20,14 @@ from gridduet.core.registry import Content, action, later
 from gridduet.core.selection import Selected, Selection
 from gridduet.core.session import Session, ViewRequest, require_cases
 from gridduet.core.sweep import Sweep
-from gridduet.features.results import analysis, choices, metrics, over_time, statistics
+from gridduet.features.results import (
+    analysis,
+    choices,
+    metrics,
+    over_time,
+    statistics,
+    years,
+)
 from gridduet.features.results.analysis import Analysis
 from gridduet.features.results.cases import (
     DIMENSIONS,
@@ -76,12 +83,11 @@ WHERE = (
 RelativeTo = Annotated[
     Per | None,
     Field(
-        description="Show no plain values: `total` for shares in % of the sum of the "
-        "chart; `reference` for changes in % of that sum in the reference, which needs "
-        "a `difference` in the cases; `demand` for what each MWh of demand costs, or "
-        "energy in % and storage in days of the demand. That is the demand of the "
-        "whole network, or of the `bus_carrier` in `where`. Only for sums, and not "
-        "over time"
+        description="No plain values: `total` for shares in % of the sum of the chart; "
+        "`reference` for changes in % of that sum in the reference, which needs a "
+        "`difference` in the cases; `demand` for costs per MWh, energy in % or storage "
+        "in days of the demand of the network, or of the `bus_carrier` in `where`. "
+        "Only for sums, and not over time"
     ),
 ]
 Most = Annotated[
@@ -101,19 +107,17 @@ Lines = Annotated[
 LinesBy = Annotated[
     str | None,
     Field(
-        description="With `lines`: one line and colour for each of these, by default "
-        "for each bus_carrier. Such as carrier, to tell new from converted pipelines, "
-        "new_or_existing, or a group of your own"
+        description="With `lines`: one line and colour for each of these, such as "
+        "carrier, new_or_existing or a group of your own. By default bus_carrier"
     ),
 ]
 Second = Annotated[
     Metric | None,
     Field(
-        description="Only for a map: a second statistic with the same filters, such "
-        "as storage_capacity beside capacity. Each place then has two half circles: "
-        "`metric` above and this one below, each with a scale of its own. Only for "
-        "sums that do not have two sides, such as supply and withdrawal, and without "
-        "`per`"
+        description="Only for a map: a second statistic in a half circle below that "
+        "of `metric`, with a scale of its own, such as storage_capacity below "
+        "capacity. Only for sums without two sides, such as supply and withdrawal, and "
+        "without `per`"
     ),
 ]
 
@@ -167,16 +171,30 @@ def compared(
     by: Iterable[str | None] = (),
     single: bool = False,
     money: bool = False,
+    over_years: bool = False,
 ) -> tuple[Comparison, Head]:
     """What the charts sum up, for each case. The inputs are there before any run.
 
     `by` is what the chart is grouped by. Grouped by networks, scenarios or periods, it
     compares all of them if no others were chosen. `single` is for what shows one case,
-    and `money` for what has a currency.
+    and `money` for what has a currency. `over_years` compares all that has a year, see
+    `years.py`.
     """
     if source == "inputs" and step is not None:
         raise ActionError("Inputs have no `step`.")
     networks = networks_of(s, source, step)
+    is_asked = cases is not None
+    if over_years:
+        pathways = s.pathways()
+        # One that has no results is said to be missing.
+        known_years = {d.id: networks.get(d.id, d.network) for d in s.documents}
+        if cases is None:
+            # A single one is only what the views show, unless it has several years.
+            is_chosen = max(len(s.cases.networks), len(s.cases.periods)) > 1
+            several = s.cases.networks if is_chosen else []
+            cases = s.cases.model_copy(update={"networks": several})
+        has_chosen_periods = len(cases.periods) > 1
+        cases = years.over_years(known_years, pathways, cases)
     chosen = (cases or s.cases).networks or [s.document.id]
     if "network" in by and len(chosen) < 2:
         everything = [document.id for document in s.documents]
@@ -191,11 +209,15 @@ def compared(
     notes = [
         f"'{names[d.id]}' has no results yet" for d in documents if d.id not in networks
     ]
-    if cases is not None:
+    if cases is not None and is_asked:
         # The views may show what is gone. What someone asks for must be there.
         require_cases([networks[id_] for id_ in chosen if id_ in networks], cases)
     wanted = s.compared_in(networks, cases)
     used = [s.require_network(id_) for id_ in wanted.networks]
+    if over_years:
+        left = years.require_years(used, networks, pathways, wanted)
+        notes += [f"'{names[d.id]}' has no year" for d in used if d not in left]
+        used = left
     difference = (cases or s.cases).difference
     asked = (cases or s.cases).reference
     is_missing = asked in chosen and asked not in networks
@@ -220,12 +242,12 @@ def compared(
         first = [*wanted.scenarios, shown][:1] if difference == "scenario" else []
         wanted.scenarios = list(dict.fromkeys([*first, *known]))
     if "period" in by and count["period"] == 1:
-        years = sorted(
+        all_years = sorted(
             each["year"] for d in used for each in parts.periods(networks[d.id])
         )
-        year = s.shown_in(networks[used[0].id])[1] or years[0]
+        year = s.shown_in(networks[used[0].id])[1] or all_years[0]
         start = [*wanted.periods, year][:1] if difference == "period" else []
-        wanted.periods = list(dict.fromkeys([*start, *years]))
+        wanted.periods = list(dict.fromkeys([*start, *all_years]))
     if difference is not None:
         is_there = parts.count(wanted)[difference] > 1
         wanted.difference = difference if is_there else None
@@ -294,7 +316,13 @@ def compared(
     if s.results is not None:
         own |= members_of(s.results, in_groups or ())
     comparison = replace(
-        compare(wanted, found, in_groups or (), notes),
+        compare(
+            wanted,
+            found,
+            in_groups or (),
+            notes,
+            tells_periods=not over_years or has_chosen_periods,
+        ),
         home=str(home),
         own_members=frozenset(own),
     )
@@ -716,6 +744,14 @@ def get_analysis(
     lines: Lines = None,
     lines_by: LinesBy = None,
     second: Second = None,
+    over_years: Annotated[
+        bool,
+        Field(
+            description="Follow the values over the years, with the `group_by` pathway "
+            "for one value of each. It takes all open networks with investment "
+            "periods or a `year` in get_state, unless those in `cases` have several"
+        ),
+    ] = False,
 ) -> Analysis:
     """Compare a statistic between groups, such as costs by country and carrier.
 
@@ -743,7 +779,16 @@ def get_analysis(
     never added up, except as `expected` and `total` of `cases`. Capacities have no
     `total`, and those that an optimization chose are the same in all scenarios. A
     missing value is null.
+
+    With `over_years`, `years` has the year and the pathway of each `case`. Each run and
+    scenario of a network with investment periods is a pathway, too.
     """
+    is_whole = over_years and group_by == years.PATHWAY
+    if over_years and group_by in set(DIMENSIONS):
+        raise ActionError(
+            f"Over the years, `group_by` cannot be {group_by}. Use pathway for a line "
+            "for each network, run and scenario."
+        )
     rows, head = compared(
         s,
         METRICS[metric].source,
@@ -752,13 +797,15 @@ def get_analysis(
         in_groups,
         by=[group_by],
         money=any(METRICS[m].theme == "Money" for m in (metric, second) if m),
+        over_years=over_years,
     )
     found = analysis.analyze(
         rows,
         s.inputs,
         metric,
-        group_by,
-        split_by,
+        # All of them together are the same for any groups.
+        "type" if is_whole else group_by,
+        None if is_whole else split_by,
         where,
         components,
         limit,
@@ -770,6 +817,11 @@ def get_analysis(
     )
     if found["second"]:
         found["second"] = head | found["second"]
+    if over_years:
+        found["years"], notes = years.years_of(rows, s.pathways())
+        found["notes"] += notes
+        if is_whole:
+            found = years.by_pathway(found, found["years"])
     return cast(Analysis, head | found)
 
 
@@ -1059,9 +1111,11 @@ def play_results(
 
 
 Chart = Annotated[
-    Literal["bars", "runs", "time", "duration", "days", "map", "table"],
+    Literal["bars", "runs", "years", "time", "duration", "days", "map", "table"],
     Field(
         description="runs: a line for each group over the values of the sensitivity; "
+        "years: a line for each pathway over the investment periods, or over the "
+        "networks of different years, see set_pathways; "
         "time: values over time; duration: sorted from high to low; days: "
         "pattern by day and hour; map: a pie for each place"
     ),
@@ -1105,7 +1159,20 @@ def check_chart(
                 "have no values between them, so show them as bars."
             )
     by = [group_by] if group_by else []
-    rows, _ = compared(s, info.source, None, cases, by=by, single=single)
+    is_over_years = chart == "years"
+    if is_over_years and cases is not None and cases.difference is not None:
+        raise ActionError("The chart 'years' shows values and no `difference`.")
+    if is_over_years and group_by in set(DIMENSIONS):
+        raise ActionError(f"The chart 'years' cannot be grouped by {group_by}.")
+    rows, _ = compared(
+        s,
+        info.source,
+        None,
+        cases,
+        by=by,
+        single=single,
+        over_years=is_over_years,
+    )
     group, split_by = choices.usual_groups(
         metric,
         chart,
@@ -1166,7 +1233,7 @@ def check_chart(
         rows,
         s.inputs,
         metric,
-        group,
+        "type" if is_over_years and group == years.PATHWAY else group,
         split_by,
         where,
         chosen,
@@ -1212,8 +1279,10 @@ def show_statistics(
         Field(
             description="As in get_analysis, by default carrier, bus for "
             "demand, or composite if only several of them are shown. The map needs a "
-            "place, by default bus. Bars of energy_balance are by default grouped by "
-            "bus_carrier and split by carrier"
+            "place, by default bus. Over the years it is by default pathway, for one "
+            "line each, and with any other there is a chart for each pathway. Bars "
+            "of energy_balance are by default grouped by bus_carrier and split by "
+            "carrier"
         ),
     ] = None,
     split_by: Annotated[
@@ -1259,7 +1328,9 @@ def show_statistics(
     without changing the chart. `components` of `view` in get_state has what it shows.
     Bars, table, time and duration compare the networks, runs, scenarios and periods of
     show_cases, so choose them first. Map and days show the first of them, and the chart
-    `runs` the first network, scenario and period in each run.
+    `runs` the first network, scenario and period in each run. The chart `years` takes
+    all periods and all networks with a year, unless several networks or periods are
+    chosen.
     Metrics of the inputs, see get_analysis, need no results. They open in Prepare.
     A map of means, such as `price`, shows one energy carrier: that of `bus_carrier` in
     `where`, or else, of those with a value, the one with the most buses.

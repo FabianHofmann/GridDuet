@@ -4,7 +4,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import Field, ValidationError
 
-from gridduet.core import registry, settings
+from gridduet.core import parts, registry, settings
 from gridduet.core.grid import ActionError
 from gridduet.core.parts import Cases
 from gridduet.core.registry import action
@@ -426,6 +426,9 @@ def edit_report(
         if not given.keys() <= {"title", "text", "width"}:
             content = {k: v for k, v in block.items() if k not in reports.BESIDE}
             if block["kind"] == "chart":
+                if block["kept"] is None and not given.keys() & {"cases", "chart"}:
+                    new = charts.with_own_years(s, NewBlock.model_validate(content))
+                    content = new.model_dump()
                 is_same = block["kept"] is not None and "cases" not in given
                 was = KeptChart.model_validate(block["kept"]) if is_same else None
                 check(s, content, was)
@@ -558,6 +561,8 @@ def open_in_analyze(s: Session, block: dict[str, Any]) -> None:
 
 def open_chart(s: Session, content: NewBlock, known: KeptChart | None) -> None:
     own = s.document.id
+    if known is None:
+        content = charts.with_own_years(s, content)
     cases = charts.to_keep(s, content, known)
     if cases is None:
         # It shows the run that all views show.
@@ -565,6 +570,10 @@ def open_chart(s: Session, content: NewBlock, known: KeptChart | None) -> None:
         cases = (content.cases or Cases()).model_copy(
             update={"runs": [] if shown is None else [shown]}
         )
+        if content.chart == "years":
+            # Several years are a choice, so that no other network joins them.
+            years = [each["year"] for each in parts.periods(s.document.network)]
+            cases.periods = cases.periods if len(cases.periods) > 1 else years
     if cases.networks and own not in cases.networks:
         name = s.names()[cases.networks[0]]
         raise ActionError(

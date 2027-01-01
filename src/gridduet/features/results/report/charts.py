@@ -13,7 +13,7 @@ from gridduet.core.grid import ActionError, Json
 from gridduet.core.parts import Cases, ShownCases
 from gridduet.core.session import Session, require_runs
 from gridduet.core.sweep import SweepInfo
-from gridduet.features.results import choices
+from gridduet.features.results import choices, years
 from gridduet.features.results.actions import (
     check_chart,
     compared,
@@ -29,7 +29,7 @@ from gridduet.features.results.report import kept as keeping
 from gridduet.features.results.report.blocks import NewBlock
 from gridduet.features.results.report.kept import Kept, Mark
 
-LIMITS = {"bars": 25, "runs": 12, "table": 500, "map": 2000}
+LIMITS = {"bars": 25, "runs": 12, "years": 12, "table": 500, "map": 2000}
 """How many groups each chart has, as in `state.ts`."""
 POINTS = 300
 """Over time. A chart in a report is not wider."""
@@ -136,6 +136,9 @@ def to_keep(
         cases.networks = list(dict.fromkeys([*(cases.networks or [own]), *others]))
         if len(cases.networks) < 2:
             raise ActionError("Open another network to compare it with.")
+    if block.chart == "years":
+        known_years = {d.id: d.network for d in s.documents}
+        cases = years.over_years(known_years, s.pathways(), cases)
     if is_input:
         cases.runs = []
     elif "runs" in {block.chart, f"{block.group_by}s"} and len(cases.runs) < 2:
@@ -144,7 +147,8 @@ def to_keep(
             raise ActionError("There are no runs to compare. See run_sensitivity.")
         cases.runs = list(dict.fromkeys([*cases.runs, *now]))
     require_runs([s.require_network(id_) for id_ in cases.networks or [own]], cases)
-    if cases.networks == [own]:
+    # Without its network, a chart over the years has all networks with a year.
+    if cases.networks == [own] and not (block.chart == "years" and cases.runs):
         cases.networks = []
     if cases.networks and not cases.runs and not is_input and known is None:
         # A run that one of them shows stays, whatever the views show later.
@@ -169,6 +173,15 @@ def to_keep(
         difference = "run" if cases.difference == "run" else None
         cases = found.model_copy(update={"runs": cases.runs, "difference": difference})
     return pin(s, cases, is_input)
+
+
+def with_own_years(s: Session, block: NewBlock) -> NewBlock:
+    """A chart over the years that keeps no numbers has only those of its network, also
+    after others were opened."""
+    if block.chart != "years":
+        return block
+    cases = (block.cases or Cases()).model_copy(update={"networks": [s.document.id]})
+    return block.model_copy(update={"cases": cases})
 
 
 def pin(s: Session, cases: Cases, is_input: bool) -> Cases:
@@ -200,7 +213,9 @@ def keep(s: Session, block: NewBlock, cases: Cases) -> KeptChart:
     metric, chart, by = metric_of(block), block.chart, block.group_by
     source, shown = METRICS[metric].source, block.components or None
     in_groups = block.in_groups
-    rows, _ = compared(s, source, None, cases, in_groups, by=[by])
+    rows, _ = compared(
+        s, source, None, cases, in_groups, by=[by], over_years=chart == "years"
+    )
     group, split = choices.usual_groups(
         metric,
         chart,
@@ -231,6 +246,7 @@ def keep(s: Session, block: NewBlock, cases: Cases) -> KeptChart:
             lines=block.lines,
             lines_by=block.lines_by,
             second=block.second,
+            over_years=chart == "years",
             **{"limit": limit} | (most if split else {}) | common,
         )
     else:
@@ -309,7 +325,7 @@ def without_others(cases: Cases | None) -> Json | None:
 
 def check(s: Session, block: NewBlock, cases: Cases | None) -> None:
     if cases is None:
-        return ask(s, block, block.cases or Cases())
+        return ask(s, block, with_own_years(s, block).cases or Cases())
     with keeping.own_results(s):
         ask(s, block, cases)
 

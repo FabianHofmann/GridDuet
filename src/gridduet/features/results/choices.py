@@ -23,6 +23,7 @@ from gridduet.features.results.metrics import (
 from gridduet.features.results.painting import GroupKey, Painter
 from gridduet.features.results.picking import groupings, table
 from gridduet.features.results.relative import Per, relations
+from gridduet.features.results.years import PATHWAY
 
 
 class Choice(GroupKey):
@@ -92,6 +93,10 @@ def usual_groups(
     info = METRICS[metric]
     if group_by is not None:
         return group_by, split_by
+    if chart == "years":
+        # A whole balance is always zero.
+        is_balance = info.values == "balance"
+        return info.split_by or info.group_by if is_balance else PATHWAY, split_by
     if chart == "map":
         return "bus", split_by
     if are_composites and split_by != COMPOSITE:

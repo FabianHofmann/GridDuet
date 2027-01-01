@@ -116,5 +116,9 @@ test("a chart in a report keeps several networks or runs, and else follows each 
   // One of them can show a run.
   assert.deepEqual(forReport(networks, "time"), networks);
   assert.equal(forReport(networks, "days"), null);
+  const periods = { ...none, networks: [1], periods: [2030, 2040] };
+  assert.deepEqual(forReport(periods, "years")!.networks, [1]);
+  assert.deepEqual(forReport({ ...periods, runs: ["a", "b"] }, "years")!.networks, [1]);
+  assert.deepEqual(forReport(periods, "bars")!.networks, []);
   assert.deepEqual(forReport({ ...none, scenarios: ["a", "b"] }, "bars")!.networks, []);
 });

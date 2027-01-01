@@ -81,6 +81,11 @@ no web. If some of them are only names to you, load those that you need together
   answers what if about a single number, and leaves the network as it is. Then read
   get_sensitivity. show_cases with `runs` and show_statistics with the chart `runs` show
   it. For the report, add a block of the kind `chart` with the chart `runs`.
+- To follow the years of one or more scenarios, call show_statistics with the chart
+  `years`. It has a line for each pathway, such as an early and a late one. Each year
+  can be an investment period or a network of its own. If their names do not tell the
+  year, call set_pathways first. To read the numbers, call get_analysis with
+  `over_years`.
 - If a question takes several optimizations that build on each other, such as expanding
   the capacities, testing them with another demand and checking the power flow, call
   set_workflow and run_workflow. Then read get_workflow.

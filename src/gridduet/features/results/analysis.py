@@ -56,6 +56,7 @@ from gridduet.features.results.picking import (
 )
 from gridduet.features.results.relative import Per, relation
 from gridduet.features.results.tables import Head
+from gridduet.features.results.years import CaseYear
 
 
 class AnalysisGroup(GroupKey):
@@ -101,6 +102,8 @@ class Analysis(Head):
     second: NotRequired["Analysis | None"]
     """The other statistic of the same map, if it was asked for. It has the same `Head`,
     see `get_analysis`."""
+    years: NotRequired[list[CaseYear]]
+    """The place of each of the cases over the years, if that was asked for."""
 
 
 TWO_SIDED = ("energy_balance", "net_balance", "revenue")

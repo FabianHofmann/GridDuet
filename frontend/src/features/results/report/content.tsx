@@ -27,7 +27,7 @@ export const isOfInputs = ({ kind, metric }: Content) =>
 const placeOf = (components: Shown[] | null) => (components?.length ? nameOf(components) : "the whole network");
 
 /** What a block is called that has no title of its own. */
-export function usualTitle({ kind, metric, second, components, before, after }: Content, kept: Block["kept"] = null, over: string | null = null): string {
+export function usualTitle({ kind, metric, chart, second, components, before, after }: Content, kept: Block["kept"] = null, over: string | null = null): string {
   const place = placeOf(components);
   const statistic = [metric ?? "chart", ...(second ? [second] : [])].join(" and ").replaceAll("_", " ");
   return {
@@ -35,7 +35,7 @@ export function usualTitle({ kind, metric, second, components, before, after }: 
     text: "Text",
     setup: "Setup",
     numbers: `Results of ${place}`,
-    chart: `${statistic[0]!.toUpperCase()}${statistic.slice(1)}${components?.length ? ` of ${place}` : ""}${over ? ` over ${over}` : ""}`,
+    chart: `${statistic[0]!.toUpperCase()}${statistic.slice(1)}${components?.length ? ` of ${place}` : ""}${over ? ` over ${over}` : kind === "chart" && chart === "years" ? " over the years" : ""}`,
     explanation: `What drives ${place}`,
     comparison: before && after ? `What changes ${between(before, after, kept ? keptNames(kept) : namesOf(before, after))}` : "What changes",
   }[kind];
@@ -181,6 +181,7 @@ function useSetupOf(block: Content) {
 
 function Chart({ block, onPart }: { block: Content; onPart: (part: string) => void }) {
   const { store, components } = useSetupOf(block);
+  const network = useStore((s) => s.session!.network.id);
   const { data: choices } = useResult("get_analysis_choices", { source: isOfInputs(block) ? "inputs" : "results" });
   // A click on another part of a day pattern stays in the report.
   useEffect(
@@ -191,7 +192,7 @@ function Chart({ block, onPart }: { block: Content; onPart: (part: string) => vo
   const setup = resolve(store.getState(), choices, components);
   return (
     <SetupContext value={store}>
-      <Drawing choices={choices} setup={setup} only={components} wanted={block.cases ?? SHOWN} hint="Click a time to see in the overview what drives it" onMoment={explain} />
+      <Drawing choices={choices} setup={setup} only={components} wanted={block.chart === "years" ? { ...(block.cases ?? SHOWN), networks: [network] } : (block.cases ?? SHOWN)} hint="Click a time to see in the overview what drives it" onMoment={explain} />
     </SetupContext>
   );
 }
