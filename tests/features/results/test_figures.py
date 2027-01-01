@@ -227,3 +227,115 @@ def test_a_difference_has_the_places_of_both(solved: Any, session: Session) -> N
     assert places["C"] == [15, 50]
     lines = {line["label"].split(",")[0]: line for line in found["map_lines"]["lines"]}
     assert lines["B → C"]["value"] == pytest.approx(10)
+
+
+@pytest.fixture
+def expanded(call: Any, session: Session) -> Any:
+    """Two pipes from A to B, one of them converted, and plants of each origin."""
+    n = pypsa.Network()
+    for name, x in {"a": 5, "b": 10}.items():
+        n.add("Bus", name, carrier="AC", x=x, y=50)
+        n.add("Bus", f"{name} H2", carrier="H2", x=x, y=50)
+    n.add("Carrier", ["new pipe", "converted pipe"], color=["#112233", "#445566"])
+    n.add("Load", "plant", bus="b H2", p_set=20.0)
+    size = {"p_nom_extendable": True, "capital_cost": 1.0}
+    ends = {"bus0": "a H2", "bus1": "b H2"}
+    n.add("Link", "new", **ends, carrier="new pipe", **size)
+    n.add("Link", "converted", **ends, carrier="converted pipe", p_nom=8.0)
+    n.add("Link", "unused", bus0="a", bus1="b H2", carrier="none", p_nom=0.0)
+    cell = {"bus0": "a", "bus1": "a H2", "carrier": "electrolysis"}
+    n.add("Link", "larger", **cell, p_nom=5.0, **size)
+    n.add("Link", "same", **cell, p_nom=5.0)
+    n.add("Generator", "wind", bus="a", carrier="wind", p_nom=1000.0)
+    n.add("Store", "tank", bus="b H2", carrier="tank", e_nom=40.0, e_cyclic=True)
+    session.replace_network(n, None)
+    call("optimize")
+    call.wait_for_run()
+    return call
+
+
+def test_new_or_existing_is_a_group(expanded: Any) -> None:
+    by = {"group_by": "new_or_existing"}
+    links = {"where": {"type": ["Link"]}}
+    found = expanded("get_analysis", metric="capacity", **by, **links)
+    assert totals(found) == pytest.approx({"new": 12, "expanded": 15, "existing": 13})
+    labels = [group["label"] for group in found["groups"]]
+    assert labels == ["Expanded", "Existing", "New"]
+    # It splits and filters like any other group, and finds the components.
+    new = {"where": {"new_or_existing": ["new"]}}
+    assert totals(expanded("get_analysis", metric="capacity", **new)) == (
+        pytest.approx({"new pipe": 12})
+    )
+    behind = expanded("find_result_components", groups={"new_or_existing": ["new"]})
+    assert behind == [{"type": "Link", "name": "new"}]
+    # A load has no capacity that could be new.
+    demand = expanded("get_analysis", metric="withdrawal", **by)
+    assert totals(demand)[""] > 0
+    # The inputs do not know what a run will build.
+    choices = expanded("get_analysis_choices", source="inputs")
+    assert "new_or_existing" not in {g["key"] for g in choices["groupings"]}
+
+
+def test_lines_of_a_map_by_any_group(expanded: Any) -> None:
+    asked = {
+        "metric": "supply",
+        "group_by": "bus",
+        "where": {"bus_carrier": ["H2"]},
+        "lines": "capacity",
+    }
+
+    def lines(by: str | None) -> Any:
+        return expanded("get_analysis", **asked, lines_by=by)["map_lines"]
+
+    [both] = lines(None)["lines"]
+    assert both["value"] == pytest.approx(20)
+    found = lines("carrier")
+    assert found["by"] == "carrier"
+    assert [kind["key"] for kind in found["kinds"]] == ["new pipe", "converted pipe"]
+    assert {x["kind"]: (x["value"], x["color"]) for x in found["lines"]} == {
+        "new pipe": (pytest.approx(12), "#112233"),
+        "converted pipe": (8, "#445566"),
+    }
+    origins = {
+        line["kind"]: line["value"] for line in lines("new_or_existing")["lines"]
+    }
+    assert origins == pytest.approx({"new": 12, "existing": 8})
+    for wrong, reason in (
+        ({"lines_by": "name"}, "no colours"),
+        ({"lines_by": "planet"}, "Cannot group"),
+        ({"lines": None, "lines_by": "carrier"}, "needs `lines`"),
+    ):
+        with pytest.raises(ActionError, match=reason):
+            expanded("show_statistics", chart="map", **(asked | wrong))
+
+
+def test_a_map_of_two_statistics(expanded: Any, session: Session) -> None:
+    where = {"carrier": ["electrolysis", "tank"]}
+    asked = {"metric": "capacity", "group_by": "bus", "where": where}
+    found = expanded("get_analysis", **asked, second="storage_capacity")
+    assert totals(found) == pytest.approx({"a": 20})
+    assert totals(found["second"]) == pytest.approx({"b H2": 40})
+    assert found["second"]["unit"] == "MWh"
+    shown = {"chart": "map", "split_by": "new_or_existing", **asked}
+    expanded("show_statistics", **shown, second="storage_capacity")
+    assert session.view_requests[-1]["arguments"]["second"] == "storage_capacity"
+
+    for wrong, reason in (
+        ({"second": "capacity"}, "another"),
+        ({"second": "price"}, "one half"),
+        ({"second": "net_balance"}, "one half"),
+        ({"second": "demand"}, "two of the inputs"),
+        ({"second": "supply", "per": "total"}, "no `per`"),
+        ({"second": "supply", "chart": "bars"}, "only for map"),
+        ({"split_by": "period"}, "no part of a sum|Cannot|no period"),
+    ):
+        with pytest.raises(ActionError, match=reason):
+            expanded("show_statistics", **(shown | wrong))
+
+    # A report keeps all of it, and opens the same map in Analyze.
+    block = {"id": "map", "kind": "chart", "lines": "capacity", "lines_by": "carrier"}
+    expanded("edit_report", add=[{**block, **shown, "second": "storage_capacity"}])
+    expanded("show_report_block", id="map", in_analyze=True)
+    chart = session.view_requests[-2]["arguments"]
+    wanted = {"second": "storage_capacity", "lines_by": "carrier"}
+    assert chart.items() >= (wanted | {"split_by": "new_or_existing"}).items()

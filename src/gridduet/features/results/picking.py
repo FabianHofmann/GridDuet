@@ -15,6 +15,7 @@ from gridduet.features.results import carriers, units
 from gridduet.features.results.cases import DIMENSIONS, Comparison
 from gridduet.features.results.facts import (
     GRID,
+    ORIGIN,
     Facts,
     Rows,
     component_of,
@@ -49,6 +50,7 @@ def groupings(networks: Sequence[Rows]) -> dict[str, str]:
         "type": "Component type",
         "bus_carrier": "Energy carrier",
         **{region: region.replace("_", " ").capitalize() for region in regions},
+        **({ORIGIN: "New or existing"} if ORIGIN in networks[0].rows else {}),
         "bus": "Bus",
         "name": "Component",
         **(COMPOSITES if has_composites else {}),

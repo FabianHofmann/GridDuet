@@ -45,7 +45,7 @@ NAME = "report"
 BESIDE = {"id", "run", "kept"}
 """What a block has besides its content."""
 MOST_BLOCKS = 200
-NEWER = {"level", "per", "most", "lines", "width"}
+NEWER = {"level", "per", "most", "lines", "lines_by", "second", "width"}
 
 KEPT: dict[str, type[Kept]] = {"comparison": KeptComparison, "chart": KeptChart}
 
@@ -79,6 +79,8 @@ class Block(TypedDict):
     per: Per | None
     most: int | None
     lines: LineValue | None
+    lines_by: str | None
+    second: Metric | None
     part: str | None
     width: Literal["half"] | None
     before: OneCase | None

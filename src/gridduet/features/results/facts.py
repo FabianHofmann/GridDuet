@@ -31,8 +31,13 @@ KEY = ["type", "name", "port"]
 KNOWN_ELSEWHERE = {"carrier", "type", "unit", "control", "generator", "sub_network"}
 """Texts of a bus that say nothing about where it is."""
 
-OWN = {*KEY, "bus", "bus_carrier", "carrier", "unit", "crosses", *TAGS}
+ORIGIN = "new_or_existing"
+"""The column that says what was there before the run, see `origins`."""
+OWN = {*KEY, "bus", "bus_carrier", "carrier", "unit", "crosses", *TAGS, ORIGIN}
 """Columns of the rows, which a column of the buses must not replace."""
+
+GROWN = 1e-3
+"""A smaller share of the capacity comes from the tolerance of the solver."""
 
 Quantity = Literal[
     "power",
@@ -146,6 +151,28 @@ def composites_of(c: Any) -> dict[str, np.ndarray]:
 
 def active(c: Any) -> pd.Index:
     return c.static.index[c.get_active_assets()]
+
+
+def origins(n: pypsa.Network) -> pd.Series:
+    """Whether the run has built a component, expanded it, or found it there.
+
+    What has no capacity, such as a load, or what had none and cannot get any, is not
+    listed.
+    """
+    found = []
+    for type_, info in CATALOGUE.items():
+        static = components(n, type_).static
+        if info.capacity is None or static.empty:
+            continue
+        before = static[info.capacity]
+        can_expand = static[f"{info.capacity}_extendable"].astype(bool)
+        more = can_expand & (static[f"{info.capacity}_opt"] > before * (1 + GROWN))
+        origin = pd.Series("existing", index=static.index, dtype=object)
+        origin = origin.mask(more, "expanded")
+        origin = origin.mask(before <= 0, "new")[(before > 0) | can_expand]
+        keys = pd.MultiIndex.from_product([[type_], origin.index])
+        found.append(origin.set_axis(keys))
+    return pd.concat(found) if found else pd.Series(dtype=object)
 
 
 def regions(n: pypsa.Network) -> dict[str, pd.Series]:
@@ -364,6 +391,13 @@ class Facts(Rows):
     def __init__(self, n: pypsa.Network) -> None:
         add_zeros(n)
         super().__init__(n)
+
+    @cached_property
+    def rows(self) -> pd.DataFrame:
+        rows, found = super().rows, origins(self.n)
+        names = pd.MultiIndex.from_arrays([rows.type, rows["name"]])
+        origin = found.reindex(names) if len(found) else pd.Series("", rows.index)
+        return rows.assign(**{ORIGIN: origin.fillna("").to_numpy(object)})
 
     @cached_property
     def balance(self) -> pd.Series:

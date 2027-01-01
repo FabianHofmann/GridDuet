@@ -4,7 +4,7 @@ import { comparable, nameOf as nameOfCase } from "../../../core/changes";
 import type { AnalysisChoices, Block, OneCase, ShownCases } from "../../../core/generated";
 import { useShortTime } from "../../../ui/useShortTime";
 import { useStore } from "../../../core/store";
-import { comparesComposites, fitsPer, fitsView, groupingsOf, LINES, MOST, RELATIVE, VIEWS, type LineValue, type Metric, type Per } from "../analysis/state";
+import { comparesComposites, fitsPer, fitsView, groupingsOf, lineGroups, LINES, LINES_BY, MOST, RELATIVE, secondsOf, VIEWS, type LineValue, type Metric, type Per } from "../analysis/state";
 import { usualGroups } from "../analysis/usual";
 import { forReport, namesOf } from "../analysis/compared";
 import { nameOf } from "../../../core/chosen";
@@ -162,10 +162,11 @@ function Fields({ block, change, all }: FieldsProps & { all: AnalysisChoices[] }
   const areComposites = comparesComposites(metric, choices, block.components);
   const usual = usualGroups(metric, block.chart, block.group_by, block.split_by, areComposites);
   const [group, splitBy] = [isMap ? (block.group_by ?? "bus") : usual.groupBy, usual.splitBy];
-  const relations = (Object.keys(RELATIVE) as Per[]).filter((key) => fitsPer(metric, block.chart, key) && (key !== "reference" || block.cases?.difference));
+  const relations = (Object.keys(RELATIVE) as Per[]).filter((key) => !block.second && fitsPer(metric, block.chart, key) && (key !== "reference" || block.cases?.difference));
   const kinds = choices.groupings.find(({ key }) => key === "bus_carrier")?.values ?? [];
   const { bus_carrier: kind, ...others } = block.where ?? {};
-  const canSplit = metric.is_sum && (block.chart === "bars" || block.chart === "table");
+  const canSplit = metric.is_sum && ["bars", "table", "map"].includes(block.chart);
+  const seconds = isMap && !block.cases?.difference ? secondsOf(metric, choices) : [];
   return (
     <div className="block-fields">
       <label>
@@ -184,6 +185,7 @@ function Fields({ block, change, all }: FieldsProps & { all: AnalysisChoices[] }
               split_by: null,
               where: null,
               per: null,
+              second: null,
               part: null,
             });
           }}
@@ -211,6 +213,8 @@ function Fields({ block, change, all }: FieldsProps & { all: AnalysisChoices[] }
               split_by: null,
               part: null,
               lines: null,
+              lines_by: null,
+              second: null,
               ...(["time", "duration", "days"].includes(e.target.value) ? { per: null, most: null } : {}),
               ...(isMap || e.target.value === "map" || (isCase && ["days", "runs"].includes(e.target.value)) ? { group_by: null } : {}),
             })
@@ -261,10 +265,10 @@ function Fields({ block, change, all }: FieldsProps & { all: AnalysisChoices[] }
       {canSplit && (
         <label>
           Split by
-          <select data-agent="step" value={splitBy ?? ""} onChange={(e) => change({ group_by: group, split_by: e.target.value || null })}>
-            <option value="">Nothing</option>
-            {groups
-              .filter(({ key }) => key !== group)
+          <select data-agent="step" value={splitBy ?? (isMap ? "carrier" : "")} onChange={(e) => change({ group_by: group, split_by: e.target.value || null })}>
+            {!isMap && <option value="">Nothing</option>}
+            {groupingsOf(metric, choices)
+              .filter(({ key, is_case }) => key !== group && (!isMap || !is_case))
               .map(({ key, label }) => (
                 <option key={key} value={key}>
                   {label}
@@ -276,11 +280,36 @@ function Fields({ block, change, all }: FieldsProps & { all: AnalysisChoices[] }
       {isMap && (
         <label>
           Lines
-          <select data-agent="step" value={block.lines ?? ""} onChange={(e) => change({ lines: (e.target.value || null) as LineValue | null })}>
+          <select data-agent="step" value={block.lines ?? ""} onChange={(e) => change({ lines: (e.target.value || null) as LineValue | null, ...(e.target.value ? {} : { lines_by: null }) })}>
             <option value="">Only the grid</option>
             {Object.entries(LINES).map(([key, name]) => (
               <option key={key} value={key}>
                 {name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {isMap && block.lines && (
+        <label>
+          Lines by
+          <select data-agent="step" value={block.lines_by ?? LINES_BY} onChange={(e) => change({ lines_by: e.target.value })}>
+            {lineGroups(choices).map(({ key, label }) => (
+              <option key={key} value={key}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {seconds.length > 0 && (
+        <label>
+          Below it
+          <select data-agent="step" aria-label="Second statistic" value={block.second ?? ""} onChange={(e) => change({ second: (e.target.value || null) as Metric | null, per: null })}>
+            <option value="">Nothing</option>
+            {seconds.map(({ key, label }) => (
+              <option key={key} value={key}>
+                {label}
               </option>
             ))}
           </select>

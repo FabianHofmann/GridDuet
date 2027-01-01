@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { extent, number, scaleOf, show, slice, slices, toCsv } from "../src/features/results/analysis/numbers.ts";
+import { extent, halfSlices, number, scaleOf, show, slice, slices, toCsv } from "../src/features/results/analysis/numbers.ts";
 import { usualGroups } from "../src/features/results/analysis/usual.ts";
 import { entriesOf } from "../src/features/results/analysis/sides.ts";
 
@@ -75,4 +75,15 @@ test("an infinite capacity has a name but no length", () => {
   assert.equal(extent("inf"), 0);
   assert.deepEqual(scaleOf([Infinity, 25_000], { unit: "MW" }), { factor: 1000, unit: "GW" });
   assert.equal(toCsv([[Infinity]]), "inf\r\n");
+});
+
+test("a statistic fills its half of a circle", () => {
+  const above = halfSlices([3, 0, -1], false);
+  assert.equal(above.size, 4);
+  assert.deepEqual(above.slices.map(({ part }) => part), [0, 2]);
+  assert.ok(Math.abs(above.slices[0]!.from + Math.PI / 2) < 1e-9);
+  assert.ok(Math.abs(above.slices[1]!.to - Math.PI / 2) < 1e-9);
+  const below = halfSlices([5], true).slices[0]!;
+  assert.deepEqual([below.from, below.to].map((x) => x / Math.PI), [0.5, 1.5]);
+  assert.deepEqual(halfSlices([0], true), { size: 0, slices: [] });
 });

@@ -10,17 +10,20 @@ import { Ramp } from "../../../ui/Ramp";
 import { createMap, lookAt } from "../../../ui/basemap";
 import { loading } from "../useResult";
 import { useTogether, type Box } from "./beside";
-import { extent, number, scaleOf, show, slice, slices } from "./numbers";
+import { extent, halfSlices, number, scaleOf, show, slice, slices } from "./numbers";
 import type { IsMarked, OnPick, OnTip } from "./parts";
 import { nameOf } from "./sides";
 
 const LARGEST = 34;
 const SMALLEST = 2.5;
 const PLAIN = 9;
+/** The height of the line that says who made the map. */
+const CREDIT = 16;
 /** The width of the line with the largest value. */
 const WIDEST = 9;
 
 type Position = [number, number];
+type Group = Analysis["groups"][number];
 const isDegrees = ([x, y]: Position) => Math.abs(x) <= 180 && Math.abs(y) <= 85;
 
 /** What has no place is often at zero, such as the atmosphere. There, it would shrink the rest. */
@@ -38,11 +41,17 @@ interface Props {
   focus: string | null;
   isMarked: IsMarked;
   onPick: OnPick;
+  /** The same for the second statistic. */
+  onPickSecond: OnPick;
   onTip: OnTip;
 }
+type Half = "above" | "below" | null;
 
-/** A pie for each place, as large as its value. Means and ratios have a colour instead. */
-export default function PieMap({ data, withLines, isFixed, focus, isMarked, onPick, onTip }: Props) {
+/**
+ * A pie for each place, as large as its value. Means and ratios have a colour instead. Two
+ * statistics have a half of each pie, and a scale each.
+ */
+export default function PieMap({ data, withLines, isFixed, focus, isMarked, onPick, onPickSecond, onTip }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const drawing = useRef<SVGGElement>(null);
   const map = useRef<MapLibre>(null);
@@ -52,31 +61,39 @@ export default function PieMap({ data, withLines, isFixed, focus, isMarked, onPi
   const [rest, setRest] = useState(0);
   const items = useStore((s) => s.items);
 
+  const second = data.second ?? null;
   const [places, lost] = useMemo(() => {
-    const known = data.groups.filter(({ place }) => place && isDegrees(place as Position));
-    const all = known.map(({ place }) => place as Position);
-    const found = known.filter(({ place }) => !isLost(place as Position, all));
-    // Sums at the same place are one pie, such as those of all buses of a region. Means cannot be added.
-    const together = data.is_sum
-      ? [...Map.groupBy(found, ({ place }) => place!.join()).values()]
-      : found.map((group) => [group]);
-    const spots = together.map((groups) => {
-      const values = data.parts.map((_, i) => groups.reduce((sum, group) => sum + extent(group.values[i]), 0));
-      // The shortest name is that of the place itself.
-      groups.sort(({ label: a }, { label: b }) => a.length - b.length || (a < b ? -1 : 1));
-      return {
-        keys: groups.map(({ key }) => key),
-        label: groups.length > 1 ? `${groups[0]!.label} and ${groups.length - 1} more at this place` : groups[0]!.label,
-        place: groups[0]!.place as Position,
-        total: number(groups[0]!.total),
-        values,
-        ...slices(values),
-      };
-    });
-    // A label of technologies alone, such as a kind of store, has no buses and so no place.
-    const nowhere = data.groups.filter(({ key, place, total }) => key && !key.startsWith("\0") && !place && number(total));
-    const lost = [...known.filter((group) => !found.includes(group)), ...nowhere];
-    return [spots, lost.map(({ label }) => label)] as const;
+    const isHere = ({ place }: Group) => place !== null && isDegrees(place as Position);
+    const all = [data, second].flatMap((one) => one?.groups.filter(isHere) ?? []).map(({ place }) => place as Position);
+    const spotsOf = (one: Analysis, half: Half) => {
+      const known = one.groups.filter(isHere);
+      const found = known.filter(({ place }) => !isLost(place as Position, all));
+      // Sums at the same place are one pie, such as those of all buses of a region. Means cannot be added.
+      const together = one.is_sum
+        ? [...Map.groupBy(found, ({ place }) => place!.join()).values()]
+        : found.map((group) => [group]);
+      const spots = together.map((groups) => {
+        const values = one.parts.map((_, i) => groups.reduce((sum, group) => sum + extent(group.values[i]), 0));
+        // The shortest name is that of the place itself.
+        groups.sort(({ label: a }, { label: b }) => a.length - b.length || (a < b ? -1 : 1));
+        return {
+          half,
+          keys: groups.map(({ key }) => key),
+          label: groups.length > 1 ? `${groups[0]!.label} and ${groups.length - 1} more at this place` : groups[0]!.label,
+          place: groups[0]!.place as Position,
+          total: number(groups[0]!.total),
+          values,
+          ...(half ? halfSlices(values, half === "below") : slices(values)),
+        };
+      });
+      // A label of technologies alone, such as a kind of store, has no buses and so no place.
+      const nowhere = one.groups.filter(({ key, place, total }) => key && !key.startsWith("\0") && !place && number(total));
+      return [spots, [...known.filter((group) => !found.includes(group)), ...nowhere].map(({ label }) => label)] as const;
+    };
+    const [spots, lost] = spotsOf(data, second && "above");
+    if (!second) return [spots, lost] as const;
+    const [others, more] = spotsOf(second, "below");
+    return [[...spots, ...others], [...new Set([...lost, ...more])]] as const;
   }, [data]);
   const lines = useMemo(() => {
     if (!withLines || data.map_lines) return [];
@@ -151,15 +168,16 @@ export default function PieMap({ data, withLines, isFixed, focus, isMarked, onPi
   }, []);
 
   /** Means at the same place stand side by side, which takes room on the right. */
-  const isShared = new Set(places.map(({ place }) => place.join())).size < places.length;
+  const isShared = !second && new Set(places.map(({ place }) => place.join())).size < places.length;
   const isPie = data.is_sum;
   const own = useMemo(() => {
     const totals = places.map(({ total }) => extent(total));
     return {
-      circles: [data.metric, data.unit, data.currency, data.relative_to !== null].join(),
+      circles: [data.metric, data.unit, data.currency, data.relative_to !== null, second?.metric, second?.unit].join(),
       low: totals.reduce((a, b) => Math.min(a, b), Infinity),
       high: totals.reduce((a, b) => Math.max(a, b), -Infinity),
-      most: places.reduce((a, { size }) => Math.max(a, size), 0),
+      most: largestSize(places, "below", false),
+      secondMost: largestSize(places, "below", true),
       count: places.length,
       lines: data.map_lines?.unit ?? "",
       widest: flows.reduce((most, { value }) => Math.max(most, Math.abs(extent(value))), 0),
@@ -173,15 +191,15 @@ export default function PieMap({ data, withLines, isFixed, focus, isMarked, onPi
     };
   }, [places, flows, data]);
   const { low, high, count, box: area, ...largestOf } = useTogether(own);
-  const [most, widest] = [largestOf.most || 1, largestOf.widest || 1];
+  const [most, secondMost, widest] = [largestOf.most || 1, largestOf.secondMost || 1, largestOf.widest || 1];
   const outline = JSON.stringify(area);
   useEffect(() => {
     const box = JSON.parse(outline) as [Position, Position] | null;
     if (!box) return;
     const [[west, east], [south, north]] = box;
-    // The scale is at the bottom.
-    const bottom = Math.min(170, container.current!.clientHeight / 3.5);
     const edge = isFixed ? LARGEST + 4 : 60;
+    // The scale is at the bottom. On a page, it is below the map.
+    const bottom = isFixed ? edge + CREDIT : Math.min(170, container.current!.clientHeight / 3.5);
     const padding = { top: edge, bottom, left: edge, right: isShared ? 150 : edge };
     map.current?.fitBounds([west, south, east, north], { padding, maxZoom: 8, animate: false });
     redrawn.current?.();
@@ -201,7 +219,8 @@ export default function PieMap({ data, withLines, isFixed, focus, isMarked, onPi
     { accepts: ({ drawing, carriers }) => !isFixed && !carriers && (!drawing || drawing === "map") },
   );
 
-  const { factor, unit } = scaleOf(isPie ? [most] : [low, high], data);
+  const mainScale = scaleOf(isPie ? [most] : [low, high], data);
+  const { factor, unit } = mainScale;
   // Smaller if many places share the map.
   const box = container.current;
   const space = Math.sqrt(((box?.clientWidth || 600) * (box?.clientHeight || 500)) / Math.max(1, count));
@@ -210,8 +229,9 @@ export default function PieMap({ data, withLines, isFixed, focus, isMarked, onPi
   const shade = (value: number | null) =>
     value === null ? "#b9aea3" : css(scaleColor(high > low ? (value - low) / (high - low) : 0));
 
-  const radiusOf = (size: number) =>
-    isPie ? Math.max(SMALLEST, largest * Math.sqrt(size / most)) : plain;
+  const secondScale = scaleOf([secondMost], second ?? data);
+  const radiusOf = (size: number, half: Half) =>
+    isPie ? Math.max(SMALLEST, largest * Math.sqrt(size / (half === "below" ? secondMost : most))) : plain;
   const ends = new Map<string, number>();
   const shifted = (place: Position, radius: number) => {
     const end = ends.get(place.join());
@@ -238,17 +258,20 @@ export default function PieMap({ data, withLines, isFixed, focus, isMarked, onPi
     };
   }, [places, lines, flows, rest]);
   const flowScale = scaleOf([widest], { unit: data.map_lines?.unit ?? "MW" });
+  const widths = flows.map(({ value }) => Math.max(0.4, (WIDEST * Math.abs(extent(value))) / widest));
+  const shifts = beside(flows, widths);
   // Of a difference of capacities, some are smaller.
   const hasLess = flows.some(({ value }) => extent(value) < 0);
 
   return (
-    <div className="pie-map">
+    <div className="pie-map" data-fixed={isFixed}>
       <div ref={container} className="map" />
       <svg aria-label={`${data.label} on the map`} role="group">
         <g ref={drawing}>
           <path className="grid-lines" d={shapes?.strokes} />
-          {shapes?.flows.map(({ label, color, value, from, to }) => {
-            const width = Math.max(0.4, (WIDEST * Math.abs(extent(value))) / widest);
+          {shapes?.flows.map(({ label, color, value, ...ends }, i) => {
+            const width = widths[i]!;
+            const [from, to] = moved(ends.from, ends.to, shifts[i]!);
             return (
               <g
                 key={label}
@@ -264,11 +287,15 @@ export default function PieMap({ data, withLines, isFixed, focus, isMarked, onPi
             );
           })}
           {!isUnplaced &&
-            shapes?.spots.map(({ keys, label, place, at, size, slices, values, total }) => {
-              const radius = radiusOf(size);
+            shapes?.spots.map(({ half, keys, label, place, at, size, slices, values, total }) => {
+              const radius = radiusOf(size, half);
+              const shown = half === "below" ? second! : data;
+              const { factor, unit } = half === "below" ? secondScale : mainScale;
+              const pick = half === "below" ? onPickSecond : onPick;
+              const reach = Math.max(radius, 8);
               const rows = isPie
                 ? slices
-                    .map(({ part }) => ({ ...data.parts[part]!, amount: values[part]! }))
+                    .map(({ part }) => ({ ...shown.parts[part]!, amount: values[part]! }))
                     .sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount))
                     .map(({ amount, ...part }) => ({
                       color: part.color,
@@ -279,31 +306,35 @@ export default function PieMap({ data, withLines, isFixed, focus, isMarked, onPi
               return (
                 <g
                   data-agent="find_result_components select"
-                  key={keys[0]}
+                  key={`${half} ${keys[0]}`}
                   className="spot"
-                  transform={`translate(${at.x + shifted(place, radius)} ${at.y})`}
+                  transform={`translate(${at.x + (half ? 0 : shifted(place, radius))} ${at.y})`}
                   role="button"
                   tabIndex={0}
-                  aria-label={label}
+                  aria-label={half ? `${label}, ${shown.label.toLowerCase()}` : label}
                   aria-pressed={keys.every((key) => isMarked(key, null))}
-                  onPointerMove={(e) => onTip(e, { title: label, rows })}
+                  onPointerMove={(e) => onTip(e, { title: half ? `${label}, ${shown.label.toLowerCase()}` : label, rows })}
                   onPointerLeave={() => onTip(null)}
-                  onClick={(e) => onPick(keys, null, e.ctrlKey || e.metaKey)}
+                  onClick={(e) => pick(keys, null, e.ctrlKey || e.metaKey)}
                   onKeyDown={(e) => {
                     if (e.key !== "Enter" && e.key !== " ") return;
                     e.preventDefault();
-                    onPick(keys, null, e.ctrlKey || e.metaKey);
+                    pick(keys, null, e.ctrlKey || e.metaKey);
                   }}
                 >
                   {/* Easy to hit, also if the pie is tiny. */}
-                  <circle r={Math.max(radius, 8)} className="target" />
+                  {half ? (
+                    <path className="target" d={slice(reach, half === "above" ? -Math.PI / 2 : Math.PI / 2, half === "above" ? Math.PI / 2 : 1.5 * Math.PI)} />
+                  ) : (
+                    <circle r={reach} className="target" />
+                  )}
                   {isPie ? (
                     slices.map(({ part, from, to }) => (
                       <path
                         key={part}
                         d={slice(radius, from, to)}
-                        fill={visible(data.parts[part]!.color)}
-                        data-dimmed={focus !== null && focus !== data.parts[part]!.key}
+                        fill={visible(shown.parts[part]!.color)}
+                        data-dimmed={focus !== null && focus !== shown.parts[part]!.key}
                       />
                     ))
                   ) : (
@@ -333,7 +364,18 @@ export default function PieMap({ data, withLines, isFixed, focus, isMarked, onPi
               {hasLess && ", dashed: less"}
             </>
           )}
-          {isPie ? (
+          {second ? (
+            <>
+              <svg width={2 * largest + 2} height={largest + 2} aria-hidden>
+                <path d={slice(largest, -Math.PI / 2, Math.PI / 2)} transform={`translate(${largest + 1} ${largest + 1})`} />
+              </svg>
+              {show(most, factor)} {unit}
+              <svg width={2 * largest + 2} height={largest + 2} aria-hidden>
+                <path d={slice(largest, Math.PI / 2, 1.5 * Math.PI)} transform={`translate(${largest + 1} 1)`} />
+              </svg>
+              {show(secondMost, secondScale.factor)} {secondScale.unit}
+            </>
+          ) : isPie ? (
             <>
               <svg width={2 * largest + 2} height={2 * largest + 2} aria-hidden>
                 <circle cx={largest + 1} cy={largest + 1} r={largest} />
@@ -351,7 +393,41 @@ export default function PieMap({ data, withLines, isFixed, focus, isMarked, onPi
   );
 }
 
+/** The largest pie, of the lower halves or of all others. */
+const largestSize = (places: readonly { half: Half; size: number }[], half: Half, isIn: boolean) =>
+  places.reduce((most, place) => ((place.half === half) === isIn ? Math.max(most, place.size) : most), 0);
+
+/**
+ * Lines between the same two places stand side by side, such as new and converted
+ * pipelines. Says how far each is from the middle, to the right of the way from the first
+ * place to the second.
+ */
+export function beside(flows: { start: number[]; end: number[] }[], widths: number[]): number[] {
+  const found = flows.map(() => 0);
+  const isBack = ({ start, end }: { start: number[]; end: number[] }) => start.join() > end.join();
+  const pairs = Map.groupBy(flows.keys(), (i) => [flows[i]!.start.join(), flows[i]!.end.join()].sort().join(" "));
+  for (const pair of pairs.values()) {
+    let edge = -pair.reduce((sum, i) => sum + widths[i]!, 0) / 2;
+    for (const i of pair) {
+      // The other way round, right is left.
+      found[i] = (edge + widths[i]! / 2) * (isBack(flows[i]!) ? -1 : 1);
+      edge += widths[i]!;
+    }
+  }
+  return found;
+}
+
 /** The way a flow goes, in the middle of its line. */
+const moved = (from: Point, to: Point, shift: number): [Point, Point] => {
+  const length = Math.hypot(to.x - from.x, to.y - from.y) || 1;
+  const [x, y] = [(-(to.y - from.y) / length) * shift, ((to.x - from.x) / length) * shift];
+  return [{ x: from.x + x, y: from.y + y }, { x: to.x + x, y: to.y + y }];
+};
+interface Point {
+  x: number;
+  y: number;
+}
+
 function Arrow({ from, to, size }: { from: { x: number; y: number }; to: { x: number; y: number }; size: number }) {
   const angle = (Math.atan2(to.y - from.y, to.x - from.x) * 180) / Math.PI;
   return <path d={`M${-size} ${-size}L${size} 0L${-size} ${size}Z`} transform={`translate(${(from.x + to.x) / 2} ${(from.y + to.y) / 2}) rotate(${angle})`} />;

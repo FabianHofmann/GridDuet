@@ -529,6 +529,7 @@ export type Analysis = {
   groups: Array<AnalysisGroup>;
   left_out: number;
   map_lines?: MapLines | null;
+  second?: Analysis | null;
 };
 
 export type AnalysisChoices = {
@@ -628,6 +629,8 @@ export type Block = {
   per: "total" | "reference" | "demand" | null;
   most: number | null;
   lines: "flow" | "capacity" | null;
+  lines_by: string | null;
+  second: "energy_balance" | "net_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "grid_size" | "grid_added" | "total_cost" | "capital_cost" | "fixed_cost" | "operating_cost" | "revenue" | "market_value" | "price" | "limit_price" | "demand" | "available_energy" | "installed_capacity" | "installed_storage" | "expansion_limit" | "availability" | "marginal_cost" | "investment_cost" | "installed_cost" | null;
   part: string | null;
   width: "half" | null;
   before: OneCase | null;
@@ -654,6 +657,8 @@ export type BlockChange = {
   per?: "total" | "reference" | "demand" | null;
   most?: number | null;
   lines?: "flow" | "capacity" | null;
+  lines_by?: string | null;
+  second?: "energy_balance" | "net_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "grid_size" | "grid_added" | "total_cost" | "capital_cost" | "fixed_cost" | "operating_cost" | "revenue" | "market_value" | "price" | "limit_price" | "demand" | "available_energy" | "installed_capacity" | "installed_storage" | "expansion_limit" | "availability" | "marginal_cost" | "investment_cost" | "installed_cost" | null;
   part?: string | null;
   width?: "half" | null;
   before?: OneCase | null;
@@ -1118,6 +1123,8 @@ export type GetAnalysisArgs = {
   per?: "total" | "reference" | "demand" | null;
   most_parts?: number;
   lines?: "flow" | "capacity" | null;
+  lines_by?: string | null;
+  second?: "energy_balance" | "net_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "grid_size" | "grid_added" | "total_cost" | "capital_cost" | "fixed_cost" | "operating_cost" | "revenue" | "market_value" | "price" | "limit_price" | "demand" | "available_energy" | "installed_capacity" | "installed_storage" | "expansion_limit" | "availability" | "marginal_cost" | "investment_cost" | "installed_cost" | null;
 };
 
 export type GetAnalysisChoicesArgs = {
@@ -1431,6 +1438,7 @@ export type Many = {
 export type MapLine = {
   start: Array<number>;
   end: Array<number>;
+  kind: string;
   label: string;
   color: string;
   value: number | "inf" | "-inf" | null;
@@ -1438,6 +1446,8 @@ export type MapLine = {
 
 export type MapLines = {
   unit: string;
+  by: string;
+  kinds: Array<GroupKey>;
   lines: Array<MapLine>;
 };
 
@@ -1530,6 +1540,8 @@ export type NewBlock = {
   per?: "total" | "reference" | "demand" | null;
   most?: number | null;
   lines?: "flow" | "capacity" | null;
+  lines_by?: string | null;
+  second?: "energy_balance" | "net_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "grid_size" | "grid_added" | "total_cost" | "capital_cost" | "fixed_cost" | "operating_cost" | "revenue" | "market_value" | "price" | "limit_price" | "demand" | "available_energy" | "installed_capacity" | "installed_storage" | "expansion_limit" | "availability" | "marginal_cost" | "investment_cost" | "installed_cost" | null;
   part?: string | null;
   width?: "half" | null;
   before?: OneCase | null;
@@ -2239,6 +2251,8 @@ export type ShowStatisticsArgs = {
   per?: "total" | "reference" | "demand" | null;
   most?: number | null;
   lines?: "flow" | "capacity" | null;
+  lines_by?: string | null;
+  second?: "energy_balance" | "net_balance" | "supply" | "withdrawal" | "curtailment" | "stored_energy" | "capacity" | "capacity_added" | "storage_capacity" | "capacity_factor" | "grid_size" | "grid_added" | "total_cost" | "capital_cost" | "fixed_cost" | "operating_cost" | "revenue" | "market_value" | "price" | "limit_price" | "demand" | "available_energy" | "installed_capacity" | "installed_storage" | "expansion_limit" | "availability" | "marginal_cost" | "investment_cost" | "installed_cost" | null;
   part?: string | null;
   snapshot?: number | null;
   span?: "All" | "Year" | "Month" | "Week" | "Day";

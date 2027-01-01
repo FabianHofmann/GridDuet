@@ -48,13 +48,23 @@ input.report-title:hover, input.report-title:focus { border-color: var(--line); 
 
 .report-chart { display: flex; }
 .report-chart[data-view="time"], .report-chart[data-view="duration"], .report-chart[data-view="runs"], .report-chart[data-view="days"] { height: 300px; }
-.report-chart .pie-map { min-height: 460px; }
+.report-chart .pie-map { --scale: 82px; min-height: calc(460px + var(--scale)); }
+/* The scale is below the map, so that the network has all of it. */
+.pie-map[data-fixed="true"] .map { bottom: var(--scale); }
+.pie-map[data-fixed="true"] > svg { height: calc(100% - var(--scale)); }
+.pie-map[data-fixed="true"] .map-scale { top: calc(100% - var(--scale)); right: 0; bottom: auto; padding: 6px 0; background: none; box-shadow: none; }
 .report-page .unplaced-note { left: 8px; top: 8px; padding: 2px 8px; font-size: 11px; }
-[data-width="half"] .pie-map { flex: none; min-height: 340px; }
-[data-width="half"] .map-scale { padding: 4px 8px; font-size: 11px; }
+[data-width="half"] .pie-map { flex: none; min-height: calc(340px + var(--scale)); }
+[data-width="half"] .map-scale { font-size: 11px; }
 /* There is no room beside the chart. */
 [data-width="half"] .analysis-body { flex-direction: column; gap: 10px; }
 [data-width="half"] .analysis-body > .analysis-key { width: 100%; }
+[data-width="half"] .analysis-body:has(> .more-keys) { display: flex; }
+[data-width="half"] .more-keys { gap: 10px; }
+[data-width="half"] .more-keys > .analysis-key { width: 100%; font-size: 12px; }
+.report-page .line-key { padding: 0; }
+[data-width="half"] .line-key { display: flex; flex-wrap: wrap; gap: 0 16px; font-size: 12px; }
+.report-chart .more-keys { overflow: visible; }
 /* In two columns below the chart. */
 [data-width="half"] .analysis-body > .analysis-key :is(thead, tbody) { display: block; }
 [data-width="half"] .analysis-body > .analysis-key tbody { columns: 2; column-gap: 16px; font-size: 12px; }

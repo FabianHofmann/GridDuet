@@ -33,12 +33,12 @@ test("maps beside each other share their scale and area", () => {
   const blocks = [{ ...map, id: "a" }, { ...map, id: "b" }, { ...map, id: "c", width: null }, { ...map, id: "d" }];
   assert.deepEqual(rowsOfMaps(blocks), [{ id: "a", row: "a" }, { id: "b", row: "a" }, null, { id: "d", row: "d" }]);
 
-  const own: Reach = { circles: "cost", low: 1, high: 5, most: 5, count: 3, lines: "MW", widest: 10, box: [[0, 10], [40, 50]] };
-  const larger: Reach = { ...own, low: 0, high: 4, most: 9, count: 5, widest: 30, box: [[-5, 8], [42, 55]] };
+  const own: Reach = { circles: "cost", low: 1, high: 5, most: 5, secondMost: 2, count: 3, lines: "MW", widest: 10, box: [[0, 10], [40, 50]] };
+  const larger: Reach = { ...own, low: 0, high: 4, most: 9, secondMost: 4, count: 5, widest: 30, box: [[-5, 8], [42, 55]] };
   assert.deepEqual(together(own, [larger]), { ...larger, high: 5, box: [[-5, 10], [40, 55]] });
   // Circles of something else keep their own scale, but the lines are the same.
   const other = together(own, [{ ...larger, circles: "price" }]);
-  assert.deepEqual([other.most, other.widest], [5, 30]);
+  assert.deepEqual([other.most, other.secondMost, other.widest], [5, 2, 30]);
   // Also through one in between, and without a place of its own.
   const boxes = [[[0, 5], [0, 5]], [[4, 10], [0, 5]], [[9, 15], [0, 5]]] as Box[];
   for (const box of [...boxes, null])

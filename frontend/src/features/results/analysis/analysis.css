@@ -31,6 +31,13 @@
 .fill > div { position: absolute; inset: 0; }
 
 .analysis-key { flex: none; align-self: flex-start; width: 190px; max-height: 100%; overflow: auto; }
+/* A map has the keys of the second statistic and of the lines beside the first one. */
+.analysis-body:has(> .more-keys) { display: grid; grid-template: minmax(0, auto) minmax(0, 1fr) / minmax(0, 1fr) 190px; gap: 16px 20px; }
+.analysis-body:has(> .more-keys) > :first-child { grid-row: 1 / -1; }
+.more-keys { min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 16px; }
+ul.line-key { list-style: none; margin: 0; padding: 0; }
+.line-key li { padding: 2px 0; overflow-wrap: anywhere; }
+.line-key i { display: inline-block; width: 16px; height: 4px; margin-right: 7px; vertical-align: middle; }
 .analysis-key td, .analysis-key th { padding: 3px 0; }
 .analysis-key .dot { margin-right: 7px; }
 .analysis-key .link { overflow-wrap: anywhere; }
@@ -99,7 +106,7 @@
 .spot:hover path, .spot:hover circle:not(.target), .spot:focus-visible path, .spot:focus-visible circle:not(.target) { stroke: var(--ink); }
 .map-scale, .unplaced-note { position: absolute; margin: 0; padding: 6px 12px; border-radius: var(--radius-small); background: var(--surface); box-shadow: var(--shadow); color: var(--muted); }
 .map-scale { right: 10px; bottom: calc(10px + var(--credit)); display: flex; align-items: center; gap: 8px; font-size: 12px; pointer-events: none; }
-.map-scale circle { fill: none; stroke: var(--muted); }
+.map-scale :is(circle, path) { fill: none; stroke: var(--muted); }
 .unplaced-note { left: 12px; top: 12px; }
 
 

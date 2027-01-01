@@ -27,9 +27,9 @@ export const isOfInputs = ({ kind, metric }: Content) =>
 const placeOf = (components: Shown[] | null) => (components?.length ? nameOf(components) : "the whole network");
 
 /** What a block is called that has no title of its own. */
-export function usualTitle({ kind, metric, components, before, after }: Content, kept: Block["kept"] = null, over: string | null = null): string {
+export function usualTitle({ kind, metric, second, components, before, after }: Content, kept: Block["kept"] = null, over: string | null = null): string {
   const place = placeOf(components);
-  const statistic = (metric ?? "chart").replaceAll("_", " ");
+  const statistic = [metric ?? "chart", ...(second ? [second] : [])].join(" and ").replaceAll("_", " ");
   return {
     section: "Section",
     text: "Text",
@@ -169,11 +169,11 @@ export const SHOWN: ShownCases = { networks: [], runs: [], scenarios: [], expect
 
 /** What a chart draws, and the store for the choices of a click in it. */
 function useSetupOf(block: Content) {
-  const { metric, chart, group_by, split_by, where, per, most, lines, part } = block;
+  const { metric, chart, group_by, split_by, where, per, most, lines, lines_by, second, part } = block;
   const components = block.components?.length ? block.components : null;
   const network = useStore((s) => s.session!.network.id);
   const store = useMemo(
-    () => storeOf(setupOf(network, { metric: metric!, chart, group_by, split_by, where, per, most, lines, part }, components)),
+    () => storeOf(setupOf(network, { metric: metric!, chart, group_by, split_by, where, per, most, lines, lines_by, second, part }, components)),
     [],
   );
   return { store, components };
@@ -217,6 +217,8 @@ function KeptChart({ id, block, about }: { id: string; block: Content; about: No
     per: block.per,
     most: block.most,
     lines: block.lines,
+    linesBy: block.lines_by,
+    second: block.second,
     filters: 0,
     carrier: null,
     carriers: [],

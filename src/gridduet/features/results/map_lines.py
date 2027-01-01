@@ -1,25 +1,32 @@
 """Lines of a map: how much flows between two places, or how much could."""
 
+from collections.abc import Callable
 from typing import Literal, TypedDict, cast
 
 import numpy as np
 import pandas as pd
 
-from gridduet.core.grid import Amount, to_json
+from gridduet.core.grid import ActionError, Amount, to_json
 from gridduet.core.refs import Shown
-from gridduet.features.results import carriers, units
+from gridduet.features.results import units
 from gridduet.features.results.cases import Comparison, add_up
 from gridduet.features.results.facts import Facts, Rows, covered
-from gridduet.features.results.picking import EXCEPT, Where, passing, table
+from gridduet.features.results.painting import MOST_PARTS, GroupKey, keep_largest
+from gridduet.features.results.picking import EXCEPT, Where, check, passing, table
 
 LineValue = Literal["flow", "capacity"]
 KEYS = ["from", "to", "kind"]
+ENERGY = "bus_carrier"
+APART = ("bus", "name", "composite")
+"""Groups with more values than lines can have colours."""
 
 
 class MapLine(TypedDict):
     start: list[float]
     """The energy goes from here."""
     end: list[float]
+    kind: str
+    """The key of one of the `kinds`."""
     label: str
     color: str
     value: Amount
@@ -27,35 +34,58 @@ class MapLine(TypedDict):
 
 class MapLines(TypedDict):
     unit: str
+    by: str
+    """What the colours of the lines stand for, as in `group_by`."""
+    kinds: list[GroupKey]
     lines: list[MapLine]
 
 
 def map_lines(
     compared: Comparison,
     what: LineValue,
+    by: str | None,
     place: str,
     places: dict[str, list[float]],
     where: Where | None,
     chosen: list[Shown] | None,
+    paint: Callable[[str, list[str]], list[GroupKey]],
 ) -> MapLines:
-    """All connections of an energy carrier between two places are one line.
+    """All connections of a kind between two places are one line.
 
+    The kind is their energy carrier, or any other group, such as the technology.
     Of the filters, only that for energy carriers counts, because the others are about
     what the places have.
     """
-    kinds = {
+    by = by or ENERGY
+    if by in APART:
+        raise ActionError(f"Lines have no colours for each {by}. Try `carrier`.")
+    check(compared.each_network, by)
+    filters = {
         key: values
         for key, values in (where or {}).items()
-        if key.removeprefix(EXCEPT) == "bus_carrier"
+        if key.removeprefix(EXCEPT) == ENERGY
     }
     tables = {
         id(each): connections(
-            cast(Facts, each), what, place, kinds, compared.chosen_in(each, chosen)
+            cast(Facts, each),
+            what,
+            by,
+            place,
+            filters,
+            compared.chosen_in(each, chosen),
         )
         for each in compared.sources
     }
-    amounts = pd.concat([found.amount for found in tables.values()])
-    amount = units.preferred(amounts)
+    everything = pd.concat(tables.values())
+    amount = units.preferred(everything.amount)
+    if by != ENERGY:
+        finite = everything[np.isfinite(everything.value)]
+        sizes = finite.value.abs().groupby(finite.kind).sum()
+        kept = keep_largest(sizes, MOST_PARTS + 1)
+        tables = {
+            id_: found.assign(kind=found.kind.map(kept).fillna(found.kind))
+            for id_, found in tables.items()
+        }
     by_case = {
         i: add_up(
             [
@@ -76,7 +106,8 @@ def map_lines(
     shown = shown[np.isfinite(shown)]
     most = shown.abs().max()
     lines: list[MapLine] = []
-    n = compared.known.n
+    keys = list(dict.fromkeys(shown[shown.abs() > 1e-6 * most].index.unique("kind")))
+    kinds = {kind["key"]: kind for kind in paint(by, keys)}
     for (start, end, kind), value in shown[shown.abs() > 1e-6 * most].items():
         if start not in places or end not in places:
             continue
@@ -87,26 +118,35 @@ def map_lines(
             {
                 "start": places[ends[0]],
                 "end": places[ends[1]],
-                "label": f"{between.join(ends)}, {carriers.label(n, '', kind)}",
-                "color": carriers.color(n, kind),
+                "kind": kind,
+                "label": f"{between.join(ends)}, {kinds[kind]['label']}",
+                "color": kinds[kind]["color"],
                 "value": to_json(abs(value) if what == "flow" else float(value)),
             }
         )
     lines.sort(key=lambda line: abs(float(cast(float, line["value"]))))
     unit = "MWh" if what == "flow" else "MW"
-    return {"unit": units.adapt(unit, amount), "lines": lines}
+    # The widest first, as in the key of a chart.
+    used = dict.fromkeys(line["kind"] for line in reversed(lines))
+    return {
+        "unit": units.adapt(unit, amount),
+        "by": by,
+        "kinds": [kinds[kind] for kind in used],
+        "lines": lines,
+    }
 
 
 def connections(
     known: Facts,
     what: LineValue,
+    by: str,
     place: str,
-    kinds: Where,
+    filters: Where,
     chosen: list[Shown] | None,
 ) -> pd.DataFrame:
     """Each branch between two buses of one energy carrier at different places."""
     rows = table(cast(Rows, known))
-    mask = passing(rows, kinds) & rows.type.isin(known.n.branch_components)
+    mask = passing(rows, filters) & rows.type.isin(known.n.branch_components)
     if chosen is not None:
         mask &= covered(rows, chosen)
     rows = rows[mask]
@@ -130,7 +170,7 @@ def connections(
         {
             "from": both.low.to_numpy(object),
             "to": both.high.to_numpy(object),
-            "kind": both.bus_carrier.to_numpy(object),
+            "kind": both[by].fillna("").astype(str).to_numpy(object),
             "amount": both.unit.to_numpy(object),
             "value": value,
         }

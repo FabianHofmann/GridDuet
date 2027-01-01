@@ -567,3 +567,89 @@ def test_a_click_on_the_price_of_a_limit_keeps_the_others(
     )
     page.wait_for_timeout(500)
     expect(bars.get_by_role("button", name="loose")).to_be_visible()
+
+
+def test_a_map_has_two_statistics_and_kinds_of_lines(server: Any, page: Page) -> None:
+    show = partial(in_thread, use_tool, server)
+    pipe = {"bus0": "Hamburg H2", "bus1": "Berlin H2"}
+    n = server.session.network
+    buses = [
+        {
+            "type": "Bus",
+            "name": f"{city} H2",
+            "values": {
+                "carrier": "H2",
+                "x": n.buses.at[city, "x"],
+                "y": n.buses.at[city, "y"],
+            },
+        }
+        for city in ("Hamburg", "Berlin")
+    ]
+    size = {"p_nom_extendable": True, "capital_cost": 10.0}
+    parts = [
+        ("Link", "new", {**pipe, "carrier": "new pipeline", **size}),
+        ("Link", "old", {**pipe, "carrier": "converted pipeline", "p_nom": 40.0}),
+        (
+            "Link",
+            "cell",
+            {"bus0": "Hamburg", "bus1": "Hamburg H2", "carrier": "cell", **size},
+        ),
+        ("Load", "plant", {"bus": "Berlin H2", "p_set": 100.0}),
+        ("Store", "cavern", {"bus": "Hamburg H2", "carrier": "cavern", "e_nom": 500.0}),
+    ]
+    others = [{"type": t, "name": name, "values": v} for t, name, v in parts]
+    show("create_components", components=[*buses, *others])
+    show("optimize")
+    show("get_state", wait=50)
+    hydrogen = {"bus_carrier": ["H2"]}
+    show("show_statistics", metric="capacity", chart="map", where=hydrogen)
+    area = page.get_by_role("region", name="Statistics", exact=True)
+    expect(area.locator(".pie-map .spot").first).to_be_visible()
+
+    area.get_by_label("Second statistic").select_option("storage_capacity")
+    expect(area.get_by_role("heading", level=2)).to_have_text(
+        "Capacity and storage capacity"
+    )
+    cavern = area.get_by_role("button", name="Hamburg H2, storage capacity")
+    expect(cavern).to_be_visible()
+    cavern.hover()
+    expect(page.get_by_role("tooltip")).to_contain_text(re.compile(r"500 MWh ?cavern"))
+    area.get_by_label("Lines", exact=True).select_option("capacity")
+    flows = area.locator(".flow line")
+    expect(flows).to_have_count(1)
+    area.get_by_label("Lines by").select_option("carrier")
+    expect(flows).to_have_count(2)
+    # Beside each other, and not on top.
+    ends = [line.get_attribute("x1") for line in flows.all()]
+    assert len(set(ends)) == 2
+    key = area.get_by_role("list", name="Lines", exact=True)
+    expect(key).to_contain_text("converted pipeline")
+    area.get_by_label("Lines by").select_option("new_or_existing")
+    expect(key.get_by_role("listitem")).to_have_count(2)
+    expect(key).to_contain_text("Existing")
+    area.get_by_label("Split by").select_option("new_or_existing")
+    expect(area.get_by_role("table").first).to_contain_text("New")
+
+    # The agent knows what is shown, and a click selects what is in that half.
+    view = lambda: server.session.view.get("statistics")  # noqa: E731
+    wanted = {
+        "second": "storage_capacity",
+        "lines_by": "new_or_existing",
+        "split_by": "new_or_existing",
+    }
+    eventually(page, lambda: wanted.items() <= (view() or {}).items(), True)
+    cavern.click()
+    names = lambda: {ref["name"] for ref in server.session.selection}  # noqa: E731
+    eventually(page, names, {"cavern"})
+
+    area.get_by_role("button", name="Add to report").click()
+    added = lambda: [  # noqa: E731
+        (block["second"], block["lines_by"], block["split_by"])
+        for block in (server.session.notes.get("report") or {"blocks": []})["blocks"]
+        if block["kind"] == "chart"
+    ]
+    eventually(page, added, [tuple(wanted.values())])
+    show("open_panel", panel="report")
+    figure = page.get_by_role("region", name="Report", exact=True).locator(".pie-map")
+    expect(figure.locator(".spot")).not_to_have_count(0)
+    expect(figure.locator(".flow")).to_have_count(2)

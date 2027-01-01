@@ -98,6 +98,24 @@ Lines = Annotated[
         "between the places, as wide as their value. Best with one energy carrier"
     ),
 ]
+LinesBy = Annotated[
+    str | None,
+    Field(
+        description="With `lines`: one line and colour for each of these, by default "
+        "for each bus_carrier. Such as carrier, to tell new from converted pipelines, "
+        "new_or_existing, or a group of your own"
+    ),
+]
+Second = Annotated[
+    Metric | None,
+    Field(
+        description="Only for a map: a second statistic with the same filters, such "
+        "as storage_capacity beside capacity. Each place then has two half circles: "
+        "`metric` above and this one below, each with a scale of its own. Only for "
+        "sums that do not have two sides, such as supply and withdrawal, and without "
+        "`per`"
+    ),
+]
 
 
 def of_step(document: Document, step: str) -> pypsa.Network | None:
@@ -652,7 +670,9 @@ GroupBy = Annotated[
     str,
     Field(
         description="carrier, type, bus_carrier, bus, name, or a column of the "
-        "buses that groups them, such as country. For energy and money also "
+        "buses that groups them, such as country. Of results also new_or_existing: "
+        "what the run has built (greenfield), expanded, or found there (brownfield). "
+        "For energy and money also "
         "composite or composite_type, which leave out all else. network, run, "
         "scenario or period compares these"
     ),
@@ -694,6 +714,8 @@ def get_analysis(
         int, Field(ge=1, le=30, description="Like `limit`, for the parts of a split")
     ] = MOST_PARTS,
     lines: Lines = None,
+    lines_by: LinesBy = None,
+    second: Second = None,
 ) -> Analysis:
     """Compare a statistic between groups, such as costs by country and carrier.
 
@@ -743,6 +765,8 @@ def get_analysis(
         per=per,
         most_parts=most_parts,
         lines=lines,
+        lines_by=lines_by,
+        second=second,
     )
     return cast(Analysis, head | found)
 
@@ -1055,6 +1079,8 @@ def check_chart(
     per: Per | None = None,
     most: int | None = None,
     lines: LineValue | None = None,
+    lines_by: str | None = None,
+    second: Metric | None = None,
     part: str | None = None,
     snapshot: int | None = None,
     span: str = "All",
@@ -1090,12 +1116,14 @@ def check_chart(
     is_over_time = chart in {"time", "duration", "days"}
     if is_over_time and info.over_time is None:
         raise ActionError(f"'{metric}' has no values over time.")
-    if split_by is not None and chart not in {"bars", "table"}:
-        raise ActionError("`split_by` is only for bars and table.")
+    if split_by is not None and chart not in {"bars", "table", "map"}:
+        raise ActionError("`split_by` is only for bars, table and map.")
     if (per or most) and is_over_time:
         raise ActionError("`per` and `most` are not for values over time.")
     if lines is not None and chart != "map":
         raise ActionError("`lines` is only for map.")
+    if second is not None and chart != "map":
+        raise ActionError("`second` is only for map.")
     if part is not None and chart != "days":
         raise ActionError("`part` is only for days.")
     if snapshot is not None or span != "All":
@@ -1133,7 +1161,18 @@ def check_chart(
     is_limit = metric == LIMIT_PRICE
     chosen = [r for r in shown if is_limit or r.type != "GlobalConstraint"] or None
     analysis.analyze(
-        rows, s.inputs, metric, group, split_by, where, chosen, 1, per=per, lines=lines
+        rows,
+        s.inputs,
+        metric,
+        group,
+        split_by,
+        where,
+        chosen,
+        1,
+        per=per,
+        lines=lines,
+        lines_by=lines_by,
+        second=second,
     )
     if chart == "map" and len(rows.shown) > 1:
         raise ActionError("A map has room for the difference of two cases only.")
@@ -1176,7 +1215,11 @@ def show_statistics(
         ),
     ] = None,
     split_by: Annotated[
-        str | None, Field(description="Only for bars and table, like `group_by`")
+        str | None,
+        Field(
+            description="Only for bars, table and map, like `group_by`. The circles "
+            "of a map are by default split by carrier"
+        ),
     ] = None,
     where: Annotated[
         dict[str, list[str]] | None,
@@ -1195,6 +1238,8 @@ def show_statistics(
     per: RelativeTo = None,
     most: Most = None,
     lines: Lines = None,
+    lines_by: LinesBy = None,
+    second: Second = None,
     part: Annotated[
         str | None,
         Field(description="Only for days: the group to show, by default the largest"),
@@ -1235,6 +1280,8 @@ def show_statistics(
         per=per,
         most=most,
         lines=lines,
+        lines_by=lines_by,
+        second=second,
         part=part,
         snapshot=snapshot,
         span=span,
@@ -1253,6 +1300,8 @@ def show_statistics(
         per=per,
         most=most,
         lines=lines,
+        lines_by=lines_by,
+        second=second,
         part=part,
         snapshot=snapshot,
         span=span,

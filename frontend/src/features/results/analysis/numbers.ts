@@ -50,6 +50,19 @@ export function slices(values: number[]) {
   return { size, slices: found };
 }
 
+/** The slices of the upper or the lower half of a circle, which they fill. */
+export function halfSlices(values: number[], isBelow: boolean) {
+  const size = values.reduce((sum, value) => sum + Math.abs(value), 0);
+  let to = isBelow ? Math.PI / 2 : -Math.PI / 2;
+  const found = values.flatMap((value, part) => {
+    if (value === 0) return [];
+    const from = to;
+    to += (Math.abs(value) / size) * Math.PI;
+    return [{ part, from, to }];
+  });
+  return { size, slices: found };
+}
+
 /** A table as text that spreadsheets can open. */
 export function toCsv(rows: (string | number | null)[][]): string {
   const cell = (value: string | number | null) => {

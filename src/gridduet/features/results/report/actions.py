@@ -48,6 +48,8 @@ ONLY_CHART = (
     "per",
     "most",
     "lines",
+    "lines_by",
+    "second",
     "part",
 )
 
@@ -587,5 +589,7 @@ def open_chart(s: Session, content: NewBlock, known: KeptChart | None) -> None:
         per=content.per,
         most=content.most,
         lines=content.lines,
+        lines_by=content.lines_by,
+        second=content.second,
         part=content.part,
     )

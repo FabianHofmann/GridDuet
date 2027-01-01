@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from gridduet.core.parts import Cases
 from gridduet.core.refs import GroupRef, Shown
-from gridduet.features.results.actions import Lines, Most, RelativeTo
+from gridduet.features.results.actions import Lines, LinesBy, Most, RelativeTo, Second
 from gridduet.features.results.changes.actions import OneCase
 from gridduet.features.results.metrics import Metric
 
@@ -69,7 +69,9 @@ class BlockContent(BaseModel):
     ] = None
     chart: ReportChart = "bars"
     group_by: str | None = None
-    split_by: Annotated[str | None, Field(description="Only for bars and table")] = None
+    split_by: Annotated[
+        str | None, Field(description="Only for bars, table and map")
+    ] = None
     where: Annotated[
         dict[str, list[str]] | None,
         Field(
@@ -93,6 +95,8 @@ class BlockContent(BaseModel):
     per: RelativeTo = None
     most: Most = None
     lines: Lines = None
+    lines_by: LinesBy = None
+    second: Second = None
     part: Annotated[
         str | None, Field(description="Only for days, as in show_statistics")
     ] = None
