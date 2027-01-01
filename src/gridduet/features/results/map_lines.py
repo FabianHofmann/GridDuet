@@ -15,7 +15,7 @@ from gridduet.features.results.painting import MOST_PARTS, GroupKey, keep_larges
 from gridduet.features.results.picking import EXCEPT, Where, check, passing, table
 
 LineValue = Literal["flow", "capacity"]
-KEYS = ["from", "to", "kind"]
+KEYS = ["from", "to", "kind", "energy"]
 ENERGY = "bus_carrier"
 APART = ("bus", "name", "composite")
 """Groups with more values than lines can have colours."""
@@ -50,12 +50,14 @@ def map_lines(
     chosen: list[Shown] | None,
     paint: Callable[[str, list[str]], list[GroupKey]],
 ) -> MapLines:
-    """All connections of a kind between two places are one line.
+    """All connections of a kind and an energy carrier between two places are one line.
 
-    The kind is their energy carrier, or any other group, such as the technology.
+    The kind is that energy carrier, or any other group, such as the technology.
     Of the filters, only that for energy carriers counts, because the others are about
     what the places have.
     """
+    if not isinstance(compared.known, Facts):
+        raise ActionError("`lines` are only for statistics of the results.")
     by = by or ENERGY
     if by in APART:
         raise ActionError(f"Lines have no colours for each {by}. Try `carrier`.")
@@ -108,7 +110,13 @@ def map_lines(
     lines: list[MapLine] = []
     keys = list(dict.fromkeys(shown[shown.abs() > 1e-6 * most].index.unique("kind")))
     kinds = {kind["key"]: kind for kind in paint(by, keys)}
-    for (start, end, kind), value in shown[shown.abs() > 1e-6 * most].items():
+    if "" in kinds and any(by in known.regions for known in compared.each_network):
+        kinds[""]["label"] = "Between several"
+    shown = shown[shown.abs() > 1e-6 * most]
+    energies = list(shown.index.unique("energy"))
+    names = {one["key"]: one["label"] for one in paint(ENERGY, energies)}
+    tells_energy = by != ENERGY and len(names) > 1
+    for (start, end, kind, energy), value in shown.items():
         if start not in places or end not in places:
             continue
         # A flow the other way round. A smaller capacity stays negative.
@@ -119,7 +127,13 @@ def map_lines(
                 "start": places[ends[0]],
                 "end": places[ends[1]],
                 "kind": kind,
-                "label": f"{between.join(ends)}, {kinds[kind]['label']}",
+                "label": ", ".join(
+                    [
+                        between.join(ends),
+                        kinds[kind]["label"],
+                        *([names[energy]] if tells_energy else []),
+                    ]
+                ),
                 "color": kinds[kind]["color"],
                 "value": to_json(abs(value) if what == "flow" else float(value)),
             }
@@ -166,11 +180,15 @@ def connections(
         value = value * (both[place] == both.low).map({True: 1, False: -1}).to_numpy()
     else:
         value = known.capacity.where(~known.is_reversed, 0.0).reindex(index).to_numpy()
+    # Between two labels, such as two countries, it has none.
+    other = both.get(f"{by}_1", both[by])
+    kind = both[by].where(both[by] == other, "")
     return pd.DataFrame(
         {
             "from": both.low.to_numpy(object),
             "to": both.high.to_numpy(object),
-            "kind": both[by].fillna("").astype(str).to_numpy(object),
+            "kind": kind.fillna("").astype(str).to_numpy(object),
+            "energy": both.bus_carrier.to_numpy(object),
             "amount": both.unit.to_numpy(object),
             "value": value,
         }

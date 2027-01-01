@@ -339,3 +339,49 @@ def test_a_map_of_two_statistics(expanded: Any, session: Session) -> None:
     chart = session.view_requests[-2]["arguments"]
     wanted = {"second": "storage_capacity", "lines_by": "carrier"}
     assert chart.items() >= (wanted | {"split_by": "new_or_existing"}).items()
+
+
+def test_lines_of_several_energy_carriers_stay_apart(expanded: Any) -> None:
+    cable = {"bus0": "b", "bus1": "a", "p_nom": 8.0, "carrier": "cable"}
+    parts = [
+        {"type": "Link", "name": "cable", "values": cable},
+        {"type": "Load", "name": "town", "values": {"bus": "a", "p_set": 1.0}},
+    ]
+    expanded("create_components", components=parts)
+    expanded("optimize")
+    expanded.wait_for_run()
+    asked = {"metric": "supply", "group_by": "bus", "lines": "capacity"}
+    found = expanded("get_analysis", **asked, lines_by="type")["map_lines"]
+    assert {line["label"]: line["value"] for line in found["lines"]} == pytest.approx(
+        {"a to b, Link, AC": 8, "a H2 to b H2, Link, H2": 20}
+    )
+    with pytest.raises(ActionError, match="only for statistics of the results"):
+        inputs = {"metric": "installed_capacity", "chart": "map"}
+        expanded("show_statistics", **inputs, lines="capacity")
+
+
+def test_lines_between_two_labels_have_none(expanded: Any, session: Session) -> None:
+    ends = {"a": "north", "b": "south"}
+    session.network.buses["state"] = session.network.buses.index.str[0].map(ends)
+    expanded("optimize")
+    expanded.wait_for_run()
+    asked = {"metric": "supply", "group_by": "state", "lines": "capacity"}
+    found = expanded("get_analysis", **asked, lines_by="state")["map_lines"]
+    [line] = found["lines"]
+    assert line["label"] == "north to south, Between several"
+
+
+def test_the_second_statistic_has_the_same_currency(expanded: Any) -> None:
+    expanded("set_currency", currency="EUR")
+    asked = {"metric": "capacity", "group_by": "bus", "second": "total_cost"}
+    assert expanded("get_analysis", **asked)["second"]["currency"] == "EUR"
+
+
+def test_a_group_of_the_user_can_be_called_the_same(
+    expanded: Any, session: Session
+) -> None:
+    session.network.buses["new_or_existing"] = ["x", "x", "y", "y"]
+    expanded("optimize")
+    expanded.wait_for_run()
+    found = expanded("get_analysis", metric="supply", group_by="new_or_existing")
+    assert {group["label"] for group in found["groups"]} == {"x", "y"}

@@ -99,7 +99,8 @@ class Analysis(Head):
     map_lines: NotRequired[MapLines | None]
     """What connects the places, if it was asked for."""
     second: NotRequired["Analysis | None"]
-    """The other statistic of the same map, if it was asked for."""
+    """The other statistic of the same map, if it was asked for. It has the same `Head`,
+    see `get_analysis`."""
 
 
 TWO_SIDED = ("energy_balance", "net_balance", "revenue")
@@ -292,7 +293,7 @@ def analyze(
         "relative_to": compared.relative_to,
         "notes": [
             *compared.notes,
-            *compared.lent_notes(key, split_by, *(where or {})),
+            *compared.lent_notes(key, split_by, lines_by, *(where or {})),
             *([SEVERAL] * (bool(mixed) and group_by != "name")),
             *(compared.differing_lengths() if grows_with_time(info) else []),
         ],
@@ -341,8 +342,6 @@ def analyze(
             regions,
             most_parts=most_parts,
         )
-        # They share what is known of the run and of its cases.
-        | {"outdated": False, "objective": None, "currency": None}
         if second
         else None,
     }

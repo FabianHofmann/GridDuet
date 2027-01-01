@@ -1,5 +1,6 @@
 import { createContext, useContext } from "react";
 import { create, useStore } from "zustand";
+import { INPUT_METRICS } from "../../../core/generated";
 import type { Actions, AnalysisChoices, Item, Shown, ShownCases, ShowStatisticsArgs } from "../../../core/generated";
 import { busesOf } from "../../../core/look";
 import { useSource, type Source } from "../source";
@@ -181,10 +182,11 @@ export const fitsPer = (metric: MetricChoice, view: View, per: Per) =>
 
 /** These give and take, so a circle has a half for each. */
 const TWO_SIDED: Metric[] = ["energy_balance", "net_balance", "revenue"];
+const isOfComposites = (key: string | null) => key === "composite" || key === "composite_type";
 const fitsHalf = ({ key, is_sum }: MetricChoice) => is_sum && !TWO_SIDED.includes(key);
 /** What a map can show in the lower half of its circles, beside a statistic in the upper one. */
-export const secondsOf = (metric: MetricChoice, { metrics }: AnalysisChoices) =>
-  fitsHalf(metric) ? metrics.filter((one) => one.key !== metric.key && fitsHalf(one)) : [];
+export const secondsOf = (metric: MetricChoice, { metrics }: AnalysisChoices, splitBy: string | null) =>
+  fitsHalf(metric) ? metrics.filter((one) => one.key !== metric.key && fitsHalf(one) && (one.by_composite || !isOfComposites(splitBy))) : [];
 /** What the lines of a map can have colours for. Others have too many values. */
 export const lineGroups = ({ groupings }: AnalysisChoices) =>
   groupings.filter(({ key, is_case }) => !is_case && !["bus", "name", "composite"].includes(key));
@@ -212,7 +214,8 @@ export function resolve(setup: Setup, choices: AnalysisChoices, only: Shown[] | 
   const usual = usualGroups(metric, view, by, splitBy, comparesComposites(metric, choices, only));
   const place = grouping(setup.place)?.is_place ? setup.place : "bus";
   const onMap = metric.is_sum ? (splitBy !== place && splitBy) || "carrier" : null;
-  const lines = view === "map" ? setup.lines : null;
+  // Only results have them.
+  const lines = view === "map" && !INPUT_METRICS.includes(metric.key) ? setup.lines : null;
   return {
     metric,
     view,
@@ -227,7 +230,7 @@ export function resolve(setup: Setup, choices: AnalysisChoices, only: Shown[] | 
     most: NEEDS_TIME.includes(view) ? null : setup.most,
     lines,
     linesBy: lines && lineGroups(choices).some(({ key }) => key === setup.linesBy) ? setup.linesBy : null,
-    second: view === "map" && secondsOf(metric, choices).some(({ key }) => key === setup.second) ? setup.second : null,
+    second: view === "map" && secondsOf(metric, choices, onMap).some(({ key }) => key === setup.second) ? setup.second : null,
     /** Those that a map can choose from, if it shows one at a time. */
     carriers: [] as string[],
   };

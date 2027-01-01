@@ -50,11 +50,20 @@ def groupings(networks: Sequence[Rows]) -> dict[str, str]:
         "type": "Component type",
         "bus_carrier": "Energy carrier",
         **{region: region.replace("_", " ").capitalize() for region in regions},
-        **({ORIGIN: "New or existing"} if ORIGIN in networks[0].rows else {}),
+        **({ORIGIN: "New or existing"} if has_origins(networks) else {}),
         "bus": "Bus",
         "name": "Component",
         **(COMPOSITES if has_composites else {}),
     }
+
+
+def has_origins(networks: Sequence[Rows]) -> bool:
+    """Whether all know what the run has built. A group of the user can have the same
+    name, and counts instead."""
+    return all(
+        ORIGIN in known.rows and ORIGIN not in {*known.regions, *known.labels}
+        for known in networks
+    )
 
 
 def table(known: Rows) -> pd.DataFrame:

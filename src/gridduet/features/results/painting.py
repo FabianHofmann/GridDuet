@@ -75,6 +75,10 @@ class Painter:
         self, networks: Sequence[Rows], colors: pypsa.Network, key: str
     ) -> None:
         self.networks, self.colors, self.key = networks, colors, key
+        # A group of the user can have the same name.
+        self.is_built_in = not any(
+            key in {*known.regions, *known.labels} for known in networks
+        )
 
     def owner(self, carrier: str, first: Sequence[pypsa.Network] = ()) -> pypsa.Network:
         """The first network that has the carrier."""
@@ -95,7 +99,7 @@ class Painter:
             shown = [self.colors, *(known.n for known in self.networks)]
             own = (carriers.own_label(n, name) for n in shown)
             return next(filter(None, own), name) or "No carrier"
-        if self.key == ORIGIN:
+        if self.key == ORIGIN and self.is_built_in:
             return ORIGINS[name][0]
         return self.given(name, "nice_name") or name or "None"
 
@@ -125,8 +129,8 @@ class Painter:
                 CATALOGUE[name].color if name in CATALOGUE else carriers.OTHER
                 for name in names
             ]
-        elif self.key == ORIGIN:
-            found = [ORIGINS.get(name, ("", carriers.OTHER))[1] for name in names]
+        elif self.key == ORIGIN and self.is_built_in:
+            found = [ORIGINS.get(name, ORIGINS[""])[1] for name in names]
         else:
             # The same group keeps its colour with another filter, if colours suffice.
             everything = sorted(

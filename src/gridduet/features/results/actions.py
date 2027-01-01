@@ -751,7 +751,7 @@ def get_analysis(
         cases,
         in_groups,
         by=[group_by],
-        money=METRICS[metric].theme == "Money",
+        money=any(METRICS[m].theme == "Money" for m in (metric, second) if m),
     )
     found = analysis.analyze(
         rows,
@@ -768,6 +768,8 @@ def get_analysis(
         lines_by=lines_by,
         second=second,
     )
+    if found["second"]:
+        found["second"] = head | found["second"]
     return cast(Analysis, head | found)
 
 

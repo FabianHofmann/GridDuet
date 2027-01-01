@@ -253,10 +253,10 @@ export default function PieMap({ data, withLines, isFixed, focus, isMarked, onPi
       flows: flows.map((flow) => ({ ...flow, from: at(flow.start as Position), to: at(flow.end as Position) })),
       // Small ones are drawn last, so that they stay visible.
       spots: [...places]
-        .sort((a, b) => b.size - a.size)
+        .sort((a, b) => b.size / (b.half === "below" ? secondMost : most) - a.size / (a.half === "below" ? secondMost : most))
         .map((place) => ({ ...place, at: at(place.place) })),
     };
-  }, [places, lines, flows, rest]);
+  }, [places, lines, flows, rest, most, secondMost]);
   const flowScale = scaleOf([widest], { unit: data.map_lines?.unit ?? "MW" });
   const widths = flows.map(({ value }) => Math.max(0.4, (WIDEST * Math.abs(extent(value))) / widest));
   const shifts = beside(flows, widths);
@@ -369,11 +369,11 @@ export default function PieMap({ data, withLines, isFixed, focus, isMarked, onPi
               <svg width={2 * largest + 2} height={largest + 2} aria-hidden>
                 <path d={slice(largest, -Math.PI / 2, Math.PI / 2)} transform={`translate(${largest + 1} ${largest + 1})`} />
               </svg>
-              {show(most, factor)} {unit}
+              {largestOf.most > 0 ? `${show(most, factor)} ${unit}` : "nothing"}
               <svg width={2 * largest + 2} height={largest + 2} aria-hidden>
                 <path d={slice(largest, Math.PI / 2, 1.5 * Math.PI)} transform={`translate(${largest + 1} 1)`} />
               </svg>
-              {show(secondMost, secondScale.factor)} {secondScale.unit}
+              {largestOf.secondMost > 0 ? `${show(secondMost, secondScale.factor)} ${secondScale.unit}` : "nothing"}
             </>
           ) : isPie ? (
             <>

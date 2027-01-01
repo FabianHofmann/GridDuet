@@ -166,7 +166,7 @@ function Fields({ block, change, all }: FieldsProps & { all: AnalysisChoices[] }
   const kinds = choices.groupings.find(({ key }) => key === "bus_carrier")?.values ?? [];
   const { bus_carrier: kind, ...others } = block.where ?? {};
   const canSplit = metric.is_sum && ["bars", "table", "map"].includes(block.chart);
-  const seconds = isMap && !block.cases?.difference ? secondsOf(metric, choices) : [];
+  const seconds = isMap && !block.cases?.difference ? secondsOf(metric, choices, splitBy) : [];
   return (
     <div className="block-fields">
       <label>
@@ -181,6 +181,7 @@ function Fields({ block, change, all }: FieldsProps & { all: AnalysisChoices[] }
             change({
               metric: next.key as Metric,
               chart: (isTime && !next.over_time) || (block.chart === "runs" && inputs.has(next.key)) ? "bars" : block.chart,
+              ...(inputs.has(next.key) ? { lines: null, lines_by: null } : {}),
               group_by: null,
               split_by: null,
               where: null,
@@ -277,7 +278,7 @@ function Fields({ block, change, all }: FieldsProps & { all: AnalysisChoices[] }
           </select>
         </label>
       )}
-      {isMap && (
+      {isMap && isResult && (
         <label>
           Lines
           <select data-agent="step" value={block.lines ?? ""} onChange={(e) => change({ lines: (e.target.value || null) as LineValue | null, ...(e.target.value ? {} : { lines_by: null }) })}>
@@ -390,7 +391,7 @@ function Compares({ block, keptChart, change }: FieldsProps & { keptChart: Block
       </span>
       {keptChart?.missing && <span className="muted">{keptChart.missing}</span>}
       {!isOverRuns && cases && !isSame && names(cases) !== now && (
-        <button data-agent="step" type="button" onClick={() => change({ cases })}>
+        <button data-agent="step" type="button" onClick={() => change({ cases, ...(cases.difference ? { second: null } : {}) })}>
           Compare {names(cases)}
         </button>
       )}

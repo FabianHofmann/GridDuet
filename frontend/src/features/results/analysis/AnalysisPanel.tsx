@@ -138,7 +138,7 @@ function Analysis({ choices, only }: { choices: AnalysisChoices; only: Shown[] |
     group_by: setup.view === "map" ? setup.place : setup.groupBy,
     split_by: ["bars", "table", "map"].includes(setup.view) ? setup.splitBy : null,
     where: setup.where,
-    per: setup.per,
+    per: setup.second && !cases.difference ? null : setup.per,
     most: setup.most,
     lines: setup.lines,
     lines_by: setup.linesBy,
@@ -348,7 +348,7 @@ function Controls(props: { choices: AnalysisChoices; setup: Resolved; only: Show
   const group = isMap ? setup.place : setup.groupBy;
   const names = spans(snapshots).map(([name]) => name);
   const carriers = choices.groupings.find(({ key }) => key === "bus_carrier")?.values;
-  const seconds = isMap && !difference ? secondsOf(metric, choices) : [];
+  const seconds = isMap && !difference ? secondsOf(metric, choices, setup.splitBy) : [];
   const second = seconds.find(({ key }) => key === setup.second)?.key ?? null;
   const relations = (Object.keys(RELATIVE) as Per[]).filter((key) => !second && fitsPer(metric, view, key) && (key !== "reference" || cases.difference !== null));
   const labelOf = (name: string) => carriers?.find(({ key }) => key === name)?.label || name || "No carrier";
@@ -464,7 +464,7 @@ function Controls(props: { choices: AnalysisChoices; setup: Resolved; only: Show
             </select>
           </label>
         )}
-        {isMap && (
+        {isMap && !INPUT_METRICS.includes(metric.key) && (
           <label>
             Lines
             <select data-agent="show_statistics.lines" aria-label="Lines" value={setup.lines ?? ""} onChange={(e) => change({ lines: (e.target.value || null) as LineValue | null })}>
@@ -651,9 +651,10 @@ function Comparison(props: {
         {isComparing && !isEmpty && data.relative_to === null && data.groups.some((group) => group.case !== "") && isSame(data.groups) && (
           <span className="muted">The same in all cases</span>
         )}
-        <Notes notes={data.notes} />
+        <Notes notes={[...new Set([...data.notes, ...(second?.notes ?? [])])]} />
         <OtherUnits units={data.other_units} areLimits={data.metric === LIMIT_PRICE} />
-        <AddedUp data={data} by={[groupBy, splitBy]} />
+        {second && <OtherUnits units={second.other_units.filter((unit) => !data.other_units.includes(unit))} />}
+        <AddedUp data={second && second.energy_carriers.length > data.energy_carriers.length ? second : data} by={[groupBy, splitBy]} />
         {data.left_out > 0 && !isMap && (
           <span className="muted">“Other” sums up the {data.left_out} smallest groups</span>
         )}

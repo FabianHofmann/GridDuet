@@ -33,7 +33,7 @@ KNOWN_ELSEWHERE = {"carrier", "type", "unit", "control", "generator", "sub_netwo
 
 ORIGIN = "new_or_existing"
 """The column that says what was there before the run, see `origins`."""
-OWN = {*KEY, "bus", "bus_carrier", "carrier", "unit", "crosses", *TAGS, ORIGIN}
+OWN = {*KEY, "bus", "bus_carrier", "carrier", "unit", "crosses", *TAGS}
 """Columns of the rows, which a column of the buses must not replace."""
 
 GROWN = 1e-3
@@ -394,7 +394,11 @@ class Facts(Rows):
 
     @cached_property
     def rows(self) -> pd.DataFrame:
-        rows, found = super().rows, origins(self.n)
+        rows = super().rows
+        if ORIGIN in rows:
+            # A group or a column of the user has this name.
+            return rows
+        found = origins(self.n)
         names = pd.MultiIndex.from_arrays([rows.type, rows["name"]])
         origin = found.reindex(names) if len(found) else pd.Series("", rows.index)
         return rows.assign(**{ORIGIN: origin.fillna("").to_numpy(object)})
