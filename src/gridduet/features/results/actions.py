@@ -28,6 +28,7 @@ from gridduet.features.results import (
     statistics,
     years,
 )
+from gridduet.features.results import flows as energy
 from gridduet.features.results.analysis import Analysis
 from gridduet.features.results.cases import (
     DIMENSIONS,
@@ -41,6 +42,7 @@ from gridduet.features.results.cases import (
 from gridduet.features.results.choices import AnalysisChoices
 from gridduet.features.results.explain.explain import Explained, explain_kept
 from gridduet.features.results.facts import Rows, covered, facts
+from gridduet.features.results.flows import EnergyFlows
 from gridduet.features.results.inputs import input_facts
 from gridduet.features.results.lent import lend
 from gridduet.features.results.map_lines import LineValue
@@ -914,6 +916,39 @@ def get_day_pattern(
     return cast(DayPattern, head | found)
 
 
+@action(tell=without_drawing)
+def get_energy_flows(
+    s: Session,
+    group_by: Annotated[
+        str,
+        Field(
+            description="What the technologies are grouped by: carrier, type, "
+            "new_or_existing, composite or a group of your own, but no place"
+        ),
+    ] = "carrier",
+    where: Where = None,
+    components: Chosen = None,
+    most: Annotated[
+        int, Field(ge=1, le=30, description="Sum up all but the largest technologies")
+    ] = energy.MOST_FLOWS,
+    in_groups: InGroups = None,
+    cases: ToCompare = None,
+    step: Step = None,
+) -> EnergyFlows:
+    """Follow the energy from its sources over each energy carrier to its uses.
+
+    This is the Sankey diagram of show_statistics. Its `links` go from a technology to
+    the energy carrier that it supplies, and from a carrier to what takes from it. What
+    a converter loses goes to Losses, and what a heat pump gains comes from the
+    surroundings. What a storage takes and gives back cancels out. It has one case, by
+    default the first that the human compares. With a `bus_carrier` in tonnes in
+    `where`, it follows those.
+    """
+    rows, head = compared(s, "results", step, cases, in_groups, single=cases is None)
+    found = energy.energy_flows(rows, s.inputs, group_by, where, components, most)
+    return cast(EnergyFlows, head | found)
+
+
 @action()
 def find_result_components(
     s: Session,
@@ -1111,13 +1146,16 @@ def play_results(
 
 
 Chart = Annotated[
-    Literal["bars", "runs", "years", "time", "duration", "days", "map", "table"],
+    Literal[
+        "bars", "runs", "years", "time", "duration", "days", "map", "sankey", "table"
+    ],
     Field(
         description="runs: a line for each group over the values of the sensitivity; "
-        "years: a line for each pathway over the investment periods, or over the "
-        "networks of different years, see set_pathways; "
+        "years: a line for each pathway over the investment periods or the "
+        "networks of each year, see set_pathways; "
         "time: values over time; duration: sorted from high to low; days: "
-        "pattern by day and hour; map: a pie for each place"
+        "pattern by day and hour; map: a pie for each place; sankey: only for "
+        "energy_balance, see get_energy_flows"
     ),
 ]
 
@@ -1145,7 +1183,7 @@ def check_chart(
     info = METRICS[metric]
     # The difference of two cases is a single map.
     is_difference = (cases or s.cases).difference is not None
-    single = chart == "days" or (chart == "map" and not is_difference)
+    single = chart in {"days", "sankey"} or (chart == "map" and not is_difference)
     if chart == "runs":
         if info.source == "inputs":
             raise ActionError("The chart 'runs' is only for results.")
@@ -1180,6 +1218,12 @@ def check_chart(
         split_by,
         choices.compares_composites(rows.each_network, metric, shown),
     )
+    if chart == "sankey":
+        if metric != energy.METRIC:
+            raise ActionError("The chart 'sankey' is only for energy_balance.")
+        if per is not None:
+            raise ActionError("`per` is not for the chart 'sankey'.")
+        energy.require_technologies(rows.each_network, group)
     if chart == "map" and metric == LIMIT_PRICE:
         raise ActionError("A limit has no place on a map. Choose another chart.")
     is_over_time = chart in {"time", "duration", "days"}
@@ -1259,7 +1303,7 @@ def check_chart(
 
 def content_of(metric: Metric, chart: Chart, **_: object) -> Content:
     source = METRICS[metric].source
-    if chart in {"map", "days"}:
+    if chart in {"map", "days", "sankey"}:
         return source
     return "compared inputs" if source == "inputs" else "compared results"
 
@@ -1279,8 +1323,8 @@ def show_statistics(
         Field(
             description="As in get_analysis, by default carrier, bus for "
             "demand, or composite if only several of them are shown. The map needs a "
-            "place, by default bus. Over the years it is by default pathway, for one "
-            "line each, and with any other there is a chart for each pathway. Bars "
+            "place, by default bus. Over the years it is by default pathway, and any "
+            "other has a chart for each pathway. Bars "
             "of energy_balance are by default grouped by bus_carrier and split by "
             "carrier"
         ),
@@ -1327,10 +1371,10 @@ def show_statistics(
     at it. But a click of the human on a mark of the chart selects what is behind it
     without changing the chart. `components` of `view` in get_state has what it shows.
     Bars, table, time and duration compare the networks, runs, scenarios and periods of
-    show_cases, so choose them first. Map and days show the first of them, and the chart
-    `runs` the first network, scenario and period in each run. The chart `years` takes
-    all periods and all networks with a year, unless several networks or periods are
-    chosen.
+    show_cases, so choose them first. Map, days and sankey show the first of them, and
+    the chart `runs` the first network, scenario and period in each run. The chart
+    `years` takes all periods and all networks with a year, unless several networks or
+    periods are chosen.
     Metrics of the inputs, see get_analysis, need no results. They open in Prepare.
     A map of means, such as `price`, shows one energy carrier: that of `bus_carrier` in
     `where`, or else, of those with a value, the one with the most buses.

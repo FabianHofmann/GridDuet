@@ -5,7 +5,7 @@ import type { View } from "./state";
 type MetricChoice = AnalysisChoices["metrics"][number];
 const OVER_TIME: View[] = ["time", "duration", "days"];
 /** These have room for one case only. */
-const SINGLE: View[] = ["days", "map", "runs"];
+const SINGLE: View[] = ["days", "map", "sankey", "runs"];
 
 /** What a chart can show of the chosen cases, and what it must say about the others. */
 export function casesOf(cases: ShownCases, view: View, metric: MetricChoice, networks: OpenNetwork[] = [], batch: Batch | null = null) {
@@ -102,7 +102,7 @@ export function forReport(chosen: ShownCases, view: View): ShownCases | null {
   const isSeveral = cases.networks.length > 1;
   // With several of its periods, one network is a choice, and else the chart takes all networks with a year.
   if (view === "years" && cases.networks.length === 1 && cases.periods.length > 1) return { ...cases, runs: cases.runs.length > 1 ? cases.runs : [] };
-  const hasRoom = view !== "days" && (view !== "map" || cases.difference !== null);
+  const hasRoom = view !== "days" && view !== "sankey" && (view !== "map" || cases.difference !== null);
   const isKept = hasRoom && (isSeveral || cases.runs.length > 1);
   const found = isKept ? { ...cases, networks: isSeveral ? cases.networks : [] } : ofOneNetwork(cases);
   return isCompared(found) ? found : null;

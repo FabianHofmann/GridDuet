@@ -3,7 +3,7 @@
 All other charts ask for their numbers each time. These keep the answer, see `kept.py`.
 """
 
-from typing import Any, TypedDict, cast
+from typing import Any, NotRequired, TypedDict, cast
 
 from pydantic import TypeAdapter
 
@@ -19,10 +19,12 @@ from gridduet.features.results.actions import (
     compared,
     get_analysis,
     get_analysis_over_time,
+    get_energy_flows,
     networks_of,
 )
 from gridduet.features.results.analysis import Analysis
 from gridduet.features.results.choices import AnalysisChoices
+from gridduet.features.results.flows import MOST_FLOWS, EnergyFlows
 from gridduet.features.results.metrics import METRICS, Metric, is_sum
 from gridduet.features.results.over_time import AnalysisOverTime
 from gridduet.features.results.report import kept as keeping
@@ -50,6 +52,8 @@ class ChartAnswer(TypedDict):
     """What the axis of the chart `runs` stands for."""
     analysis: Analysis | None
     over_time: AnalysisOverTime | None
+    flows: NotRequired[EnergyFlows | None]
+    """Those of the chart sankey."""
 
 
 ANSWER = TypeAdapter[ChartAnswer](ChartAnswer)
@@ -166,6 +170,8 @@ def to_keep(
     is_several = max(len(cases.networks), len(cases.runs)) > 1
     if block.chart == "map" and cases.difference is None and is_several:
         raise ActionError("A map has room for one case, or the `difference` of two.")
+    if block.chart == "sankey" and is_several:
+        raise ActionError("A Sankey diagram has room for one case.")
     if block.chart == "runs":
         if cases.networks:
             raise ActionError("The chart 'runs' shows the runs of one network.")
@@ -223,7 +229,7 @@ def keep(s: Session, block: NewBlock, cases: Cases) -> KeptChart:
         block.split_by,
         choices.compares_composites(rows.each_network, metric, shown),
     )
-    found, over_time = None, None
+    found, over_time, flows = None, None, None
     common: Json = {
         "where": block.where,
         "components": shown,
@@ -249,6 +255,8 @@ def keep(s: Session, block: NewBlock, cases: Cases) -> KeptChart:
             over_years=chart == "years",
             **{"limit": limit} | (most if split else {}) | common,
         )
+    elif chart == "sankey":
+        flows = get_energy_flows(s, group, most=block.most or MOST_FLOWS, **common)
     else:
         over_time = get_analysis_over_time(
             s, metric, group, points=POINTS, sort=chart == "duration", **common
@@ -268,6 +276,7 @@ def keep(s: Session, block: NewBlock, cases: Cases) -> KeptChart:
         "sensitivity": info,
         "analysis": found,
         "over_time": over_time,
+        "flows": flows,
     }
     dumped = ANSWER.dump_python(answer, mode="json")
     ids = cases.networks or [s.document.id]

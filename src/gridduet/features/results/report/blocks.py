@@ -31,7 +31,7 @@ KINDS = {
     "is now, until you `renew` it",
 }
 ReportChart = Literal[
-    "bars", "runs", "years", "time", "duration", "days", "map", "table"
+    "bars", "runs", "years", "time", "duration", "days", "map", "sankey", "table"
 ]
 
 

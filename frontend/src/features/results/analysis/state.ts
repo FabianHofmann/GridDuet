@@ -18,6 +18,7 @@ export const VIEWS = {
   duration: "Duration",
   days: "Day pattern",
   map: "Map",
+  sankey: "Sankey diagram",
   table: "Table",
 } as const;
 export type View = keyof typeof VIEWS;
@@ -173,16 +174,22 @@ export const comparesComposites = (metric: MetricChoice, choices: AnalysisChoice
 /** The group that a filter is about. */
 export const nameOf = (key: string) => (key.startsWith(EXCEPT) ? key.slice(EXCEPT.length) : key);
 /** These have the cases on an axis already, or room for one only. */
-export const NO_CASES: View[] = ["days", "runs", "years"];
+export const NO_CASES: View[] = ["days", "runs", "years", "sankey"];
+type Grouping = AnalysisChoices["groupings"][number];
+/** What a chart can be grouped by. The energy carriers are in a Sankey diagram already. */
+export const canGroup = (view: View, { key, is_case, is_place }: Grouping) =>
+  view === "map" ? is_place : view === "sankey" ? !is_case && !is_place && key !== "bus_carrier" : !(is_case && NO_CASES.includes(view));
+/** The statistic that a Sankey diagram shows. */
+const OF_FLOWS: Metric = "energy_balance";
 const NEEDS_TIME: View[] = ["time", "duration", "days"];
 /** The only statistic of limits, which are at no bus. */
 export const LIMIT_PRICE = "limit_price";
 /** Whether a chart can show these values. */
 export const fitsView = ({ key, over_time }: MetricChoice, view: View) =>
-  (over_time || !NEEDS_TIME.includes(view)) && !(key === LIMIT_PRICE && view === "map");
+  (over_time || !NEEDS_TIME.includes(view)) && !(key === LIMIT_PRICE && view === "map") && (view !== "sankey" || key === OF_FLOWS);
 /** Whether these values can be shown in relation to something. */
 export const fitsPer = (metric: MetricChoice, view: View, per: Per) =>
-  !NEEDS_TIME.includes(view) && (metric.relations ?? []).includes(per);
+  view !== "sankey" && !NEEDS_TIME.includes(view) && (metric.relations ?? []).includes(per);
 
 /** These give and take, so a circle has a half for each. */
 const TWO_SIDED: Metric[] = ["energy_balance", "net_balance", "revenue"];
@@ -213,7 +220,7 @@ export function resolve(setup: Setup, choices: AnalysisChoices, only: Shown[] | 
   const view = isMissing ? ("bars" as const) : setup.view;
   const chosen = grouping(setup.groupBy);
   const isByPathway = view === "years" && setup.groupBy === PATHWAY;
-  const by = isByPathway ? PATHWAY : chosen && !(chosen.is_case && NO_CASES.includes(view)) ? chosen.key : null;
+  const by = isByPathway ? PATHWAY : chosen && canGroup(view === "map" ? "bars" : view, chosen) ? chosen.key : null;
   const split = grouping(setup.splitBy);
   const splitBy = metric.is_sum && split && !split.is_case ? split.key : null;
   const usual = usualGroups(metric, view, by, splitBy, comparesComposites(metric, choices, only));

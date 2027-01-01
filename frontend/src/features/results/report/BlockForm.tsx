@@ -4,7 +4,7 @@ import { comparable, nameOf as nameOfCase } from "../../../core/changes";
 import type { AnalysisChoices, Block, OneCase, ShownCases } from "../../../core/generated";
 import { useShortTime } from "../../../ui/useShortTime";
 import { useStore } from "../../../core/store";
-import { comparesComposites, fitsPer, fitsView, groupingsOf, lineGroups, LINES, LINES_BY, MOST, NO_CASES, RELATIVE, secondsOf, VIEWS, type LineValue, type Metric, type Per, type View } from "../analysis/state";
+import { canGroup, comparesComposites, fitsPer, fitsView, groupingsOf, lineGroups, LINES, LINES_BY, MOST, RELATIVE, secondsOf, VIEWS, type LineValue, type Metric, type Per, type View } from "../analysis/state";
 import { haveYears, PATHWAY } from "../analysis/years";
 import { usualGroups } from "../analysis/usual";
 import { forReport, namesOf } from "../analysis/compared";
@@ -13,7 +13,7 @@ import { useChosen } from "../../../core/useChosen";
 import { useResult } from "../useResult";
 import { isOfInputs, SHOWN, usualTitle, type Content } from "./content";
 
-const CHARTS = ["bars", "runs", "years", "time", "duration", "days", "map", "table"] as const;
+const CHARTS = ["bars", "runs", "years", "time", "duration", "days", "map", "sankey", "table"] as const;
 
 /** Change a block, or write a new one. */
 export function BlockForm(props: {
@@ -154,13 +154,12 @@ function Fields({ block, change, all }: FieldsProps & { all: AnalysisChoices[] }
   // The inputs come last, and are the only ones without results.
   const isResult = choices !== all.at(-1);
   const inputs = new Set(all.at(-1)!.metrics.map(({ key }) => key));
-  const isCase = choices.groupings.some(({ key, is_case }) => is_case && key === block.group_by);
   const sensitivity = useStore((s) => s.session!.sensitivity);
   const networks = useStore((s) => s.session!.networks);
   const charts = CHARTS.filter((key) => key === block.chart || ((key !== "runs" || sensitivity) && (key !== "years" || haveYears(networks))));
   // The runs are on the axis already, and a day pattern shows one case.
   const isMap = block.chart === "map";
-  const groups = groupingsOf(metric, choices).filter(({ is_case, is_place }) => isMap ? is_place : !is_case || !NO_CASES.includes(block.chart));
+  const groups = groupingsOf(metric, choices).filter((one) => canGroup(block.chart, one));
   const areComposites = comparesComposites(metric, choices, block.components);
   const usual = usualGroups(metric, block.chart, block.group_by, block.split_by, areComposites);
   const [group, splitBy] = [isMap ? (block.group_by ?? "bus") : usual.groupBy, usual.splitBy];
@@ -182,7 +181,7 @@ function Fields({ block, change, all }: FieldsProps & { all: AnalysisChoices[] }
             // Another statistic may not have what the last one was grouped by.
             change({
               metric: next.key as Metric,
-              chart: (isTime && !next.over_time) || (block.chart === "runs" && inputs.has(next.key)) ? "bars" : block.chart,
+              chart: (isTime && !next.over_time) || !fitsView(next, block.chart) || (block.chart === "runs" && inputs.has(next.key)) ? "bars" : block.chart,
               ...(inputs.has(next.key) ? { lines: null, lines_by: null } : {}),
               group_by: null,
               split_by: null,
@@ -219,8 +218,8 @@ function Fields({ block, change, all }: FieldsProps & { all: AnalysisChoices[] }
               lines_by: null,
               second: null,
               ...(e.target.value === "years" && block.cases?.difference ? { cases: { ...block.cases, difference: null, reference: null } } : {}),
-              ...(["time", "duration", "days"].includes(e.target.value) ? { per: null, most: null } : {}),
-              ...(isMap || e.target.value === "map" || group === PATHWAY || (isCase && NO_CASES.includes(e.target.value as View)) ? { group_by: null } : {}),
+              ...(["time", "duration", "days"].includes(e.target.value) ? { per: null, most: null } : e.target.value === "sankey" ? { per: null } : {}),
+              ...(isMap || e.target.value === "map" || group === PATHWAY || !choices.groupings.some((one) => one.key === group && canGroup(e.target.value as View, one)) ? { group_by: null } : {}),
             })
           }
         >
@@ -385,7 +384,7 @@ function Compares({ block, keptChart, change }: FieldsProps & { keptChart: Block
   const isSame = JSON.stringify(block.cases) === JSON.stringify(cases);
   // This chart always has the runs of the network, by default all of them.
   const isOverRuns = block.chart === "runs";
-  if (block.chart === "map" && !cases?.difference && !block.cases?.difference && session.networks.length > 1) return <WhichNetwork block={block} keptChart={keptChart} change={change} />;
+  if (["map", "sankey"].includes(block.chart) && !cases?.difference && !block.cases?.difference && session.networks.length > 1) return <WhichNetwork block={block} keptChart={keptChart} change={change} />;
   // And this one all that has a year.
   const isOverYears = block.chart === "years";
   if (isOverRuns ? !keptChart : !block.cases && !cases && !isOverYears) return null;

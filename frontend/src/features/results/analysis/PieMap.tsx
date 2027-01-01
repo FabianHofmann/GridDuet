@@ -356,36 +356,40 @@ export default function PieMap({ data, withLines, isFixed, focus, isMarked, onPi
       {!isUnplaced && (
         <p className="map-scale">
           {flows.length > 0 && (
-            <>
+            <span>
               <svg width={30} height={WIDEST} aria-hidden>
                 <line x1={0} x2={30} y1={WIDEST / 2} y2={WIDEST / 2} stroke={visible(flows[0]!.color)} strokeWidth={WIDEST} />
               </svg>
               {show(widest, flowScale.factor)} {flowScale.unit}
               {hasLess && ", dashed: less"}
-            </>
+            </span>
           )}
           {second ? (
             <>
-              <svg width={2 * largest + 2} height={largest + 2} aria-hidden>
-                <path d={slice(largest, -Math.PI / 2, Math.PI / 2)} transform={`translate(${largest + 1} ${largest + 1})`} />
-              </svg>
-              {largestOf.most > 0 ? `${show(most, factor)} ${unit}` : "nothing"}
-              <svg width={2 * largest + 2} height={largest + 2} aria-hidden>
-                <path d={slice(largest, Math.PI / 2, 1.5 * Math.PI)} transform={`translate(${largest + 1} 1)`} />
-              </svg>
-              {largestOf.secondMost > 0 ? `${show(secondMost, secondScale.factor)} ${secondScale.unit}` : "nothing"}
+              <span>
+                <svg width={2 * largest + 2} height={largest + 2} aria-hidden>
+                  <path d={slice(largest, -Math.PI / 2, Math.PI / 2)} transform={`translate(${largest + 1} ${largest + 1})`} />
+                </svg>
+                {largestOf.most > 0 ? `${show(most, factor)} ${unit}` : "nothing"}
+              </span>
+              <span>
+                <svg width={2 * largest + 2} height={largest + 2} aria-hidden>
+                  <path d={slice(largest, Math.PI / 2, 1.5 * Math.PI)} transform={`translate(${largest + 1} 1)`} />
+                </svg>
+                {largestOf.secondMost > 0 ? `${show(secondMost, secondScale.factor)} ${secondScale.unit}` : "nothing"}
+              </span>
             </>
           ) : isPie ? (
-            <>
+            <span>
               <svg width={2 * largest + 2} height={2 * largest + 2} aria-hidden>
                 <circle cx={largest + 1} cy={largest + 1} r={largest} />
               </svg>
               {show(most, factor)} {unit}
-            </>
+            </span>
           ) : (
-            <>
+            <span>
               {show(low, factor)} <Ramp /> {show(high, factor)} {unit}
-            </>
+            </span>
           )}
         </p>
       )}
