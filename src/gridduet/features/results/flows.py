@@ -28,7 +28,6 @@ from gridduet.features.results.painting import (
 )
 from gridduet.features.results.picking import (
     COMPOSITES,
-    Counted,
     Where,
     by_composite,
     check,
@@ -41,6 +40,12 @@ from gridduet.features.results.tables import Head
 MOST_FLOWS = 20
 """More technologies are hard to tell apart."""
 LOSSES, GAINS = "\0losses", "\0gains"
+RESTS = {
+    f"{REST}:sources": "Other sources",
+    f"{REST}:between": "Other converters",
+    f"{REST}:uses": "Other uses",
+}
+"""Together, they would make loops that do not exist."""
 BESIDE = {LOSSES: "Losses", GAINS: "From the surroundings"}
 METRIC = "energy_balance"
 
@@ -108,27 +113,19 @@ def energy_flows(
     case = compared.cases[0]
     check(everywhere, group_by, *(where or {}))
 
-    def picked(where: Where | None, only: bool) -> Counted:
-        found = []
-        for source in case.sources:
-            refs = compared.chosen_in(source.known, chosen) if only else None
-            rows = pick(source.known, info, where, refs, group_by)
-            found.append((source.known, by_composite(METRIC, rows, group_by)))
-        return counted(info, found)
-
-    shown, everything = picked(where, only=True), picked(None, only=False)
+    found = []
+    for source in case.sources:
+        refs = compared.chosen_in(source.known, chosen)
+        rows = pick(source.known, info, where, refs, group_by)
+        found.append((source.known, by_composite(METRIC, rows, group_by)))
+    shown = counted(info, found)
     nets = summed(case, shown.rows, group_by)
-    # What goes on beyond a filter is no loss.
-    all_ends = [
-        same_parts(rows, seen, group_by)
-        for rows, seen in zip(everything.rows, shown.rows, strict=True)
-    ]
-    is_alike = everything.amount == shown.amount
-    whole: dict[tuple[str, str], float] = {}
-    for (_, *key), value in summed(
-        case, all_ends if is_alike else shown.rows, group_by
-    ).items():
-        whole[key[0], key[1]] = whole.get((key[0], key[1]), 0.0) + value
+    # Mass is not lost, and all ends of a composite count only without a filter.
+    is_energy = shown.amount == units.ENERGY
+    has_losses = is_energy and not (group_by in COMPOSITES and where)
+    lost, unknown = (
+        losses(case, shown.rows, group_by) if has_losses else ({}, set[str]())
+    )
     largest = max((abs(value) for value in nets.values()), default=0.0)
     nets = {k: v for k, v in nets.items() if abs(v) > NEGLIGIBLE * largest}
 
@@ -138,11 +135,15 @@ def energy_flows(
     for (energy, name, type_), value in nets.items():
         by_type.setdefault(name, set()).add(type_)
         technologies.setdefault((name, type_), {})[energy] = value
+    pairs = {node_of(*pair): pair for pair in technologies}
     sizes = {
         node_of(*pair): sum(map(abs, one.values()))
         for pair, one in technologies.items()
     }
-    kept = keep_largest(pd.Series(sizes, dtype=float), most + 1)
+    kept = {
+        node: node if name == node else rest_of(technologies[pairs[node]])
+        for node, name in keep_largest(pd.Series(sizes, dtype=float), most + 1).items()
+    }
 
     links: dict[tuple[str, str], float] = {}
     """From the first to the second, or back if it is negative."""
@@ -151,11 +152,9 @@ def energy_flows(
         node = kept[node_of(*pair)]
         groups[node] = pair
         ends = {energy_node(energy): -value for energy, value in one.items()}
-        lost = -whole.get(pair, 0.0)
-        # What only gives or only takes is where energy comes from, or where it ends.
-        is_between = min(one.values()) < 0 < max(one.values())
-        if is_between and abs(lost) > NEGLIGIBLE * largest:
-            ends[LOSSES if lost > 0 else GAINS] = -lost
+        for beside, value in lost.get(pair, {}).items():
+            if abs(value) > NEGLIGIBLE * largest:
+                ends[beside] = value
         for other, value in ends.items():
             links[other, node] = links.get((other, node), 0.0) + value
     flows = [
@@ -174,19 +173,19 @@ def energy_flows(
 
     def describe(node: str) -> FlowNode:
         kind: NodeKind = "technology"
-        label, color, about = BESIDE.get(node, "Other"), OTHER, None
+        label, color, about = BESIDE.get(node, RESTS.get(node, "")), OTHER, None
         if node in BESIDE:
             kind = "losses" if node == LOSSES else "gains"
         elif node in energies:
             kind, about = "energy", {"bus_carrier": [energies[node]]}
             look = paint["bus_carrier"]([energies[node]])[0]
             label, color = look["label"], look["color"]
-        elif node != REST:
+        elif node not in RESTS:
             name, type_ = groups[node]
             look = paint[group_by]([name])[0]
             label, color = look["label"], look["color"]
             about = {group_by: [name], **({"type": [type_]} if type_ else {})}
-            if len(by_type[name]) > 1:
+            if type_ and (len(by_type[name]) > 1 or label in energy_labels):
                 label = f"{label} ({type_})"
         return {
             "key": node,
@@ -197,20 +196,30 @@ def energy_flows(
             "groups": about,
         }
 
+    energy_labels = {
+        look["label"] for look in paint["bus_carrier"]([*energies.values()])
+    }
     used = dict.fromkeys(node for flow in flows for node in flow[:2])
     nodes = sorted(map(describe, used), key=lambda node: -node["value"])
     return {
-        "label": "Energy flows",
+        "label": "Energy flows" if is_energy else "Flows",
         "unit": units.adapt(info.unit, shown.amount),
         "other_units": shown.others,
         "cases": compared.names(),
-        "notes": [*compared.notes, *compared.lent_notes(group_by, *(where or {}))],
+        "notes": [
+            *compared.notes,
+            *compared.lent_notes(group_by, *(where or {})),
+            *(
+                f"The losses of {name} are not shown, because it has another unit, too"
+                for name in sorted(unknown)
+            ),
+        ],
         "nodes": nodes,
         "links": [
             {"source": source, "target": target, "value": value}
             for source, target, value in flows
         ],
-        "left_out": sum(node == REST for node in kept.values()),
+        "left_out": sum(node in RESTS for node in kept.values()),
     }
 
 
@@ -222,11 +231,55 @@ def node_of(name: str, type_: str) -> str:
     return f"{type_}:{name}"
 
 
-def same_parts(rows: pd.DataFrame, seen: pd.DataFrame, key: str) -> pd.DataFrame:
-    """All ends of what is seen."""
-    if key in COMPOSITES:
-        return rows[rows.composite.isin(seen.composite)]
-    return rows[component_of(rows).isin(component_of(seen))]
+def rest_of(ends: dict[str, float]) -> str:
+    """Which of the small ones a technology belongs to."""
+    if min(ends.values()) < 0 < max(ends.values()):
+        return f"{REST}:between"
+    return f"{REST}:sources" if max(ends.values()) > 0 else f"{REST}:uses"
+
+
+def losses(
+    case: Case, tables: Sequence[pd.DataFrame], key: str
+) -> tuple[dict[tuple[str, str], dict[str, float]], set[str]]:
+    """What the converters of each technology lose, and what they take from outside.
+
+    Each component counts on its own, with all of its ends, so that what goes on beyond
+    a filter is no loss, and a generator in the same group no gain. Also returns the
+    components of which a part has another unit, such as hydrogen in tonnes.
+    """
+    found: dict[tuple[str, str], dict[str, float]] = {}
+    unknown: set[str] = set()
+    for source, rows in zip(case.sources, tables, strict=True):
+        known = source.known
+        assert isinstance(known, Facts)
+        every = known.rows
+        names = component_of(every)
+        if key in COMPOSITES:
+            ends = every[every.composite.isin(rows.composite)]
+        else:
+            balance = known.balance.reindex(rows.index)
+            of = component_of(rows)
+            # Those that are seen on both sides.
+            both = of[balance > 0].intersection(of[balance < 0])
+            ends = every[names.isin(both)]
+        ends = ends[component_of(ends).duplicated(keep=False)]
+        values = known.balance.reindex(ends.index).fillna(0.0)
+        is_apart = (ends.unit != units.ENERGY) & (values != 0)
+        is_carbon = ends.bus_carrier.astype(str).str.contains("co2", case=False)
+        of = component_of(ends)
+        partial = of[is_apart & ~is_carbon].unique()
+        unknown |= {name for _, name in partial}
+        counts = ~is_apart & ~of.isin(partial) & np.isfinite(values)
+        nets = values[counts].groupby([ends.type[counts], ends["name"][counts]]).sum()
+        groups = (rows if key not in COMPOSITES else ends).copy()
+        groups = groups.assign(group=groups[key].fillna("").astype(str))
+        group_of = groups.groupby(["type", "name"]).group.first()
+        for (type_, name), value in nets.items():
+            pair = (str(group_of[type_, name]), type_ if key == "carrier" else "")
+            beside = LOSSES if value < 0 else GAINS
+            one = found.setdefault(pair, {LOSSES: 0.0, GAINS: 0.0})
+            one[beside] += float(value) * source.weight("years")
+    return found, unknown
 
 
 def summed(

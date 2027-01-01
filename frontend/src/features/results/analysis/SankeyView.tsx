@@ -43,7 +43,7 @@ export function SankeyView({ setup, filter, cases, isFixed, onPick, onTip, onEmp
     <div className="analysis-chart" data-waiting={!isCurrent}>
       <header>
         <h2>{data.label}</h2>
-        <span className="muted">As wide as the energy. What storage takes and gives back cancels out</span>
+        <span className="muted">As wide as their amount. What storage takes and gives back cancels out</span>
         <Notes notes={data.notes} />
         <OtherUnits units={data.other_units} />
         {data.left_out > 0 && <span className="muted">“Other” sums up the {data.left_out} smallest technologies</span>}

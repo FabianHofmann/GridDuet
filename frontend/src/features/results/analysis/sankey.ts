@@ -85,7 +85,7 @@ export function layoutOf({ nodes, links }: Pick<EnergyFlows, "nodes" | "links">,
   const room = height - LOOP_GAP * loops.length;
   const scale = Math.max(
     0,
-    Math.min(...columns.map((column) => (room - padding * (column.length - 1)) / (column.reduce((sum, { value }) => sum + value, 0) + inLoops))),
+    Math.min(...columns.map((column) => (room - padding * (column.length - 1) - column.length) / (column.reduce((sum, { value }) => sum + value, 0) + inLoops))),
   );
   const bottom = room - inLoops * scale;
   // A loop around the first or the last columns needs room beside them.

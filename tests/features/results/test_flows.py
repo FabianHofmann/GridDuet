@@ -85,7 +85,8 @@ def test_small_ones_are_summed_up(solved: Any) -> None:
     found = solved("get_energy_flows", most=2)
     assert found["left_out"] > 1
     every = flows(found)
-    assert ("Other", "Losses") in every
+    assert ("Other converters", "Losses") in every
+    assert ("gas (Generator)", "gas") in every or ("Other sources", "gas") in every
     # What goes in and out of each energy carrier stays equal.
     for carrier in ("AC", "H2", "heat", "gas"):
         into = sum(v for (_, target), v in every.items() if target == carrier)
@@ -113,3 +114,82 @@ def test_a_report_keeps_the_flows_of_another_network(solved: Any) -> None:
     solved("edit_report", add=[other])
     kept = solved("get_report", numbers_of="other")["numbers"]
     assert flows(kept["flows"])[("wind", "AC")] == 100
+
+
+def test_what_a_group_generates_is_no_gain(solved: Any) -> None:
+    """The group has wind, a converter that loses energy and a heat pump."""
+    found = flows(solved("get_energy_flows", group_by="type"))
+    assert found["Link", "Losses"] == 28
+    assert found["From the surroundings", "Link"] == 40
+    found = flows(solved("get_energy_flows", group_by="new_or_existing"))
+    assert found["Existing", "Losses"] == 28
+    assert found["From the surroundings", "Existing"] == 40
+
+
+HUB = """
+name: hub
+description: wind that gives power or hydrogen
+parameters: {power: null, hydrogen: null}
+components:
+  Bus:
+    inside: {carrier: AC}
+  Generator:
+    wind: {bus: "@inside", carrier: wind, p_nom: 50, marginal_cost: 1}
+  Link:
+    wire: {bus0: "@inside", bus1: $power, carrier: wire, p_nom: 99}
+    cell: {bus0: "@inside", bus1: $hydrogen, carrier: cell, p_nom: 99, efficiency: 0.5}
+"""
+
+
+def test_a_composite_loses_what_it_converts(call: Any, session: Session) -> None:
+    n = pypsa.Network(snapshots=[0])
+    for carrier in ("AC", "H2"):
+        n.add("Carrier", carrier)
+        n.add("Bus", carrier, carrier=carrier)
+    n.add("Load", "town", bus="AC", p_set=10)
+    n.add("Load", "factory", bus="H2", p_set=20)
+    session.replace_network(n, None)
+    call("define_composite", definition=HUB)
+    call(
+        "edit_composite",
+        type="hub",
+        name="hub 1",
+        values={"power": "AC", "hydrogen": "H2"},
+    )
+    call("optimize")
+    call.wait_for_run()
+    found = flows(call("get_energy_flows", group_by="composite"))
+    assert found["hub 1", "AC"] == 10
+    assert found["hub 1", "H2"] == 20
+    assert found["hub 1", "Losses"] == 20
+    assert not any("From the surroundings" in pair for pair in found)
+
+
+def test_other_units(call: Any, session: Session) -> None:
+    n = pypsa.Network(snapshots=[0])
+    units = {"AC": "MWh", "heat": "MWh", "H2": "t_h2", "process": "t", "stored": "t"}
+    for carrier, unit in (units | {"co2": "t"}).items():
+        n.add("Carrier", carrier)
+        n.add("Bus", carrier, carrier=carrier, unit=unit)
+    n.add("Generator", "wind", bus="AC", p_nom=100, marginal_cost=1)
+    about = {"bus2": "heat", "efficiency": 0.02, "efficiency2": 0.2, "p_nom": 100}
+    n.add("Link", "cell", bus0="AC", bus1="H2", carrier="cell", **about)
+    n.add("Load", "factory", bus="H2", p_set=2)
+    n.add("Load", "homes", bus="heat", p_set=20)
+    n.add("Generator", "kiln", bus="process", p_nom=100, p_min_pu=1)
+    about = {"bus2": "co2", "efficiency": 0.9, "efficiency2": 0.1, "p_nom": 100}
+    n.add("Link", "CC", bus0="process", bus1="stored", carrier="CC", **about)
+    for name in ("stored", "co2"):
+        n.add("Store", f"{name} tank", bus=name, e_nom=999)
+    session.replace_network(n, None)
+    call("optimize")
+    call.wait_for_run()
+    found = call("get_energy_flows")
+    # The hydrogen is in tonnes, so the rest is no loss.
+    assert not any("Losses" in pair for pair in flows(found))
+    assert any("losses of cell" in note for note in found["notes"])
+    some = {"bus_carrier": ["process", "stored"]}
+    found = call("get_energy_flows", where=some)
+    assert found["label"] == "Flows"
+    assert flows(found)["CC", "stored"] == 90
+    assert not any("Losses" in pair for pair in flows(found))
