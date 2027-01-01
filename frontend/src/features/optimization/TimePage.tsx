@@ -114,7 +114,7 @@ function Charts({ profiles: { snapshots, is_part, profiles }, isGrouped }: { pro
     <section aria-label="Demand, wind and sun">
       <h2>{isGrouped ? "What grouping does" : "Demand, wind and sun"}</h2>
       <p className="muted">
-        In % of the highest value.{is_part && " The charts show the time around the highest demand."}
+        In % of the highest value.{is_part && ` The charts show the time around the highest ${profiles[0]!.name.split(" ")[0]!.toLowerCase()}.`}
         {isGrouped && " The line is what the optimization sees, the area is what the network has."}
       </p>
       {profiles.map((profile) => {

@@ -154,3 +154,10 @@ def test_each_page_resets_only_its_own(call: Any, session: Any) -> None:
     call("set_optimization_settings", reset="time")
     assert settings.changed(session.network) == {"transmission_losses": losses}
     assert session.undo_steps[-1].summary == "Reset the time axis"
+
+
+def test_what_is_only_negative_is_left_out() -> None:
+    n = year()
+    n.loads_t.p_set.loc["2030-06-01", "power"] = -50.0
+    grouped(n, snapshots={"first": "2030-06-01", "last": "2030-06-01"})
+    assert [p["name"] for p in read_profiles(n)["profiles"]] == ["Sun"]
