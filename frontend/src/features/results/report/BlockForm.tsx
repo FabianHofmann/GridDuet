@@ -281,7 +281,7 @@ function Fields({ block, change, all }: FieldsProps & { all: AnalysisChoices[] }
       {isMap && isResult && (
         <label>
           Lines
-          <select data-agent="step" value={block.lines ?? ""} onChange={(e) => change({ lines: (e.target.value || null) as LineValue | null, ...(e.target.value ? {} : { lines_by: null }) })}>
+          <select data-agent="step" aria-label="Lines" value={block.lines ?? ""} onChange={(e) => change({ lines: (e.target.value || null) as LineValue | null, ...(e.target.value ? {} : { lines_by: null }) })}>
             <option value="">Only the grid</option>
             {Object.entries(LINES).map(([key, name]) => (
               <option key={key} value={key}>
