@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { callAction } from "../../../core/api";
-import { INPUT_METRICS, type Analysis as Answer, type AnalysisChoices, type ChartAnswer, type GroupRef, type Ref, type SessionState, type Shown, type ShownCases, type ShowStatisticsArgs } from "../../../core/generated";
+import { INPUT_METRICS, type Analysis as Answer, type AnalysisChoices, type CaseYear, type ChartAnswer, type GroupRef, type Ref, type SessionState, type Shown, type ShownCases, type ShowStatisticsArgs } from "../../../core/generated";
 import { batchOf, caseChoices } from "../../../core/cases";
 import { visible } from "../../../core/colors";
 import { refKey } from "../../../core/catalogue";
@@ -12,6 +12,7 @@ import { chosenOf } from "../../../core/chosen";
 import { SourceContext, useSource, type Source } from "../source";
 import { spans, type Span } from "../spans";
 import { TimeBar } from "../TimeBar";
+import { PathwayTable } from "./PathwayTable";
 import { RunsView } from "./RunsView";
 import { useResult } from "../useResult";
 import { BarChart } from "./BarChart";
@@ -24,7 +25,9 @@ import { useScope } from "../../../core/scope";
 import { EmptyNote } from "./EmptyNote";
 import { entriesOf, hasSides } from "./sides";
 import { useChosenLimits } from "../../../core/useChosen";
-import { follow, groupingsOf, fitsPer, fitsView, LIMIT_PRICE, isApart, lineGroups, LINES, LINES_BY, MOST, onOneCarrier, partOf, questionOf, RELATIVE, resolve, restart, secondsOf, useChange, useSetup, VIEWS, type LineValue, type Metric, type Per, type Resolved, type View } from "./state";
+import { follow, groupingsOf, fitsPer, fitsView, LIMIT_PRICE, isApart, lineGroups, LINES, LINES_BY, MOST, NO_CASES, onOneCarrier, partOf, questionOf, RELATIVE, resolve, restart, secondsOf, useChange, useSetup, VIEWS, type LineValue, type Metric, type Per, type Resolved, type View } from "./state";
+import { haveYears, PATHWAY } from "./years";
+import { YearsView } from "./YearsView";
 import { useTold } from "../../../core/view";
 import { AddToReport } from "../report/AddToReport";
 import { InputTimeBar } from "./InputTimeBar";
@@ -158,6 +161,7 @@ function Analysis({ choices, only }: { choices: AnalysisChoices; only: Shown[] |
         <Controls choices={choices} setup={setup} only={only} cases={cases} wanted={wanted} inGroups={inGroups} />
         {!isUnknown && isEmpty && <EmptyNote setup={setup} />}
         {note && !isUnknown && <p className="muted" role="note" aria-label="Cases">{note}.</p>}
+        {setup.view === "years" && <PathwayTable />}
         <ChartView
           choices={choices}
           setup={setup}
@@ -226,6 +230,7 @@ export function ChartView(props: {
   const hasResults = useStore((s) => s.results !== null);
   const isInput = useSource() === "inputs";
   const batch = useStore((s) => batchOf(s.session!));
+  const networks = useStore((s) => s.session!.networks);
   const last = useStore((s) => s.session!.sensitivity);
   const sensitivity = kept ? kept.sensitivity : last;
   const { cases, problem } = kept ? { cases: kept.cases, problem: null } : casesOf(wanted, view, setup.metric, [], batch);
@@ -280,6 +285,22 @@ export function ChartView(props: {
         onEmpty={onEmpty}
       />
     );
+  if (view === "years") {
+    if (!kept && !haveYears(networks))
+      return <p className="muted">There is only one year to show. Open one network for each year, or use one with several investment periods.</p>;
+    return (
+      <YearsView
+        setup={setup}
+        filter={filter}
+        cases={cases}
+        isFixed={isFixed}
+        onYear={kept ? undefined : (place) => void act("show_cases", casesAt(place, cases))}
+        onPick={pickBy(setup.groupBy, null)}
+        onTip={onTip}
+        onEmpty={onEmpty}
+      />
+    );
+  }
   if (view === "days") return <DayPatternView {...time} />;
   if (view === "time" || view === "duration")
     return (
@@ -293,6 +314,12 @@ export function ChartView(props: {
       />
     );
   return <Comparison setup={setup} filter={filter} cases={cases} pickBy={pickBy} isFixed={isFixed} withLines={!kept} onTip={onTip} onEmpty={onEmpty} />;
+}
+
+/** Show the year of a point, and go on comparing what was compared. */
+function casesAt({ network, year, is_period }: CaseYear, { networks, periods }: ShownCases) {
+  const first = <T,>(one: T, all: T[]) => (all.length > 1 ? [one, ...all.filter((other) => other !== one)] : [one]);
+  return { networks: first(network, networks), ...(is_period ? { periods: first(year, periods) } : {}) };
 }
 
 /** Groups that are a case and no components. */
@@ -335,15 +362,16 @@ function Controls(props: { choices: AnalysisChoices; setup: Resolved; only: Show
   const { snapshots } = choices;
   const { view, metric } = setup;
   const isMap = view === "map";
-  const options = groupingsOf(metric, choices).filter(({ is_place, is_case }) => is_place || (!isMap && !(is_case && ["days", "runs"].includes(view))));
+  const options = groupingsOf(metric, choices).filter(({ is_place, is_case }) => is_place || (!isMap && !(is_case && NO_CASES.includes(view))));
   const networks = useStore((s) => s.session!.networks);
   const batch = useStore((s) => batchOf(s.session!));
   const isSweep = useStore((s) => s.session!.sensitivity !== null);
   // A map shows a difference, but not all of its cases.
-  const subtracted = references(isMap ? wanted : cases, networks, batch);
+  const subtracted = view === "years" ? [] : references(isMap ? wanted : cases, networks, batch);
   const difference = isMap ? wanted.difference : cases.difference;
   // The stages of a workflow have no values between them.
   const hasRuns = isSweep && choices.groupings.some(({ key }) => key === "run");
+  const hasYears = networks.length > 1 || haveYears(networks);
   const canSplit = metric.is_sum && ["bars", "table", "map"].includes(view);
   const group = isMap ? setup.place : setup.groupBy;
   const names = spans(snapshots).map(([name]) => name);
@@ -364,7 +392,7 @@ function Controls(props: { choices: AnalysisChoices; setup: Resolved; only: Show
             value={view}
             onChange={(e) => change({ view: e.target.value as View })}
           >
-            {(Object.keys(VIEWS) as View[]).filter((key) => key !== "runs" || hasRuns).map((key) => (
+            {(Object.keys(VIEWS) as View[]).filter((key) => (key !== "runs" || hasRuns) && (key !== "years" || hasYears || view === key)).map((key) => (
               <option
                 key={key}
                 value={key}
@@ -394,6 +422,7 @@ function Controls(props: { choices: AnalysisChoices; setup: Resolved; only: Show
               )
             }
           >
+            {view === "years" && <option value={PATHWAY}>Pathway</option>}
             {options.map(({ key, label }) => (
               <option key={key} value={key}>
                 {label}
@@ -515,7 +544,7 @@ function Controls(props: { choices: AnalysisChoices; setup: Resolved; only: Show
             </select>
           </label>
         )}
-        {!["time", "duration", "days"].includes(view) && (metric.is_sum || !isMap) && (
+        {!["time", "duration", "days"].includes(view) && group !== PATHWAY && (metric.is_sum || !isMap) && (
           <label title="The others are summed up">
             Show
             <select data-agent="show_statistics.most" aria-label="How many" value={setup.most ?? ""} onChange={(e) => change({ most: Number(e.target.value) || null })}>

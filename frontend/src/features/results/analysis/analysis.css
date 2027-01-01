@@ -127,3 +127,14 @@ ul.line-key { list-style: none; margin: 0; padding: 0; }
 .runs[data-fixed="true"] .point { cursor: default; }
 .runs .point:hover { stroke: var(--ink); }
 .runs :is(.point, .line)[data-dimmed="true"] { opacity: 0.2; }
+
+/* Over the years */
+.year-panels { overflow: auto; scrollbar-gutter: stable; }
+.year-panels[data-fixed="true"] { overflow: hidden; scrollbar-gutter: auto; }
+.year-panels > div { display: grid; }
+.year-panel { min-width: 0; }
+.year-panel strong { display: block; height: 22px; padding-left: 56px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pathways { flex: none; max-height: 40%; overflow: auto; }
+.pathways summary { cursor: pointer; }
+.pathways :is(th, td) { padding: 3px 16px 3px 0; text-align: left; }
+.pathways input[type="number"] { width: 88px; }

@@ -5,6 +5,7 @@ from functools import partial
 from typing import Any
 
 import pandas as pd
+import pypsa
 import pytest
 from gui_parts import (
     MUNICH,
@@ -653,3 +654,61 @@ def test_a_map_has_two_statistics_and_kinds_of_lines(server: Any, page: Page) ->
     figure = page.get_by_role("region", name="Report", exact=True).locator(".pie-map")
     expect(figure.locator(".spot")).not_to_have_count(0)
     expect(figure.locator(".flow")).to_have_count(2)
+
+
+def test_years_have_a_line_for_each_pathway(server: Any, page: Page) -> None:
+    demand = {"early_2030": 100, "early_2040": 200, "late_2030": 300, "late_2050": 90}
+    for name, amount in demand.items():
+        n = pypsa.Network(snapshots=[0, 1])
+        n.name = name
+        n.add("Carrier", ["wind", "gas"], color=["#3b7dd8", "#c75a2b"])
+        n.add("Bus", "A", carrier="AC")
+        n.add("Load", "town", bus="A", p_set=amount)
+        n.add("Generator", "wind", bus="A", carrier="wind", p_nom=80, marginal_cost=1)
+        n.add("Generator", "gas", bus="A", carrier="gas", p_nom=900, marginal_cost=50)
+        n.optimize(log_to_console=False)
+        in_thread(server.session.add_network, n, None)
+    show = partial(in_thread, use_tool, server)
+    show("show_statistics", metric="supply", chart="years")
+    area = page.get_by_role("region", name="Statistics", exact=True)
+    chart = area.get_by_role("group", name="Supply over the years")
+    early = chart.get_by_role("button", name=re.compile("^early, "))
+    expect(early).to_have_count(2)
+    expect(early.first).to_have_accessible_name("early, 2030: 200 MWh")
+    early.first.hover()
+    tip = page.get_by_role("tooltip")
+    expect(tip).to_contain_text(re.compile(r"2030.*200 MWh.*early.*600 MWh.*late"))
+
+    # Each technology has a line in the chart of its pathway.
+    area.get_by_label("Group by").select_option("carrier")
+    late = area.get_by_role("group", name="Supply over the years, late")
+    expect(late.get_by_role("button", name="gas, 2030: 440 MWh")).to_be_visible()
+
+    # A year that a name does not tell can be written down.
+    area.get_by_text("Year of each network").click()
+    year = area.get_by_label("Year of late_2050")
+    year.fill("2040")
+    year.press("Enter")
+    expect(late.get_by_role("button", name="gas, 2040: 20.0 MWh")).to_be_visible()
+    assert [d.notes.get("pathway") for d in server.session.documents][-1] == {
+        "year": 2040,
+        "name": "late",
+    }
+
+    # A point shows its network in all views.
+    late.get_by_role("button", name="gas, 2030: 440 MWh").click()
+    eventually(page, lambda: server.session.document.name, "late_2030")
+    expect(late.get_by_role("button", name="gas, 2040: 20.0 MWh")).to_be_visible()
+
+    # A report keeps the numbers of the other networks.
+    area.get_by_label("Group by").select_option("pathway")
+    area.get_by_role("button", name="Add to report").click()
+    page.get_by_role("tab", name="Report").click()
+    figure = page.locator('.report-chart[data-view="years"]')
+    expect(figure.get_by_role("img", name=re.compile("^late, "))).to_have_count(2)
+    expect(figure.locator(".year-panels svg")).to_have_count(1)
+    # It is as wide as its place.
+    last = figure.locator("svg text", has_text="2040")
+    expect(last).to_be_visible()
+    fits = "s => s.scrollWidth <= s.clientWidth"
+    eventually(page, lambda: figure.locator(".year-panels").evaluate(fits), True)

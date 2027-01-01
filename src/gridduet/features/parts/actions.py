@@ -4,13 +4,20 @@ import math
 from itertools import pairwise
 from typing import Annotated
 
-from pydantic import Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from gridduet.core import parts
 from gridduet.core.grid import ActionError
 from gridduet.core.parts import Cases, Parts
+from gridduet.core.pathways import FIRST, LAST, NOTE
 from gridduet.core.registry import action
-from gridduet.core.session import Session, require_cases, require_few, require_runs
+from gridduet.core.session import (
+    OpenNetwork,
+    Session,
+    require_cases,
+    require_few,
+    require_runs,
+)
 
 
 def current(s: Session) -> Parts:
@@ -237,3 +244,56 @@ def set_investment_periods(
             float(length),
         ]
     return {**current(s), "periods": parts.periods(n)}
+
+
+class PathwayOfNetwork(BaseModel):
+    """What is not given stays."""
+
+    model_config = ConfigDict(extra="forbid")
+    network: Annotated[int, Field(description="From `networks` in get_state")]
+    year: Annotated[
+        Annotated[int, Field(ge=FIRST, le=LAST)] | None,
+        Field(description="That it stands for, or null for none"),
+    ] = None
+    pathway: Annotated[
+        str,
+        Field(max_length=100, description="Shared by the networks of other years"),
+    ] = ""
+
+
+def name_pathways(s: Session, networks: list[PathwayOfNetwork]) -> str:
+    known = s.names()
+    if len(networks) > 1:
+        return f"Set the year or the pathway of {len(networks)} networks"
+    one = networks[0]
+    about = [
+        *([f"the year {one.year or 'none'}"] * ("year" in one.model_fields_set)),
+        *([f"the pathway '{one.pathway}'"] * ("pathway" in one.model_fields_set)),
+    ]
+    name = known.get(one.network, one.network)
+    return f"Give '{name}' {' and '.join(about) or 'nothing'}"
+
+
+@action(summary=name_pathways, any_network=True)
+def set_pathways(
+    s: Session, networks: Annotated[list[PathwayOfNetwork], Field(min_length=1)]
+) -> list[OpenNetwork]:
+    """Say which year of which pathway each open network stands for.
+
+    This is for a model that has a network of its own for each year. The chart `years`
+    of show_statistics then has one line for each pathway, such as an early and a late
+    way to cut emissions. At first the names of the networks and their files say it:
+    `early_2030` is the year 2030 of `early`. get_state has it in `networks`. Investment
+    periods have a year anyway. The file keeps it, and nothing else of the network
+    changes. `undo` does not take it back, so set it again instead.
+    """
+    documents = [s.require_network(one.network) for one in networks]
+    known = s.pathways()
+    for document, one in zip(documents, networks, strict=True):
+        year, name = known[document.id]
+        if "year" in one.model_fields_set:
+            year = one.year
+        if "pathway" in one.model_fields_set:
+            name = one.pathway.strip()
+        s.note_on(document, NOTE, {"year": year, "name": name})
+    return s.summary(0)["networks"]

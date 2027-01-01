@@ -13,7 +13,7 @@ from gridduet.core.grid import ActionError, Json
 from gridduet.core.parts import Cases, ShownCases
 from gridduet.core.session import Session, require_runs
 from gridduet.core.sweep import SweepInfo
-from gridduet.features.results import choices
+from gridduet.features.results import choices, years
 from gridduet.features.results.actions import (
     check_chart,
     compared,
@@ -29,7 +29,7 @@ from gridduet.features.results.report import kept as keeping
 from gridduet.features.results.report.blocks import NewBlock
 from gridduet.features.results.report.kept import Kept, Mark
 
-LIMITS = {"bars": 25, "runs": 12, "table": 500, "map": 2000}
+LIMITS = {"bars": 25, "runs": 12, "years": 12, "table": 500, "map": 2000}
 """How many groups each chart has, as in `state.ts`."""
 POINTS = 300
 """Over time. A chart in a report is not wider."""
@@ -136,6 +136,10 @@ def to_keep(
         cases.networks = list(dict.fromkeys([*(cases.networks or [own]), *others]))
         if len(cases.networks) < 2:
             raise ActionError("Open another network to compare it with.")
+    if block.chart == "years":
+        networks = networks_of(s, "inputs" if is_input else "results", None)
+        first_id = own if known is None else cases.networks[0]
+        cases = years.over_years(networks, s.pathways(), cases, first_id)
     if is_input:
         cases.runs = []
     elif "runs" in {block.chart, f"{block.group_by}s"} and len(cases.runs) < 2:
@@ -200,7 +204,9 @@ def keep(s: Session, block: NewBlock, cases: Cases) -> KeptChart:
     metric, chart, by = metric_of(block), block.chart, block.group_by
     source, shown = METRICS[metric].source, block.components or None
     in_groups = block.in_groups
-    rows, _ = compared(s, source, None, cases, in_groups, by=[by])
+    rows, _ = compared(
+        s, source, None, cases, in_groups, by=[by], over_years=chart == "years"
+    )
     group, split = choices.usual_groups(
         metric,
         chart,
@@ -231,6 +237,7 @@ def keep(s: Session, block: NewBlock, cases: Cases) -> KeptChart:
             lines=block.lines,
             lines_by=block.lines_by,
             second=block.second,
+            over_years=chart == "years",
             **{"limit": limit} | (most if split else {}) | common,
         )
     else:

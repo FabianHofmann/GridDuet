@@ -12,7 +12,7 @@ export function casesOf(cases: ShownCases, view: View, metric: MetricChoice, net
   const isOverTime = OVER_TIME.includes(view);
   let next = cases;
   let note: string | null = null;
-  if (cases.total && (isOverTime || !metric.adds_up_over_periods)) {
+  if (cases.total && view !== "years" && (isOverTime || !metric.adds_up_over_periods)) {
     if (cases.periods.length === 0)
       return {
         cases,
@@ -23,6 +23,8 @@ export function casesOf(cases: ShownCases, view: View, metric: MetricChoice, net
       };
     next = { ...next, total: false };
   }
+  // It takes what has a year, and a difference has no line of its own.
+  if (view === "years") return { cases: { ...next, total: false, difference: null, reference: null }, note: null, problem: null };
   const isOverRuns = view === "runs";
   // The axis has all of them, unless some were chosen.
   if (isOverRuns && next.runs.length < 2) {
@@ -95,7 +97,8 @@ export function byCase<T extends { case: string }>(parts: T[]): [string, T[]][] 
 }
 
 /** What a chart in a report compares, or null for what all views show. Only one of several networks or runs is left out. */
-export function forReport(cases: ShownCases, view: View): ShownCases | null {
+export function forReport(chosen: ShownCases, view: View): ShownCases | null {
+  const cases = view === "years" ? { ...chosen, total: false, difference: null, reference: null } : chosen;
   const isSeveral = cases.networks.length > 1;
   const hasRoom = view !== "days" && (view !== "map" || cases.difference !== null);
   const isKept = hasRoom && (isSeveral || cases.runs.length > 1);

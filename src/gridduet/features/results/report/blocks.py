@@ -30,7 +30,9 @@ KINDS = {
     "and why, as explain_changes says it. With another network or a run it stays as it "
     "is now, until you `renew` it",
 }
-ReportChart = Literal["bars", "runs", "time", "duration", "days", "map", "table"]
+ReportChart = Literal[
+    "bars", "runs", "years", "time", "duration", "days", "map", "table"
+]
 
 
 class BlockContent(BaseModel):
@@ -85,7 +87,7 @@ class BlockContent(BaseModel):
             description="For chart. By default the scenario and period shown now. With "
             "`networks`, also a single other one, or `runs` it keeps its numbers, "
             "because these may be gone later, until you `renew` it. The chart `runs` "
-            "takes all of them by default"
+            "takes all of them by default, and `years` all networks with a year"
         ),
     ] = None
     in_groups: Annotated[
