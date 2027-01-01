@@ -101,7 +101,7 @@ export function forReport(chosen: ShownCases, view: View): ShownCases | null {
   const cases = view === "years" ? { ...chosen, total: false, difference: null, reference: null } : chosen;
   const isSeveral = cases.networks.length > 1;
   // With several of its periods, one network is a choice, and else the chart takes all networks with a year.
-  if (view === "years" && cases.networks.length === 1 && cases.periods.length > 1 && cases.runs.length < 2) return { ...cases, runs: [] };
+  if (view === "years" && cases.networks.length === 1 && cases.periods.length > 1) return { ...cases, runs: cases.runs.length > 1 ? cases.runs : [] };
   const hasRoom = view !== "days" && (view !== "map" || cases.difference !== null);
   const isKept = hasRoom && (isSeveral || cases.runs.length > 1);
   const found = isKept ? { ...cases, networks: isSeveral ? cases.networks : [] } : ofOneNetwork(cases);

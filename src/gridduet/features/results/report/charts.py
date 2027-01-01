@@ -147,7 +147,8 @@ def to_keep(
             raise ActionError("There are no runs to compare. See run_sensitivity.")
         cases.runs = list(dict.fromkeys([*cases.runs, *now]))
     require_runs([s.require_network(id_) for id_ in cases.networks or [own]], cases)
-    if cases.networks == [own]:
+    # Without its network, a chart over the years has all networks with a year.
+    if cases.networks == [own] and not (block.chart == "years" and cases.runs):
         cases.networks = []
     if cases.networks and not cases.runs and not is_input and known is None:
         # A run that one of them shows stays, whatever the views show later.

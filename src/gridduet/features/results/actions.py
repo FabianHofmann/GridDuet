@@ -83,12 +83,11 @@ WHERE = (
 RelativeTo = Annotated[
     Per | None,
     Field(
-        description="Show no plain values: `total` for shares in % of the sum of the "
-        "chart; `reference` for changes in % of that sum in the reference, which needs "
-        "a `difference` in the cases; `demand` for what each MWh of demand costs, or "
-        "energy in % and storage in days of the demand. That is the demand of the "
-        "whole network, or of the `bus_carrier` in `where`. Only for sums, and not "
-        "over time"
+        description="No plain values: `total` for shares in % of the sum of the chart; "
+        "`reference` for changes in % of that sum in the reference, which needs a "
+        "`difference` in the cases; `demand` for costs per MWh, energy in % or storage "
+        "in days of the demand of the network, or of the `bus_carrier` in `where`. "
+        "Only for sums, and not over time"
     ),
 ]
 Most = Annotated[
@@ -108,19 +107,17 @@ Lines = Annotated[
 LinesBy = Annotated[
     str | None,
     Field(
-        description="With `lines`: one line and colour for each of these, by default "
-        "for each bus_carrier. Such as carrier, to tell new from converted pipelines, "
-        "new_or_existing, or a group of your own"
+        description="With `lines`: one line and colour for each of these, such as "
+        "carrier, new_or_existing or a group of your own. By default bus_carrier"
     ),
 ]
 Second = Annotated[
     Metric | None,
     Field(
-        description="Only for a map: a second statistic with the same filters, such "
-        "as storage_capacity beside capacity. Each place then has two half circles: "
-        "`metric` above and this one below, each with a scale of its own. Only for "
-        "sums that do not have two sides, such as supply and withdrawal, and without "
-        "`per`"
+        description="Only for a map: a second statistic in a half circle below that "
+        "of `metric`, with a scale of its own, such as storage_capacity below "
+        "capacity. Only for sums without two sides, such as supply and withdrawal, and "
+        "without `per`"
     ),
 ]
 
@@ -783,9 +780,8 @@ def get_analysis(
     `total`, and those that an optimization chose are the same in all scenarios. A
     missing value is null.
 
-    With `over_years`, `years` has the year and the pathway of each `case`. Networks
-    with the same `pathway` in get_state are one pathway, and so is each run and
-    scenario of a network with investment periods.
+    With `over_years`, `years` has the year and the pathway of each `case`. Each run and
+    scenario of a network with investment periods is a pathway, too.
     """
     is_whole = over_years and group_by == years.PATHWAY
     if over_years and group_by in set(DIMENSIONS):

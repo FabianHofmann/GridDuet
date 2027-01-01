@@ -274,3 +274,20 @@ def test_a_chosen_plan_stays_alone_in_a_report(call: Any, session: Session) -> N
     call("show_report_block", id="way", in_analyze=True)
     found = call("get_analysis", metric="supply", over_years=True, group_by="pathway")
     assert set(pathways(found)) == {"plan"}
+
+
+def test_the_runs_of_a_plan_stay_alone_in_a_report(call: Any, session: Session) -> None:
+    plan = session.add_network(planned(10, "plan", [2030, 2040]), None).id
+    about = {"type": "Load", "attribute": "p_set", "change": "multiply"}
+    call("run_sensitivity", **about, values=[1, 2])
+    call.wait_for_run()
+    session.add_network(network(20, "late_2030"), None)
+    call("show_cases", networks=[plan])
+    runs = list(session.document.runs)
+    assert len(runs) == 2
+    cases = {"networks": [plan], "periods": [2030, 2040], "runs": runs}
+    block = {"kind": "chart", "metric": "supply", "chart": "years", "id": "way"}
+    call("edit_report", add=[block | {"cases": cases}])
+    answer = call("get_report", numbers_of="way")["numbers"]
+    assert answer["cases"]["networks"] == [plan]
+    assert len(answer["analysis"]["years"]) == 4
