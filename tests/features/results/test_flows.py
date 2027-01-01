@@ -129,7 +129,7 @@ def test_what_a_group_generates_is_no_gain(solved: Any) -> None:
 HUB = """
 name: hub
 description: wind that gives power or hydrogen
-parameters: {power: null, hydrogen: null}
+parameters: {power: null, hydrogen: null, air: null}
 components:
   Bus:
     inside: {carrier: AC}
@@ -137,7 +137,8 @@ components:
     wind: {bus: "@inside", carrier: wind, p_nom: 50, marginal_cost: 1}
   Link:
     wire: {bus0: "@inside", bus1: $power, carrier: wire, p_nom: 99}
-    cell: {bus0: "@inside", bus1: $hydrogen, carrier: cell, p_nom: 99, efficiency: 0.5}
+    cell: {bus0: "@inside", bus1: $hydrogen, bus2: $air, carrier: cell, p_nom: 99,
+           efficiency: 0.5, efficiency2: 0.1}
 """
 
 
@@ -146,6 +147,10 @@ def test_a_composite_loses_what_it_converts(call: Any, session: Session) -> None
     for carrier in ("AC", "H2"):
         n.add("Carrier", carrier)
         n.add("Bus", carrier, carrier=carrier)
+    # An end in tonnes changes nothing.
+    n.add("Carrier", "co2")
+    n.add("Bus", "air", carrier="co2", unit="t_co2")
+    n.add("Store", "air", bus="air", e_nom=999)
     n.add("Load", "town", bus="AC", p_set=10)
     n.add("Load", "factory", bus="H2", p_set=20)
     session.replace_network(n, None)
@@ -154,7 +159,7 @@ def test_a_composite_loses_what_it_converts(call: Any, session: Session) -> None
         "edit_composite",
         type="hub",
         name="hub 1",
-        values={"power": "AC", "hydrogen": "H2"},
+        values={"power": "AC", "hydrogen": "H2", "air": "air"},
     )
     call("optimize")
     call.wait_for_run()

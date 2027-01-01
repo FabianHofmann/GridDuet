@@ -254,7 +254,8 @@ def losses(
         every = known.rows
         names = component_of(every)
         if key in COMPOSITES:
-            outer = every.composite[every.crosses]
+            is_outer = every.crosses & (every.unit == units.ENERGY)
+            outer = every.composite[is_outer]
             left = outer[~outer.index.isin(rows.index)]
             seen = set(rows.composite) - set(left)
             ends = every[every.composite.isin(seen)]
