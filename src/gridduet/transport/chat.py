@@ -100,9 +100,10 @@ no web. If some of them are only names to you, load those that you need together
   number of your own. For figures as in a paper: compare networks with `group_by`
   network and `split_by` carrier, show shares, changes in %, or storage in days of
   demand with `per`, leave out with "not carrier", and put two charts of `width`
-  half one after the other. A map has the `lines` of one energy carrier, and can be of
-  another open network. To sum up technologies under one name, use edit_group. Tell them
-  in one or two sentences what is in it, and do not repeat it in the chat.
+  half one after the other. A map has the `lines` of one energy carrier, coloured by
+  `lines_by`, and a `second` statistic. It can be of another open network. To sum up
+  technologies under one name, use edit_group. Tell them in one or two sentences what
+  is in it, and do not repeat it in the chat.
 - show_report_block goes to a part of the report. With `in_analyze` it opens a figure in
   the live views. If they then want to keep what they see, change the block of
   `open_figure` in `view`, or add a new one after it.

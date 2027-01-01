@@ -26,7 +26,7 @@ export function changesFrom(before: Taken, now: Taken): Taken {
   return changes;
 }
 
-const KEYS = ["metric", "chart", "group_by", "split_by", "where", "components", "cases", "in_groups", "per", "most", "lines", "part", "snapshot"] as const;
+const KEYS = ["metric", "chart", "group_by", "split_by", "where", "components", "cases", "in_groups", "per", "most", "lines", "lines_by", "second", "part", "snapshot"] as const;
 type Taken = Pick<NewBlock, (typeof KEYS)[number]>;
 
 /** For each map of half the width, the first one of those that follow each other. They have the same scale. */

@@ -216,7 +216,7 @@ def keep(s: Session, block: NewBlock, cases: Cases) -> KeptChart:
         "cases": cases,
     }
     if chart == "map":
-        split = "carrier" if is_sum(METRICS[metric]) else None
+        split = split or "carrier" if is_sum(METRICS[metric]) else None
     if chart in LIMITS:
         # Of a split, the parts are those that a chart can have too many of.
         most = {} if block.most is None else {"most_parts": block.most}
@@ -229,6 +229,8 @@ def keep(s: Session, block: NewBlock, cases: Cases) -> KeptChart:
             split_by=split,
             per=block.per,
             lines=block.lines,
+            lines_by=block.lines_by,
+            second=block.second,
             **{"limit": limit} | (most if split else {}) | common,
         )
     else:
@@ -321,10 +323,13 @@ def ask(s: Session, block: NewBlock, cases: Cases) -> None:
         raise ActionError(
             f"Name one `bus_carrier` in `where` for a map of {block.metric}."
         )
-    names = ("metric", "chart", "group_by", "split_by", "where", "per", "most", "lines")
+    names = ("metric", "chart", "group_by", "split_by", "where", "per", "most")
     check_chart(
         s,
         block.components or [],
         cases=cases,
-        **{name: getattr(block, name) for name in (*names, "part")},
+        **{
+            name: getattr(block, name)
+            for name in (*names, "lines", "lines_by", "second", "part")
+        },
     )

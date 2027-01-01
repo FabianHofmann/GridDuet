@@ -11,7 +11,7 @@ from gridduet.core.catalogue import CATALOGUE
 from gridduet.core.parts import Dimension
 from gridduet.features.results import carriers
 from gridduet.features.results.cases import Comparison
-from gridduet.features.results.facts import Rows
+from gridduet.features.results.facts import ORIGIN, Rows
 from gridduet.features.results.metrics import Side
 
 MOST_PARTS = 8
@@ -47,6 +47,15 @@ def without_drawing(s: Any, answer: Any) -> Any:
     return answer
 
 
+ORIGINS = {
+    "new": ("New", "#f47230"),
+    "expanded": ("Expanded", "#f2a600"),
+    "existing": ("Existing", "#7d7168"),
+    "": ("Without a capacity", carriers.OTHER),
+}
+"""What the run has built, and what was there before."""
+
+
 class GroupKey(TypedDict):
     key: str
     label: str
@@ -66,6 +75,10 @@ class Painter:
         self, networks: Sequence[Rows], colors: pypsa.Network, key: str
     ) -> None:
         self.networks, self.colors, self.key = networks, colors, key
+        # A group of the user can have the same name.
+        self.is_built_in = not any(
+            key in {*known.regions, *known.labels} for known in networks
+        )
 
     def owner(self, carrier: str, first: Sequence[pypsa.Network] = ()) -> pypsa.Network:
         """The first network that has the carrier."""
@@ -86,6 +99,8 @@ class Painter:
             shown = [self.colors, *(known.n for known in self.networks)]
             own = (carriers.own_label(n, name) for n in shown)
             return next(filter(None, own), name) or "No carrier"
+        if self.key == ORIGIN and self.is_built_in:
+            return ORIGINS[name][0]
         return self.given(name, "nice_name") or name or "None"
 
     def given(self, name: str, column: str) -> str:
@@ -114,6 +129,8 @@ class Painter:
                 CATALOGUE[name].color if name in CATALOGUE else carriers.OTHER
                 for name in names
             ]
+        elif self.key == ORIGIN and self.is_built_in:
+            found = [ORIGINS.get(name, ORIGINS[""])[1] for name in names]
         else:
             # The same group keeps its colour with another filter, if colours suffice.
             everything = sorted(

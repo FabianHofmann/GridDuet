@@ -23,6 +23,7 @@ from gridduet.features.results.facts import Rows
 from gridduet.features.results.map_lines import LineValue, MapLines, map_lines
 from gridduet.features.results.metrics import (
     LIMIT_PRICE,
+    METRICS,
     SIDES,
     Metric,
     MetricInfo,
@@ -97,8 +98,13 @@ class Analysis(Head):
     """The number of groups in the rest."""
     map_lines: NotRequired[MapLines | None]
     """What connects the places, if it was asked for."""
+    second: NotRequired["Analysis | None"]
+    """The other statistic of the same map, if it was asked for. It has the same `Head`,
+    see `get_analysis`."""
 
 
+TWO_SIDED = ("energy_balance", "net_balance", "revenue")
+"""These give and take, so a circle has a half for each."""
 SEVERAL = "Several limits have no price together. Group by component"
 
 
@@ -132,11 +138,17 @@ def analyze(
     per: Per | None = None,
     most_parts: int = MOST_PARTS,
     lines: LineValue | None = None,
+    lines_by: str | None = None,
+    second: Metric | None = None,
 ) -> Json:
     """Sum up the metric for each group.
 
     `regions` puts the groups into larger ones, and leaves out those that it lacks.
     """
+    if lines_by is not None and lines is None:
+        raise ActionError("`lines_by` needs `lines`.")
+    if second is not None:
+        check_second(metric, second, compared, per)
     info = resolve(metric, where, chosen)
     compared = require_cases(info, compared, group_by, split_by)
     if split_by in DIMENSIONS:
@@ -281,7 +293,7 @@ def analyze(
         "relative_to": compared.relative_to,
         "notes": [
             *compared.notes,
-            *compared.lent_notes(key, split_by, *(where or {})),
+            *compared.lent_notes(key, split_by, lines_by, *(where or {})),
             *([SEVERAL] * (bool(mixed) and group_by != "name")),
             *(compared.differing_lengths() if grows_with_time(info) else []),
         ],
@@ -309,14 +321,46 @@ def analyze(
         "map_lines": map_lines(
             compared,
             lines,
+            lines_by,
             group_by,
             places,
             where,
             chosen,
+            lambda key, names: Painter(everywhere, colors, key)(names),
         )
         if lines
         else None,
+        "second": analyze(
+            compared,
+            colors,
+            second,
+            group_by,
+            split_by,
+            where,
+            chosen,
+            limit,
+            regions,
+            most_parts=most_parts,
+        )
+        if second
+        else None,
     }
+
+
+def check_second(
+    metric: Metric, second: Metric, compared: Comparison, per: Per | None
+) -> None:
+    """Each statistic has one half of the circles, so neither can need both."""
+    infos = [METRICS[metric], METRICS[second]]
+    if metric == second:
+        raise ActionError("`second` must be another statistic than `metric`.")
+    if infos[0].source != infos[1].source:
+        raise ActionError("Show two statistics of the results, or two of the inputs.")
+    for key, info in zip((metric, second), infos, strict=True):
+        if not is_sum(info) or key in TWO_SIDED:
+            raise ActionError(f"'{key}' does not fit into one half of a circle.")
+    if per is not None or compared.difference is not None:
+        raise ActionError("Two statistics have no `per` and no `difference`.")
 
 
 def sum_rows(

@@ -13,6 +13,8 @@ export interface Reach {
   low: number;
   high: number;
   most: number;
+  /** Of the lower halves. */
+  secondMost: number;
   count: number;
   lines: string;
   widest: number;
@@ -40,6 +42,7 @@ export function together(own: Reach, others: Reach[]): Reach {
     low: Math.min(...circles.map(({ low }) => low)),
     high: Math.max(...circles.map(({ high }) => high)),
     most: Math.max(...circles.map(({ most }) => most)),
+    secondMost: Math.max(...circles.map(({ secondMost }) => secondMost)),
     count: Math.max(...circles.map(({ count }) => count)),
     widest: Math.max(...lines.map(({ widest }) => widest)),
     box: around(own.box, others.flatMap(({ box }) => (box ? [box] : []))),

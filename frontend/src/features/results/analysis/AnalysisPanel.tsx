@@ -1,7 +1,8 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { callAction } from "../../../core/api";
-import { INPUT_METRICS, type AnalysisChoices, type ChartAnswer, type GroupRef, type Ref, type SessionState, type Shown, type ShownCases, type ShowStatisticsArgs } from "../../../core/generated";
+import { INPUT_METRICS, type Analysis as Answer, type AnalysisChoices, type ChartAnswer, type GroupRef, type Ref, type SessionState, type Shown, type ShownCases, type ShowStatisticsArgs } from "../../../core/generated";
 import { batchOf, caseChoices } from "../../../core/cases";
+import { visible } from "../../../core/colors";
 import { refKey } from "../../../core/catalogue";
 import { setPlaying, showMoment } from "../../../core/moment";
 import { useRequest } from "../../../core/opened";
@@ -23,7 +24,7 @@ import { useScope } from "../../../core/scope";
 import { EmptyNote } from "./EmptyNote";
 import { entriesOf, hasSides } from "./sides";
 import { useChosenLimits } from "../../../core/useChosen";
-import { follow, groupingsOf, fitsPer, fitsView, LIMIT_PRICE, isApart, LINES, MOST, onOneCarrier, partOf, questionOf, RELATIVE, resolve, restart, useChange, useSetup, VIEWS, type LineValue, type Per, type Resolved, type View } from "./state";
+import { follow, groupingsOf, fitsPer, fitsView, LIMIT_PRICE, isApart, lineGroups, LINES, LINES_BY, MOST, onOneCarrier, partOf, questionOf, RELATIVE, resolve, restart, secondsOf, useChange, useSetup, VIEWS, type LineValue, type Metric, type Per, type Resolved, type View } from "./state";
 import { useTold } from "../../../core/view";
 import { AddToReport } from "../report/AddToReport";
 import { InputTimeBar } from "./InputTimeBar";
@@ -34,7 +35,7 @@ const PieMap = lazy(() => import("./PieMap"));
 
 const THEMES = ["Energy", "Capacity", "Money"] as const;
 /** Groups that a colour can tell apart. */
-const COLOURED = ["carrier", "type", "bus_carrier"];
+const COLOURED = ["carrier", "type", "bus_carrier", "new_or_existing"];
 const NEEDS_PRICES = ["price", "revenue", "market_value", LIMIT_PRICE];
 const NOT_OF_STORES: string[] = ["capacity", "capacity_added", "installed_capacity"];
 const NEEDS_EXPANSION = ["expansion_limit", "investment_cost"];
@@ -113,7 +114,7 @@ function Analysis({ choices, only }: { choices: AnalysisChoices; only: Shown[] |
   const wanted = caseChoices(session, !isInput).cases;
   const resolved = resolve(chosen, choices, only);
   const { bus_carrier: _, ...others } = resolved.where;
-  const byCarrier = { ...resolved, where: others, lines: null, most: null, view: "bars" as const, groupBy: "bus_carrier" as const, splitBy: null };
+  const byCarrier = { ...resolved, where: others, lines: null, linesBy: null, second: null, most: null, view: "bars" as const, groupBy: "bus_carrier" as const, splitBy: null };
   const known = useKnownCarriers(isApart(resolved) ? questionOf(byCarrier, only, casesOf(wanted, "map", resolved.metric).cases, true) : null);
   const setup = onOneCarrier(resolved, only, items, known);
   const networks = useStore((s) => s.session!.networks);
@@ -135,11 +136,13 @@ function Analysis({ choices, only }: { choices: AnalysisChoices; only: Shown[] |
     metric: setup.metric.key,
     chart: setup.view,
     group_by: setup.view === "map" ? setup.place : setup.groupBy,
-    split_by: ["bars", "table"].includes(setup.view) ? setup.splitBy : null,
+    split_by: ["bars", "table", "map"].includes(setup.view) ? setup.splitBy : null,
     where: setup.where,
-    per: setup.per,
+    per: setup.second && !cases.difference ? null : setup.per,
     most: setup.most,
     lines: setup.lines,
+    lines_by: setup.linesBy,
+    second: cases.difference ? null : setup.second,
     components: only,
     span: chosen.span,
     part: partOf(chosen, only),
@@ -229,7 +232,7 @@ export function ChartView(props: {
   const filter = { where: setup.where, components: only, in_groups: inGroups };
 
   /** Select the components behind a mark. The rest of the small groups has no name. */
-  const pickBy = (groupBy: string, splitBy: string | null): OnPick => {
+  const pickBy = (groupBy: string, splitBy: string | null, metric: Metric = setup.metric.key): OnPick => {
     return (group, part, add) => {
       const groups: Resolved["where"] = {};
       if (group !== null) groups[groupBy] = [group].flat();
@@ -237,7 +240,7 @@ export function ChartView(props: {
       if (Object.values(groups).flat().includes(OTHER)) return;
       // Of what was kept, only the components can still be there.
       if (kept && (CASES.some((key) => key in groups) || !(hasResults || isInput))) return;
-      const question = { metric: setup.metric.key, ...filter, cases: kept ? null : { ...cases, difference: null }, groups };
+      const question = { metric, ...filter, cases: kept ? null : { ...cases, difference: null }, groups };
       const labels = Object.entries(groups).map(([by, keys]) => {
         const known = choices.groupings.find(({ key }) => key === by)?.values;
         const names = keys.map((key) => known?.find((value) => value.key === key)?.label || key || "no name");
@@ -345,7 +348,9 @@ function Controls(props: { choices: AnalysisChoices; setup: Resolved; only: Show
   const group = isMap ? setup.place : setup.groupBy;
   const names = spans(snapshots).map(([name]) => name);
   const carriers = choices.groupings.find(({ key }) => key === "bus_carrier")?.values;
-  const relations = (Object.keys(RELATIVE) as Per[]).filter((key) => fitsPer(metric, view, key) && (key !== "reference" || cases.difference !== null));
+  const seconds = isMap && !difference ? secondsOf(metric, choices, setup.splitBy) : [];
+  const second = seconds.find(({ key }) => key === setup.second)?.key ?? null;
+  const relations = (Object.keys(RELATIVE) as Per[]).filter((key) => !second && fitsPer(metric, view, key) && (key !== "reference" || cases.difference !== null));
   const labelOf = (name: string) => carriers?.find(({ key }) => key === name)?.label || name || "No carrier";
 
   return (
@@ -414,7 +419,7 @@ function Controls(props: { choices: AnalysisChoices; setup: Resolved; only: Show
             </select>
           </label>
         )}
-        {canSplit && !isMap && (
+        {canSplit && (
           <label>
             Split by
             <select
@@ -426,12 +431,12 @@ function Controls(props: { choices: AnalysisChoices; setup: Resolved; only: Show
                   splitBy: e.target.value || null,
                   splitOf: null,
                   // Without any choice, it would be split again.
-                  ...(metric.split_by ? { groupBy: group } : {}),
+                  ...(metric.split_by && !isMap ? { groupBy: group } : {}),
                 })
               }
             >
-              <option value="">Nothing</option>
-              {options
+              {!isMap && <option value="">Nothing</option>}
+              {groupingsOf(metric, choices)
                 .filter(({ key, is_case }) => key !== group && !is_case)
                 .map(({ key, label }) => (
                   <option key={key} value={key}>
@@ -459,7 +464,7 @@ function Controls(props: { choices: AnalysisChoices; setup: Resolved; only: Show
             </select>
           </label>
         )}
-        {isMap && (
+        {isMap && !INPUT_METRICS.includes(metric.key) && (
           <label>
             Lines
             <select data-agent="show_statistics.lines" aria-label="Lines" value={setup.lines ?? ""} onChange={(e) => change({ lines: (e.target.value || null) as LineValue | null })}>
@@ -467,6 +472,31 @@ function Controls(props: { choices: AnalysisChoices; setup: Resolved; only: Show
               {Object.entries(LINES).map(([key, name]) => (
                 <option key={key} value={key}>
                   {name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {isMap && setup.lines && (
+          <label>
+            Lines by
+            <select data-agent="show_statistics.lines_by" aria-label="Lines by" value={setup.linesBy ?? LINES_BY} onChange={(e) => change({ linesBy: e.target.value })}>
+              {lineGroups(choices).map(({ key, label }) => (
+                <option key={key} value={key}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {seconds.length > 0 && (
+          <label title="In the lower half of each circle, with a scale of its own">
+            Below it
+            <select data-agent="show_statistics.second" aria-label="Second statistic" value={second ?? ""} onChange={(e) => change({ second: (e.target.value || null) as Metric | null })}>
+              <option value="">nothing</option>
+              {seconds.map(({ key, label }) => (
+                <option key={key} value={key}>
+                  {label}
                 </option>
               ))}
             </select>
@@ -522,11 +552,13 @@ function Controls(props: { choices: AnalysisChoices; setup: Resolved; only: Show
             metric: metric.key,
             chart: view,
             group_by: group,
-            split_by: canSplit && !isMap && setup.splitBy !== group ? setup.splitBy : null,
+            split_by: canSplit && setup.splitBy !== group ? setup.splitBy : null,
             where: setup.where,
             per: relations.includes(setup.per!) ? setup.per : null,
             most: setup.most,
             lines: setup.lines,
+            lines_by: setup.linesBy,
+            second,
             components: only,
             cases: forReport(cases, view),
             in_groups: inGroups,
@@ -548,7 +580,7 @@ function Comparison(props: {
   setup: Resolved;
   filter: ChartFilter;
   cases: ShownCases;
-  pickBy: (groupBy: string, splitBy: string | null) => OnPick;
+  pickBy: (groupBy: string, splitBy: string | null, metric?: Metric) => OnPick;
   isFixed: boolean;
   /** Not of what is kept, which can be of another network. */
   withLines: boolean;
@@ -562,14 +594,18 @@ function Comparison(props: {
   const question = { ...questionOf(setup, filter.components, cases), in_groups: filter.in_groups };
   const { group_by: groupBy, split_by: splitBy } = question;
   const { data, isCurrent } = useResult("get_analysis", question);
-  useEmpty(data && isCurrent ? data.groups.length === 0 : false, onEmpty);
+  useEmpty(data && isCurrent ? data.groups.length === 0 && !data.second?.groups.length : false, onEmpty);
   if (!data) return null;
   // While the next answer is on its way, the old one must not look like it.
   const isWaiting = !isCurrent;
   const isSplit = splitBy !== null && data.metric === setup.metric.key;
+  const second = (isMap && data.second) || null;
+  const lineKinds = (isMap && data.map_lines?.kinds) || [];
+  /** Otherwise, the scale below the map has the only colour. */
+  const hasLineKey = lineKinds.length > (setup.linesBy ? 0 : 1);
   const onPick = pickBy(groupBy, splitBy);
   const isMarked: IsMarked = (group, part) => isAmong(marks, [[groupBy, group], [splitBy, part]]);
-  const isEmpty = data.groups.length === 0;
+  const isEmpty = data.groups.length === 0 && !second?.groups.length;
   const isComparing = data.cases.length > 1;
   const { factor, unit } = scaleOf(data.totals.map(number), data);
   const sums = data.parts.map((_, i) =>
@@ -583,12 +619,12 @@ function Comparison(props: {
   const isTall = isFixed && data.parts.length > data.groups.length + 2;
   const isBelow = isBars && (isSided || isTall);
   // Supply and demand cancel out, so their sum says nothing.
-  const hasTotal = !isEmpty && data.totals.some((total) => total !== null) && !["energy_balance", "net_balance", "revenue"].includes(data.metric);
+  const hasTotal = !isEmpty && !second && data.totals.some((total) => total !== null) && !["energy_balance", "net_balance", "revenue"].includes(data.metric);
 
   return (
     <div className="analysis-chart" data-waiting={isWaiting}>
       <header>
-        <h2>{data.label}</h2>
+        <h2>{data.label}{second && ` and ${second.label.toLowerCase()}`}</h2>
         <RelativeTo name={data.relative_to} />
         {hasTotal && data.cases.length <= MOST_TOTALS && (
           <span className="muted">
@@ -597,6 +633,11 @@ function Comparison(props: {
               ? data.cases.map((name, i) => `${name}: ${show(number(data.totals[i]), factor)}`).join(" · ")
               : show(number(data.total), factor)}{" "}
             {unit}
+          </span>
+        )}
+        {second && (
+          <span className="muted">
+            Above: {data.label.toLowerCase()}. Below: {second.label.toLowerCase()}
           </span>
         )}
         {isSided && setup.view === "bars" && (
@@ -610,9 +651,10 @@ function Comparison(props: {
         {isComparing && !isEmpty && data.relative_to === null && data.groups.some((group) => group.case !== "") && isSame(data.groups) && (
           <span className="muted">The same in all cases</span>
         )}
-        <Notes notes={data.notes} />
+        <Notes notes={[...new Set([...data.notes, ...(second?.notes ?? [])])]} />
         <OtherUnits units={data.other_units} areLimits={data.metric === LIMIT_PRICE} />
-        <AddedUp data={data} by={[groupBy, splitBy]} />
+        {second && <OtherUnits units={second.other_units.filter((unit) => !data.other_units.includes(unit))} />}
+        <AddedUp data={second && second.energy_carriers.length > data.energy_carriers.length ? second : data} by={[groupBy, splitBy]} />
         {data.left_out > 0 && !isMap && (
           <span className="muted">“Other” sums up the {data.left_out} smallest groups</span>
         )}
@@ -637,6 +679,7 @@ function Comparison(props: {
                 focus={focus}
                 isMarked={isMarked}
                 onPick={onPick}
+                onPickSecond={pickBy(groupBy, splitBy, second?.metric)}
                 onTip={onTip}
               />
             </Suspense>
@@ -655,7 +698,7 @@ function Comparison(props: {
           )}
           {isSplit && setup.view !== "table" && (
             <Key
-              title={isMap ? "Technology" : "Split"}
+              title={second ? `Above: ${data.label.toLowerCase()}` : isMap && splitBy === "carrier" ? "Technology" : "Split"}
               unit={isComparing ? "" : scale.unit}
               hint="Select its components"
               // The sum of several cases means nothing.
@@ -667,8 +710,39 @@ function Comparison(props: {
               onPick={(key, add) => onPick(null, key, add)}
             />
           )}
+          {(second || hasLineKey) && (
+            <div className="more-keys">
+              {second && <SecondKey data={second} isMarked={isMarked} onFocus={setFocus} onPick={pickBy(groupBy, splitBy, second.metric)} />}
+              {hasLineKey && (
+                <ul className="line-key" aria-label="Lines">
+                  {lineKinds.map(({ key, label, color }) => (
+                    <li key={key}>
+                      <i style={{ background: visible(color) }} /> {label}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
         </div>
       )}
     </div>
+  );
+}
+
+/** The parts of the lower halves of the circles. */
+function SecondKey({ data, isMarked, onFocus, onPick }: { data: Answer; isMarked: IsMarked; onFocus: (key: string | null) => void; onPick: OnPick }) {
+  const sums = data.parts.map((_, i) => data.groups.reduce((sum, { values }) => sum + (number(values[i]) ?? 0), 0));
+  const { factor, unit } = scaleOf(sums, data);
+  return (
+    <Key
+      title={`Below: ${data.label.toLowerCase()}`}
+      unit={unit}
+      hint="Select its components"
+      entries={entriesOf(data.parts, (_, i) => show(sums[i]!, factor))}
+      marked={data.parts.map(({ key }) => key).filter((key) => isMarked(null, key))}
+      onFocus={onFocus}
+      onPick={(key, add) => onPick(null, key, add)}
+    />
   );
 }

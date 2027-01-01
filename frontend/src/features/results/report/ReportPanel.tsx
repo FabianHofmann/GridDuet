@@ -40,6 +40,8 @@ const EMPTY: Omit<Content, "kind"> = {
   per: null,
   most: null,
   lines: null,
+  lines_by: null,
+  second: null,
   part: null,
   width: null,
   before: null,

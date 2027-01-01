@@ -1,5 +1,6 @@
 import { createContext, useContext } from "react";
 import { create, useStore } from "zustand";
+import { INPUT_METRICS } from "../../../core/generated";
 import type { Actions, AnalysisChoices, Item, Shown, ShownCases, ShowStatisticsArgs } from "../../../core/generated";
 import { busesOf } from "../../../core/look";
 import { useSource, type Source } from "../source";
@@ -53,6 +54,10 @@ export interface Setup {
   most: number | null;
   /** What the lines of a map show. */
   lines: LineValue | null;
+  /** What the colours of the lines stand for. Null for the energy carrier. */
+  linesBy: string | null;
+  /** Another statistic on the same map, in the lower half of each circle. */
+  second: Metric | null;
   span: Span;
   /** The part that the day pattern shows, and the components of which it is a part. */
   part: { key: string; of: Shown[] | null } | null;
@@ -73,6 +78,8 @@ const START: Setup = {
   per: null,
   most: null,
   lines: null,
+  linesBy: null,
+  second: null,
   span: "All",
   part: null,
   at: 0,
@@ -142,6 +149,8 @@ export function setupOf(network: number, request: ShowStatisticsArgs, shown: Sho
     per: request.per ?? null,
     most: request.most ?? null,
     lines: request.lines ?? null,
+    linesBy: request.lines_by ?? null,
+    second: request.second ?? null,
     span: request.span ?? "All",
     part: request.part ? { key: request.part, of: shown } : null,
     at: request.snapshot ?? 0,
@@ -171,6 +180,18 @@ export const fitsView = ({ key, over_time }: MetricChoice, view: View) =>
 export const fitsPer = (metric: MetricChoice, view: View, per: Per) =>
   !NEEDS_TIME.includes(view) && (metric.relations ?? []).includes(per);
 
+/** These give and take, so a circle has a half for each. */
+const TWO_SIDED: Metric[] = ["energy_balance", "net_balance", "revenue"];
+const isOfComposites = (key: string | null) => key === "composite" || key === "composite_type";
+const fitsHalf = ({ key, is_sum }: MetricChoice) => is_sum && !TWO_SIDED.includes(key);
+/** What a map can show in the lower half of its circles, beside a statistic in the upper one. */
+export const secondsOf = (metric: MetricChoice, { metrics }: AnalysisChoices, splitBy: string | null) =>
+  fitsHalf(metric) ? metrics.filter((one) => one.key !== metric.key && fitsHalf(one) && (one.by_composite || !isOfComposites(splitBy))) : [];
+/** What the lines of a map can have colours for. Others have too many values. */
+export const lineGroups = ({ groupings }: AnalysisChoices) =>
+  groupings.filter(({ key, is_case }) => !is_case && !["bus", "name", "composite"].includes(key));
+export const LINES_BY = "bus_carrier";
+
 /** The choices that fit the network, which may have changed since they were made. */
 export function resolve(setup: Setup, choices: AnalysisChoices, only: Shown[] | null) {
   const metric = choices.metrics.find(({ key }) => key === setup.metric)!;
@@ -189,20 +210,27 @@ export function resolve(setup: Setup, choices: AnalysisChoices, only: Shown[] | 
   const chosen = grouping(setup.groupBy);
   const by = chosen && !(chosen.is_case && ["days", "runs"].includes(view)) ? chosen.key : null;
   const split = grouping(setup.splitBy);
-  const usual = usualGroups(metric, view, by, metric.is_sum && split && !split.is_case ? split.key : null, comparesComposites(metric, choices, only));
+  const splitBy = metric.is_sum && split && !split.is_case ? split.key : null;
+  const usual = usualGroups(metric, view, by, splitBy, comparesComposites(metric, choices, only));
+  const place = grouping(setup.place)?.is_place ? setup.place : "bus";
+  const onMap = metric.is_sum ? (splitBy !== place && splitBy) || "carrier" : null;
+  // Only results have them.
+  const lines = view === "map" && !INPUT_METRICS.includes(metric.key) ? setup.lines : null;
   return {
     metric,
     view,
     // A day pattern shows a part of one case, and the runs are on the axis already.
     groupBy: usual.groupBy,
-    splitBy: usual.splitBy === usual.groupBy ? null : usual.splitBy,
-    place: grouping(setup.place)?.is_place ? setup.place : "bus",
+    splitBy: view === "map" ? onMap : usual.splitBy === usual.groupBy ? null : usual.splitBy,
+    place,
     where,
     filters,
     carrier: setup.carrier,
     per: setup.per && fitsPer(metric, view, setup.per) ? setup.per : null,
     most: NEEDS_TIME.includes(view) ? null : setup.most,
-    lines: view === "map" ? setup.lines : null,
+    lines,
+    linesBy: lines && lineGroups(choices).some(({ key }) => key === setup.linesBy) ? setup.linesBy : null,
+    second: view === "map" && secondsOf(metric, choices, onMap).some(({ key }) => key === setup.second) ? setup.second : null,
     /** Those that a map can choose from, if it shows one at a time. */
     carriers: [] as string[],
   };
@@ -248,8 +276,9 @@ const ALL = 1_000_000;
 export function questionOf(setup: Resolved, only: Shown[] | null, cases: ShownCases, withAll = false) {
   const isMap = setup.view === "map";
   const groupBy = isMap ? setup.place : setup.groupBy;
-  const onMap = setup.metric.is_sum ? "carrier" : null;
-  const splitBy = isMap ? onMap : setup.splitBy === groupBy ? null : setup.splitBy;
+  const splitBy = setup.splitBy === groupBy ? null : setup.splitBy;
+  // A half of a circle has no room for less than nothing.
+  const second = isMap && !cases.difference ? setup.second : null;
   // Of a split, the parts are those that a chart can have too many of. `keep` in `charts.py` does the same.
   const isSplit = splitBy !== null && setup.view !== "runs";
   // The rest is one more.
@@ -262,8 +291,10 @@ export function questionOf(setup: Resolved, only: Shown[] | null, cases: ShownCa
     ...(most && isSplit ? { most_parts: most } : {}),
     where: setup.where,
     // Without a difference there is no reference.
-    per: setup.per === "reference" && !cases.difference ? null : setup.per,
+    per: second || (setup.per === "reference" && !cases.difference) ? null : setup.per,
     lines: setup.lines,
+    lines_by: setup.linesBy,
+    second,
     components: only,
     cases,
   };

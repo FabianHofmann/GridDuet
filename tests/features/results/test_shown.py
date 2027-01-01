@@ -54,7 +54,7 @@ def test_show_statistics(call: Any, session: Any) -> None:
         ({"chart": "time"}, "over time"),
         ({"chart": "map", "group_by": "carrier"}, "no place"),
         ({"group_by": "colour"}, "Cannot group"),
-        ({"chart": "map", "split_by": "type"}, "split_by"),
+        ({"chart": "time", "metric": "supply", "split_by": "type"}, "split_by"),
         ({"where": {"carrier": ["tea"]}}, "tea"),
         ({"where": {"bus": ["Berlin"]}}, "components"),
         ({"where": {"colour": ["red"]}}, "Cannot group"),
