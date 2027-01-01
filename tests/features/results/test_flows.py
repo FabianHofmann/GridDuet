@@ -163,6 +163,30 @@ def test_a_composite_loses_what_it_converts(call: Any, session: Session) -> None
     assert found["hub 1", "H2"] == 20
     assert found["hub 1", "Losses"] == 20
     assert not any("From the surroundings" in pair for pair in found)
+    some = {"composite_type": ["hub"]}
+    assert flows(call("get_energy_flows", group_by="composite", where=some)) == found
+    # A part of the composite says nothing about what the whole loses.
+    some = {"bus_carrier": ["AC"]}
+    some_flows = flows(call("get_energy_flows", group_by="composite", where=some))
+    assert some_flows == {("hub 1", "AC"): 10}
+
+
+def test_emissions_are_no_lost_energy(call: Any, session: Session) -> None:
+    n = pypsa.Network(snapshots=[0])
+    for carrier, unit in {"gas": "MWh", "AC": "MWh", "emissions": "t_co2"}.items():
+        n.add("Carrier", carrier)
+        n.add("Bus", carrier, carrier=carrier, unit=unit)
+    n.add("Generator", "supply", bus="gas", p_nom=100, marginal_cost=1)
+    about = {"bus2": "emissions", "efficiency": 0.5, "efficiency2": 0.2, "p_nom": 100}
+    n.add("Link", "plant", bus0="gas", bus1="AC", carrier="plant", **about)
+    n.add("Store", "air", bus="emissions", e_nom=999)
+    n.add("Load", "town", bus="AC", p_set=20)
+    session.replace_network(n, None)
+    call("optimize")
+    call.wait_for_run()
+    found = call("get_energy_flows")
+    assert flows(found)["plant", "Losses"] == 20
+    assert not any("another unit" in note for note in found["notes"])
 
 
 def test_other_units(call: Any, session: Session) -> None:
@@ -187,7 +211,7 @@ def test_other_units(call: Any, session: Session) -> None:
     found = call("get_energy_flows")
     # The hydrogen is in tonnes, so the rest is no loss.
     assert not any("Losses" in pair for pair in flows(found))
-    assert any("losses of cell" in note for note in found["notes"])
+    assert sum("another unit" in note for note in found["notes"]) == 1
     some = {"bus_carrier": ["process", "stored"]}
     found = call("get_energy_flows", where=some)
     assert found["label"] == "Flows"

@@ -46,6 +46,10 @@ RESTS = {
     f"{REST}:uses": "Other uses",
 }
 """Together, they would make loops that do not exist."""
+OTHER_UNIT = (
+    "The losses of some technologies are not shown, because they also give or take "
+    "something in another unit"
+)
 BESIDE = {LOSSES: "Losses", GAINS: "From the surroundings"}
 METRIC = "energy_balance"
 
@@ -120,12 +124,9 @@ def energy_flows(
         found.append((source.known, by_composite(METRIC, rows, group_by)))
     shown = counted(info, found)
     nets = summed(case, shown.rows, group_by)
-    # Mass is not lost, and all ends of a composite count only without a filter.
+    # Mass is not lost.
     is_energy = shown.amount == units.ENERGY
-    has_losses = is_energy and not (group_by in COMPOSITES and where)
-    lost, unknown = (
-        losses(case, shown.rows, group_by) if has_losses else ({}, set[str]())
-    )
+    lost, unknown = losses(case, shown.rows, group_by) if is_energy else ({}, False)
     largest = max((abs(value) for value in nets.values()), default=0.0)
     nets = {k: v for k, v in nets.items() if abs(v) > NEGLIGIBLE * largest}
 
@@ -209,10 +210,7 @@ def energy_flows(
         "notes": [
             *compared.notes,
             *compared.lent_notes(group_by, *(where or {})),
-            *(
-                f"The losses of {name} are not shown, because it has another unit, too"
-                for name in sorted(unknown)
-            ),
+            *([OTHER_UNIT] if unknown else []),
         ],
         "nodes": nodes,
         "links": [
@@ -240,35 +238,43 @@ def rest_of(ends: dict[str, float]) -> str:
 
 def losses(
     case: Case, tables: Sequence[pd.DataFrame], key: str
-) -> tuple[dict[tuple[str, str], dict[str, float]], set[str]]:
+) -> tuple[dict[tuple[str, str], dict[str, float]], bool]:
     """What the converters of each technology lose, and what they take from outside.
 
     Each component counts on its own, with all of its ends, so that what goes on beyond
-    a filter is no loss, and a generator in the same group no gain. Also returns the
-    components of which a part has another unit, such as hydrogen in tonnes.
+    a filter is no loss, and a generator in the same group no gain. A composite
+    counts only if all of its ends are seen. Also returns whether any are left out as
+    they have an end in another unit, such as hydrogen in tonnes.
     """
     found: dict[tuple[str, str], dict[str, float]] = {}
-    unknown: set[str] = set()
+    unknown = False
     for source, rows in zip(case.sources, tables, strict=True):
         known = source.known
         assert isinstance(known, Facts)
         every = known.rows
         names = component_of(every)
         if key in COMPOSITES:
-            ends = every[every.composite.isin(rows.composite)]
+            outer = every.composite[every.crosses]
+            left = outer[~outer.index.isin(rows.index)]
+            seen = set(rows.composite) - set(left)
+            ends = every[every.composite.isin(seen)]
         else:
             balance = known.balance.reindex(rows.index)
             of = component_of(rows)
-            # Those that are seen on both sides.
-            both = of[balance > 0].intersection(of[balance < 0])
+            # Those that are seen on both sides. A line can lose more than it moves.
+            is_line = rows.type.isin(["Line", "Transformer"]) & of.duplicated(
+                keep=False
+            )
+            both = of[balance > 0].intersection(of[balance < 0]).union(of[is_line])
             ends = every[names.isin(both)]
         ends = ends[component_of(ends).duplicated(keep=False)]
         values = known.balance.reindex(ends.index).fillna(0.0)
         is_apart = (ends.unit != units.ENERGY) & (values != 0)
-        is_carbon = ends.bus_carrier.astype(str).str.contains("co2", case=False)
+        unit = ends.bus.map(known.n.buses.unit.groupby(level=-1).first()).astype(str)
+        is_carbon = unit.str.contains("co2", case=False)
         of = component_of(ends)
         partial = of[is_apart & ~is_carbon].unique()
-        unknown |= {name for _, name in partial}
+        unknown |= len(partial) > 0
         counts = ~is_apart & ~of.isin(partial) & np.isfinite(values)
         nets = values[counts].groupby([ends.type[counts], ends["name"][counts]]).sum()
         groups = (rows if key not in COMPOSITES else ends).copy()
