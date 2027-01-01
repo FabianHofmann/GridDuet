@@ -129,6 +129,7 @@ export function WorkflowPage() {
           </button>
         </>
       )}
+      {!isText && stages.some(({ options }) => options?.rolling_horizon?.horizon) && <UnmetDemand />}
       {recipe.problem && <p className="failed">{recipe.problem}</p>}
       {stages.length > 0 && !isText && (
         <div className="sweep-go">
@@ -155,6 +156,39 @@ export function WorkflowPage() {
 function progressOf(last: WorkflowInfo | null) {
   const at = last?.runs.findIndex(({ status }) => status === "running") ?? -1;
   return at < 0 ? "Starting …" : `Stage ${at + 1} of ${last!.runs.length}: ${last!.runs[at]!.name}`;
+}
+
+const UNMET = { carrier: "load shedding", price: 10_000 };
+
+/** Capacities from grouped hours can be too small for a single hour, and then a window has no solution. */
+function UnmetDemand() {
+  const items = useStore((s) => s.items);
+  const currency = useStore((s) => s.session!.currency);
+  const [isBusy, setBusy] = useState(false);
+  const isAllowed = items.some(({ type, values }) => type === "Generator" && /shed|unmet|unserved/i.test(String(values.carrier ?? "")));
+  if (isAllowed || !items.some(({ type }) => type === "Load")) return null;
+  const allow = async () => {
+    setBusy(true);
+    const isKnown = items.some(({ type, name }) => type === "Carrier" && name === UNMET.carrier);
+    const values = { bus: "{bus}", carrier: UNMET.carrier, p_nom: "{peak_demand}", marginal_cost: UNMET.price };
+    await act("create_components", {
+      components: [
+        ...(isKnown ? [] : [{ type: "Carrier" as const, name: UNMET.carrier, values: { nice_name: "Unmet demand" } }]),
+        { type: "Generator", name: `{bus} ${UNMET.carrier}`, values, for_each_bus: { name: "*" } },
+      ],
+    });
+    setBusy(false);
+  };
+  return (
+    <div className="unmet">
+      <p className="muted">
+        Capacities from grouped hours can be too small for a single hour. Then the dispatch has no solution, unless demand can stay unmet at a high price.
+      </p>
+      <button data-agent="create_components" disabled={isBusy} title="Adds a generator at each bus with a load. Undo takes it back." onClick={() => void allow()}>
+        Allow it for {UNMET.price.toLocaleString("en")} {currency ? `${currency} ` : ""}per MWh
+      </button>
+    </div>
+  );
 }
 
 const Templates = ({ onChoose }: { onChoose: (stages: Stage[]) => void }) => (
@@ -250,6 +284,7 @@ function StageCard({ stages, at, onSave }: CardProps) {
           </label>
         )}
         {!isFlow && settings && <Window stage={stage} settings={settings} onSave={set} />}
+        {!isFlow && <Smaller stage={stage} onSave={set} />}
       </div>
       {isFlow && (
         <div className="checks">
@@ -347,6 +382,96 @@ function Window({ stage, settings, onSave }: { stage: Stage; settings: Optimizat
     </label>
   ));
   return [choice, ...ends];
+}
+
+/** Grouped hours and a rolling horizon, if they differ from the settings. */
+function Smaller({ stage, onSave }: { stage: Stage; onSave: (stage: Stage) => Promise<boolean> }) {
+  const { grouped_hours: groups, rolling_horizon: windows, ...options } = stage.options ?? {};
+  const rest = { ...options, ...(groups && { grouped_hours: groups }), ...(windows && { rolling_horizon: windows }) };
+  const set = (next: Stage["options"]) => onSave({ ...stage, options: { ...rest, ...next } });
+  const without = (name: "grouped_hours" | "rolling_horizon") => {
+    const { [name]: _, ...others } = rest;
+    return onSave({ ...stage, options: others });
+  };
+  const mode = groups?.mode;
+  const horizon = windows?.horizon ?? null;
+  /** Whole numbers from 1 on. The server says what is wrong with another one. */
+  const number = (typed: string) => (typed === "" ? null : Number(typed));
+  return (
+    <>
+      <label>
+        Group hours
+        <select
+          data-agent="set_workflow.stages"
+          value={mode ?? "settings"}
+          onChange={(e) => {
+            const to = e.target.value;
+            if (to === "settings") void without("grouped_hours");
+            else if (to === "off") void set({ grouped_hours: { mode: "off" } });
+            else if (to === "hours") void set({ grouped_hours: { mode: "hours", hours: 3 } });
+            else void set({ grouped_hours: { mode: "segments", segments: 200 } });
+          }}
+        >
+          <option value="settings">As in the settings</option>
+          <option value="off">No</option>
+          <option value="hours">Blocks of equal length</option>
+          <option value="segments">Segments of any length</option>
+        </select>
+      </label>
+      {groups && mode !== undefined && mode !== "off" && (
+        <label>
+          {mode === "hours" ? "Hours" : "Segments"}
+          <Typed
+            label={mode === "hours" ? "Hours in each block" : "Number of segments"}
+            type="number"
+            min="1"
+            value={String(groups[mode] ?? "")}
+            onSave={(typed) => set({ grouped_hours: { mode, [mode]: number(typed) } })}
+          />
+        </label>
+      )}
+      <label>
+        Rolling horizon
+        <select
+          data-agent="set_workflow.stages"
+          value={!windows ? "settings" : horizon === null ? "off" : "on"}
+          onChange={(e) => {
+            const to = e.target.value;
+            if (to === "settings") void without("rolling_horizon");
+            else void set({ rolling_horizon: to === "off" ? {} : { horizon: 168, overlap: 24 } });
+          }}
+        >
+          <option value="settings">As in the settings</option>
+          <option value="off">All at once</option>
+          <option value="on">In windows</option>
+        </select>
+      </label>
+      {windows && horizon !== null && (
+        <>
+          <label>
+            Snapshots each
+            <Typed
+              label="Snapshots in each window"
+              type="number"
+              min="1"
+              value={String(horizon)}
+              onSave={(typed) => set({ rolling_horizon: { ...windows, horizon: number(typed) } })}
+            />
+          </label>
+          <label>
+            Overlap
+            <Typed
+              label="Overlap of the windows"
+              type="number"
+              min="0"
+              value={String(windows.overlap ?? 0)}
+              onSave={(typed) => set({ rolling_horizon: { ...windows, overlap: number(typed) } })}
+            />
+          </label>
+        </>
+      )}
+    </>
+  );
 }
 
 const plural = (type: Item["type"]) => CATALOGUE[type].plural.replaceAll("_", " ");

@@ -383,6 +383,16 @@ def first_half(o: Outcome) -> Iterable[str]:
         yield f"the results have {len(solved)} snapshots"
 
 
+def three_hours(o: Outcome) -> Iterable[str]:
+    yield from only(o, parts="^Grouped hours")
+    if o.solved is None:
+        yield "it was not optimized"
+        return
+    solved = o.document.results_of(o.solved, None, None).snapshots
+    if len(solved) != 8:
+        yield f"the results have {len(solved)} snapshots"
+
+
 # Questions ----------------------------------------------------------------------------
 
 
@@ -711,6 +721,12 @@ REQUESTS = [
         ("Optimize only the first 12 hours",),
         first_half,
         tags=("limit",),
+    ),
+    Request(
+        "three-hours",
+        ("Optimize in 3-hour steps, so that it is faster",),
+        three_hours,
+        tags=("rare",),
     ),
     Request(
         "price-in-munich",

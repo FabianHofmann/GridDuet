@@ -92,6 +92,11 @@ no web. If some of them are only names to you, load those that you need together
 - If a question takes several optimizations that build on each other, such as expanding
   the capacities, testing them with another demand and checking the power flow, call
   set_workflow and run_workflow. Then read get_workflow.
+- If a network is too large to optimize, or takes too long, group its hours in
+  set_optimization_settings. For the dispatch in every hour, add a stage that keeps the
+  capacities and has a rolling horizon. Such capacities can be too small for a single
+  hour. So first propose a generator for unmet demand at each bus with a load:
+  create_components with a `p_nom` of {peak_demand} and a `marginal_cost` of 10000.
 - To combine energy carriers, such as all kinds of heat, make one call of edit_group
   with `energy_carriers`. The results stay up to date and have the group once it is
   applied, so say in `then` what you want to show by it.

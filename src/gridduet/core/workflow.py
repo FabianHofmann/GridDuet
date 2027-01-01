@@ -72,8 +72,10 @@ class StageInput(BaseModel):
         default_factory=dict,
         description="Settings that differ from those of the network, with the names of "
         "set_optimization_settings, such as {snapshots: {first: '2030-01-01', last: "
-        "'2030-01-14'}}. For a power flow: `snapshots`, by default those that the "
-        "stage before has solved, `distribute_slack` and `x_tol`",
+        "'2030-01-14'}}. If a network is too large, give the stage that expands "
+        "`grouped_hours`, and the next one `rolling_horizon`. For a power flow: "
+        "`snapshots`, by default those that the stage before has solved, "
+        "`distribute_slack` and `x_tol`",
     )
 
     @model_validator(mode="after")
@@ -213,6 +215,10 @@ def check_options(n: pypsa.Network, stage: Stage) -> None:
                 raise ActionError(f"'{name}' cannot be '{value}'.")
         elif not settings.is_valid(name, value):
             raise ActionError(f"'{name}' cannot be '{value}'.")
+    if groups := options.get("grouped_hours"):
+        settings.check_grouping(groups)
+    if windows := options.get("rolling_horizon"):
+        settings.check_horizon(n, windows)
     if window := options.get("snapshots"):
         settings.fit(n, window)
 

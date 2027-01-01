@@ -68,6 +68,8 @@ function NetworkSettings({ found }: { found: OptimizationSettings }) {
           All {periods} investment periods are optimized together, each with these snapshots.
         </p>
       )}
+      <GroupedHours found={found} />
+      <RollingHorizon found={found} />
       <Setting label="Transmission losses" hint="Of lines and transformers with a resistance.">
         <select
           data-agent="set_optimization_settings.transmission_losses"
@@ -134,6 +136,88 @@ function NetworkSettings({ found }: { found: OptimizationSettings }) {
     </section>
   );
 }
+
+function GroupedHours({ found }: { found: OptimizationSettings }) {
+  const { settings, optimized, solved } = found;
+  const { mode } = settings.grouped_hours;
+  return (
+    <>
+      <Setting
+        label="Group hours"
+        hint={
+          mode === "off"
+            ? "Fewer snapshots need less memory and time."
+            : `Takes ${count(optimized)} snapshots together into ${count(solved)}. The results have one value for each group.`
+        }
+      >
+        <select
+          data-agent="set_optimization_settings.grouped_hours"
+          value={mode}
+          onChange={(e) => void change({ grouped_hours: { mode: e.target.value as typeof mode } })}
+        >
+          <option value="off">No</option>
+          <option value="hours">Blocks of equal length</option>
+          <option value="segments">Segments of any length</option>
+        </select>
+      </Setting>
+      {mode !== "off" && (
+        <div className="part-of">
+          <Setting
+            label={mode === "hours" ? "Hours in each block" : "Number of segments"}
+            hint={mode === "segments" ? "Short ones where demand and weather change fast." : undefined}
+          >
+            <Amount
+              placeholder=""
+              isWhole
+              value={settings.grouped_hours[mode] ?? null}
+              onSave={(value) => change({ grouped_hours: { mode, [mode]: value } })}
+            />
+          </Setting>
+        </div>
+      )}
+    </>
+  );
+}
+
+function RollingHorizon({ found }: { found: OptimizationSettings }) {
+  const { horizon = null, overlap = null } = found.settings.rolling_horizon;
+  const hint =
+    horizon === null
+      ? "Optimizes the dispatch in windows, one after the other. Such as 168 hours."
+      : `${found.windows === 1 ? "One window has" : `${count(found.windows)} windows have`} all ${count(found.solved)} snapshots${found.settings.grouped_hours.mode === "off" ? "" : ", once they are grouped"}.`;
+  return (
+    <>
+      <Setting label="Rolling horizon, snapshots" hint={hint}>
+        <Amount
+          placeholder="All at once"
+          isWhole
+          value={horizon}
+          onSave={(value) => change({ rolling_horizon: { horizon: value } })}
+        />
+      </Setting>
+      {horizon !== null && (
+        <div className="part-of">
+          <Setting label="Overlap" hint="So many snapshots of a window are solved again in the next one.">
+            <Amount
+              placeholder="0"
+              isWhole
+              value={overlap}
+              onSave={(value) => change({ rolling_horizon: { overlap: value } })}
+            />
+          </Setting>
+          {found.windows > 1 && found.expandable > 0 && (
+            <p className="warning" role="alert">
+              {count(found.expandable)} {found.expandable === 1 ? "component" : "components"} can expand, which a window cannot
+              decide. Choose the capacities first: the workflow <em>Large network</em> does both.
+            </p>
+          )}
+        </div>
+      )}
+    </>
+  );
+}
+
+const count = (value: number) => value.toLocaleString("en");
 
 const ADVANCED = [
   "include_objective_constant",
@@ -238,7 +322,7 @@ function Amount(props: {
   );
   return (
     <input
-      data-agent="set_optimization_settings.committable_big_m set_optimization_settings.objective_scaling set_optimization_settings.transmission_losses"
+      data-agent="set_optimization_settings.grouped_hours set_optimization_settings.rolling_horizon set_optimization_settings.committable_big_m set_optimization_settings.objective_scaling set_optimization_settings.transmission_losses"
       type="number"
       min={0}
       step={props.isWhole ? 1 : "any"}

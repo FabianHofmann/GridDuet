@@ -1,4 +1,5 @@
-"""The arguments of `n.optimize` that belong to a network.
+"""The arguments of `n.optimize` that belong to a network, and two ways to need less
+memory: grouped hours and a rolling horizon.
 
 They change what is optimized, like the custom constraints, so they are inputs: they are
 saved with the network, undo takes them back and a change makes the results outdated.
@@ -12,12 +13,15 @@ import pandas as pd
 import pypsa
 from pydantic import ConfigDict, TypeAdapter, ValidationError, with_config
 
-from gridduet.core import parts
+from gridduet.core import grouping, parts
 from gridduet.core.grid import ActionError, to_json
 
 META = "gridduet_optimization"
 """Where a network has what differs from the defaults, in its meta data."""
 STRICT = ConfigDict(extra="forbid")
+
+DEFAULT_HOURS = 3
+DEFAULT_SEGMENTS = 1000
 
 CycleBasis = Literal["bfs-refined", "paton"]
 
@@ -45,10 +49,33 @@ class Losses(TypedDict):
     """As a share of the losses."""
 
 
+@with_config(STRICT)
+class GroupedHours(TypedDict):
+    """How neighbouring snapshots are taken together, to have fewer to optimize."""
+
+    mode: Literal["off", "hours", "segments"]
+    hours: NotRequired[int | None]
+    """Only of hours: the length of each group."""
+    segments: NotRequired[int | None]
+    """Only of segments: how many, in each investment period."""
+
+
+@with_config(STRICT)
+class Horizon(TypedDict):
+    """Windows that are optimized one after the other. Without it, all is at once."""
+
+    horizon: NotRequired[int | None]
+    """How many snapshots each window has, after they are grouped."""
+    overlap: NotRequired[int | None]
+    """How many of them the next window solves again."""
+
+
 class Settings(TypedDict):
     """With the names of PyPSA."""
 
     snapshots: Window
+    grouped_hours: GroupedHours
+    rolling_horizon: Horizon
     transmission_losses: Losses
     linearized_unit_commitment: bool
     committable_big_m: float | Literal["automatic"]
@@ -61,6 +88,8 @@ class Settings(TypedDict):
 
 DEFAULTS: Settings = {
     "snapshots": {},
+    "grouped_hours": {"mode": "off"},
+    "rolling_horizon": {},
     "transmission_losses": {"mode": "off"},
     "linearized_unit_commitment": False,
     "committable_big_m": "automatic",
@@ -75,6 +104,8 @@ TYPES = {name: TypeAdapter(hint) for name, hint in get_type_hints(Settings).item
 
 NAMES = {
     "snapshots": "Snapshots to optimize",
+    "grouped_hours": "Grouped hours",
+    "rolling_horizon": "Rolling horizon",
     "transmission_losses": "Transmission losses",
     "linearized_unit_commitment": "Units can be partly on",
     "committable_big_m": "Big-M of units that are on or off",
@@ -115,8 +146,9 @@ def write(n: pypsa.Network, settings: Settings) -> None:
 
 
 def arguments(n: pypsa.Network) -> dict[str, Any]:
-    """What to give to `n.optimize`."""
+    """What to give to `n.optimize`. The groups and windows are no part of it."""
     settings: dict[str, Any] = {**read(n)}
+    del settings["grouped_hours"], settings["rolling_horizon"]
     chosen = window(n)
     settings["snapshots"] = None if chosen is None else n.snapshots[chosen]
     losses = settings["transmission_losses"]
@@ -209,9 +241,81 @@ def solved_window(n: pypsa.Network) -> np.ndarray | None:
         return None
 
 
-def optimized(n: pypsa.Network) -> pypsa.Network:
-    """Only the snapshots that a solved network was optimized for."""
+def groups(n: pypsa.Network) -> grouping.Groups | None:
+    """The snapshots that a run takes together, or None if each is on its own."""
+    given = read(n)["grouped_hours"]
+    if given["mode"] == "off":
+        return None
+    check_grouping(given)
+    hours, segments = given.get("hours"), given.get("segments")
+    if given["mode"] == "hours":
+        return grouping.groups_of(n, window(n), hours=hours or DEFAULT_HOURS)
+    return grouping.groups_of(n, window(n), segments=segments or DEFAULT_SEGMENTS)
+
+
+def count_groups(n: pypsa.Network) -> int:
+    """How many snapshots a run has. This does not look for the segments."""
+    given, chosen = read(n)["grouped_hours"], window(n)
+    check_grouping(given)
+    rows = np.arange(len(n.snapshots)) if chosen is None else np.flatnonzero(chosen)
+    if given["mode"] == "hours":
+        return grouping.count_blocks(n, chosen, given.get("hours") or DEFAULT_HOURS)
+    if given["mode"] == "segments":
+        most = given.get("segments") or DEFAULT_SEGMENTS
+        return sum(min(most, len(part)) for part in grouping.periods_of(n, rows))
+    return len(rows)
+
+
+def windows(n: pypsa.Network) -> tuple[int, int] | None:
+    """The length of each window and what it shares with the next one, or None."""
+    given = read(n)["rolling_horizon"]
+    check_horizon(n, given)
+    horizon = given.get("horizon")
+    return None if horizon is None else (horizon, given.get("overlap") or 0)
+
+
+def check_grouping(given: GroupedHours) -> None:
+    for name in ("hours", "segments"):
+        value = given.get(name)
+        if value is not None and name != given["mode"]:
+            raise ActionError(f"{name} do not belong to {given['mode']}.")
+        if value is not None and value < 1:  # type: ignore[operator]
+            raise ActionError(f"'{name}' must be at least 1.")
+
+
+def check_horizon(n: pypsa.Network, given: Horizon) -> None:
+    horizon, overlap = given.get("horizon"), given.get("overlap") or 0
+    if horizon is None:
+        if overlap:
+            raise ActionError("Give the `horizon` of the windows that overlap.")
+        return
+    if horizon < 1:
+        raise ActionError("'horizon' must be at least 1.")
+    if not 0 <= overlap < horizon:
+        raise ActionError("'overlap' must be at least 0 and less than 'horizon'.")
+    if n.has_scenarios or n.has_periods:
+        what = "scenarios" if n.has_scenarios else "investment periods"
+        raise ActionError(f"A rolling horizon does not work with {what}.")
+
+
+def require_valid(n: pypsa.Network) -> None:
+    """Say what does not fit the network, before anything runs."""
+    count_groups(n)
+    windows(n)
+
+
+def is_as_solved(n: pypsa.Network) -> bool:
+    """Whether all snapshots were optimized, each on its own."""
     chosen = solved_window(n)
+    return chosen is None and grouping.solved_groups(n, None) is None
+
+
+def optimized(n: pypsa.Network) -> pypsa.Network:
+    """The snapshots of a solved network as they were optimized: only those that were
+    chosen, and one for each group."""
+    chosen = solved_window(n)
+    if (found := grouping.solved_groups(n, chosen)) is not None:
+        return grouping.reduced(n, found)
     if chosen is None:
         return n
     return parts.with_snapshots(n, chosen, n.snapshots[chosen])
@@ -221,6 +325,18 @@ def in_words(name: str, value: Any) -> str:
     if name == "snapshots":
         ends = (("from", value.get("first")), ("to", value.get("last")))
         return " ".join(f"{word} {end}" for word, end in ends if end) or "all"
+    if name == "grouped_hours":
+        if value["mode"] == "hours":
+            return f"blocks of {value.get('hours') or DEFAULT_HOURS} hours"
+        if value["mode"] == "segments":
+            return f"{value.get('segments') or DEFAULT_SEGMENTS} segments"
+        return "off"
+    if name == "rolling_horizon":
+        if not value.get("horizon"):
+            return "off"
+        text = f"windows of {value['horizon']} snapshots"
+        overlap = value.get("overlap")
+        return f"{text} that overlap by {overlap}" if overlap else text
     if name == "transmission_losses":
         others = [f"{k} {v:g}" for k, v in value.items() if k != "mode" and v]
         return ", ".join([value["mode"], *others])

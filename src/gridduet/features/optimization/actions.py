@@ -5,18 +5,31 @@ from contextlib import suppress
 from typing import Annotated, Any, Literal, TypedDict, cast
 
 import linopy
+import pypsa
 from pydantic import Field
 
 from gridduet.core import checks, parts, settings, sweep
 from gridduet.core.catalogue import ComponentType
 from gridduet.core.grid import ActionError, Change, Json
 from gridduet.core.registry import action, later
-from gridduet.core.runs import Run, StepPlan, tell_run
+from gridduet.core.runs import Run, StepFailed, StepPlan, tell_run
 from gridduet.core.session import Session, ViewRequest
-from gridduet.core.settings import CycleBasis, Losses, Settings, Window
+from gridduet.core.settings import (
+    CycleBasis,
+    GroupedHours,
+    Horizon,
+    Losses,
+    Settings,
+    Window,
+)
 from gridduet.core.where import Many, Wanted, Where, label, named
 from gridduet.features.optimization.options import Option, check
 from gridduet.features.optimization.outcomes import Outcome, read_outcomes
+from gridduet.features.optimization.rolling import (
+    count_windows,
+    not_fixed,
+    require_fixed,
+)
 
 
 class SolverLog(TypedDict):
@@ -41,6 +54,12 @@ class OptimizationSettings(TypedDict):
     snapshots: TimeRange
     optimized: int
     """How many snapshots the optimization has, in all investment periods."""
+    solved: int
+    """The same after they are grouped."""
+    windows: int
+    """In how many parts a rolling horizon solves them. 1 is all at once."""
+    expandable: int
+    """How many components can expand, which a rolling horizon cannot decide."""
     problem: str | None
     """Why the chosen snapshots do not fit the network any more."""
     solvers: list[str]
@@ -95,10 +114,13 @@ def get_optimization_settings(s: Session) -> OptimizationSettings:
     """
     n = s.network
     index = settings.times(n)
-    problem, count = None, len(n.snapshots)
+    problem, count, solved, windows = None, len(n.snapshots), len(n.snapshots), 1
     try:
         window = settings.window(n)
-        count = count if window is None else int(window.sum())
+        count = solved = count if window is None else int(window.sum())
+        solved = settings.count_groups(n)
+        if (rolling := settings.windows(n)) is not None:
+            windows = count_windows(solved, *rolling)
     except ActionError as error:
         problem = str(error)
     return {
@@ -111,6 +133,9 @@ def get_optimization_settings(s: Session) -> OptimizationSettings:
             "are_times": index.dtype.kind == "M",
         },
         "optimized": count,
+        "solved": solved,
+        "windows": windows,
+        "expandable": len(not_fixed(n)),
         "problem": problem,
         "solvers": list(linopy.available_solvers),
     }
@@ -139,10 +164,32 @@ def merge_losses(before: Losses, given: Losses) -> Losses:
     return cast(Losses, found)
 
 
+def merge_grouping(before: GroupedHours, given: GroupedHours) -> GroupedHours:
+    """Another number for the same mode, or another mode with its usual number."""
+    settings.check_grouping(given)
+    mode = given["mode"]
+    if mode == "off":
+        return {"mode": mode}
+    usual = {"hours": settings.DEFAULT_HOURS, "segments": settings.DEFAULT_SEGMENTS}
+    known = before.get(mode) if mode not in given else given.get(mode)
+    return cast(GroupedHours, {"mode": mode, mode: known or usual[mode]})
+
+
+def merge_horizon(n: pypsa.Network, before: Horizon, given: Horizon) -> Horizon:
+    merged = cast(Horizon, {**before, **given})
+    if merged.get("horizon") is None and not given.get("overlap"):
+        # Without windows, nothing can overlap.
+        return {}
+    settings.check_horizon(n, merged)
+    return cast(Horizon, {name: value for name, value in merged.items() if value})
+
+
 def merge(
     s: Session,
     before: Settings,
     snapshots: Window | None = None,
+    grouped_hours: GroupedHours | None = None,
+    rolling_horizon: Horizon | None = None,
     transmission_losses: Losses | None = None,
     **_: Any,
 ) -> Json:
@@ -151,6 +198,12 @@ def merge(
     if snapshots is not None:
         window = cast(Window, {**before["snapshots"], **snapshots})
         found["snapshots"] = settings.fit(s.network, window)
+    if grouped_hours is not None:
+        found["grouped_hours"] = merge_grouping(before["grouped_hours"], grouped_hours)
+    if rolling_horizon is not None:
+        found["rolling_horizon"] = merge_horizon(
+            s.network, before["rolling_horizon"], rolling_horizon
+        )
     if transmission_losses is not None:
         old = before["transmission_losses"]
         found["transmission_losses"] = merge_losses(old, transmission_losses)
@@ -184,6 +237,25 @@ def set_optimization_settings(
             description="Optimize only from `first` to `last`, such as '2030-01-31' or "
             "'2030-01-31T12:00'. An end that you leave out stays, and null is that of "
             "all. With periods, it counts in each"
+        ),
+    ] = None,
+    grouped_hours: Annotated[
+        GroupedHours | None,
+        Field(
+            description="Take neighbouring snapshots together, so that a large network "
+            "needs less memory and time. 'hours' are blocks of `hours` (3), and "
+            "'segments' are `segments` (1000) of any length, short where demand and "
+            "weather change fast. The results then have one value for each group"
+        ),
+    ] = None,
+    rolling_horizon: Annotated[
+        Horizon | None,
+        Field(
+            description="Optimize the dispatch in windows of `horizon` snapshots, each "
+            "from where the one before has ended, such as 168 hours. The next one "
+            "solves the last `overlap` of them again. It cannot choose capacities, so "
+            "first fix them in a stage of set_workflow. A coarse plan of the whole "
+            "time guides storage and the limits. `horizon` null is all at once"
         ),
     ] = None,
     transmission_losses: Annotated[
@@ -233,7 +305,14 @@ def set_optimization_settings(
     n = s.network
     before = settings.DEFAULTS if reset else settings.read(n)
     given: Json = {
-        **merge(s, before, snapshots, transmission_losses),
+        **merge(
+            s,
+            before,
+            snapshots=snapshots,
+            grouped_hours=grouped_hours,
+            rolling_horizon=rolling_horizon,
+            transmission_losses=transmission_losses,
+        ),
         "linearized_unit_commitment": linearized_unit_commitment,
         "committable_big_m": committable_big_m,
         "include_objective_constant": include_objective_constant,
@@ -267,6 +346,18 @@ def check_network(s: Session) -> NetworkCheck:
         }
 
     return later(look)
+
+
+def require_runnable(n: pypsa.Network) -> None:
+    """Say at once what the run would refuse."""
+    settings.require_valid(n)
+    windows = settings.windows(n)
+    if windows is None or count_windows(settings.count_groups(n), *windows) == 1:
+        return
+    try:
+        require_fixed(n)
+    except StepFailed as error:
+        raise ActionError(str(error)) from None
 
 
 def until_done(s: Session, run: Run, wait: int) -> Run:
@@ -308,7 +399,7 @@ def optimize(
             "The network has no buses yet, so there is nothing to optimize. Add a bus "
             "with a load and a generator first."
         )
-    settings.window(s.network)
+    require_runnable(s.network)
     run = s.start_run([StepPlan("optimize", "Optimization", chosen(solver, options))])
     return until_done(s, run, wait)
 
@@ -369,7 +460,7 @@ def run_sensitivity(
     save_network keeps them. A new sensitivity or workflow replaces them: keep one run
     with duplicate_network.
     """
-    settings.window(s.network)
+    require_runnable(s.network)
     if scenario is not None and scenario not in s.network.scenarios:
         raise ActionError(f"There is no scenario '{scenario}'.")
     names = named(s.network, type, names, where, scenario)
