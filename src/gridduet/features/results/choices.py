@@ -94,7 +94,9 @@ def usual_groups(
     if group_by is not None:
         return group_by, split_by
     if chart == "years":
-        return PATHWAY, split_by
+        # A whole balance is always zero.
+        is_balance = info.values == "balance"
+        return info.split_by or info.group_by if is_balance else PATHWAY, split_by
     if chart == "map":
         return "bus", split_by
     if are_composites and split_by != COMPOSITE:

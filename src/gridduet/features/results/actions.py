@@ -188,8 +188,15 @@ def compared(
     networks = networks_of(s, source, step)
     is_asked = cases is not None
     if over_years:
-        home, pathways = s.document.id, s.pathways()
-        cases = years.over_years(networks, pathways, cases or s.cases, home)
+        pathways = s.pathways()
+        # One that has no results is said to be missing.
+        known_years = {d.id: networks.get(d.id, d.network) for d in s.documents}
+        if cases is None:
+            # A single one is only what the views show.
+            several = s.cases.networks if len(s.cases.networks) > 1 else []
+            cases = s.cases.model_copy(update={"networks": several})
+        has_chosen_periods = len(cases.periods) > 1
+        cases = years.over_years(known_years, pathways, cases)
     chosen = (cases or s.cases).networks or [s.document.id]
     if "network" in by and len(chosen) < 2:
         everything = [document.id for document in s.documents]
@@ -237,12 +244,12 @@ def compared(
         first = [*wanted.scenarios, shown][:1] if difference == "scenario" else []
         wanted.scenarios = list(dict.fromkeys([*first, *known]))
     if "period" in by and count["period"] == 1:
-        known_years = sorted(
+        all_years = sorted(
             each["year"] for d in used for each in parts.periods(networks[d.id])
         )
-        year = s.shown_in(networks[used[0].id])[1] or known_years[0]
+        year = s.shown_in(networks[used[0].id])[1] or all_years[0]
         start = [*wanted.periods, year][:1] if difference == "period" else []
-        wanted.periods = list(dict.fromkeys([*start, *known_years]))
+        wanted.periods = list(dict.fromkeys([*start, *all_years]))
     if difference is not None:
         is_there = parts.count(wanted)[difference] > 1
         wanted.difference = difference if is_there else None
@@ -311,7 +318,13 @@ def compared(
     if s.results is not None:
         own |= members_of(s.results, in_groups or ())
     comparison = replace(
-        compare(wanted, found, in_groups or (), notes),
+        compare(
+            wanted,
+            found,
+            in_groups or (),
+            notes,
+            tells_periods=not over_years or has_chosen_periods,
+        ),
         home=str(home),
         own_members=frozenset(own),
     )
@@ -737,8 +750,8 @@ def get_analysis(
         bool,
         Field(
             description="Follow the values over the years, with the `group_by` pathway "
-            "for one value of each. Unless `cases` has several years, it takes all "
-            "investment periods, or all open networks with a `year` in get_state"
+            "for one value of each. It takes all open networks with investment "
+            "periods or a `year` in get_state, unless those in `cases` have several"
         ),
     ] = False,
 ) -> Analysis:
@@ -808,7 +821,8 @@ def get_analysis(
     if found["second"]:
         found["second"] = head | found["second"]
     if over_years:
-        found["years"] = years.years_of(rows, s.pathways())
+        found["years"], notes = years.years_of(rows, s.pathways())
+        found["notes"] += notes
         if is_whole:
             found = years.by_pathway(found, found["years"])
     return cast(Analysis, head | found)
@@ -1318,7 +1332,8 @@ def show_statistics(
     Bars, table, time and duration compare the networks, runs, scenarios and periods of
     show_cases, so choose them first. Map and days show the first of them, and the chart
     `runs` the first network, scenario and period in each run. The chart `years` takes
-    all periods, or all networks with a year, unless several years are chosen.
+    all periods and all networks with a year, unless several networks or periods are
+    chosen.
     Metrics of the inputs, see get_analysis, need no results. They open in Prepare.
     A map of means, such as `price`, shows one energy carrier: that of `bus_carrier` in
     `where`, or else, of those with a value, the one with the most buses.

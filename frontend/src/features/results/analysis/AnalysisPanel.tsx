@@ -84,7 +84,7 @@ function Panel() {
     const resolved = resolve(setup, choices, only);
     const { cases } = caseChoices(useStore.getState().session!, !isInput);
     const question = questionOf(resolved, only, casesOf(cases, "table", resolved.metric).cases);
-    const in_groups = groupsIn(useStore.getState().session!, only, cases);
+    const in_groups = groupsIn(useStore.getState().session!, only, cases.networks.length);
     saveCsv(await callAction("get_analysis", { ...question, in_groups }), question.split_by !== null);
   };
   const isReady = useResultsReady();
@@ -114,15 +114,17 @@ function Analysis({ choices, only }: { choices: AnalysisChoices; only: Shown[] |
   const chosen = useSetup();
   const items = useStore((s) => s.items);
   const session = useStore((s) => s.session!);
-  const wanted = caseChoices(session, !isInput).cases;
   const resolved = resolve(chosen, choices, only);
+  const asked = caseChoices(session, !isInput).cases;
+  // Over the years, a single network is only what the other views show, and the chart has all with a year.
+  const wanted = resolved.view === "years" && asked.networks.length < 2 ? { ...asked, networks: [] } : asked;
   const { bus_carrier: _, ...others } = resolved.where;
   const byCarrier = { ...resolved, where: others, lines: null, linesBy: null, second: null, most: null, view: "bars" as const, groupBy: "bus_carrier" as const, splitBy: null };
   const known = useKnownCarriers(isApart(resolved) ? questionOf(byCarrier, only, casesOf(wanted, "map", resolved.metric).cases, true) : null);
   const setup = onOneCarrier(resolved, only, items, known);
   const networks = useStore((s) => s.session!.networks);
   const { cases, note } = casesOf(wanted, setup.view, setup.metric, networks, batchOf(session));
-  const inGroups = groupsIn(session, only, cases);
+  const inGroups = groupsIn(session, only, setup.view === "years" ? networks.length : cases.networks.length);
   const [tip, setTip] = useState<ShownTip | null>(null);
   const onTip = useCallback<OnTip>(
     (event: { clientX: number; clientY: number } | null, content?: Tip) =>
@@ -203,8 +205,8 @@ const isUnpriced = (setup: Resolved, choices: AnalysisChoices) =>
   NEEDS_PRICES.includes(setup.metric.key) && !choices.has_prices;
 
 /** The groups that were picked as a whole, if the chart compares several networks. */
-const groupsIn = ({ charted, selected_groups }: SessionState, only: Shown[] | null, { networks }: ShownCases) =>
-  only && networks.length > 1 ? (charted ? charted.selected_groups : selected_groups) : null;
+const groupsIn = ({ charted, selected_groups }: SessionState, only: Shown[] | null, count: number) =>
+  only && count > 1 ? (charted ? charted.selected_groups : selected_groups) : null;
 
 /** One chart, as its choices describe it. */
 export function ChartView(props: {
@@ -317,9 +319,14 @@ export function ChartView(props: {
 }
 
 /** Show the year of a point, and go on comparing what was compared. */
-function casesAt({ network, year, is_period }: CaseYear, { networks, periods }: ShownCases) {
+function casesAt({ network, year, is_period, run, scenario }: CaseYear, { networks, periods, runs, scenarios }: ShownCases) {
   const first = <T,>(one: T, all: T[]) => (all.length > 1 ? [one, ...all.filter((other) => other !== one)] : [one]);
-  return { networks: first(network, networks), ...(is_period ? { periods: first(year, periods) } : {}) };
+  return {
+    networks: first(network, networks),
+    ...(run ? { runs: first(run, runs) } : {}),
+    ...(scenario ? { scenarios: first(scenario, scenarios) } : {}),
+    ...(is_period ? { periods: first(year, periods) } : {}),
+  };
 }
 
 /** Groups that are a case and no components. */

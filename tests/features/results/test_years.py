@@ -7,7 +7,7 @@ import pypsa
 import pytest
 
 from gridduet.core.grid import ActionError
-from gridduet.core.pathways import split
+from gridduet.core.pathways import Opened, pathways_of, split
 from gridduet.core.session import Session
 
 
@@ -53,7 +53,39 @@ def test_a_name_tells_the_year() -> None:
     assert split("weather2013_s_50_2045") == (2045, "weather2013_s_50")
     assert split("base (2030)") == (2030, "base")
     assert split("base_2030 (2)") == (2030, "base 2")
+    assert split("2030_wy2013").year == 2030
+    assert split("plan 2030 of 2026-01-05").year == 2030
+    assert split("cap2000MW") == (None, "cap2000MW")
     assert split("Example 12030") == (None, "Example 12030")
+
+
+def opened(*networks: tuple[str | None, str, str]) -> list[tuple[int | None, str]]:
+    found = []
+    for name, path, run in networks:
+        n = pypsa.Network()
+        if run:
+            n.meta = {"run": {"name": run}, "wildcards": {"planning_horizons": ""}}
+        found.append(Opened({}, name, path, n))
+    return [tuple(each) for each in pathways_of(found)]  # type: ignore[misc]
+
+
+def test_files_of_pypsa_eur_keep_their_scenarios_apart() -> None:
+    both = [(2030, "early"), (2030, "late"), (2040, "late")]
+    files = [
+        ("results/early/networks/base_s_39___2030.nc", "early"),
+        ("results/late/networks/base_s_39___2030.nc", "late"),
+        ("results/late/networks/base_s_39___2040.nc", "late"),
+    ]
+    for name in ("PyPSA-Eur", None):
+        # The run says it, or else the folder.
+        assert opened(*((name, path, run) for path, run in files)) == both
+        assert opened(*((name, path, "") for path, _ in files)) == both
+    # A name that all have, such as with the year of the weather, says nothing.
+    same = [("Europe 2013", f"early_{year}.nc", "") for year in (2030, 2040)]
+    assert opened(*same) == [(2030, "early"), (2040, "early")]
+    # The run adds nothing to a file that is called like it.
+    own = [(None, "early_2030.nc", "early"), (None, "late_2030.nc", "late")]
+    assert opened(*own) == [(2030, "early"), (2030, "late")]
 
 
 def test_one_line_for_each_pathway(four: Any) -> None:
@@ -90,7 +122,9 @@ def test_the_year_can_be_set(four: Any, session: Session) -> None:
     assert found == {"early": {2030: 20, 2040: 40, 2050: 100}, "late": {2030: 60}}
     # What is not given stays, and two in one year need a line each.
     call("set_pathways", networks=[{"network": late, "year": 2040}])
-    found = pathways(call("get_analysis", **question))
+    answer = call("get_analysis", **question)
+    found = pathways(answer)
+    assert any("line of its own" in note for note in answer["notes"])
     assert found["early"] == {2030: 20, 2040: 40}
     assert found["late_2040"] == {2040: 100}
     # Without a year it has no place.
@@ -139,3 +173,59 @@ def test_a_report_keeps_the_years_of_other_networks(four: Any) -> None:
     answer = call("get_report", numbers_of="way")["numbers"]
     assert answer["group_by"] == "pathway"
     assert pathways(answer["analysis"])["late"] == {2030: 60, 2040: 100}
+
+
+def test_what_is_missing_is_said(four: Any, session: Session) -> None:
+    call, _ = four
+    plain = pypsa.Network()
+    plain.name = "never_2030"
+    plain.add("Bus", "A")
+    session.add_network(plain, None)
+    found = call("get_analysis", metric="supply", over_years=True, group_by="pathway")
+    assert set(pathways(found)) == {"early", "late"}
+    assert "'never_2030' has no results yet" in found["notes"]
+
+
+def planned(demand: float, name: str, years: list[int]) -> pypsa.Network:
+    n = pypsa.Network(snapshots=pd.date_range("2013-01-01", periods=2, freq="h"))
+    n.name = name
+    n.add("Bus", "A")
+    n.add("Load", "town", bus="A", p_set=demand)
+    n.add("Generator", "gas", bus="A", p_nom=90, marginal_cost=50)
+    n.set_investment_periods(years)
+    n.optimize(log_to_console=False, multi_investment_periods=True)
+    return n
+
+
+def test_periods_beside_networks_with_a_year(call: Any, session: Session) -> None:
+    session.add_network(planned(10, "plan", [2030, 2040]), None)
+    for year in (2030, 2040):
+        session.add_network(network(20, f"late_{year}"), None)
+    ids = {each["name"]: each["id"] for each in call("get_state")["networks"]}
+    question = {"metric": "supply", "over_years": True, "group_by": "pathway"}
+    plan = {2030: 20, 2040: 20}
+    both = {"plan": plan, "late": {2030: 40, 2040: 40}}
+    # Whichever is shown.
+    assert pathways(call("get_analysis", **question)) == both
+    call("show_cases", networks=[ids["plan"]])
+    found = call("get_analysis", **question)
+    assert pathways(found) == both
+    assert found["notes"] == []
+    alone = call("get_analysis", **question, cases={"networks": [ids["plan"]]})
+    assert pathways(alone) == {"plan": plan}
+
+
+def test_one_period_in_each_network(call: Any, session: Session) -> None:
+    for demand, year in ((10, 2030), (20, 2040)):
+        session.add_network(planned(demand, f"early {year}", [year]), None)
+    question = {"metric": "supply", "over_years": True, "group_by": "pathway"}
+    found = pathways(call("get_analysis", **question))
+    assert found == {"early": {2030: 20, 2040: 40}}
+
+
+def test_a_balance_has_its_technologies(four: Any) -> None:
+    call, _ = four
+    block = {"kind": "chart", "metric": "energy_balance", "chart": "years"}
+    call("edit_report", add=[block | {"id": "balance"}])
+    answer = call("get_report", numbers_of="balance")["numbers"]
+    assert answer["group_by"] == "carrier"

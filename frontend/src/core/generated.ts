@@ -717,6 +717,8 @@ export type CaseYear = {
   pathway: string;
   network: number;
   is_period: boolean;
+  run: string | null;
+  scenario: string | null;
 };
 
 export type Cases = {

@@ -181,6 +181,7 @@ function useSetupOf(block: Content) {
 
 function Chart({ block, onPart }: { block: Content; onPart: (part: string) => void }) {
   const { store, components } = useSetupOf(block);
+  const network = useStore((s) => s.session!.network.id);
   const { data: choices } = useResult("get_analysis_choices", { source: isOfInputs(block) ? "inputs" : "results" });
   // A click on another part of a day pattern stays in the report.
   useEffect(
@@ -191,7 +192,7 @@ function Chart({ block, onPart }: { block: Content; onPart: (part: string) => vo
   const setup = resolve(store.getState(), choices, components);
   return (
     <SetupContext value={store}>
-      <Drawing choices={choices} setup={setup} only={components} wanted={block.cases ?? SHOWN} hint="Click a time to see in the overview what drives it" onMoment={explain} />
+      <Drawing choices={choices} setup={setup} only={components} wanted={block.chart === "years" ? { ...(block.cases ?? SHOWN), networks: [network] } : (block.cases ?? SHOWN)} hint="Click a time to see in the overview what drives it" onMoment={explain} />
     </SetupContext>
   );
 }

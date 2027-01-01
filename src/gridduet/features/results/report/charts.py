@@ -137,9 +137,8 @@ def to_keep(
         if len(cases.networks) < 2:
             raise ActionError("Open another network to compare it with.")
     if block.chart == "years":
-        networks = networks_of(s, "inputs" if is_input else "results", None)
-        first_id = own if known is None else cases.networks[0]
-        cases = years.over_years(networks, s.pathways(), cases, first_id)
+        known_years = {d.id: d.network for d in s.documents}
+        cases = years.over_years(known_years, s.pathways(), cases)
     if is_input:
         cases.runs = []
     elif "runs" in {block.chart, f"{block.group_by}s"} and len(cases.runs) < 2:
@@ -316,7 +315,11 @@ def without_others(cases: Cases | None) -> Json | None:
 
 def check(s: Session, block: NewBlock, cases: Cases | None) -> None:
     if cases is None:
-        return ask(s, block, block.cases or Cases())
+        cases = block.cases or Cases()
+        if block.chart == "years":
+            # It has the periods of its own network.
+            cases = cases.model_copy(update={"networks": [s.document.id]})
+        return ask(s, block, cases)
     with keeping.own_results(s):
         ask(s, block, cases)
 

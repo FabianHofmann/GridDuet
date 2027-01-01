@@ -37,7 +37,7 @@ from gridduet.core.grid import ActionError, Amount, Json
 from gridduet.core.groups import Member
 from gridduet.core.model import ChatContext, ChatModel, Clearing, ModelState
 from gridduet.core.parts import Cases, Parts, ShownCases
-from gridduet.core.pathways import Pathway, pathway_of
+from gridduet.core.pathways import Opened, Pathway, pathways_of
 from gridduet.core.proposal import Decision, Proposal, ProposalInfo
 from gridduet.core.runs import (
     Actor,
@@ -335,7 +335,12 @@ def require_cases(networks: Sequence[pypsa.Network], cases: Cases) -> None:
 
 
 def require_few(cases: Cases) -> None:
-    count = math.prod(max(1, number) for number in parts.count(cases).values())
+    require_few_cases(
+        math.prod(max(1, number) for number in parts.count(cases).values())
+    )
+
+
+def require_few_cases(count: int) -> None:
     if count > MOST_CASES:
         raise ActionError(f"Compare at most {MOST_CASES} cases at once, not {count}.")
 
@@ -604,11 +609,9 @@ class Session:
 
     def pathways(self) -> dict[int, Pathway]:
         """The year and the pathway that each open network stands for."""
-        names = self.names()
-        return {
-            d.id: pathway_of(d.notes, d.name or names[d.id], d.path, d.network)
-            for d in self.documents
-        }
+        known = [Opened(d.notes, d.name, d.path, d.network) for d in self.documents]
+        found = pathways_of(known)
+        return {d.id: each for d, each in zip(self.documents, found, strict=True)}
 
     def note_on(self, document: Document, name: str, value: Any) -> None:
         """Keep something beside one of the open networks, without undo."""

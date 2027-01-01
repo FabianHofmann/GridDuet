@@ -664,7 +664,14 @@ def test_years_have_a_line_for_each_pathway(server: Any, page: Page) -> None:
         n.add("Carrier", ["wind", "gas"], color=["#3b7dd8", "#c75a2b"])
         n.add("Bus", "A", carrier="AC")
         n.add("Load", "town", bus="A", p_set=amount)
-        n.add("Generator", "wind", bus="A", carrier="wind", p_nom=80, marginal_cost=1)
+        n.add(
+            "Generator",
+            f"wind {name}",
+            bus="A",
+            carrier="wind",
+            p_nom=80,
+            marginal_cost=1,
+        )
         n.add("Generator", "gas", bus="A", carrier="gas", p_nom=900, marginal_cost=50)
         n.optimize(log_to_console=False)
         in_thread(server.session.add_network, n, None)
@@ -678,6 +685,14 @@ def test_years_have_a_line_for_each_pathway(server: Any, page: Page) -> None:
     early.first.hover()
     tip = page.get_by_role("tooltip")
     expect(tip).to_contain_text(re.compile(r"2030.*200 MWh.*early.*600 MWh.*late"))
+
+    # A selected technology has other components in the other years.
+    wind = {"group": "carrier", "label": "wind"}
+    in_thread(use_tool, server, "select", groups=[wind])
+    expect(early.first).to_have_accessible_name("early, 2030: 160 MWh")
+    expect(early).to_have_count(2)
+    in_thread(use_tool, server, "select", components=[])
+    expect(early.first).to_have_accessible_name("early, 2030: 200 MWh")
 
     # Each technology has a line in the chart of its pathway.
     area.get_by_label("Group by").select_option("carrier")

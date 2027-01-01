@@ -15,7 +15,7 @@ from gridduet.core.grid import ActionError, Json
 from gridduet.core.parts import Cases, Dimension, periods
 from gridduet.core.pathways import Pathway
 from gridduet.features.results.carriers import PALETTE
-from gridduet.features.results.cases import TOTAL, Comparison
+from gridduet.features.results.cases import EXPECTED, Case, Comparison
 
 PATHWAY = "pathway"
 """What the chart over the years is grouped by, as far as nothing else is chosen."""
@@ -37,40 +37,36 @@ class CaseYear(TypedDict):
     network: int
     is_period: bool
     """Its year is an investment period, and not that of the whole network."""
+    run: str | None
+    scenario: str | None
 
 
 def over_years(
-    networks: Mapping[int, pypsa.Network],
-    pathways: Mapping[int, Pathway],
-    cases: Cases,
-    shown: int,
+    networks: Mapping[int, pypsa.Network], pathways: Mapping[int, Pathway], cases: Cases
 ) -> Cases:
-    """All that has a year, unless several years were chosen already."""
+    """All that has a year, unless networks with several years were chosen already."""
     found = cases.model_copy(
         update={"total": False, "difference": None, "reference": None}
     )
-    chosen = [id_ for id_ in found.networks or [shown] if id_ in networks]
-    with_periods = [id_ for id_ in chosen if networks[id_].has_periods]
-    years = {
-        pathways[id_].year
-        for id_ in chosen
-        if id_ not in with_periods and pathways[id_].year is not None
-    }
-    if len(years) < 2 and not with_periods:
-        others = [
-            id_
-            for id_, n in networks.items()
-            if id_ not in chosen and (n.has_periods or pathways[id_].year is not None)
-        ]
-        chosen += others
-        with_periods += [id_ for id_ in others if networks[id_].has_periods]
-    if with_periods and len(found.periods) < 2:
-        every = {
-            each["year"] for id_ in with_periods for each in periods(networks[id_])
-        }
-        found.periods = sorted(every)
+
+    def years_in(ids: Sequence[int]) -> set[int]:
+        known: set[int] = set()
+        for id_ in ids:
+            year = pathways[id_].year
+            if networks[id_].has_periods:
+                known |= {each["year"] for each in periods(networks[id_])}
+            elif year is not None:
+                known.add(year)
+        return known
+
+    chosen = [id_ for id_ in found.networks if id_ in networks]
+    if len(years_in(chosen)) < 2:
+        chosen += [id_ for id_ in networks if id_ not in chosen and years_in([id_])]
+    if len(found.periods) < 2:
+        with_periods = [id_ for id_ in chosen if networks[id_].has_periods]
+        found.periods = sorted(years_in(with_periods))
     # In the same order whichever is shown, so that the colours stay.
-    found.networks = [id_ for id_ in networks if id_ in chosen] or found.networks
+    found.networks = [id_ for id_ in networks if id_ in chosen]
     return found
 
 
@@ -97,30 +93,45 @@ def require_years(
     return left
 
 
-def years_of(compared: Comparison, pathways: Mapping[int, Pathway]) -> list[CaseYear]:
-    """One for each case that the chart shows, in the same order."""
+def years_of(
+    compared: Comparison, pathways: Mapping[int, Pathway]
+) -> tuple[list[CaseYear], list[str]]:
+    """One for each case that the chart shows, in the same order, and what to know."""
     names = {
         key: pathways[int(key)].name or compared.title("network", key)
         for key in compared.keys("network")
     }
     is_several = len(set(names.values())) > 1
-    found: list[CaseYear] = []
-    taken: dict[tuple[str, int], str] = {}
-    for i in compared.shown:
-        case = compared.cases[i]
-        key, period = case.key[0], case.of("period")
-        assert period != TOTAL
-        others = [
+    shown = [compared.cases[i] for i in compared.shown]
+
+    def others(case: Case) -> list[str]:
+        """What tells it from the other cases of the same network."""
+        return [
             compared.title(dimension, case.of(dimension))
             for dimension in AS_WELL
-            if case.of(dimension) and len(compared.keys(dimension)) > 1
+            if len({x.of(dimension) for x in shown if x.key[0] == case.key[0]}) > 1
         ]
+
+    found: list[CaseYear] = []
+    notes: dict[str, None] = {}
+    taken: dict[tuple[str, int], str] = {}
+    for i, case in zip(compared.shown, shown, strict=True):
+        key, period = case.key[0], case.of("period")
         year = int(period) if period else pathways[int(key)].year
         assert year is not None
-        name = ", ".join([*([names[key]] if is_several or not others else []), *others])
+        also = others(case)
+        name = ", ".join([*([names[key]] if is_several or not also else []), *also])
         if taken.setdefault((name, year), key) != key:
             # Two networks with the same year cannot be on the same line.
-            name = ", ".join([compared.title("network", key), *others])
+            title = compared.title("network", key)
+            notes[
+                f"'{title}' has a line of its own, because '{name}' has another "
+                f"network for {year}. Set the pathway of each, if that is wrong"
+            ] = None
+            while title in names.values():
+                title += "'"
+            name = ", ".join([title, *also])
+        run, scenario = case.of("run"), case.of("scenario")
         found.append(
             {
                 "case": compared.label(i),
@@ -128,9 +139,11 @@ def years_of(compared: Comparison, pathways: Mapping[int, Pathway]) -> list[Case
                 "pathway": name,
                 "network": int(key),
                 "is_period": bool(period),
+                "run": run or None,
+                "scenario": scenario if scenario not in {"", EXPECTED} else None,
             }
         )
-    return found
+    return found, list(notes)
 
 
 def by_pathway(answer: Json, years: Sequence[CaseYear]) -> Json:

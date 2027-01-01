@@ -21,8 +21,7 @@ export function PathwayTable() {
         </thead>
         <tbody>
           {networks.map((network) => (
-            // Another value starts the fields anew.
-            <Row key={`${network.id} ${network.year} ${network.pathway}`} network={network} />
+            <Row key={network.id} network={network} />
           ))}
         </tbody>
       </table>
@@ -54,11 +53,12 @@ function Row({ network: { id, name, year, pathway, periods } }: { network: OpenN
         {periods.length > 0 ? (
           <span className="muted">{periods.join(", ")}</span>
         ) : (
-          <input data-agent="set_pathways.networks" aria-label={`Year of ${name}`} type="number" min={1900} max={2199} step={1} placeholder="None" defaultValue={year ?? ""} {...common} />
+          // Another value starts the field anew, and leaves the other one alone.
+          <input key={year} data-agent="set_pathways.networks" aria-label={`Year of ${name}`} type="number" min={1900} max={2199} step={1} placeholder="None" defaultValue={year ?? ""} {...common} />
         )}
       </td>
       <td>
-        <input data-agent="set_pathways.networks" name="pathway" aria-label={`Pathway of ${name}`} maxLength={100} placeholder="Such as early" defaultValue={pathway} {...common} />
+        <input key={pathway} data-agent="set_pathways.networks" name="pathway" aria-label={`Pathway of ${name}`} maxLength={100} placeholder="Such as early" defaultValue={pathway} {...common} />
       </td>
     </tr>
   );

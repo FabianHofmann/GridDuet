@@ -6,6 +6,7 @@ import { busesOf } from "../../../core/look";
 import { useSource, type Source } from "../source";
 import type { Span } from "../spans";
 import { usualGroups } from "./usual";
+import { PATHWAY } from "./years";
 
 type MetricChoice = AnalysisChoices["metrics"][number];
 export type Metric = MetricChoice["key"];
@@ -211,7 +212,8 @@ export function resolve(setup: Setup, choices: AnalysisChoices, only: Shown[] | 
   const isMissing = !fitsView(metric, setup.view) || (setup.view === "runs" && !grouping("run"));
   const view = isMissing ? ("bars" as const) : setup.view;
   const chosen = grouping(setup.groupBy);
-  const by = chosen && !(chosen.is_case && NO_CASES.includes(view)) ? chosen.key : null;
+  const isByPathway = view === "years" && setup.groupBy === PATHWAY;
+  const by = isByPathway ? PATHWAY : chosen && !(chosen.is_case && NO_CASES.includes(view)) ? chosen.key : null;
   const split = grouping(setup.splitBy);
   const splitBy = metric.is_sum && split && !split.is_case ? split.key : null;
   const usual = usualGroups(metric, view, by, splitBy, comparesComposites(metric, choices, only));
