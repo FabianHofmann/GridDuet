@@ -495,7 +495,10 @@ def test_keys_work_from_the_fields_of_the_table(server: Any, page: Page) -> None
     eventually(page, power, before)
 
     # Optimize takes what is typed, too.
-    page.get_by_label("p_nom of Munich gas", exact=True).fill("2600")
+    cell = page.get_by_label("p_nom of Munich gas", exact=True)
+    # The old value can still be on its way to the page.
+    expect(cell).to_have_value(f"{before:g}")
+    cell.fill("2600")
     page.keyboard.press("Control+Shift+Enter")
     status = lambda: server.session.document.status  # noqa: E731
     eventually(page, lambda: status() in ("running", "solved"), True)
