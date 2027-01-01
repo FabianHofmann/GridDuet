@@ -1844,8 +1844,8 @@ export type PriceDrivers = {
 export type Profile = {
   name: string;
   color: string;
-  before: Array<number>;
-  after: Array<number> | null;
+  before: Array<number | null>;
+  after: Array<number | null> | null;
   ends_before: Ends;
   ends_after: Ends | null;
 };
@@ -2161,7 +2161,7 @@ export type SetOptimizationSettingsArgs = {
   cycle_basis_method?: "bfs-refined" | "paton" | null;
   assign_all_duals?: boolean | null;
   consistency_check?: boolean | null;
-  reset?: boolean;
+  reset?: boolean | "time" | "others";
 };
 
 export type SetOverrideArgs = {

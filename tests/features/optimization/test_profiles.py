@@ -9,6 +9,7 @@ import pytest
 
 from gridduet.core import settings
 from gridduet.core.example import build_example
+from gridduet.core.registry import ACTIONS
 from gridduet.features.optimization.profiles import read_profiles
 
 
@@ -89,3 +90,67 @@ def test_it_works_with_any_network(parts: str) -> None:
     assert len(found["snapshots"]) == sizes[parts]
     assert all(p["after"] is not None for p in found["profiles"])
     assert bool(found["profiles"]) == (parts != "empty")
+
+
+@pytest.mark.parametrize("step", ["h", "MS", "6h"])
+@pytest.mark.parametrize("at", [0, 6, -1])
+def test_the_highest_demand_is_always_shown(step: str, at: int) -> None:
+    n = pypsa.Network(snapshots=pd.date_range("2030", periods=400, freq=step))
+    n.add("Bus", "a")
+    demand = pd.Series(20.0, n.snapshots)
+    demand.iloc[at] = 100
+    n.add("Load", "l", bus="a", p_set=demand)
+    found = read_profiles(n)
+    (profile,) = found["profiles"]
+    assert 100 in profile["before"]
+    assert len(found["snapshots"]) == {"h": 168, "MS": 24, "6h": 28}[step]
+
+
+def test_gaps_are_left_out_as_in_a_run() -> None:
+    n = pypsa.Network(snapshots=pd.date_range("2030", periods=6, freq="h"))
+    n.add("Bus", "a")
+    n.add(
+        "Load",
+        "l",
+        bus="a",
+        p_set=pd.Series([100, 50, 30, 20, np.nan, 40.0], n.snapshots),
+    )
+    wind = pd.Series([0.5, 0.1, np.nan, np.nan, np.nan, np.nan], n.snapshots)
+    n.add("Generator", "w", bus="a", carrier="wind", p_max_pu=wind)
+    plain = read_profiles(n)["profiles"]
+    assert plain[0]["before"] == [100, 50, 30, 20, None, 40]
+    assert plain[1]["ends_before"] == {"lowest": 20, "highest": 100}
+    demand, air = read_profiles(
+        grouped(n, grouped_hours={"mode": "hours", "hours": 3})
+    )["profiles"]
+    assert demand["after"] == [60, 60, 60, 30, 30, 30]
+    assert air["after"] == [60, 60, 60, None, None, None]
+
+
+def test_what_is_inactive_does_not_count() -> None:
+    n = year()
+    n.add("Generator", "off", bus="a", carrier="solar", active=False)
+    n.generators_t.p_max_pu["off"] = 1.0
+    assert read_profiles(n)["profiles"][1]["ends_before"]["lowest"] == 0
+
+
+def test_the_agent_gets_only_the_ends(call: Any, session: Any) -> None:
+    answer = call("get_optimization_settings", profiles=True)
+    told = ACTIONS["get_optimization_settings"].tell(session, answer)  # type: ignore[misc]
+    assert told["profiles"]["mean_hours"] == 1
+    assert told["profiles"]["in_percent"]["Sun"]["before"]["highest"] == 100
+    assert "snapshots" not in told["profiles"]
+
+
+def test_each_page_resets_only_its_own(call: Any, session: Any) -> None:
+    # A window that does not fit any more must not hold back the others.
+    window = {"first": "2040-01-01T00:00:00"}
+    losses = {"mode": "secants"}
+    grouped(session.network, snapshots=window, transmission_losses=losses)
+    call("set_optimization_settings", reset="others")
+    assert settings.changed(session.network) == {"snapshots": window}
+    assert session.undo_steps[-1].summary == "Reset the optimization settings"
+    grouped(session.network, snapshots=window, transmission_losses=losses)
+    call("set_optimization_settings", reset="time")
+    assert settings.changed(session.network) == {"transmission_losses": losses}
+    assert session.undo_steps[-1].summary == "Reset the time axis"

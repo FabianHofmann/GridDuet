@@ -37,9 +37,9 @@ function TimeAxis({ found }: { found: OptimizationSettings }) {
             Time axis
             {TIME.some((name) => changed.includes(name)) && (
               <button
-                data-agent="set_optimization_settings.snapshots set_optimization_settings.grouped_hours"
+                data-agent="set_optimization_settings.reset"
                 className="quiet"
-                onClick={() => change({ snapshots: { first: null, last: null }, grouped_hours: { mode: "off" } })}
+                onClick={() => change({ reset: "time" })}
               >
                 Reset
               </button>
@@ -100,7 +100,10 @@ function useProfiles(found: OptimizationSettings) {
   return profiles;
 }
 
-const percent = (value: number) => `${value.toLocaleString("en", { maximumFractionDigits: 0 })} %`;
+const percent = (value: number | null) => value === null ? "no value" : `${value.toLocaleString("en", { maximumFractionDigits: 0 })} %`;
+
+/** A gap is drawn like nothing. */
+const drawn = (values: (number | null)[]) => values.map((value) => value ?? 0);
 
 function Charts({ profiles: { snapshots, is_part, profiles }, isGrouped }: { profiles: Profiles; isGrouped: boolean }) {
   const [hover, setHover] = useState<number | null>(null);
@@ -111,7 +114,7 @@ function Charts({ profiles: { snapshots, is_part, profiles }, isGrouped }: { pro
     <section aria-label="Demand, wind and sun">
       <h2>{isGrouped ? "What grouping does" : "Demand, wind and sun"}</h2>
       <p className="muted">
-        In % of the highest value.{is_part && " The charts show the week with the highest demand."}
+        In % of the highest value.{is_part && " The charts show the time around the highest demand."}
         {isGrouped && " The line is what the optimization sees, the area is what the network has."}
       </p>
       {profiles.map((profile) => {
@@ -130,8 +133,8 @@ function Charts({ profiles: { snapshots, is_part, profiles }, isGrouped }: { pro
               title={`${name}, %`}
               height={110}
               labels={snapshots}
-              areas={[{ key: name, color, values: before }]}
-              line={after ?? undefined}
+              areas={[{ key: name, color, values: drawn(before) }]}
+              line={after ? drawn(after) : undefined}
               range={[0, 100]}
               hover={hover}
               onHover={setHover}

@@ -35,9 +35,9 @@ function NetworkSettings({ found }: { found: OptimizationSettings }) {
         What to optimize
         {changed.some((name) => !TIME.includes(name)) && (
           <button
-            data-agent="set_optimization_settings.reset set_optimization_settings.snapshots set_optimization_settings.grouped_hours"
+            data-agent="set_optimization_settings.reset"
             className="quiet"
-            onClick={() => change({ reset: true, snapshots: settings.snapshots, grouped_hours: settings.grouped_hours })}
+            onClick={() => change({ reset: "others" })}
           >
             Reset
           </button>

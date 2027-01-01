@@ -100,6 +100,8 @@ DEFAULTS: Settings = {
     "consistency_check": True,
 }
 """Those of PyPSA."""
+TIME = ("snapshots", "grouped_hours")
+"""Those that decide what a run sees of the time series."""
 TYPES = {name: TypeAdapter(hint) for name, hint in get_type_hints(Settings).items()}
 
 NAMES = {

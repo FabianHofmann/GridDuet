@@ -1,6 +1,6 @@
 """What grouped hours do to demand, wind and sun, before anything is optimized."""
 
-from typing import Any, TypedDict
+from typing import Any, NamedTuple, TypedDict
 
 import numpy as np
 import pandas as pd
@@ -11,8 +11,10 @@ from gridduet.core.grid import snapshot_label
 
 SHOWN = pd.Timedelta(days=7)
 """How much time is shown in detail. In a year, no one can see an hour."""
+LEAST = 24
+"""So many snapshots at least, if they are far apart."""
 MOST = 168
-"""The same for snapshots that are no times."""
+"""So many of snapshots that are no times in their order."""
 
 
 class Ends(TypedDict):
@@ -25,8 +27,9 @@ class Profile(TypedDict):
 
     name: str
     color: str
-    before: list[float]
-    after: list[float] | None
+    before: list[float | None]
+    """None where the network has a gap."""
+    after: list[float | None] | None
     """None if nothing is grouped."""
     ends_before: Ends
     """In all snapshots to optimize, not only in the ones listed."""
@@ -42,31 +45,56 @@ class Profiles(TypedDict):
     profiles: list[Profile]
 
 
+class Series(NamedTuple):
+    name: str
+    color: str
+    values: np.ndarray
+    """One column for each component."""
+    is_sum: bool
+
+    def together(self, values: np.ndarray) -> np.ndarray:
+        """Of all components, with a gap only where none has a value."""
+        known = ~np.isnan(values)
+        total = np.where(known, values, 0.0).sum(axis=1)
+        count = known.sum(axis=1)
+        divided = np.ones(len(count)) if self.is_sum else np.maximum(count, 1)
+        return np.where(count > 0, total / divided, np.nan)
+
+
 def read_profiles(n: pypsa.Network) -> Profiles:
     window = settings.window(n)
     rows = np.arange(len(n.snapshots)) if window is None else np.flatnonzero(window)
     groups = settings.groups(n)
     hours = n.snapshot_weightings.generators.to_numpy(float)[rows]
     count = len(rows) if groups is None else len(groups.first)
-    found = series_of(n)
-    shown = around_highest(n, rows, found[0][2][rows] if found else None)
+    shown: np.ndarray | None = None
     profiles: list[Profile] = []
-    for name, color, values in found:
-        before = values[rows]
-        before = before / before.max() * 100 if before.max() > 0 else before
+    for series in series_of(n):
+        values = series.values[rows]
+        before = series.together(values)
+        if np.isnan(before).all():
+            continue
+        if shown is None:
+            shown = around(n, rows, int(np.nanargmax(before)))
+        highest = np.nanmax(before)
+        scale = 100 / highest if highest > 0 else 1.0
         after = None
         if groups is not None:
-            after = groups.mean(before[:, None])[groups.of_row, 0]
+            # Each component on its own, as a run does it. That matters for gaps.
+            after = series.together(groups.mean(values))[groups.of_row] * scale
+        before = before * scale
         profiles.append(
             {
-                "name": name,
-                "color": color,
-                "before": rounded(before[shown]),
-                "after": None if after is None else rounded(after[shown]),
+                "name": series.name,
+                "color": series.color,
+                "before": listed(before[shown]),
+                "after": None if after is None else listed(after[shown]),
                 "ends_before": ends_of(before),
                 "ends_after": None if after is None else ends_of(after),
             }
         )
+    if shown is None:
+        shown = around(n, rows, 0)
     return {
         "snapshots": [snapshot_label(x) for x in n.snapshots[rows[shown]]],
         "is_part": len(shown) < len(rows),
@@ -75,16 +103,18 @@ def read_profiles(n: pypsa.Network) -> Profiles:
     }
 
 
-def rounded(values: np.ndarray) -> list[float]:
-    return [float(value) for value in values.round(2)]
+def listed(values: np.ndarray) -> list[float | None]:
+    return [None if np.isnan(x) else float(x) for x in values.round(2)]
 
 
 def ends_of(values: np.ndarray) -> Ends:
-    low, high = rounded(np.array([values.min(), values.max()]))
-    return {"lowest": low, "highest": high}
+    return {
+        "lowest": round(float(np.nanmin(values)), 2),
+        "highest": round(float(np.nanmax(values)), 2),
+    }
 
 
-def series_of(n: pypsa.Network) -> list[tuple[str, str, np.ndarray]]:
+def series_of(n: pypsa.Network) -> list[Series]:
     """Demand of the energy carrier that needs most, and what wind and sun offer. Each
     wind and solar farm counts the same, as its size may not be known yet."""
     found = []
@@ -94,47 +124,52 @@ def series_of(n: pypsa.Network) -> list[tuple[str, str, np.ndarray]]:
         demand = demand.loc[:, loads["active"].astype(bool)]
         # With scenarios, all of them count together, as a run groups them alike.
         buses = n.c.buses.static["carrier"]
-        names = loads["bus"]
         if n.has_scenarios:
             buses = buses[~buses.index.get_level_values("name").duplicated()]
             buses = buses.droplevel("scenario")
-        carriers = names.map(buses).reindex(demand.columns).fillna("").to_numpy()
-        totals = demand.T.groupby(carriers).sum()
-        if not totals.empty and totals.sum(axis=1).max() > 0:
-            carrier = totals.sum(axis=1).idxmax()
+        carriers = loads["bus"].map(buses).reindex(demand.columns).fillna("")
+        totals = demand.sum().groupby(carriers.to_numpy()).sum()
+        if not totals.empty and totals.max() > 0:
+            carrier = totals.idxmax()
             name = f"Demand of {carrier}" if len(totals) > 1 and carrier else "Demand"
-            values = totals.T[carrier].to_numpy(float)
-            found.append((name, "#5b6b7a", values))
+            values = demand.loc[:, list(carriers == carrier)].to_numpy(float)
+            found.append(Series(name, "#5b6b7a", values, is_sum=True))
     plants = n.c.generators
     offered = plants.dynamic["p_max_pu"]
+    is_active = plants.static["active"].reindex(offered.columns).astype(bool)
+    offered = offered.loc[:, list(is_active)]
     kinds = plants.static["carrier"].reindex(offered.columns).astype(str)
     pictures = kinds.map(lambda carrier: technology.find(carrier, "picture"))
-    for picture, name in (("wind", "Wind"), ("sun", "Sun")):
+    for picture, name, like in (("wind", "Wind", "wind"), ("sun", "Sun", "solar")):
         own = offered.loc[:, list(pictures == picture)]
         if len(own.columns):
-            color = str(
-                technology.find("wind" if picture == "wind" else "solar", "color")
-            )
-            found.append((name, color, own.mean(axis=1).to_numpy(float)))
+            color = str(technology.find(like, "color"))
+            found.append(Series(name, color, own.to_numpy(float), is_sum=False))
     return found
 
 
-def around_highest(
-    n: pypsa.Network, rows: np.ndarray, values: np.ndarray | None
-) -> np.ndarray:
-    """Positions in `rows`: a week around the highest value, in one period."""
-    at = 0 if values is None else int(values.argmax())
-    near = np.ones(len(rows), bool)
+def around(n: pypsa.Network, rows: np.ndarray, at: int) -> np.ndarray:
+    """Positions in `rows`: a week around one of them, in one investment period."""
+    positions = np.arange(len(rows))
+    index = n.snapshots[rows]
     if n.has_periods:
-        years = n.snapshots.get_level_values(0)[rows]
-        near = np.asarray(years == years[at])
-    index = (n.snapshots.get_level_values(-1) if n.has_periods else n.snapshots)[rows]
-    positions = np.flatnonzero(near)
-    if isinstance(index, pd.DatetimeIndex):
-        times = index[positions]
-        last = times[-1] - SHOWN
+        years = index.get_level_values(0)
+        positions = np.flatnonzero(years == years[at])
+        index = index.get_level_values(-1)
+    times = index[positions]
+    if isinstance(times, pd.DatetimeIndex) and times.is_monotonic_increasing:
         day: Any = index[at]
-        start: Any = max(min(day.normalize() - SHOWN // 2, last), times[0])
-        return positions[(times >= start) & (times < start + SHOWN)]
-    start = max(min(at - positions[0] - MOST // 2, len(positions) - MOST), 0)
-    return positions[start : start + MOST]
+        # Just after this, a week has the last one, too.
+        latest = times[-1] - SHOWN + pd.Timedelta(seconds=1)
+        start = max(min(day.normalize() - SHOWN // 2, latest), times[0])
+        found = positions[(times >= start) & (times < start + SHOWN)]
+        if len(found) >= min(LEAST, len(positions)):
+            return found
+        return near(positions, at, LEAST)
+    return near(positions, at, MOST)
+
+
+def near(positions: np.ndarray, at: int, count: int) -> np.ndarray:
+    middle = int(np.searchsorted(positions, at))
+    start = max(min(middle - count // 2, len(positions) - count), 0)
+    return positions[start : start + count]

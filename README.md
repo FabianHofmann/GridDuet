@@ -149,7 +149,7 @@ The tab **Time** in *Prepare* decides what the optimization sees of the time ser
 | **First and last snapshot** | Optimize only a part of the time, for example one week to try something. The results then show only this part. With investment periods, it counts in each, as they repeat the same hours |
 | **Group hours** | Optimize a large network with fewer snapshots, see [below](#large-networks-on-a-usual-computer) |
 
-Below them, charts show demand, wind and sun, before and after the hours are grouped. So you see what grouping loses before you optimize. Of a longer time, they show the week with the highest demand, and the lowest and highest values of all of it. Wind and sun are the mean of all profiles.
+Below them, charts show demand, wind and sun, before and after the hours are grouped. So you see what grouping loses before you optimize. Of a longer time, they show the time around the highest demand, usually a week, and the lowest and highest values of all of it. Wind and sun are the mean of all profiles.
 
 The tab **Optimization** has all else that decides what PyPSA optimizes and how: the settings, your own constraints and the formulation.
 

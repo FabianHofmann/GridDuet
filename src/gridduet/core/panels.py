@@ -6,8 +6,7 @@ PANELS: dict[str, str] = {
     "schematic": "the Overview of Prepare: single-line diagram, above key numbers of "
     "the inputs",
     "map": "the same Overview of Prepare, with the network at its coordinates",
-    "components": "a table of all components of one type with their inputs. See "
-    "show_table",
+    "components": "a table of all components of one type. See show_table",
     "composites": "the composite types with their parts and math, and a table of "
     "composites. See get_groups, edit_composite",
     "time": "the first and last snapshot to optimize, and grouped hours with charts of "
@@ -35,7 +34,7 @@ PANELS: dict[str, str] = {
     "help": "a short guide and all keys",
     "log": "what the human and the agent did",
     "solver": "log of the solver",
-    "terminal": "Claude Code in a terminal, for the human only",
+    "terminal": "Claude Code, for the human only",
     "proposal": "details of your proposed changes, value by value",
 }
 #: They are empty until there are results.

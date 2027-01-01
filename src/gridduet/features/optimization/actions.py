@@ -64,9 +64,9 @@ class OptimizationSettings(TypedDict):
     problem: str | None
     """Why the chosen snapshots do not fit the network any more."""
     solvers: list[str]
+    """Those that are installed. HiGHS is always there."""
     profiles: NotRequired[Profiles | None]
     """Only if asked for. None if the chosen snapshots do not fit."""
-    """Those that are installed. HiGHS is always there."""
 
 
 class NetworkCheck(TypedDict):
@@ -109,14 +109,31 @@ def chosen(solver: str, options: dict[str, Option] | None) -> Json:
     return {"solver": solver, "options": check(solver, options or {})}
 
 
-@action()
+def without_points(s: Session, answer: Any) -> Json:
+    """What the charts draw is long, and the lowest and highest values say it."""
+    if not answer.get("profiles"):
+        return answer
+    told = {
+        "mean_hours": answer["profiles"]["mean_hours"],
+        "in_percent": {
+            profile["name"]: {
+                "before": profile["ends_before"],
+                "after": profile["ends_after"],
+            }
+            for profile in answer["profiles"]["profiles"]
+        },
+    }
+    return {**answer, "profiles": told}
+
+
+@action(tell=without_points)
 def get_optimization_settings(
     s: Session,
     profiles: Annotated[
         bool,
         Field(
-            description="Also demand, wind and sun before and after the hours are "
-            "grouped, in % of the highest value, to see what that loses"
+            description="Also the lowest and highest demand, wind and sun before and "
+            "after the hours are grouped, in %, to see what that loses"
         ),
     ] = False,
 ) -> OptimizationSettings:
@@ -234,13 +251,16 @@ def merge(
     return found
 
 
-def summary(s: Session, reset: bool = False, **given: Any) -> str:
+def summary(
+    s: Session, reset: bool | Literal["time", "others"] = False, **given: Any
+) -> str:
     """Says what holds from then on, also for what was changed only in part."""
-    before = settings.DEFAULTS if reset else settings.read(s.network)
+    before = without(settings.read(s.network), reset)
     # What does not fit is described as it was given. The action says what is wrong.
     with suppress(ActionError):
         given = {**given, **merge(s, before, **given)}
-    texts = ["Reset the optimization settings"] if reset else []
+    what = "time axis" if reset == "time" else "optimization settings"
+    texts = [f"Reset the {what}"] if reset else []
     texts += [
         f"{settings.NAMES[name]}: {settings.in_words(name, value)}"
         for name, value in given.items()
@@ -250,6 +270,17 @@ def summary(s: Session, reset: bool = False, **given: Any) -> str:
 
 
 Positive = Annotated[float, Field(gt=0, allow_inf_nan=False)]
+
+
+def without(before: Settings, reset: bool | Literal["time", "others"]) -> Settings:
+    """With the defaults of what is reset."""
+    found = {
+        name: settings.DEFAULTS[name]  # type: ignore[literal-required]
+        if reset is True or reset == ("time" if name in settings.TIME else "others")
+        else value
+        for name, value in before.items()
+    }
+    return cast(Settings, found)
 
 
 @action(summary=summary, edits_network=True)
@@ -317,7 +348,11 @@ def set_optimization_settings(
         bool | None, Field(description="Check the inputs before each run")
     ] = None,
     reset: Annotated[
-        bool, Field(description="Start from the defaults of PyPSA")
+        bool | Literal["time", "others"],
+        Field(
+            description="Start from the defaults of PyPSA: for all, only for the "
+            "`time` (snapshots and grouped hours), or for all `others`"
+        ),
     ] = False,
 ) -> OptimizationSettings:
     """Set the arguments that PyPSA optimizes the network with.
@@ -327,7 +362,7 @@ def set_optimization_settings(
     set_solver_settings for the human.
     """
     n = s.network
-    before = settings.DEFAULTS if reset else settings.read(n)
+    before = without(settings.read(n), reset)
     given: Json = {
         **merge(
             s,
