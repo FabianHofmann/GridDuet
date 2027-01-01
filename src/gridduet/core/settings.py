@@ -21,7 +21,7 @@ META = "gridduet_optimization"
 STRICT = ConfigDict(extra="forbid")
 
 DEFAULT_HOURS = 3
-DEFAULT_SEGMENTS = 1000
+DEFAULT_SEGMENTS = 1500
 
 CycleBasis = Literal["bfs-refined", "paton"]
 

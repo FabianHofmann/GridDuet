@@ -111,8 +111,7 @@ class New(Component):
             "`name` and in texts of `values` stands for the name of the bus. For "
             'example {"type": "Generator", "name": "{bus} solar", "values": {"bus": '
             '"{bus}", "carrier": "solar"}}. A new bus gets the place of the other. '
-            "{peak_demand} as a value is the highest demand of the loads at the bus, "
-            "and leaves out buses without one"
+            "{peak_demand} is the highest demand there"
         ),
     ] = None
 
@@ -305,15 +304,15 @@ def create_components(
         ),
     ] = None,
 ) -> Created:
-    """Create components. All are created, or none if one is invalid.
+    """Create all components in one call, not one by one.
 
-    Create all in one call, not one by one. To add the same at many buses, list it once
+    All are created, or none. To add the same at many buses, list it once
     with `for_each_bus`. Buses use `x` for longitude and
     `y` for latitude. A link or process can connect more buses with `bus2`, `bus3` and
     so on, each with its own `efficiency2` or `rate2`. Prefer a Store with `max_hours`
     to a StorageUnit, which PyPSA is going to remove. Generators that depend on the
     weather need a profile as `p_max_pu`: take the one of a similar component with
-    `like`, or give a series. Read the `notes` in the answer.
+    `like`, or give a series. Read the `notes`.
     """
     new = expand(s.network, components)
     by_type: dict[ComponentType, list[grid.NewComponent]] = {}

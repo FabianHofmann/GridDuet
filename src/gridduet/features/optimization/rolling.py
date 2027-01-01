@@ -145,23 +145,15 @@ def require_fixed(n: pypsa.Network) -> None:
 
 
 TOO_SMALL = (
-    " Capacities that were chosen with grouped hours can also be too small for a "
-    "single hour. Then allow unmet demand, with an expensive generator at each bus "
-    "with a load, or group into more segments."
+    " It can also lack capacity, above all if grouped hours have chosen it. Then allow "
+    "unmet demand, with an expensive generator at each bus with a load, or group into "
+    "more segments."
 )
 
 
-def capacities_are_kept(n: pypsa.Network) -> bool:
-    """Whether they come from an optimization before."""
-    return any(
-        c.static[a].notna().any()
-        for c in n.components
-        for a in c.static
-        if str(a).endswith("_nom_set")
-    )
-
-
 def count_windows(snapshots: int, horizon: int, overlap: int) -> int:
+    if horizon >= snapshots:
+        return 1
     return len(range(0, snapshots, horizon - overlap))
 
 
@@ -202,13 +194,49 @@ class Plan:
         # What belongs to no time, such as the cost of fixed capacities.
         self.fixed_cost = float(part.objective) - running_cost(part, part.snapshots)
         prices = part.c.buses.dynamic["marginal_price"]
-        self.highest_prices = prices.abs().max()
+        # What a stored MWh is worth in the objective, where a snapshot can stand for
+        # more hours than storage has to fill.
+        weights = part.snapshot_weightings
+        worth = (weights["objective"] / weights["stores"]).where(weights["stores"] > 0)
+        self.highest_prices = prices.abs().mul(worth, axis=0).max().fillna(0.0)
         grouping.expand(part, inputs, self.groups)
+        self.is_cyclic = {
+            plural: part.c[plural].static[cyclic].astype(bool)
+            for plural, (_, _, cyclic) in STORAGE.items()
+        }
+        self.dearest = self._dearest()
         self.start = {
             plural: self._start(plural, initial, cyclic)
             for plural, (_, initial, cyclic) in STORAGE.items()
         }
         self.limits = EnergyLimits(part, self.snapshots, self.start)
+
+    def _dearest(self) -> float:
+        """What a stored MWh can save at most, for example of unmet demand."""
+        part = self.part
+        weights = part.snapshot_weightings
+        worth = (weights["objective"] / weights["stores"]).where(weights["stores"] > 0)
+        costs = [
+            part.get_switchable_as_dense(c.name, "marginal_cost").to_numpy(float)
+            for c in part.components
+            if "marginal_cost" in c.static and not c.static.empty
+        ]
+        highest = max((float(np.nanmax(np.abs(one))) for one in costs), default=0.0)
+        return highest * float(worth.max())
+
+    def missing(self, n: pypsa.Network) -> float:
+        """What cyclic storage holds less at the end than it had to."""
+        found = 0.0
+        for plural, (level, _, _) in STORAGE.items():
+            ends = n.c[plural].dynamic[level]
+            planned = self.part.c[plural].dynamic[level]
+            if ends.empty or planned.empty:
+                continue
+            names = self.is_cyclic[plural].index[self.is_cyclic[plural]]
+            last = self.snapshots[-1]
+            short = planned.loc[last].reindex(names) - ends.loc[last].reindex(names)
+            found += float(short.clip(lower=0).sum())
+        return found
 
     def _start(self, plural: str, initial: str, cyclic: str) -> pd.Series:
         """A cycle can start at any level, and the plan has chosen one."""
@@ -218,6 +246,13 @@ class Plan:
         if levels.empty:
             return given
         ends = levels.loc[self.snapshots[-1]].reindex(static.index)
+        # A cycle loses energy in its first snapshot too, unlike a given start.
+        first = self.snapshots[:1]
+        loss = self.n.get_switchable_as_dense(
+            self.part.c[plural].name, "standing_loss", list(first)
+        )
+        hours = self.n.snapshot_weightings.stores[first].iloc[0]
+        ends = ends * (1 - loss.iloc[0].reindex(static.index)) ** hours
         return given.where(~static[cyclic].astype(bool) | ends.isna(), ends)
 
     def keep_to(self, n: pypsa.Network, start: int, end: int, used: pd.Series) -> None:
@@ -241,6 +276,12 @@ class Plan:
             )
             buses = n.c[plural].static["bus"].reindex(names)
             price = FINE * self.highest_prices.reindex(buses).fillna(0.0).to_numpy()
+            if end == len(self.snapshots):
+                # What a cycle has borrowed has to be back, or it is free energy. What
+                # is no cycle can end at any level.
+                is_cycle = n.c[plural].static.index[self.is_cyclic[plural]]
+                most = FINE * max(self.dearest, float(self.highest_prices.max()))
+                price = np.where(names.isin(is_cycle), most, 0.0)
             fines.append((short * xr.DataArray(price, {"name": names})).sum())
         fines += self._share_limits(model, start, end, used)
         for fine in fines:
@@ -273,8 +314,24 @@ class Plan:
                 return xr.DataArray(change.to_numpy(), {"name": names})
 
             before = constraint.rhs
+            price = FINE * shadow_prices.reindex(names).fillna(0.0).to_numpy()
             if side != "upper":
-                constraint.update(rhs=before + moved(allowed))
+                if end == len(self.snapshots):
+                    constraint.update(rhs=before + moved(left))
+                    continue
+                # The plan only knows means, so a window may not reach its part of it.
+                # Without a shadow price, the limit still has to hold in the end.
+                price = np.maximum(price, FINE * self.highest_prices.max())
+                off = [
+                    model.add_variables(lower=0, coords=[names], name=f"plan-{name}")
+                    for name in (f"{side}-short", f"{side}-over")
+                ][: 1 if side == "lower" else 2]
+                lhs = constraint.lhs + off[0]
+                if len(off) > 1:
+                    lhs = lhs - off[1]
+                constraint.update(lhs=lhs, rhs=before + moved(allowed))
+                weights = xr.DataArray(price, {"name": names})
+                fines += [(one * weights).sum() for one in off]
                 continue
             # It may use more than planned, as long as the whole limit has some left.
             constraint.update(rhs=before + moved(left))
@@ -282,16 +339,16 @@ class Plan:
             model.add_constraints(
                 constraint.lhs - over <= before + moved(allowed), name="plan-limits"
             )
-            price = FINE * shadow_prices.reindex(names).fillna(0.0).to_numpy()
             fines.append((over * xr.DataArray(price, {"name": names})).sum())
         return fines
 
 
 def roll(
     n: pypsa.Network, horizon: int, overlap: int, **arguments: Any
-) -> tuple[str, list[Outcome]]:
+) -> tuple[str, list[Outcome], float]:
     """Solve all windows. Returns how the last one that was no optimum has ended, or
-    "optimal", and what became of the limits over time."""
+    "optimal", what became of the limits over time, and the energy that cyclic storage
+    could not get back until the end."""
     require_fixed(n)
     if (chosen := arguments.pop("snapshots")) is None:
         chosen = n.snapshots
@@ -300,7 +357,6 @@ def roll(
     limits = EnergyLimits(n, chosen, plan.start)
     total = count_windows(len(chosen), horizon, overlap)
     models: list[Any] = []
-    too_small = TOO_SMALL if capacities_are_kept(n) else ""
     conditions: list[str] = []
 
     def ends_of(i: int) -> tuple[int, int]:
@@ -318,6 +374,7 @@ def roll(
             return
         condition = str(models[0].termination_condition)
         if models[0].status != "ok":
+            too_small = TOO_SMALL if condition == "infeasible" else ""
             raise StepFailed(
                 f"No solution in w{name_of(len(conditions))}: {condition}. It starts "
                 "from what the windows before have left in the storage and of each "
@@ -342,6 +399,7 @@ def roll(
         n.c[plural].static[initial] = plan.start[plural]
         # A window is no cycle.
         n.c[plural].static[cyclic] = False
+    bounds = bound_capacities(n)
     try:
         n.optimize.optimize_with_rolling_horizon(
             snapshots=chosen,
@@ -359,6 +417,8 @@ def roll(
     finally:
         for plural, columns in before.items():
             n.c[plural].static[columns.columns] = columns
+        for name, column in bounds:
+            n.c[name].static[column.name] = column
     require_solved()
     # What two windows have solved counts once, and no fine does.
     n._objective = plan.fixed_cost + running_cost(n, chosen)
@@ -367,7 +427,21 @@ def roll(
         # That of the last window says nothing about the whole time.
         table["mu"] = np.nan
     stopped = [condition for condition in conditions if condition != "optimal"]
-    return (stopped or ["optimal"])[-1], limits.outcomes()
+    return (stopped or ["optimal"])[-1], limits.outcomes(), plan.missing(n)
+
+
+def bound_capacities(n: pypsa.Network) -> list[tuple[str, pd.Series]]:
+    """Capacities that are set are also the highest ones, which PyPSA needs to know what
+    later windows can still add to an `e_sum_min`. Returns the limits as they were."""
+    before = []
+    for c in n.components:
+        for attr in [str(a) for a in c.static if str(a).endswith("_nom_set")]:
+            highest = attr.replace("_set", "_max")
+            column = c.static[highest].copy()
+            before.append((c.name, column))
+            c.static[highest] = column.where(np.isfinite(column), c.static[attr])
+            c.static[highest] = c.static[highest].fillna(column)
+    return before
 
 
 def refuse_sums_over_time(n: pypsa.Network) -> None:

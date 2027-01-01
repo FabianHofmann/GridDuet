@@ -200,7 +200,7 @@ def test_a_number_stays_if_the_mode_does(call: Any) -> None:
 
     assert change(mode="hours", hours=6) == change(mode="hours") == hours(6)
     assert change(mode="hours", hours=None) == hours(3)
-    assert change(mode="segments") == segments(1000)
+    assert change(mode="segments") == segments(1500)
 
 
 @pytest.mark.parametrize("kept", ["x", [], [12, 13], [0, 24], [-1, 25], [24.0]])
@@ -210,3 +210,23 @@ def test_a_file_with_wrong_groups_opens(call: Any, session: Session, kept: Any) 
     n.export_to_netcdf(Path(session.workspace) / "odd.nc")
     call("load_network", path="odd.nc")
     assert call("get_state")["results"]["snapshots"]["count"] == 24
+
+
+def test_a_given_level_counts_wherever_it_is_in_a_group() -> None:
+    n = build_example()
+    level = pd.Series(np.nan, n.snapshots)
+    level.iloc[12] = 7.0
+    store = n.stores.index[0]
+    n.stores_t.e_set[store] = level
+    grouping.shrink(n, grouping.groups_of(n, None, hours=3))
+    assert n.stores_t.e_set[store].dropna().tolist() == [7.0]
+
+
+def test_a_link_that_runs_both_ways_keeps_its_ramp_limit() -> None:
+    n = pypsa.Network(snapshots=pd.date_range("2030", periods=6, freq="h"))
+    n.add("Bus", ["a", "b"])
+    n.add("Link", ["both", "one"], bus0="a", bus1="b", p_min_pu=[-1.0, 0.0])
+    n.links["ramp_limit_up"] = 1.0
+    grouping.shrink(n, grouping.groups_of(n, None, hours=1))
+    assert n.links_t.ramp_limit_up.columns.tolist() == ["both"]
+    assert (n.links_t.ramp_limit_up["both"] == 1).all()

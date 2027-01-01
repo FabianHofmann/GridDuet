@@ -49,7 +49,7 @@ export const TEMPLATES: { title: string; hint: string; stages: Stage[] }[] = [
     title: "Large network",
     hint: "Choose the capacities with grouped hours. Then keep them, and find the dispatch window by window. Needs much less memory.",
     stages: [
-      { name: "expansion", options: { grouped_hours: { mode: "segments", segments: 200 }, rolling_horizon: {} } },
+      { name: "expansion", options: { grouped_hours: { mode: "segments", segments: 1500 }, rolling_horizon: {} } },
       { name: "dispatch", handover: kept, options: { grouped_hours: { mode: "off" }, rolling_horizon: { horizon: 168, overlap: 24 } } },
     ],
   },

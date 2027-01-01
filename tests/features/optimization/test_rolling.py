@@ -2,6 +2,7 @@
 
 from typing import Any
 
+import pandas as pd
 import pypsa
 import pytest
 import yaml
@@ -11,6 +12,7 @@ from gridduet.core.example import build_example
 from gridduet.core.grid import ActionError
 from gridduet.core.runs import OUTCOMES, StepFailed
 from gridduet.core.session import Session
+from gridduet.features.optimization.rolling import count_windows
 from gridduet.features.optimization.steps import optimize
 
 
@@ -216,3 +218,81 @@ def test_a_large_network_in_two_stages(call: Any, session: Session) -> None:
     assert sizes[0] == pytest.approx(sizes[1])
     best, found = runs["check"].objective, runs["dispatch"].objective
     assert best * (1 - 1e-6) <= found <= best * 1.01
+
+
+def one_bus(hours: int = 24, **store: Any) -> pypsa.Network:
+    """Coal is cheap, but only in the first half there is enough of it."""
+    n = pypsa.Network(snapshots=pd.date_range("2030", periods=hours, freq="h"))
+    n.add("Bus", "b")
+    n.add("Load", "l", bus="b", p_set=100)
+    half = hours // 2
+    profile = [1.0] * half + [0.5] * (hours - half)
+    n.add("Generator", "coal", bus="b", p_nom=100, marginal_cost=30, p_max_pu=profile)
+    n.add("Generator", "gas", bus="b", p_nom=200, marginal_cost=80)
+    n.add("Store", "s", bus="b", **{"e_nom": 300, "e_initial": 300, **store})
+    return n
+
+
+HALVES = {"horizon": 12, "overlap": 0}
+
+
+@pytest.mark.parametrize("years", [1, 52])
+def test_stored_energy_counts_for_what_it_saves(years: int) -> None:
+    n = one_bus()
+    n.snapshot_weightings.loc[:, ["objective", "generators"]] = years
+    solve(n, rolling_horizon=HALVES)
+    assert n.stores_t.e["s"].iloc[11] == pytest.approx(300)
+    assert n.objective == pytest.approx(78_000 * years)
+
+
+def test_a_cycle_with_losses_gets_no_energy_for_free() -> None:
+    def new() -> pypsa.Network:
+        n = one_bus(standing_loss=0.05, e_cyclic=True)
+        n.generators_t.p_max_pu["coal"] = [1.0, 0.5, 1.6] * 8
+        return n
+
+    whole = solve(new())
+    n = solve(new(), rolling_horizon={"horizon": 6, "overlap": 2})
+    assert n.objective >= whole.objective * (1 - 1e-6)
+
+
+def test_a_cycle_ends_as_it_started() -> None:
+    """Also if what is short in the last window costs more than anything before."""
+    n = one_bus(e_cyclic=True, e_nom=1000)
+    n.add("Generator", "unmet", bus="b", p_nom=1000, marginal_cost=10_000)
+    n.generators.loc["gas", "p_nom"] = 60
+    n.loads_t.p_set["l"] = [100.0] * 23 + [130.0]
+    whole = solve(n.copy())
+    solve(n, rolling_horizon=HALVES)
+    assert n.objective >= whole.objective * (1 - 1e-6)
+
+
+@pytest.mark.parametrize("sense", [">=", "=="])
+def test_windows_can_miss_their_part_of_a_limit(sense: str) -> None:
+    n = one_bus()
+    n.generators["carrier"] = ["coal", "gas"]
+    n.add("Carrier", ["coal", "gas"], used=[1.0, 0.0])
+    n.add(
+        "GlobalConstraint",
+        "much coal",
+        carrier_attribute="used",
+        sense=sense,
+        constant=1790,
+    )
+    solve(n, rolling_horizon={"horizon": 5, "overlap": 1})
+    assert n.generators_t.p["coal"].sum() >= 1790 - 1e-3
+
+
+def test_a_yearly_minimum_works_with_kept_capacities() -> None:
+    n = one_bus()
+    n.generators["p_nom_extendable"] = True
+    n.generators["p_nom_set"] = n.generators["p_nom"]
+    n.generators.loc["gas", "e_sum_min"] = 500
+    solve(n, rolling_horizon=HALVES)
+    assert n.generators_t.p["gas"].sum() >= 500 - 1e-3
+    assert (n.generators["p_nom_max"] == float("inf")).all()
+
+
+@pytest.mark.parametrize("horizon", [24, 30])
+def test_one_window_needs_no_overlap(horizon: int) -> None:
+    assert count_windows(24, horizon, 2) == 1

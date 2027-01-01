@@ -163,14 +163,16 @@ Or ask the agent: *Optimize only the first week, with losses in the lines*.
 
 A year with all its hours often needs more memory than a computer has. Two settings help, alone or together:
 
-- **Group hours** takes neighbouring snapshots together. *Blocks* all have the same length, such as 3 hours. *Segments* have any length: short where demand and weather change fast, and long where little happens. So a few hundred of them can stand for a year. The results have one value for each group, and its hours count.
+- **Group hours** takes neighbouring snapshots together. *Blocks* all have the same length, such as 3 hours. *Segments* have any length: short where demand and weather change fast, and long where little happens. The results have one value for each group, and its hours count.
 - **Rolling horizon** optimizes one window after the other, such as 168 snapshots, and each goes on from where the last one has ended. So it needs the memory of one window only. With an *Overlap*, a window also sees the start of the next one.
 
 A window cannot choose capacities, because it does not know the rest of the year. So let a workflow do that first: **Large network**, in *Workflow*, chooses the capacities with grouped hours, keeps them, and then finds the dispatch in every snapshot window by window.
 
-Capacities from grouped hours can be too small for a single hour, and then the dispatch has no solution. So the workflow offers to **allow unmet demand** for 10,000 per MWh. This adds a generator at each bus with a load, as large as the highest demand there. The results then show when and where demand stays unmet.
+Take enough segments for the capacities, about one for each 6 hours. They average what is in them, and with too few, nights and calm hours vanish. In a test with six weeks of PyPSA-Eur, 3-hourly with 37 regions, capacities from segments of 6 hours left 0.2 % of the demand unmet, and those from 12 hours 1.6 %. Fewer segments are good for a first look.
 
-A window also does not know what storage and a CO2 limit are needed for later. So GridDuet first makes a plan for the whole time, with few snapshots. It says how full each storage should be at the end of each window, and how much of a limit each one should use. A window departs from it only if that saves more than three times the highest price of the plan. The result is a little dearer than all at once, and the limit holds for the whole time.
+Even so, capacities from grouped hours can be too small for a single hour, and then the dispatch has no solution. So the workflow offers to **allow unmet demand** for 10,000 per MWh. This adds a generator at each bus with a load, as large as the highest demand there. The results then show when and where demand stays unmet.
+
+A window also does not know what storage and a CO2 limit are needed for later. So GridDuet first makes a plan for the whole time, with few snapshots. It says how full each storage should be at the end of each window, and how much of a limit each one should use. A window departs from it only if that saves more than three times the highest price of the plan. The result is usually a little dearer than all at once, and the limit holds for the whole time. If storage that should end as it started cannot do so, the run says how much is missing.
 
 Or ask the agent: *This network is too large for my computer. Optimize it in steps*.
 

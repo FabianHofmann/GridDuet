@@ -59,7 +59,9 @@ class Groups:
 
     def take_together(self, attr: str, values: np.ndarray) -> np.ndarray:
         if attr in LEVELS:
-            return values[self.first + self.sizes - 1]
+            # One can be given for some snapshots only. It counts for its group.
+            known = pd.DataFrame(values).groupby(self.of_row).ffill().to_numpy()
+            return known[self.first + self.sizes - 1]
         if attr in NARROWEST:
             return NARROWEST[attr].reduceat(values, self.first, axis=0)
         if is_shared(attr):
@@ -228,10 +230,15 @@ def shrink(n: pypsa.Network, groups: Groups) -> pypsa.Network:
     for c in n.components:
         if c.static.empty:
             continue
-        for attr in (attr for attr in RAMPS if attr in c.static):
+        ramps = [attr for attr in RAMPS if attr in c.static]
+        if ramps:
+            # A link that runs both ways can change by twice its capacity.
+            highest = n.get_switchable_as_dense(c.name, "p_max_pu").max()
+            lowest = n.get_switchable_as_dense(c.name, "p_min_pu").min()
+            span = (highest - lowest).clip(lower=1.0)
+        for attr in ramps:
             limits = n.get_switchable_as_dense(c.name, attr)
-            # One per snapshot is no limit for what runs from 0 to 1.
-            is_limited = (limits < 1).any()
+            is_limited = (limits < span).any()
             limits = limits.loc[:, is_limited].mul(steps, axis=0)
             of_start = attr.endswith(("start_up", "shut_down"))
             c.dynamic[attr] = limits.clip(upper=1.0) if of_start else limits

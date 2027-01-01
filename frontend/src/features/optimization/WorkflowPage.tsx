@@ -409,7 +409,7 @@ function Smaller({ stage, onSave }: { stage: Stage; onSave: (stage: Stage) => Pr
             if (to === "settings") void without("grouped_hours");
             else if (to === "off") void set({ grouped_hours: { mode: "off" } });
             else if (to === "hours") void set({ grouped_hours: { mode: "hours", hours: 3 } });
-            else void set({ grouped_hours: { mode: "segments", segments: 200 } });
+            else void set({ grouped_hours: { mode: "segments", segments: 1500 } });
           }}
         >
           <option value="settings">As in the settings</option>

@@ -61,13 +61,14 @@ def optimize(
         # It is the same as all at once, where storage can still be a cycle.
         windows = None
     found: list[Outcome] | None = None
+    missing = 0.0
     try:
         if windows is None:
             status, condition = n.optimize(
                 multi_investment_periods=n.has_periods, **arguments
             )
         else:
-            condition, found = roll(n, *windows, **arguments)
+            condition, found, missing = roll(n, *windows, **arguments)
             status = "ok"
     except StepFailed:
         raise
@@ -105,6 +106,8 @@ def optimize(
         grouping.expand(n, inputs, groups)
     idle = without_effect(found)
     note = f". No effect: {', '.join(idle)}" if idle else ""
+    if missing > 1:
+        note += f". Storage ends with {missing:,.0f} MWh less than it started with"
     if condition != "optimal":
         return f"Stopped early ({condition}). Objective: {n.objective:,.2f}{note}"
     return f"Solved. Objective: {n.objective:,.2f}{note}"

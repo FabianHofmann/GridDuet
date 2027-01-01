@@ -6,7 +6,7 @@ from functools import partial
 from typing import Any
 
 import pytest
-from gui_parts import eventually, in_thread, use_tool
+from gui_parts import in_thread, use_tool
 from playwright.sync_api import Page, expect
 
 from gridduet.core import registry
@@ -169,7 +169,7 @@ def test_the_agent_sets_the_arguments(server: Any, page: Page) -> None:
     expect(settings.get_by_label("Transmission losses")).to_have_value("off")
     bar.get_by_role("button", name="Apply").click()
     expect(settings.get_by_label("Transmission losses")).to_have_value("tangents")
-    expect(settings.get_by_label("Segments")).to_have_value("4")
+    expect(settings.get_by_role("spinbutton", name="Segments")).to_have_value("4")
     expect(settings.get_by_label("Scale of the objective")).to_have_value("0.01")
 
 
@@ -181,7 +181,8 @@ def test_hours_are_grouped_and_windows_set(server: Any, page: Page) -> None:
     page.keyboard.press("Enter")
     expect(settings).to_contain_text("Takes 24 snapshots together into 12.")
     page.get_by_role("button", name="Optimize", exact=True).click()
-    eventually(page, lambda: server.session.document.status, "solved")
+    solved = page.get_by_text("Solved. Objective").first
+    expect(solved).to_be_visible(timeout=60_000)
     assert len(server.session.results.snapshots) == 12
 
     settings.get_by_label("Rolling horizon").fill("6")
@@ -196,7 +197,7 @@ def test_hours_are_grouped_and_windows_set(server: Any, page: Page) -> None:
     # The agent does the same, and the page follows.
     change = partial(in_thread, use_tool, server, "set_optimization_settings")
     change(grouped_hours={"mode": "segments"}, rolling_horizon={"horizon": None})
-    expect(settings.get_by_label("Number of segments")).to_have_value("1000")
+    expect(settings.get_by_label("Number of segments")).to_have_value("1500")
     expect(settings.get_by_label("Rolling horizon")).to_have_value("")
     expect(settings.get_by_label("Overlap")).to_be_hidden()
 

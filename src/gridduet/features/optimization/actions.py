@@ -244,7 +244,7 @@ def set_optimization_settings(
         Field(
             description="Take neighbouring snapshots together, so that a large network "
             "needs less memory and time. 'hours' are blocks of `hours` (3), and "
-            "'segments' are `segments` (1000) of any length, short where demand and "
+            "'segments' are `segments` (1500) of any length, short where demand and "
             "weather change fast. The results then have one value for each group"
         ),
     ] = None,
