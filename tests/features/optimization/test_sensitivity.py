@@ -161,7 +161,7 @@ def test_differences_to_the_first_chosen_run(swept: Any) -> None:
 def test_the_chart_over_the_value(swept: Any) -> None:
     shown = swept("show_statistics", metric="supply", chart="runs")
     assert shown["arguments"]["chart"] == "runs"
-    with pytest.raises(ActionError, match="only for bars and table"):
+    with pytest.raises(ActionError, match="only for bars, table and map"):
         swept("show_statistics", metric="supply", chart="runs", split_by="carrier")
     with pytest.raises(ActionError, match="cannot be grouped by run"):
         swept("show_statistics", metric="supply", chart="runs", group_by="run")
