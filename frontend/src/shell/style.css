@@ -155,6 +155,10 @@ main > .tabs { flex-wrap: wrap; padding-bottom: 5px; }
   main > .tabs .group [role="tab"] { padding: 5px 6px; }
   main > .tabs .groups [role="tab"] { padding: 3px 8px; }
 }
+@media (max-width: 1330px) {
+  main > .tabs .group [role="tab"] { padding: 5px 4px; }
+  main > .tabs .groups [role="tab"] { padding: 3px 6px; }
+}
 .views { flex: 1; display: flex; min-height: 0; border-top: 1px solid var(--line); }
 /* In a low window it scrolls, so that both parts stay large enough to use. */
 .split { position: relative; flex: 1; min-height: 0; display: flex; }

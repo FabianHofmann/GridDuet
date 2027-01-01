@@ -541,6 +541,10 @@ def test_keys_work_on_what_has_the_cursor(server: Any, page: Page) -> None:
 @pytest.mark.parametrize("size", [(1280, 720), (1600, 1000)])
 def test_a_small_network_can_be_read(page: Page, size: tuple[int, int]) -> None:
     page.set_viewport_size({"width": size[0], "height": size[1]})
+    # The tabs fit into one row, as a second one takes room from the drawing.
+    tabs = page.locator("main > .tabs [role=tab]")
+    tops = tabs.evaluate_all("all => all.map(tab => tab.getBoundingClientRect().top)")
+    assert max(tops) - min(tops) < 10
     texts = schematic(page).locator(".asset .name, .far-name")
     expect(texts.first).to_be_visible()
 
