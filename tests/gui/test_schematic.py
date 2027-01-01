@@ -541,10 +541,6 @@ def test_keys_work_on_what_has_the_cursor(server: Any, page: Page) -> None:
 @pytest.mark.parametrize("size", [(1280, 720), (1600, 1000)])
 def test_a_small_network_can_be_read(page: Page, size: tuple[int, int]) -> None:
     page.set_viewport_size({"width": size[0], "height": size[1]})
-    # The tabs fit into one row, as a second one takes room from the drawing.
-    tabs = page.locator("main > .tabs [role=tab]")
-    tops = tabs.evaluate_all("all => all.map(tab => tab.getBoundingClientRect().top)")
-    assert max(tops) - min(tops) < 10
     texts = schematic(page).locator(".asset .name, .far-name")
     expect(texts.first).to_be_visible()
 
@@ -562,3 +558,27 @@ def test_a_small_network_can_be_read(page: Page, size: tuple[int, int]) -> None:
         )
 
     eventually(page, lambda: pixels() >= 11, True)
+
+
+def test_the_tabs_fit_into_one_row(server: Any, page: Page) -> None:
+    """A second row takes room from the drawing."""
+    tabs = page.locator("main > .tabs [role=tab]")
+
+    def rows_are_one() -> None:
+        for width in (1280, 1366, 1440, 1460, 1500, 1540, 1560, 1600):
+            page.set_viewport_size({"width": width, "height": 720})
+            tops = tabs.evaluate_all(
+                "all => all.map(tab => tab.getBoundingClientRect().top)"
+            )
+            assert max(tops) - min(tops) < 10, width
+
+    rows_are_one()
+    page.get_by_role("button", name="Optimize", exact=True).click()
+    analyze = page.get_by_role("tab", name="Analyze")
+    expect(analyze.get_by_role("img", name="new")).to_be_visible(timeout=60_000)
+    rows_are_one()
+    server.session.preview = False
+    gas = {"type": "Generator", "name": "Munich gas", "values": {"p_nom": 900}}
+    in_thread(use_tool, server, "update_components", components=[gas])
+    expect(analyze).to_contain_text("outdated")
+    rows_are_one()

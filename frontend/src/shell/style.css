@@ -150,6 +150,10 @@ footer.folded { height: auto; }
 .group [aria-selected="true"], .group [aria-selected="true"]:hover:enabled { background: var(--accent-soft); color: var(--accent-hover); }
 main > .tabs { flex-wrap: wrap; padding-bottom: 5px; }
 /* A second row takes room from the drawing. In common windows, the tabs of Prepare need none. */
+@media (max-width: 1550px) {
+  /* A dot stands for the word "outdated", which is still read out and shown on hover. */
+  main > .tabs .groups .warning { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: currentColor; font-size: 0; }
+}
 @media (max-width: 1450px) {
   main > .tabs .groups { margin-right: 4px; }
   main > .tabs .group [role="tab"] { padding: 5px 6px; }

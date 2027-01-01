@@ -72,8 +72,10 @@ def read_profiles(n: pypsa.Network) -> Profiles:
     for series in series_of(n):
         values = series.values[rows]
         before = series.together(values)
-        # Of what is only negative here, no percentage says anything.
-        if np.isnan(before).all() or np.nanmax(before) < 0:
+        if np.isnan(before).all():
+            continue
+        # Of what is never positive here, no percentage says anything.
+        if np.nanmax(before) <= 0 and np.nanmin(before) < 0:
             continue
         if shown is None:
             shown = around(n, rows, int(np.nanargmax(before)))
