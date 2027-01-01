@@ -192,8 +192,9 @@ def compared(
         # One that has no results is said to be missing.
         known_years = {d.id: networks.get(d.id, d.network) for d in s.documents}
         if cases is None:
-            # A single one is only what the views show.
-            several = s.cases.networks if len(s.cases.networks) > 1 else []
+            # A single one is only what the views show, unless it has several years.
+            is_chosen = max(len(s.cases.networks), len(s.cases.periods)) > 1
+            several = s.cases.networks if is_chosen else []
             cases = s.cases.model_copy(update={"networks": several})
         has_chosen_periods = len(cases.periods) > 1
         cases = years.over_years(known_years, pathways, cases)

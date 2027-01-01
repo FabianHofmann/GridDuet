@@ -83,6 +83,20 @@ def test_files_of_pypsa_eur_keep_their_scenarios_apart() -> None:
     # A name that all have, such as with the year of the weather, says nothing.
     same = [("Europe 2013", f"early_{year}.nc", "") for year in (2030, 2040)]
     assert opened(*same) == [(2030, "early"), (2040, "early")]
+    # A note on one of them changes none of the others.
+    three = [Opened({}, "PyPSA-Eur", path, pypsa.Network()) for path, _ in files]
+    for (_, run), each in zip(files, three, strict=True):
+        each.n.meta = {"run": {"name": run}}
+    note = {"pathway": {"year": 2030, "name": "slow"}}
+    three[1] = three[1]._replace(notes=note)
+    three[0] = three[0]._replace(notes={})
+    told = [tuple(each) for each in pathways_of(three)]
+    assert told == [(2030, "early"), (2030, "slow"), (2040, "late")]
+    # A good name stays, also without a year, and a folder can have the year.
+    plans = [("Early plan", "x/network.nc", ""), ("Late plan", "y/network.nc", "")]
+    assert opened(*plans) == [(None, "Early plan"), (None, "Late plan")]
+    years = [(None, "slow/2030/n.nc", ""), (None, "fast/2040/n.nc", "")]
+    assert opened(*years) == [(2030, "slow"), (2040, "fast")]
     # The run adds nothing to a file that is called like it.
     own = [(None, "early_2030.nc", "early"), (None, "late_2030.nc", "late")]
     assert opened(*own) == [(2030, "early"), (2030, "late")]
@@ -229,3 +243,21 @@ def test_a_balance_has_its_technologies(four: Any) -> None:
     call("edit_report", add=[block | {"id": "balance"}])
     answer = call("get_report", numbers_of="balance")["numbers"]
     assert answer["group_by"] == "carrier"
+
+
+def test_a_live_chart_keeps_to_its_network(call: Any, session: Session) -> None:
+    plan = session.add_network(planned(10, "plan", [2030, 2040]), None).id
+    block = {"kind": "chart", "metric": "supply", "chart": "years", "id": "way"}
+    call("edit_report", add=[block])
+    for year in (2030, 2040):
+        session.add_network(network(20, f"late_{year}"), None)
+    call("show_cases", networks=[plan])
+    change = {"id": "way", "group_by": "carrier"}
+    changed = call("edit_report", change=[change])["blocks"][-1]
+    assert changed["kept_chart"] is None
+    assert changed["cases"] is None
+    call("show_report_block", id="way", in_analyze=True)
+    assert session.cases.networks == [plan]
+    assert session.cases.periods == [2030, 2040]
+    found = call("get_analysis", metric="supply", over_years=True, group_by="pathway")
+    assert set(pathways(found)) == {"plan"}

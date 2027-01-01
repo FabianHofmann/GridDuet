@@ -117,7 +117,7 @@ function Analysis({ choices, only }: { choices: AnalysisChoices; only: Shown[] |
   const resolved = resolve(chosen, choices, only);
   const asked = caseChoices(session, !isInput).cases;
   // Over the years, a single network is only what the other views show, and the chart has all with a year.
-  const wanted = resolved.view === "years" && asked.networks.length < 2 ? { ...asked, networks: [] } : asked;
+  const wanted = resolved.view === "years" && asked.networks.length < 2 && asked.periods.length < 2 ? { ...asked, networks: [] } : asked;
   const { bus_carrier: _, ...others } = resolved.where;
   const byCarrier = { ...resolved, where: others, lines: null, linesBy: null, second: null, most: null, view: "bars" as const, groupBy: "bus_carrier" as const, splitBy: null };
   const known = useKnownCarriers(isApart(resolved) ? questionOf(byCarrier, only, casesOf(wanted, "map", resolved.metric).cases, true) : null);

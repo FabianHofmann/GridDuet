@@ -174,6 +174,15 @@ def to_keep(
     return pin(s, cases, is_input)
 
 
+def with_own_years(s: Session, block: NewBlock) -> NewBlock:
+    """A chart over the years that keeps no numbers has only those of its network, also
+    after others were opened."""
+    if block.chart != "years":
+        return block
+    cases = (block.cases or Cases()).model_copy(update={"networks": [s.document.id]})
+    return block.model_copy(update={"cases": cases})
+
+
 def pin(s: Session, cases: Cases, is_input: bool) -> Cases:
     """Its numbers stay those of this scenario and period, whatever the views show."""
     networks = networks_of(s, "inputs" if is_input else "results", None)
@@ -315,11 +324,7 @@ def without_others(cases: Cases | None) -> Json | None:
 
 def check(s: Session, block: NewBlock, cases: Cases | None) -> None:
     if cases is None:
-        cases = block.cases or Cases()
-        if block.chart == "years":
-            # It has the periods of its own network.
-            cases = cases.model_copy(update={"networks": [s.document.id]})
-        return ask(s, block, cases)
+        return ask(s, block, with_own_years(s, block).cases or Cases())
     with keeping.own_results(s):
         ask(s, block, cases)
 

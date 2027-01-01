@@ -120,6 +120,10 @@ def years_of(
         year = int(period) if period else pathways[int(key)].year
         assert year is not None
         also = others(case)
+        for dimension in AS_WELL:
+            one = compared.title(dimension, case.of(dimension))
+            if case.of(dimension) and one not in also and compared.is_mixed(dimension):
+                notes[f"'{compared.title('network', key)}' shows {one}"] = None
         name = ", ".join([*([names[key]] if is_several or not also else []), *also])
         if taken.setdefault((name, year), key) != key:
             # Two networks with the same year cannot be on the same line.

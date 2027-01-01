@@ -79,47 +79,64 @@ def folders(paths: Sequence[str]) -> list[str]:
     parts = [PurePath(path).parent.parts[::-1] for path in paths]
     for level in range(max(map(len, parts), default=0)):
         names = [each[level] if level < len(each) else "" for each in parts]
+        names = [split(name).name for name in names]
         if len(set(names)) > 1:
             return names
     return [""] * len(paths)
+
+
+def in_file(path: str | None) -> Pathway:
+    """What the name of the file says, and its folder if that is only a year."""
+    if not path:
+        return Pathway(None, "")
+    found = split(PurePath(path).stem)
+    folder = PurePath(path).parent.parts[::-1]
+    years = [int(part) for part in folder if YEAR.fullmatch(part)]
+    return found._replace(year=years[0]) if years and found.year is None else found
 
 
 def pathways_of(networks: Sequence[Opened]) -> list[Pathway]:
     """What was set, or else what the names, the files or the workflows say.
 
     All open networks count, because a name that several have does not tell them apart.
+    Those that were set count for the others as if they were not.
     """
+    guesses = guess(networks)
+    return [
+        set_by_hand(each.notes) or one
+        for each, one in zip(networks, guesses, strict=True)
+    ]
+
+
+def guess(networks: Sequence[Opened]) -> list[Pathway]:
     names = Counter(each.name for each in networks)
     found: list[Pathway] = []
     by_file: dict[int, tuple[str, str]] = {}
     """The run and the rest of the file name, where the name does not say enough."""
-    for i, (notes, name, path, n) in enumerate(networks):
-        known = set_by_hand(notes)
-        own = Pathway(None, "")
-        if name and names[name] == 1:
-            own = split(name)
-        if known is not None or own.year is not None:
-            found.append(known or own)
+    for i, (_, name, path, n) in enumerate(networks):
+        own = split(name) if name and names[name] == 1 else Pathway(None, "")
+        if own.year is not None:
+            found.append(own)
             continue
-        written = of_workflow(n)
-        file = split(PurePath(path).stem) if path else Pathway(None, "")
-        year = file.year if written.year is None else written.year
-        found.append(Pathway(year, file.name or written.name or own.name or name or ""))
+        run, file = of_workflow(n), in_file(path)
+        year = file.year if run.year is None else run.year
+        told = (file.name, run.name, own.name)
+        if year is None:
+            told = (own.name, file.name, run.name)
+        found.append(Pathway(year, next(filter(None, told), name or "")))
         if path and year is not None:
-            by_file[i] = (written.name, file.name)
+            by_file[i] = (run.name, file.name)
     runs = {run for run, _ in by_file.values()}
+    # The same in all files says nothing.
+    is_same = len({rest for _, rest in by_file.values()}) == 1
     for rest in {rest for _, rest in by_file.values()}:
         same = [i for i, (_, other) in by_file.items() if other == rest]
-        told = [by_file[i][0] for i in same]
+        labels = [by_file[i][0] for i in same]
         if len(runs) < 2:
             # Scenarios often have a folder each, with the same files in it.
-            told = [
-                split(x).name for x in folders([networks[i].path or "" for i in same])
-            ]
-        for i, name in zip(same, told, strict=True):
-            if name and name.lower() not in rest.lower():
-                # The same in all files says nothing.
-                is_enough = len({other for _, other in by_file.values()}) == 1
-                label = name if is_enough else f"{name} {rest}".strip()
-                found[i] = found[i]._replace(name=label)
+            labels = folders([networks[i].path or "" for i in same])
+        for i, label in zip(same, labels, strict=True):
+            if label and label.lower() not in rest.lower():
+                name = label if is_same else f"{label} {rest}".strip()
+                found[i] = found[i]._replace(name=name)
     return found

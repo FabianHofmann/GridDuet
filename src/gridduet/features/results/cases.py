@@ -160,6 +160,10 @@ class Comparison:
     def keys(self, dimension: Dimension) -> list[str]:
         return list(dict.fromkeys(case.of(dimension) for case in self.cases))
 
+    def is_mixed(self, dimension: Dimension) -> bool:
+        """Some cases have another run or scenario than others, or none."""
+        return len(self.keys(dimension)) > 1
+
     def title(self, dimension: Dimension, key: str) -> str:
         if dimension == "network":
             return self.networks.get(key, key)
