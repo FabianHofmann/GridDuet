@@ -8,15 +8,14 @@ PANELS: dict[str, str] = {
     "map": "the same Overview of Prepare, with the network at its coordinates",
     "components": "a table of all components of one type with their inputs. See "
     "show_table",
-    "composites": "the composite types with their parts and math, and a table of the "
-    "composites with their parameters. See get_groups, edit_composite",
-    "time": "the time axis: the first and last snapshot to optimize and grouped "
-    "hours, with charts of what grouping does to demand, wind and sun. See "
-    "set_optimization_settings",
-    "optimization": "the other settings of the optimization and its solver, the "
+    "composites": "the composite types with their parts and math, and a table of "
+    "composites. See get_groups, edit_composite",
+    "time": "the first and last snapshot to optimize, and grouped hours with charts of "
+    "their effect",
+    "optimization": "the settings of the optimization and its solver, the "
     "sensitivity, the workflow, custom constraints and the formulation. See "
     "show_optimization",
-    "input_statistics": "charts and maps of the inputs, such as demand and capacities, "
+    "input_statistics": "charts and maps of the inputs, "
     "as the human left them. See show_statistics",
     "overview": "the Overview of Analyze, as the human left it. See show_overview, "
     "show_changes",
@@ -33,7 +32,7 @@ PANELS: dict[str, str] = {
     "below the cases, while the panel `report` is open. See get_report",
     "agent": "the panel on the right with the chat with you, which goes on while it is "
     "folded",
-    "help": "a window with a short guide for the human and all keys",
+    "help": "a short guide and all keys",
     "log": "what the human and the agent did",
     "solver": "log of the solver",
     "terminal": "Claude Code in a terminal, for the human only",
