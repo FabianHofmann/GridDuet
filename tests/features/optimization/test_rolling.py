@@ -283,14 +283,17 @@ def test_windows_can_miss_their_part_of_a_limit(sense: str) -> None:
     assert n.generators_t.p["coal"].sum() >= 1790 - 1e-3
 
 
-def test_a_yearly_minimum_works_with_kept_capacities() -> None:
+@pytest.mark.parametrize("most", [float("inf"), 1000])
+def test_a_yearly_minimum_works_with_kept_capacities(most: float) -> None:
     n = one_bus()
+    n.generators.loc["gas", "p_nom"] = 50
+    n.generators["p_nom_max"] = most
     n.generators["p_nom_extendable"] = True
     n.generators["p_nom_set"] = n.generators["p_nom"]
-    n.generators.loc["gas", "e_sum_min"] = 500
+    n.generators.loc["gas", "e_sum_min"] = 1100
     solve(n, rolling_horizon=HALVES)
-    assert n.generators_t.p["gas"].sum() >= 500 - 1e-3
-    assert (n.generators["p_nom_max"] == float("inf")).all()
+    assert n.generators_t.p["gas"].sum() >= 1100 - 1e-3
+    assert (n.generators["p_nom_max"] == most).all()
 
 
 @pytest.mark.parametrize("horizon", [24, 30])

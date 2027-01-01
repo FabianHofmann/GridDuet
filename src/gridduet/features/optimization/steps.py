@@ -107,7 +107,7 @@ def optimize(
     idle = without_effect(found)
     note = f". No effect: {', '.join(idle)}" if idle else ""
     if missing > 1:
-        note += f". Storage ends with {missing:,.0f} MWh less than it started with"
+        note += f". Storage ends lower than it started, by {missing:,.0f} in total"
     if condition != "optimal":
         return f"Stopped early ({condition}). Objective: {n.objective:,.2f}{note}"
     return f"Solved. Objective: {n.objective:,.2f}{note}"

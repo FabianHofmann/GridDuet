@@ -744,7 +744,7 @@ Use the browser for daily work. To check the desktop window without building an 
 - A sensitivity has up to 25 values of one number. It can scale a time series, but not replace it with another one. It cannot change two values at once.
 - A workflow cannot repeat stages until something holds, and always runs all of them. Its power flow does not work with scenarios, investment periods or DC grids with lines, and fails if a snapshot does not converge.
 - The other ways of PyPSA to optimize, such as with security constraints, are not in the settings.
-- A rolling horizon does not work with scenarios, investment periods, or a custom constraint that adds up the whole time. Its results have no shadow price for a limit over the whole time.
+- A rolling horizon does not work with scenarios, investment periods, or a custom constraint that adds up the whole time. Its results have no shadow price for a limit over the whole time. If such a limit is very tight, the last window can have no solution.
 - With grouped hours, the shortest times on and off are rounded to groups of the mean length. In the file, all snapshots of a group have the same dispatch.
 - A number that a custom constraint reads from a component is the same in all scenarios.
 - The results do not show the shadow price of a custom constraint yet. An explanation counts its effect as part of the cost of a unit.

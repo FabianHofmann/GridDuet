@@ -439,8 +439,7 @@ def bound_capacities(n: pypsa.Network) -> list[tuple[str, pd.Series]]:
             highest = attr.replace("_set", "_max")
             column = c.static[highest].copy()
             before.append((c.name, column))
-            c.static[highest] = column.where(np.isfinite(column), c.static[attr])
-            c.static[highest] = c.static[highest].fillna(column)
+            c.static[highest] = c.static[attr].fillna(column)
     return before
 
 
