@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import re
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, cast
@@ -49,6 +50,21 @@ def test_choices_become_one_list() -> None:
         "type": "string",
         "enum": ["Bus", "Line", "Composite"],
     }
+
+
+def test_a_long_list_of_choices_is_there_once(session: Any) -> None:
+    about = ActionTool.build(session, ACTIONS["show_statistics"]).parameters
+    first, second = (about["properties"][key] for key in ("metric", "second"))
+    assert first["$ref"] == second["$ref"]
+    assert "two half circles" in second["description"]
+    shared = about["$defs"][first["$ref"].removeprefix("#/$defs/")]
+    assert {"capacity", "price"} <= set(shared["enum"])
+    assert about["required"] == ["metric"]
+    # Each reference leads somewhere.
+    for action in ACTIONS.values():
+        schema = ActionTool.build(session, action).parameters
+        for name in re.findall(r"#/\$defs/(\w+)", json.dumps(schema)):
+            assert name in schema["$defs"]
 
 
 def test_the_tools_stay_short(session: Any) -> None:

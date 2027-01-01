@@ -73,7 +73,7 @@ class ActionTool(Tool):
             name=action.name,
             meta={"anthropic/alwaysLoad": True} if action.name in AT_ONCE else None,
             description=action.description,
-            parameters=shorten(action.parameters.model_json_schema()),
+            parameters=parameters_of(action),
             annotations=ToolAnnotations(
                 read_only_hint=action.read_only,
                 destructive_hint=action.confirm is not None,
@@ -153,6 +153,10 @@ def is_choice(schema: Json) -> bool:
     return schema.keys() in ({"type", "enum"}, {"type", "const"})
 
 
+LONG_LIST = 100
+"""Characters. A shorter list of choices stays where it is, which is easier to read."""
+
+
 def shorten(schema: Any, is_names: bool = False) -> Any:
     """Leave out of a JSON schema what a model does not need to write arguments."""
     if isinstance(schema, list):
@@ -181,6 +185,52 @@ def shorten(schema: Any, is_names: bool = False) -> Any:
         names = [name for o in options for name in o.get("enum", [o.get("const")])]
         short = {"type": "string", "enum": names} | short
     return short
+
+
+def share_choices(schema: Json) -> Json:
+    """Write long lists of choices only once, such as the metrics of a map with two."""
+    lists: dict[str, int] = {}
+
+    def count(part: Any) -> None:
+        if isinstance(part, dict):
+            if is_list(part):
+                text = json.dumps(part["enum"])
+                lists[text] = lists.get(text, 0) + 1
+            part = list(part.values())
+        if isinstance(part, list):
+            for each in part:
+                count(each)
+
+    count(schema)
+    often = [text for text, n in lists.items() if n > 1 and len(text) > LONG_LIST]
+    names = {text: f"Choice{i}" for i, text in enumerate(often, 1)}
+
+    def refer(part: Any) -> Any:
+        if isinstance(part, list):
+            return [refer(each) for each in part]
+        if not isinstance(part, dict):
+            return part
+        name = names.get(json.dumps(part["enum"])) if is_list(part) else None
+        if name is None:
+            return {key: refer(each) for key, each in part.items()}
+        others = {k: v for k, v in part.items() if k not in {"enum", "type"}}
+        return {"$ref": f"#/$defs/{name}"} | others
+
+    if not names:
+        return schema
+    shared = {
+        name: {"type": "string", "enum": json.loads(text)}
+        for text, name in names.items()
+    }
+    return refer(schema) | {"$defs": refer(schema.get("$defs", {})) | shared}
+
+
+def is_list(part: Json) -> bool:
+    return isinstance(part.get("enum"), list) and part.get("type") == "string"
+
+
+def parameters_of(action: registry.Action) -> Json:
+    return share_choices(shorten(action.parameters.model_json_schema()))
 
 
 def first_line(action: registry.Action) -> str:
@@ -230,7 +280,7 @@ def build_small_mcp(session: Session) -> FastMCP:
                 {
                     "name": each.name,
                     "description": each.description,
-                    "arguments": shorten(each.parameters.model_json_schema()),
+                    "arguments": parameters_of(each),
                 }
                 for each in found
             ]
