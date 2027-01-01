@@ -8,7 +8,7 @@ import { useRequest } from "../../core/opened";
 import { act, useStore } from "../../core/store";
 import { useTold } from "../../core/view";
 import { enter, openPage } from "./drafts";
-import { useNetworkSettings, useReadSettings } from "./network";
+import { TIME, useNetworkSettings, useReadSettings } from "./network";
 import { optimize } from "./run";
 import { choose, fromArguments, isChanged, toArguments, useSolver } from "./settings";
 import "./optimization.css";
@@ -22,7 +22,7 @@ export function OptimizeButtons() {
   const network = useStore((s) => s.session!.network.id);
   useEffect(() => enter(network), [network]);
   useReadSettings();
-  const hasOwn = useNetworkSettings((s) => (s.found?.changed.length ?? 0) > 0) || isChanged(solver);
+  const hasOwn = useNetworkSettings((s) => s.found?.changed.some((name) => !TIME.includes(name)) ?? false) || isChanged(solver);
   useRequest("set_solver_settings", (request) => choose(fromArguments(request)));
   useTold("solver_settings", toArguments(solver));
   // data-agent: optimize cancel_optimization show_optimization.part
@@ -52,7 +52,7 @@ export function OptimizeButtons() {
     {
       title: "Optimization settings",
       section: "Network",
-      words: "solver options arguments snapshots losses unit commitment",
+      words: "solver options arguments losses unit commitment",
       run: () => openPage("settings"),
     },
     {

@@ -34,7 +34,7 @@ interface Props {
   onHover: (index: number | null) => void;
   /** A marked point in time. */
   cursor: number | null;
-  onPick: (index: number) => void;
+  onPick?: (index: number) => void;
 }
 
 function stack(areas: Area[], length: number) {
@@ -118,7 +118,7 @@ export function TimeChart(props: Props) {
       aria-label={title}
       onPointerMove={(e) => props.onHover(indexAt(e))}
       onPointerLeave={() => props.onHover(null)}
-      onPointerUp={(e) => props.onPick(indexAt(e))}
+      onPointerUp={(e) => props.onPick?.(indexAt(e))}
     >
       {marks.map((mark) => (
         <g key={mark}>

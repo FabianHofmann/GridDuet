@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import type { Losses, OptimizationSettings, Settings } from "../../core/generated";
+import { openPanel } from "../../core/opened";
 import { useStore } from "../../core/store";
-import { change, useNetworkSettings } from "./network";
+import { Amount, count, Setting } from "./fields";
+import { change, TIME, useNetworkSettings } from "./network";
 import { choose, DEFAULTS, isChanged, useSolver } from "./settings";
 
 /** The arguments of the optimization, which belong to the network, and the solver. */
@@ -17,7 +19,7 @@ export function SettingsPage() {
 }
 
 function NetworkSettings({ found }: { found: OptimizationSettings }) {
-  const { settings, changed, snapshots, optimized, problem } = found;
+  const { settings, changed, snapshots, problem } = found;
   const periods = useStore((s) => s.session!.parts.periods.length);
   const hasProposal = useStore((s) => s.session!.proposal !== null);
   const losses = settings.transmission_losses;
@@ -31,11 +33,11 @@ function NetworkSettings({ found }: { found: OptimizationSettings }) {
     <section aria-label="What to optimize">
       <h2>
         What to optimize
-        {changed.length > 0 && (
+        {changed.some((name) => !TIME.includes(name)) && (
           <button
             data-agent="set_optimization_settings.reset"
             className="quiet"
-            onClick={() => change({ reset: true })}
+            onClick={() => change({ reset: "others" })}
           >
             Reset
           </button>
@@ -50,25 +52,12 @@ function NetworkSettings({ found }: { found: OptimizationSettings }) {
           {problem}
         </p>
       )}
-      <Setting label="First snapshot">
-        <Time end="first" found={found} />
-      </Setting>
-      <Setting
-        label="Last snapshot"
-        hint={
-          optimized < total
-            ? `Optimizes ${optimized.toLocaleString("en")} of ${total.toLocaleString("en")} snapshots. The results show only these.`
-            : `Optimizes all ${total.toLocaleString("en")} snapshots.`
-        }
-      >
-        <Time end="last" found={found} />
-      </Setting>
-      {periods > 0 && (
-        <p className="muted">
-          All {periods} investment periods are optimized together, each with these snapshots.
-        </p>
-      )}
-      <GroupedHours found={found} />
+      <p className="muted">
+        {inTime(found, total)}{" "}
+        <button data-agent="open_panel.panel" className="link" onClick={() => openPanel("time")}>
+          Change the time axis
+        </button>
+      </p>
       <RollingHorizon found={found} />
       <Setting label="Transmission losses" hint="Of lines and transformers with a resistance.">
         <select
@@ -137,48 +126,6 @@ function NetworkSettings({ found }: { found: OptimizationSettings }) {
   );
 }
 
-function GroupedHours({ found }: { found: OptimizationSettings }) {
-  const { settings, optimized, solved } = found;
-  const { mode } = settings.grouped_hours;
-  return (
-    <>
-      <Setting
-        label="Group hours"
-        hint={
-          mode === "off"
-            ? "Fewer snapshots need less memory and time."
-            : `Takes ${count(optimized)} snapshots together into ${count(solved)}. The results have one value for each group.`
-        }
-      >
-        <select
-          data-agent="set_optimization_settings.grouped_hours"
-          value={mode}
-          onChange={(e) => void change({ grouped_hours: { mode: e.target.value as typeof mode } })}
-        >
-          <option value="off">No</option>
-          <option value="hours">Blocks of equal length</option>
-          <option value="segments">Segments of any length</option>
-        </select>
-      </Setting>
-      {mode !== "off" && (
-        <div className="part-of">
-          <Setting
-            label={mode === "hours" ? "Hours in each block" : "Number of segments"}
-            hint={mode === "segments" ? "Short ones where demand and weather change fast." : undefined}
-          >
-            <Amount
-              placeholder=""
-              isWhole
-              value={settings.grouped_hours[mode] ?? null}
-              onSave={(value) => change({ grouped_hours: { mode, [mode]: value } })}
-            />
-          </Setting>
-        </div>
-      )}
-    </>
-  );
-}
-
 function RollingHorizon({ found }: { found: OptimizationSettings }) {
   const { horizon = null, overlap = null } = found.settings.rolling_horizon;
   const hint =
@@ -217,7 +164,11 @@ function RollingHorizon({ found }: { found: OptimizationSettings }) {
   );
 }
 
-const count = (value: number) => value.toLocaleString("en");
+/** What the optimization sees of the time, which another tab decides. */
+function inTime({ optimized, solved, settings }: OptimizationSettings, total: number) {
+  const part = optimized < total ? `${count(optimized)} of ${count(total)} snapshots` : `all ${count(total)} snapshots`;
+  return settings.grouped_hours.mode === "off" ? `Optimizes ${part}.` : `Optimizes ${part}, taken together into ${count(solved)}.`;
+}
 
 const ADVANCED = [
   "include_objective_constant",
@@ -268,87 +219,6 @@ const Check = (props: { name: Switch; settings: Settings }) => (
     onChange={(e) => void change({ [props.name]: e.target.checked })}
   />
 );
-
-/** Saves when one leaves it or presses Enter, and goes back if the server refuses. */
-function useTyping(shown: string, save: (typed: string) => Promise<boolean>) {
-  const ref = useRef<HTMLInputElement>(null);
-  /** What the field had before anyone typed, or what was sent last. */
-  const start = useRef(shown);
-  const latest = useRef(shown);
-  latest.current = shown;
-  const found = useNetworkSettings((s) => s.found);
-  const isTyped = (field: HTMLInputElement) =>
-    field.validity.badInput || field.value.trim() !== start.current;
-  const put = (field: HTMLInputElement) => {
-    field.value = start.current = latest.current;
-  };
-  // The server may not have taken it as typed, an undo has taken it back, or the agent has
-  // changed it. Only what someone types now stays.
-  useEffect(() => {
-    const field = ref.current;
-    if (field && (field !== document.activeElement || !isTyped(field))) put(field);
-  }, [found, shown]);
-  return {
-    ref,
-    defaultValue: shown,
-    onKeyDown: (e: React.KeyboardEvent<HTMLInputElement>) => {
-      if (e.key === "Enter") e.currentTarget.blur();
-      if (e.key === "Escape") put(e.currentTarget);
-    },
-    onBlur: async ({ currentTarget: field }: React.FocusEvent<HTMLInputElement>) => {
-      if (!isTyped(field)) return put(field);
-      const typed = field.value.trim();
-      const isBad = field.validity.badInput;
-      // It is sent, so it does not count as typed any more. The field can still have the
-      // cursor, if another window came to the front.
-      if (!isBad) start.current = typed;
-      if (!isBad && (await save(typed))) return;
-      // Unless someone types there again.
-      if (field !== document.activeElement || field.value.trim() === typed) put(field);
-      else start.current = latest.current;
-    },
-  };
-}
-
-function Amount(props: {
-  value: number | null;
-  placeholder: string;
-  isWhole?: boolean;
-  onSave: (value: number | null) => Promise<boolean>;
-}) {
-  const { value, onSave } = props;
-  const typing = useTyping(value === null ? "" : String(value), (typed) =>
-    onSave(typed === "" ? null : Number(typed)),
-  );
-  return (
-    <input
-      data-agent="set_optimization_settings.grouped_hours set_optimization_settings.rolling_horizon set_optimization_settings.committable_big_m set_optimization_settings.objective_scaling set_optimization_settings.transmission_losses"
-      type="number"
-      min={0}
-      step={props.isWhole ? 1 : "any"}
-      placeholder={props.placeholder}
-      {...typing}
-    />
-  );
-}
-
-/** One end of the snapshots. An empty field means the end of all. */
-function Time({ end, found }: { end: "first" | "last"; found: OptimizationSettings }) {
-  const range = found.snapshots;
-  // The field shows no seconds, unless there are some.
-  const short = (time: string) => (range.are_times ? time.slice(0, 19).replace(/:00$/, "") : time);
-  const typing = useTyping(short(found.settings.snapshots[end] ?? range[end]), (typed) =>
-    change({ snapshots: { [end]: typed || null } }),
-  );
-  return (
-    <input
-      data-agent="set_optimization_settings.snapshots"
-      type={range.are_times ? "datetime-local" : "text"}
-      {...(range.are_times && { min: short(range.first), max: short(range.last), step: "any" })}
-      {...typing}
-    />
-  );
-}
 
 function SolverSettings({ solvers }: { solvers: string[] }) {
   const settings = useSolver();
@@ -422,13 +292,3 @@ function SolverSettings({ solvers }: { solvers: string[] }) {
     </section>
   );
 }
-
-const Setting = (props: { label: string; hint?: string; children: ReactNode }) => (
-  <label>
-    <span>
-      {props.label}
-      {props.hint && <small>{props.hint}</small>}
-    </span>
-    {props.children}
-  </label>
-);

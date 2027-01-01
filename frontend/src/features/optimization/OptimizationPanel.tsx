@@ -15,7 +15,7 @@ import { useCheck } from "./check";
 import { SensitivityPage } from "./SensitivityPage";
 import { WorkflowPage } from "./WorkflowPage";
 import { SettingsPage } from "./SettingsPage";
-import { useNetworkSettings } from "./network";
+import { TIME, useNetworkSettings } from "./network";
 import { enter, show, startNew, useConstraints } from "./drafts";
 import "./constraints.css";
 
@@ -43,7 +43,7 @@ export default function OptimizationPanel() {
     else if (part === "formulation") useConstraints.setState({ open: "formulation", search, kind });
     else show(part === "sensitivity" || part === "workflow" ? part : "settings");
   });
-  const changed = useNetworkSettings((s) => s.found?.changed.length ?? 0);
+  const changed = useNetworkSettings((s) => s.found?.changed.filter((name) => !TIME.includes(name)).length ?? 0);
 
   const own = found?.overrides ?? [];
   const name = open !== null && typeof open === "object" && "override" in open ? open.override : null;

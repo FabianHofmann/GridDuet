@@ -45,16 +45,24 @@ def test_the_agent_changes_the_solver_settings(server: Any, page: Page) -> None:
     expect(dialog.get_by_label("More options")).to_have_value("presolve = on")
 
 
+def open_time(page: Page) -> Any:
+    page.get_by_role("tab", name="Time").click()
+    return page.get_by_role("region", name="Time axis")
+
+
 def test_the_arguments_of_the_optimization(server: Any, page: Page) -> None:
     page.get_by_role("tab", name="Optimization").click()
     settings = page.get_by_role("region", name="What to optimize")
-    first = settings.get_by_label("First snapshot")
-    expect(first).to_have_value("2030-06-01T00:00")
     settings.get_by_label("Transmission losses").select_option("secants")
     tolerance = settings.get_by_label("Tolerance, MW")
     tolerance.fill("0.5")
     tolerance.press("Enter")
-    expect(page.get_by_role("button", name="Reset")).to_be_visible()
+    expect(settings.get_by_role("button", name="Reset")).to_be_visible()
+    settings.get_by_role("button", name="Change the time axis").click()
+    settings = page.get_by_role("region", name="Time axis")
+    first = settings.get_by_label("First snapshot")
+    expect(first).to_have_value("2030-06-01T00:00")
+    expect(settings.get_by_role("button", name="Reset")).to_be_hidden()
     # The click on Optimize ends the typing, and the run already has the new value.
     first.fill("2030-06-01T18:00")
     page.get_by_role("button", name="Optimize", exact=True).click()
@@ -83,6 +91,8 @@ def test_the_arguments_of_the_optimization(server: Any, page: Page) -> None:
     expect(last).to_have_value("2030-06-01T23:00")
     settings.get_by_role("button", name="Reset").click()
     expect(first).to_have_value("2030-06-01T00:00")
+    # The losses are no part of the time axis.
+    assert read(server.session.network)["transmission_losses"]["mode"] == "secants"
     page.get_by_role("button", name="Undo").click()
     expect(first).to_have_value("2030-06-01T18:00")
     # What is typed last belongs to the network that is shown then.
@@ -110,7 +120,7 @@ def test_a_quick_undo_is_seen_in_the_field(server: Any, page: Page) -> None:
         time.sleep(0.2)
         route.fulfill(response=answer)
 
-    page.get_by_role("tab", name="Optimization").click()
+    open_time(page)
     first = page.get_by_label("First snapshot")
     expect(first).to_have_value("2030-06-01T00:00")
     for name in ("get_optimization_settings", "set_optimization_settings"):
@@ -125,14 +135,14 @@ def test_a_quick_undo_is_seen_in_the_field(server: Any, page: Page) -> None:
 
 
 def test_a_field_with_the_cursor_follows_the_agent(server: Any, page: Page) -> None:
-    page.get_by_role("tab", name="Optimization").click()
+    open_time(page)
     first = page.get_by_label("First snapshot")
     first.click()
     change = partial(in_thread, use_tool, server, "set_optimization_settings")
     change(snapshots={"first": "2030-06-01T06:00"})
     expect(first).to_have_value("2030-06-01T06:00")
     # Leaving it does not take that back.
-    page.get_by_role("heading", name="What to optimize").click()
+    page.get_by_role("heading", name="Time axis").click()
     page.wait_for_timeout(300)
     expect(first).to_have_value("2030-06-01T06:00")
     kept = {"first": "2030-06-01T06:00:00"}
@@ -150,7 +160,7 @@ def test_a_field_with_the_cursor_follows_the_agent(server: Any, page: Page) -> N
     expect(page.get_by_text("Optimizes 20 of 24 snapshots.")).to_be_visible()
     change(snapshots={"first": "2030-06-01T09:00"})
     expect(first).to_have_value("2030-06-01T09:00")
-    page.get_by_role("heading", name="What to optimize").click()
+    page.get_by_role("heading", name="Time axis").click()
     page.wait_for_timeout(300)
     kept = {"first": "2030-06-01T09:00:00"}
     assert read(server.session.network)["snapshots"] == kept
@@ -174,17 +184,23 @@ def test_the_agent_sets_the_arguments(server: Any, page: Page) -> None:
 
 
 def test_hours_are_grouped_and_windows_set(server: Any, page: Page) -> None:
-    page.get_by_role("tab", name="Optimization").click()
-    settings = page.get_by_role("region", name="What to optimize")
-    settings.get_by_label("Group hours").select_option("hours")
-    settings.get_by_label("Hours in each block").fill("2")
+    time_axis = open_time(page)
+    charts = page.get_by_role("region", name="Demand, wind and sun")
+    expect(charts.get_by_role("img", name="Wind, %")).to_be_visible()
+    expect(charts).not_to_contain_text("→")
+    time_axis.get_by_label("Group hours").select_option("hours")
+    time_axis.get_by_label("Hours in each block").fill("2")
     page.keyboard.press("Enter")
-    expect(settings).to_contain_text("Takes 24 snapshots together into 12.")
+    expect(time_axis).to_contain_text("Takes 24 snapshots together into 12.")
+    expect(charts).to_contain_text("→")
     page.get_by_role("button", name="Optimize", exact=True).click()
     solved = page.get_by_text("Solved. Objective").first
     expect(solved).to_be_visible(timeout=60_000)
     assert len(server.session.results.snapshots) == 12
 
+    page.get_by_role("tab", name="Optimization").click()
+    settings = page.get_by_role("region", name="What to optimize")
+    expect(settings).to_contain_text("all 24 snapshots, taken together into 12.")
     settings.get_by_label("Rolling horizon").fill("6")
     page.keyboard.press("Enter")
     settings.get_by_label("Overlap").fill("2")
@@ -194,12 +210,18 @@ def test_hours_are_grouped_and_windows_set(server: Any, page: Page) -> None:
     kept = read(server.session.network)
     assert kept["grouped_hours"] == {"mode": "hours", "hours": 2}
     assert kept["rolling_horizon"] == {"horizon": 6, "overlap": 2}
-    # The agent does the same, and the page follows.
-    change = partial(in_thread, use_tool, server, "set_optimization_settings")
-    change(grouped_hours={"mode": "segments"}, rolling_horizon={"horizon": None})
-    expect(settings.get_by_label("Number of segments")).to_have_value("1500")
+    # Each page only resets what it shows.
+    settings.get_by_role("button", name="Reset").click()
     expect(settings.get_by_label("Rolling horizon")).to_have_value("")
     expect(settings.get_by_label("Overlap")).to_be_hidden()
+    assert read(server.session.network)["grouped_hours"]["mode"] == "hours"
+    # The agent does the same, and the page follows.
+    in_thread(use_tool, server, "open_panel", panel="time")
+    change = partial(in_thread, use_tool, server, "set_optimization_settings")
+    change(grouped_hours={"mode": "segments"})
+    expect(time_axis.get_by_label("Number of segments")).to_have_value("1500")
+    change(grouped_hours={"mode": "segments", "segments": 3})
+    expect(time_axis.get_by_role("alert")).to_contain_text("8 hours on average")
 
 
 def test_a_custom_constraint_from_an_example(server: Any, page: Page) -> None:

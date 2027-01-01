@@ -150,10 +150,18 @@ footer.folded { height: auto; }
 .group [aria-selected="true"], .group [aria-selected="true"]:hover:enabled { background: var(--accent-soft); color: var(--accent-hover); }
 main > .tabs { flex-wrap: wrap; padding-bottom: 5px; }
 /* A second row takes room from the drawing. In common windows, the tabs of Prepare need none. */
-@media (max-width: 1450px) {
+@media (max-width: 1550px) {
+  /* A ring stands for the word "outdated", which is still read out and shown on hover. */
+  main > .tabs .groups .warning { display: inline-block; width: 8px; height: 8px; box-sizing: border-box; border: 2px solid currentColor; border-radius: 50%; font-size: 0; }
+}
+@media (max-width: 1460px) {
   main > .tabs .groups { margin-right: 4px; }
   main > .tabs .group [role="tab"] { padding: 5px 6px; }
   main > .tabs .groups [role="tab"] { padding: 3px 8px; }
+}
+@media (max-width: 1330px) {
+  main > .tabs .group [role="tab"] { padding: 5px 4px; }
+  main > .tabs .groups [role="tab"] { padding: 3px 6px; }
 }
 .views { flex: 1; display: flex; min-height: 0; border-top: 1px solid var(--line); }
 /* In a low window it scrolls, so that both parts stay large enough to use. */

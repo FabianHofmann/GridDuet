@@ -34,10 +34,11 @@ def test_keys_go_to_the_panels(server: Any, page: Page) -> None:
         ("2", "Statistics"),
         ("3", "Components"),
         ("4", "Composites"),
-        ("5", "Optimization"),
-        ("6", "Overview"),
-        ("7", "Statistics"),
-        ("8", "Report"),
+        ("5", "Time"),
+        ("6", "Optimization"),
+        ("7", "Overview"),
+        ("8", "Statistics"),
+        ("9", "Report"),
     ]:
         keys.press(f"Control+{key}")
         tab = page.get_by_role("tab", name=name, exact=True)

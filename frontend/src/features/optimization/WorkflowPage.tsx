@@ -364,7 +364,7 @@ function Window({ stage, settings, onSave }: { stage: Stage; settings: Optimizat
           void onSave({ ...stage, options: e.target.value === "own" ? { ...options, snapshots: { first: range.first, last: range.last } } : options })
         }
       >
-        <option value="settings">As in the settings</option>
+        <option value="settings">As in the tab Time</option>
         <option value="own">Only some</option>
       </select>
     </label>
@@ -412,7 +412,7 @@ function Smaller({ stage, onSave }: { stage: Stage; onSave: (stage: Stage) => Pr
             else void set({ grouped_hours: { mode: "segments", segments: 1500 } });
           }}
         >
-          <option value="settings">As in the settings</option>
+          <option value="settings">As in the tab Time</option>
           <option value="off">No</option>
           <option value="hours">Blocks of equal length</option>
           <option value="segments">Segments of any length</option>

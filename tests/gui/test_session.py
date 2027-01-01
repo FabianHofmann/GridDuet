@@ -168,10 +168,8 @@ def test_a_click_does_not_overtake_what_was_typed(server: Any, page: Page) -> No
     session = server.session
     typed_in = session.document
     registry.call(session, "duplicate_network", {"name": "Copy"}, "human")
-    page.get_by_role("tab", name="Optimization").click()
-    first = page.get_by_role("region", name="What to optimize").get_by_label(
-        "First snapshot"
-    )
+    page.get_by_role("tab", name="Time").click()
+    first = page.get_by_role("region", name="Time axis").get_by_label("First snapshot")
     expect(first).to_have_value("2030-06-01T00:00")
     copy = session.document
     assert copy is not typed_in

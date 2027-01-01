@@ -1,0 +1,7 @@
+.time-page { overflow: auto; padding: 16px 20px; }
+.time-page .settings { max-width: 560px; }
+.time-page > section { max-width: 980px; margin-top: 20px; }
+.time-page > section h2 { margin: 0 0 4px; }
+.time-page figure { width: auto; margin: 14px 0 0; }
+.time-page figcaption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; font-variant-numeric: tabular-nums; }
+.time-page .time-chart { cursor: default; }
