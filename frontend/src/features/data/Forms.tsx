@@ -128,7 +128,8 @@ function PlaceFields({ recipe, place, onChange }: { recipe: DataRecipe; place: P
 export function DemandForm(props: FormProps) {
   const { recipe, prepare } = props;
   const saved = recipe.demand?.options as Demand | undefined;
-  const [place, setPlace] = useState(() => usualPlace(recipe, saved));
+  const [chosenPlace, setPlace] = useState<Place | null>(null);
+  const place = chosenPlace ?? usualPlace(recipe, saved);
   const [year, setYear] = useState(String(saved?.year ?? 2019));
   const [scale, setScale] = useState(String(saved?.scale ?? 1));
   const [split, setSplit] = useState(saved?.split ?? (recipe.demand_buses.length > 0 ? "loads" : "equal"));
@@ -185,7 +186,8 @@ const PROFILE_NAMES = { onwind: "Wind onshore", offwind: "Wind offshore", solar:
 export function PlantsForm(props: FormProps) {
   const { recipe, prepare } = props;
   const saved = recipe.power_plants?.options as Plants | undefined;
-  const [place, setPlace] = useState(() => usualPlace(recipe, saved));
+  const [chosenPlace, setPlace] = useState<Place | null>(null);
+  const place = chosenPlace ?? usualPlace(recipe, saved);
   const [year, setYear] = useState(String(saved?.year ?? 2025));
   const [left, setLeft] = useState<ReadonlySet<string>>(
     () => new Set(saved?.technologies ? recipe.kinds.filter((kind) => !saved.technologies!.includes(kind)) : []),

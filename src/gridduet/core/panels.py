@@ -5,10 +5,9 @@ from typing import TYPE_CHECKING, Literal
 PANELS: dict[str, str] = {
     "schematic": "the Overview of Prepare: single-line diagram, above key numbers of "
     "the inputs",
-    "map": "the same Overview of Prepare, with the network at its coordinates",
+    "map": "the same, with the network at its coordinates",
     "components": "a table of all components of one type. See show_table",
-    "data": "published data, such as power plants, demand and costs, and the recipe "
-    "that fills the network with it. See get_data_recipe",
+    "data": "published data that can fill the network. See get_data_recipe",
     "composites": "the composite types with their parts and math, and a table of "
     "composites. See get_groups, edit_composite",
     "time": "the first and last snapshot to optimize, and grouped hours with charts of "
@@ -27,12 +26,11 @@ PANELS: dict[str, str] = {
     "networks, runs, scenarios and periods. See show_cases",
     "groups": "the same panel, with the energy carriers, technologies and other groups "
     "below the cases. See select",
-    "component_lists": "the same panel, with the components by type and the composites "
-    "below the cases. For their values, see components",
+    "component_lists": "the same panel, with the components by type and the composites. "
+    "For their values, see components",
     "outline": "the same panel, with the sections, figures and tables of the report "
     "below the cases, while the panel `report` is open. See get_report",
-    "agent": "the panel on the right with the chat with you, which goes on while it is "
-    "folded",
+    "agent": "the chat with you on the right, which goes on while it is folded",
     "help": "a short guide and all keys",
     "log": "what the human and the agent did",
     "solver": "log of the solver",
