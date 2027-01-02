@@ -1,0 +1,32 @@
+.data-page { overflow: auto; padding: 16px 20px; }
+.data-page h2 { margin: 0 0 4px; }
+.data-page > .muted { margin: 0 0 12px; max-width: 75ch; }
+.datasets { max-width: 980px; margin: 0 0 28px; padding: 0; list-style: none; border-block: 1px solid var(--line); }
+.datasets > li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 0; }
+.datasets > li + li { border-top: 1px solid var(--soft); }
+.datasets .about { flex: 1; min-width: 240px; }
+.datasets p { margin: 1px 0 3px; }
+.datasets a { color: inherit; }
+.datasets small svg { width: 11px; height: 11px; vertical-align: -1px; }
+.datasets progress { display: block; width: 100%; margin-top: 6px; accent-color: var(--accent); }
+.datasets .rows { flex-basis: 100%; min-width: 0; }
+.rows .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0; }
+.rows .filters input { width: 150px; }
+.rows .scroll { max-height: 320px; overflow: auto; }
+.rows .scroll th { top: 0; white-space: nowrap; }
+.recipe { display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); align-items: start; gap: 28px 36px; max-width: 1280px; }
+.recipe h3 { margin: 0 0 2px; }
+.recipe form > p { margin: 0 0 12px; }
+.recipe form > label { display: grid; grid-template-columns: 1fr minmax(0, 170px); gap: 12px; align-items: center; min-height: 34px; margin-bottom: 8px; }
+.recipe form > label > :not(span) { width: 100%; min-width: 0; box-sizing: border-box; }
+.recipe small { display: block; line-height: 1.3; }
+.recipe fieldset { margin: 0 0 12px; padding: 0; border: 0; }
+.recipe legend { padding: 0; margin-bottom: 6px; }
+.recipe .kinds label { display: inline-flex; align-items: center; gap: 4px; margin: 0 12px 4px 0; }
+.recipe .shares { max-height: 260px; overflow: auto; }
+.recipe .shares label { display: grid; grid-template-columns: 1fr 100px; gap: 12px; align-items: center; margin-bottom: 4px; }
+.recipe .shares input { min-width: 0; }
+.recipe .buttons { display: flex; gap: 8px; }
+.outcome { max-width: 980px; box-sizing: border-box; margin: 0 0 20px; padding: 10px 14px; border-radius: 10px; background: var(--notice); }
+.outcome p { margin: 4px 0 0; }
+.outcome ul { margin: 6px 0 0; padding-left: 18px; }

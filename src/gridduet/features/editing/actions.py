@@ -7,7 +7,7 @@ import numpy as np
 import pypsa
 from pydantic import Field
 
-from gridduet.core import checks, grid, groups, parts, shapes
+from gridduet.core import checks, grid, groups, parts, recipe, shapes
 from gridduet.core.catalogue import CATALOGUE, ComponentType
 from gridduet.core.digest import LOOKS
 from gridduet.core.grid import ActionError, Attribute, Change, Item, Json
@@ -386,6 +386,7 @@ def apply(s: Session, components: list[Update], scenario: str | None = None) -> 
         steps = [{k: v} for k, v in new_names.items()] if is_chain else [new_names]
         for step in steps:
             shapes.follow_renames(s.network, type_, step)
+            recipe.follow_renames(s.network, type_, step)
             grid.rename(s.network, type_, step)
             s.follow_renames([(type_, old, new) for old, new in step.items()])
 

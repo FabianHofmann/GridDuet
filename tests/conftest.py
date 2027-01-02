@@ -14,6 +14,7 @@ from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
 from model_server import ModelServer
 from preset_site import cache, site  # noqa: F401
+from published_data import published  # noqa: F401
 from websockets.sync.client import connect
 
 from gridduet.cli import mcp_config

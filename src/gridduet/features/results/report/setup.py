@@ -8,6 +8,7 @@ import pypsa
 
 from gridduet.core.catalogue import CATALOGUE, ComponentType
 from gridduet.core.grid import Amount, components, to_json
+from gridduet.core.recipe import DataSource
 from gridduet.core.session import Snapshots, snapshots
 from gridduet.features.results import carriers, units
 from gridduet.features.results.facts import active
@@ -53,9 +54,13 @@ class SetupSummary(TypedDict):
     demand: list[SetupDemand]
     technologies: list[SetupRow]
     limits: list[SetupLimit]
+    sources: list[DataSource]
+    """The published data that has filled the network, to cite it."""
 
 
-def summarize(n: pypsa.Network, state_id: int, colors: pypsa.Network) -> SetupSummary:
+def summarize(
+    n: pypsa.Network, state_id: int, colors: pypsa.Network, sources: list[DataSource]
+) -> SetupSummary:
     found: list[SetupRow] = []
     for type_ in SHOWN:
         found += technologies(n, type_, colors)
@@ -66,6 +71,7 @@ def summarize(n: pypsa.Network, state_id: int, colors: pypsa.Network) -> SetupSu
         "demand": demand(n, state_id),
         "technologies": found,
         "limits": limits(n),
+        "sources": sources,
     }
 
 

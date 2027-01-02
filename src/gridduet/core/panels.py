@@ -7,6 +7,8 @@ PANELS: dict[str, str] = {
     "the inputs",
     "map": "the same Overview of Prepare, with the network at its coordinates",
     "components": "a table of all components of one type. See show_table",
+    "data": "published data, such as power plants, demand and costs, and the recipe "
+    "that fills the network with it. See get_data_recipe",
     "composites": "the composite types with their parts and math, and a table of "
     "composites. See get_groups, edit_composite",
     "time": "the first and last snapshot to optimize, and grouped hours with charts of "

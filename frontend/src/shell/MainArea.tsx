@@ -30,7 +30,7 @@ const tabsOf = (group: Group) =>
 /** An area with one panel needs no tabs for it. */
 const isAlone = (group: Group) => tabsOf(group).length === 1;
 /** The tabs have the numbers 1 to 9 as keys, in the order in which they stand there. */
-const NUMBERED = (Object.keys(GROUPS) as Group[]).flatMap(tabsOf).slice(0, 9);
+const NUMBERED = (Object.keys(GROUPS) as Group[]).flatMap(tabsOf).filter(({ hasNoNumber }) => !hasNoNumber).slice(0, 9);
 const keysOf = (panel: Panel) => {
   const index = NUMBERED.indexOf(panel);
   return index < 0 ? undefined : `Mod+${index + 1}`;

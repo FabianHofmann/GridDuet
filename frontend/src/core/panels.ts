@@ -41,6 +41,8 @@ export interface Panel {
   component: ReactComponent<PanelProps>;
   /** Keys that open it, such as `Mod+I`. The tabs of `main` have numbers. */
   keys?: string;
+  /** A tab of `main` that gets no number, so that the keys of the others stay as they are. */
+  hasNoNumber?: boolean;
   /** It calls `useFocusRequest` to say where the cursor goes when keys open it. Else that is its tab. */
   takesFocus?: boolean;
   /** Keep a `bottom` panel alive while another tab is open. It must hide itself. */
