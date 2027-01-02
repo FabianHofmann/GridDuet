@@ -3,6 +3,7 @@ import {
   NavigationControl,
   setWorkerUrl,
   type GeoJSONSource,
+  type LayerSpecification,
   type Point,
   type StyleSpecification,
 } from "maplibre-gl";
@@ -15,7 +16,9 @@ setWorkerUrl(workerUrl);
 
 const BASEMAP = "https://tiles.openfreemap.org/styles";
 const LIGHT = { style: "positron", plain: "#f3f3f3" };
-const DARK = { style: "dark", plain: "#0c0c0c" };
+const DARK = { style: "dark", plain: "#1d1f20" };
+/** What the dark map draws. Its own colours are almost black. */
+const DARK_MAP = { water: "#151617", green: "#222525", line: "#2b2e2f", border: "#4a5051", name: "#868d8e" };
 const blank = (color: string) => ({
   version: 8 as const,
   sources: {},
@@ -47,6 +50,24 @@ const featuresOf = (boxes: Reserved[]) => ({
     },
   })),
 });
+
+function darkColor({ id, type }: LayerSpecification): string {
+  if (id.startsWith("water")) return DARK_MAP.water;
+  if (id.startsWith("boundary")) return DARK_MAP.border;
+  if (type === "line") return DARK_MAP.line;
+  return /wood|park/.test(id) ? DARK_MAP.green : DARK.plain;
+}
+
+/** The same map in the greys of the dark page. */
+function inGrey(style: StyleSpecification): StyleSpecification {
+  const layers = style.layers.map((layer) => {
+    const paint: Record<string, unknown> = { ...layer.paint };
+    if (layer.type === "symbol") Object.assign(paint, { "text-color": DARK_MAP.name, "text-halo-color": DARK.plain });
+    else for (const key of Object.keys(paint)) if (key.endsWith("-color")) paint[key] = darkColor(layer);
+    return { ...layer, paint } as LayerSpecification;
+  });
+  return { ...style, layers };
+}
 
 /** With invisible images on top. The map places those first, and hides its names below them. */
 const withReserved = (style: StyleSpecification, boxes: Reserved[]): StyleSpecification => ({
@@ -127,7 +148,7 @@ export function createMap(container: HTMLElement, onBox?: OnBox, isFixed = false
     return fetch(address, { signal })
       .then((response) => {
         if (response.ok && !signal.aborted)
-          map.setStyle(address, { transformStyle: (_, style) => withReserved(style, reserved) });
+          map.setStyle(address, { transformStyle: (_, style) => withReserved(isDark ? inGrey(style) : style, reserved) });
       })
       .catch(() => undefined);
   };

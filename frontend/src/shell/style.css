@@ -105,7 +105,7 @@ header > button:not(.quiet) { margin-left: 8px; padding: 7px 16px; }
 .scope-line .selected svg { width: 14px; height: 14px; }
 .scope-line .in-chart { padding-right: 4px; color: var(--muted); }
 .scope-line .in-chart strong { color: var(--ink); font-weight: 600; }
-.scope-line .link { color: var(--accent-hover); }
+.scope-line .link { color: var(--accent-hover); text-decoration: underline var(--link-line); }
 .scope-line > small { flex-shrink: 4; font-size: 12px; }
 /* A titled part of the left side. */
 .block { margin-bottom: 10px; padding: 4px; border: 1px solid var(--line); border-radius: 10px; }

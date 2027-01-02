@@ -54,7 +54,7 @@
 
 .time-bar { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-top: 1px solid var(--line); }
 .below .time-bar { border-top: 0; }
-.time-bar [aria-pressed="true"] { color: var(--accent); }
+.time-bar [aria-pressed="true"] { color: var(--accent); background: var(--switched-on); }
 .time-bar input[type="range"] { flex: 1; min-width: 0; padding: 0; border: 0; accent-color: var(--accent); }
 .time-bar .light { display: flex; margin-right: -4px; color: #6f7f99; }
 .time-bar .light[data-light="day"] { color: #c98a12; }

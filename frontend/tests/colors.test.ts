@@ -78,3 +78,16 @@ test("in the dark, one can see what the network draws in black", () => {
   assert.notDeepEqual(scaleColor(0), scaleColor(1));
   choosePalette(false);
 });
+
+test("in the dark, no grey looks brown", () => {
+  const warmth = ([r, , b]: Rgb) => r! - b!;
+  for (const name of ["page", "surface", "soft", "line", "field", "canvas", "edge", "muted", "thread"])
+    assert.ok(warmth(read(dark, name)) <= 0, name);
+  choosePalette(true);
+  const rgb = (color: string) => visible(color).match(/\d+/g)!.map(Number) as Rgb;
+  // The demand, and a link.
+  for (const grey of ["#7a6f66", "#6f665e"]) assert.equal(warmth(rgb(grey)), 0);
+  // Lignite is brown.
+  assert.ok(warmth(rgb("#8a5a3c")) > 60);
+  choosePalette(false);
+});
