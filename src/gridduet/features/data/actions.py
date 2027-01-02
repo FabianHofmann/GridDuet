@@ -379,6 +379,8 @@ def confirm_removal(
     if s.actor == "human":
         return None
     saved = recipe.read(s.network)
+    if any(part not in saved for part in remove or ()):
+        return None  # The action refuses it.
     gone: list[PartName] = [*(remove or ()), *given_parts(demand, power_plants, costs)]
     counts = {
         part: sum(len(x) for x in recipe.existing(s.network, saved[part]).values())

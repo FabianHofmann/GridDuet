@@ -88,7 +88,7 @@ To sign the macOS app, add these secrets to the repository: `APPLE_CERTIFICATE` 
 - **Look at it** shows the rows of a dataset before you use it. **Source** leads to its authors, and its licence is beside that.
 - The network keeps a **recipe**: what was added, with which options, from which version of which data. It is saved in the file, and a report lists the sources under *Setup*. You need the data only to run a recipe, not to open the network.
 - **Run it again** with another year or country, and the new components replace those of the last time. This also replaces what you have changed in them since. New plants get the costs of the recipe, and your own components keep theirs. Undo brings everything back.
-- PyPSA wants investment and fixed costs for the time that the snapshots stand for, not for a year. So on a network with one day, they are a 365th. Set the costs again if you change the snapshots or their weights.
+- PyPSA wants investment and fixed costs for the time that the snapshots stand for, not for a year. So on a network with one day, they are a 365th. Set the costs again if you change the snapshots or their weights. If you optimize only some of the snapshots, the investment is still that for all of them.
 - **Remove** deletes what a part has created. Values that it has changed in your own components stay.
 - Say to which country a bus belongs with a column or a group, or name the one country of all buses.
 - A demand comes from the same date and hour (UTC) of its year, so weekends can be at other dates. If scenarios have different loads, they keep their differences. Gaps of up to three hours are filled. With longer ones, nothing is added and a message names the years that are complete.

@@ -168,11 +168,15 @@ def read(n: pypsa.Network) -> Recipe:
             part = PART.validate_python((found or {}).get(name))
         except ValidationError:
             continue
+        model = TYPES[name]
+        # A later version may have more options.
+        known = {k: v for k, v in part["options"].items() if k in model.model_fields}
         try:
-            TYPES[name].model_validate(part["options"])
+            options = model.model_validate(known)
         except ValidationError:
-            # From another version. What it has created must not be added twice.
-            part["options"] = TYPES[name]().model_dump(mode="json")
+            # What it has created is still needed, so that it is not added twice.
+            options = model()
+        part["options"] = options.model_dump(mode="json")
         part["created"] = {
             type_: names
             for type_, names in part["created"].items()

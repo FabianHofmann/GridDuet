@@ -252,15 +252,15 @@ def demand_of(n: pypsa.Network, code: str, options: DemandOptions) -> np.ndarray
 def hours_each(n: pypsa.Network, times: pd.DatetimeIndex) -> int:
     """How many hours a snapshot stands for, if all are equally far apart.
 
-    Otherwise, as with typical days or one hour of each week, each takes the value of
-    its hour.
+    Otherwise, as with typical days or single hours that only stand for themselves,
+    each takes the value of its hour.
     """
     steps = np.unique(np.diff(times.to_numpy()))
     if len(steps) != 1:
         return 1
     hours = int(steps[0] // np.timedelta64(1, "h"))
     is_whole = np.allclose(n.snapshot_weightings.generators, hours)
-    return max(1, hours) if hours < 24 or (hours == 24 and is_whole) else 1
+    return max(1, hours) if hours <= 24 or is_whole else 1
 
 
 def note_weekdays(n: pypsa.Network, year: int, done: Done) -> None:
@@ -476,7 +476,7 @@ FUEL = {
 """Technologies whose fuel has rows of its own."""
 RENEWABLE = {"solid biomass"}
 """What its CO2 was taken from the air."""
-CLEAN = {*WEATHER, "solar-utility", "solar-rooftop", "hydro", "nuclear"}
+CLEAN = {*WEATHER, "solar-utility", "solar-rooftop", "hydro", "nuclear", "biomass"}
 
 
 def usable() -> list[str]:
@@ -535,7 +535,10 @@ def set_costs(
     generators: dict[str, dict[str, Any]] = {}
     stores: dict[str, dict[str, Any]] = {}
     emissions: dict[str, dict[str, Any]] = {}
-    with_emissions = one.carriers.index if only is None else only.get("Carrier", [])
+    with_emissions = one.carriers.index
+    if only is not None:
+        # What the user has set stays.
+        with_emissions = with_emissions[one.carriers.co2_emissions == 0]
     misfits: list[str] = []
     for name, carrier in units.carrier.items():
         tech = chosen.get(carrier)

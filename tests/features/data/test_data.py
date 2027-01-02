@@ -552,3 +552,38 @@ def test_odd_components_get_no_costs(call: Any, session: Session, n: Any) -> Non
     assert session.network.carriers.co2_emissions["gas"] == 0.2
     call("prepare_network", costs={"technologies": {"gas": "solar"}})
     assert session.network.carriers.co2_emissions["gas"] == 0
+
+
+@pytest.mark.parametrize("hours", [24, 48, 168])
+def test_whole_days_have_their_mean(
+    call: Any, session: Session, n: Any, hours: int
+) -> None:
+    n.set_snapshots(pd.date_range("2019-01-01", periods=5, freq=f"{hours}h"))
+    n.snapshot_weightings.loc[:, :] = hours
+    n.loads_t.p_set = pd.DataFrame(index=n.snapshots)
+    n.loads["p_set"] = 1.0
+    call("prepare_network", demand=DE)
+    total = session.network.loads_t.p_set.sum(axis=1)
+    assert total.iloc[1] == pytest.approx(20000 + hours + (hours - 1) / 2, abs=0.01)
+
+
+def test_new_plants_on_an_old_carrier_have_emissions(
+    call: Any, session: Session, n: Any
+) -> None:
+    n.add("Carrier", "coal")
+    call("prepare_network", costs={"technologies": {"gas": "CCGT"}})
+    call("prepare_network", power_plants=DE)
+    assert session.network.carriers.co2_emissions["coal"] == 0.34
+
+
+def test_options_of_another_version(call: Any, session: Session, n: Any) -> None:
+    call("prepare_network", costs={"year": 2050, "technologies": {"gas": "CCGT"}})
+    meta = recipe.read(session.network)
+    meta["costs"]["options"]["new"] = 1
+    recipe.write(session.network, meta)
+    assert recipe.read(session.network)["costs"]["options"]["year"] == 2050
+    meta["costs"]["options"] = {}
+    recipe.write(session.network, meta)
+    assert recipe.read(session.network)["costs"]["options"]["year"] == 2030
+    with pytest.raises(ActionError, match="no recipe for the demand"):
+        call("prepare_network", remove=["demand"], actor="agent")
