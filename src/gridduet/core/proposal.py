@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 import pypsa
 
-from gridduet.core import grid, groups, overrides, parts, settings, shapes
+from gridduet.core import grid, groups, overrides, parts, recipe, settings, shapes
 from gridduet.core.catalogue import CATALOGUE, ComponentType
 from gridduet.core.grid import ActionError, Json, Value
 from gridduet.core.refs import Ref
@@ -59,7 +59,7 @@ class ProposalInfo(TypedDict):
     counts: Counts
     parts: list[str]
     """New scenarios or periods, and changed groups, composites, custom constraints,
-    shapes or optimization settings, in words."""
+    shapes, published data or optimization settings, in words."""
 
 
 @dataclass
@@ -387,7 +387,7 @@ def new_parts(old: pypsa.Network, new: pypsa.Network) -> list[str]:
         )
         found.append(f"Investment periods: {', '.join(texts)}")
     found += groups.changes(old, new) + overrides.changes(old, new)
-    found += shapes.changes(old, new)
+    found += shapes.changes(old, new) + recipe.changes(old, new)
     return found + settings.changes(old, new)
 
 

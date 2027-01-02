@@ -326,6 +326,21 @@ function SetupTable() {
           ))}
         </ul>
       )}
+      {data.sources.length > 0 && (
+        <p>
+          Data:{" "}
+          {data.sources.map(({ dataset, name, version, licence, link }, i) => (
+            <span key={dataset}>
+              {i > 0 && ", "}
+              <a data-agent="get_setup_summary" href={link} target="_blank" rel="noreferrer">
+                {name}
+              </a>{" "}
+              {version} (licence: {licence})
+            </span>
+          ))}
+          .
+        </p>
+      )}
     </>
   );
 }

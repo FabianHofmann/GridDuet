@@ -75,6 +75,27 @@ To sign the macOS app, add these secrets to the repository: `APPLE_CERTIFICATE` 
 
 **Source** leads to the authors of each one. If you publish something with it, cite them.
 
+## Fill a network with published data
+
+*Prepare*, *Data* fills a network that has buses. Or ask the agent: *Add the German power plants of 2025 and the demand of 2019, with costs for 2030*.
+
+| Data | Download | What you get |
+| --- | --- | --- |
+| Demand of European countries (ENTSO-E) | 29 MB | Hourly demand of 2015 to 2025, shared among the loads or buses of a country |
+| Power plants of [powerplantmatching](https://github.com/PyPSA/powerplantmatching) | 40 MB | The plants that run in a year, as one generator or store per technology at the nearest bus of their country |
+| [Technology data](https://github.com/PyPSA/technology-data) of PyPSA, 2020 to 2050 | 2 MB | Investment, fixed and variable costs, efficiencies and emissions |
+
+- **Look at it** shows the rows of a dataset before you use it. **Source** leads to its authors, and its licence is beside that.
+- The network keeps a **recipe**: what was added, with which options, from which version of which data. It is saved in the file, and a report lists the sources under *Setup*. You need the data only to run a recipe, not to open the network.
+- **Run it again** with another year or country, and the new components replace those of the last time. This also replaces what you have changed in them since. New plants get the costs of the recipe, and your own components keep theirs. Undo brings everything back.
+- PyPSA wants investment and fixed costs for the time that the snapshots stand for, not for a year. So on a network with one day, they are a 365th. Set the costs again if you change the snapshots or their weights. If you optimize only some of the snapshots, the investment is still that for all of them.
+- **Remove** deletes what a part has created. Values that it has changed in your own components stay.
+- Say to which country a bus belongs with a column or a group, or name the one country of all buses.
+- A demand comes from the same date and hour (UTC) of its year, so weekends can be at other dates. If scenarios have different loads, they keep their differences. Gaps of up to three hours are filled. With longer ones, nothing is added and a message names the years that are complete.
+- Wind and sun need a profile, which the data does not have. The form suggests a generator of your network that has a fitting one. Without a profile, they are left out, and a note says how much.
+
+The downloads are in `~/.cache/gridduet/data`, and the bin beside a dataset deletes them. Everything works offline after that.
+
 ## Edit a network
 
 - **Draw a line**: choose *Components* in the panel on the left, press **+** beside it, choose *Line* and click two buses, on the map or in the schematic. Or drag from the dot below a bus to another bus. Links and other branches work the same way. A new bus goes where you click on the map.
@@ -113,7 +134,7 @@ Press **Ctrl+K** for the command palette, a small window that finds all commands
 | Ctrl+O, Ctrl+S, Ctrl+Shift+S | Open, Save, Save as |
 | Ctrl+Z, Ctrl+Shift+Z | Undo, Redo. In the report, Ctrl+Z undoes there |
 
-The terminal keeps its own keys. On Linux, leave it with Ctrl+Shift+P. In the browser, these keys replace those of the browser, for example to go to another tab.
+*Data* under *Prepare* has no key of its own. The terminal keeps its own keys. On Linux, leave it with Ctrl+Shift+P. In the browser, these keys replace those of the browser, for example to go to another tab.
 
 ## Light or dark
 
@@ -491,7 +512,7 @@ The **Terminal** is for those who know Claude Code. There it can also use files 
 
 The server listens on `127.0.0.1` only. It checks the host name, the `Origin` header and a token for every request, and for all WebSockets. You and the agent have different tokens. The agent's token cannot grant confirmations, and applying a proposal needs one.
 
-**In the chat**, the agent has only the PyPSA tools: no shell, no web except the download of the presets, and no files except networks and CSV files in the workspace. It ignores your other MCP servers and any Claude Code settings in the workspace folder. Hooks in your own Claude Code settings still run.
+**In the chat**, the agent has only the PyPSA tools: no shell, no web except the download of the presets and the published data, and no files except networks and CSV files in the workspace. It ignores your other MCP servers and any Claude Code settings in the workspace folder. Hooks in your own Claude Code settings still run.
 
 > [!WARNING]
 > **The terminal can do more than the chat.** Claude Code runs there with the rights of your user account. It can run commands and change files outside the workspace. Previews and confirmations cover the PyPSA tools only. A shell command such as `rm network.nc` does not pass through them.
@@ -598,6 +619,14 @@ The human can show another network while the agent works. Then the next call of 
 `features/files/presets.py` lists them. A file with a checksum is refused if it is another one. PyPSA still replaces two of its examples, so these have none. Archives such as those on Zenodo have up to 24 GB, so `start` and `size` say which bytes of an archive hold the one network, and only these are downloaded. A download goes on where its connection broke.
 
 `open_preset` returns at once, as `optimize` does. A thread in `downloads.py` does the rest, and `get_state` says how far it is.
+
+### Published data
+
+`features/data/catalogue.py` lists the datasets, each with a version, a licence and the checksum of its files. They are kept by version, so a new version never changes an old one. To update a dataset, change its version, links, sizes and checksums.
+
+To add one, write its entry, a reader in `tables.py` that gives one tidy table, and the step that uses it in `steps.py`. Its options go into `core/recipe.py`.
+
+`prepare_network` never downloads. A proposal runs again after each edit of the human, which has to be quick and give the same every time. The recipe is in `n.meta`, so it is saved, undone and proposed with the components. The agent gets only a few rows of a table. The values go from the file into the network and not through the conversation.
 
 ### Large networks
 
@@ -739,6 +768,8 @@ Use the browser for daily work. To check the desktop window without building an 
 
 ## Limits
 
+- Published data covers Europe, and only the datasets of the catalogue. Profiles of wind, sun and rivers are not among them. Hydro plants with a reservoir are left out, because the data does not say how much water flows in.
+- The power plants of the published data run in all investment periods, also after they would close.
 - Line types and transformer types are kept and used, but not shown.
 - Areas can be imported, created around the buses and deleted, but not drawn by hand or changed one by one. The proposal of the agent names new areas, and the map draws them once you apply it. Only the map has them, not the schematic and not the map in *Statistics*.
 - The GUI does not offer new storage units, because PyPSA is going to replace them with stores. Existing ones can be edited.

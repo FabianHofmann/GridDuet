@@ -13,6 +13,8 @@ from typing import Literal
 
 import pypsa
 
+from gridduet.core.downloads import Remote
+
 Kind = Literal["Europe", "Germany", "Carbon management in Europe", "Small"]
 
 PYPSA = "https://data.pypsa.org/networks/examples"
@@ -40,6 +42,10 @@ class Preset:
     has_results: bool = False
     start: int | None = None
     """The first byte of its compressed data in a ZIP archive."""
+
+    @property
+    def remote(self) -> Remote:
+        return Remote(self.url, self.size, self.sha256, self.start)
 
 
 def carbon(id_: str, name: str, what: str, file: int, size: int, sha: str) -> Preset:

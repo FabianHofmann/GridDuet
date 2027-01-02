@@ -60,7 +60,7 @@ def test_the_tools_stay_short(session: Any) -> None:
     assert ACTIONS.keys() >= AT_ONCE
     assert sum(sizes[name] for name in AT_ONCE) < 35_000
     # Claude reads the others only when it needs them, so a new action may add to these.
-    assert sum(sizes.values()) < 130_000
+    assert sum(sizes.values()) < 137_000
     for name, action in ACTIONS.items():
         assert len(action.description) < 2_048, f"Claude Code cuts {name} off"
 

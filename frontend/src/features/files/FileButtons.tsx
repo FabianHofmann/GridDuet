@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { callAction } from "../../core/api";
 import { useCommands } from "../../core/commands";
 import { withKeys } from "../../core/keys";
-import { useOpenRequest } from "../../core/opened";
+import { openPanel, useOpenRequest } from "../../core/opened";
 import { withUnsaved } from "../../core/unsaved";
 import { act, settled, showError, useStore } from "../../core/store";
 import { NewNetwork } from "./NewNetwork";
@@ -20,8 +20,8 @@ const told = new Set<number>();
 export function FileButtons() {
   const { network, workspace, downloads, save_problem } = useStore((s) => s.session)!;
   const runs = network.runs_to_save;
-  const all = Object.values(downloads);
-  const incoming = all.find(({ status }) => status !== "failed") ?? all[0];
+  const all = Object.entries(downloads);
+  const [id, incoming] = all.find(([, { status }]) => status !== "failed") ?? all[0] ?? [];
   const dialog = useRef<HTMLDialogElement>(null);
   const [mode, setMode] = useState<"new" | "open" | "save">("open");
   const [opened, setOpened] = useState(0);
@@ -94,7 +94,7 @@ export function FileButtons() {
         <FilePlus2 /> New
       </button>
       {incoming && (
-        <button data-agent="step" className="quiet incoming" title={incoming.problem ?? undefined} onClick={() => show("new")}>
+        <button data-agent="step" className="quiet incoming" title={incoming.problem ?? undefined} onClick={() => (id?.startsWith("data:") ? openPanel("data") : show("new"))}>
           {incoming.status === "failed" ? (
             <span className="warning">Download failed</span>
           ) : (

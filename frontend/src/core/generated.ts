@@ -266,7 +266,7 @@ export const CATALOGUE = {
 
 export type ComponentType = keyof typeof CATALOGUE;
 
-export type PanelName = "schematic" | "map" | "components" | "composites" | "time" | "optimization" | "input_statistics" | "overview" | "statistics" | "report" | "cases" | "groups" | "component_lists" | "outline" | "agent" | "help" | "log" | "solver" | "terminal" | "proposal";
+export type PanelName = "schematic" | "map" | "components" | "data" | "composites" | "time" | "optimization" | "input_statistics" | "overview" | "statistics" | "report" | "cases" | "groups" | "component_lists" | "outline" | "agent" | "help" | "log" | "solver" | "terminal" | "proposal";
 
 export const INPUT_METRICS: readonly string[] = ["demand", "available_energy", "installed_capacity", "installed_storage", "expansion_limit", "availability", "marginal_cost", "investment_cost", "installed_cost"];
 
@@ -481,6 +481,7 @@ export const READ_ONLY: ReadonlySet<string> = new Set([
   "get_analysis_choices",
   "get_analysis_over_time",
   "get_components",
+  "get_data_recipe",
   "get_day_pattern",
   "get_dispatch",
   "get_energy_flows",
@@ -499,8 +500,10 @@ export const READ_ONLY: ReadonlySet<string> = new Set([
   "get_state",
   "get_statistics",
   "get_workflow",
+  "list_datasets",
   "list_files",
   "list_presets",
+  "read_dataset",
   "read_geojson"
 ]);
 
@@ -693,6 +696,11 @@ export type BusState = {
 export type CancelOptimizationArgs = {
 };
 
+export type CarrierCosts = {
+  carrier: string;
+  technology: string | null;
+};
+
 export type CarrierRow = {
   type: ComponentType;
   carrier: string;
@@ -852,6 +860,17 @@ export type CompositeTypeInfo = {
   problem: string | null;
 };
 
+export type CostOptions = {
+  year?: 2020 | 2025 | 2030 | 2035 | 2040 | 2045 | 2050;
+  discount_rate?: number;
+  technologies?: Record<string, "onwind" | "offwind" | "solar" | "solar-utility" | "solar-rooftop" | "ror" | "hydro" | "OCGT" | "CCGT" | "central gas CHP" | "coal" | "lignite" | "nuclear" | "oil" | "biomass" | "central solid biomass CHP" | "waste CHP" | "PHS" | "battery" | null> | null;
+};
+
+export type CountryColumn = {
+  name: string;
+  countries: Array<string>;
+};
+
 export type Counts = {
   added: number;
   changed: number;
@@ -894,6 +913,50 @@ export type CreatedAreas = {
   total_without: number;
 };
 
+export type DataColumn = {
+  name: string;
+  unit: string | null;
+};
+
+export type DataRecipe = {
+  demand: RecipePart | null;
+  power_plants: RecipePart | null;
+  costs: RecipePart | null;
+  country_columns: Array<CountryColumn>;
+  bus_carriers: Array<string>;
+  profiles: Record<string, Array<string>>;
+  carriers: Array<CarrierCosts>;
+  technologies: Array<string>;
+  kinds: Array<string>;
+  demand_buses: Array<string>;
+};
+
+export type DataRows = {
+  columns: Array<DataColumn>;
+  rows: Array<Array<string | number | boolean | null>>;
+  total: number;
+};
+
+export type DataSource = {
+  dataset: string;
+  name: string;
+  version: string;
+  licence: string;
+  link: string;
+};
+
+export type DatasetInfo = {
+  id: "demand" | "power_plants" | "costs";
+  name: string;
+  description: string;
+  version: string;
+  licence: string;
+  licence_note: string | null;
+  source: string;
+  megabytes: number;
+  is_downloaded: boolean;
+};
+
 export type DayPattern = {
   outdated: boolean;
   objective: number | "inf" | "-inf" | null;
@@ -931,6 +994,16 @@ export type Demand = {
   peak_unit: string;
 };
 
+export type DemandOptions = {
+  countries?: Array<string> | null;
+  country_by?: string;
+  bus_carrier?: string;
+  year?: number;
+  split?: "loads" | "equal" | "shares";
+  shares?: Record<string, number> | null;
+  scale?: number;
+};
+
 export type Demanded = {
   unit: string;
   amount: number | "inf" | "-inf" | null;
@@ -938,6 +1011,10 @@ export type Demanded = {
 
 export type DescribeTypeArgs = {
   type: ComponentType;
+};
+
+export type DiscardDatasetArgs = {
+  dataset: "demand" | "power_plants" | "costs";
 };
 
 export type DiscardDownloadArgs = {
@@ -975,6 +1052,10 @@ export type Download = {
   status: "downloading" | "opening" | "failed";
   progress: number;
   problem: string | null;
+};
+
+export type DownloadDatasetArgs = {
+  dataset: "demand" | "power_plants" | "costs";
 };
 
 export type DuplicateNetworkArgs = {
@@ -1202,6 +1283,9 @@ export type GetComponentsArgs = {
   limit?: number;
   offset?: number;
   scenario?: string | null;
+};
+
+export type GetDataRecipeArgs = {
 };
 
 export type GetDayPatternArgs = {
@@ -1462,6 +1546,9 @@ export type Label = {
   members: number;
   has_inside: boolean;
   unit?: string;
+};
+
+export type ListDatasetsArgs = {
 };
 
 export type ListFilesArgs = {
@@ -1790,9 +1877,33 @@ export type PlaceInSchematicArgs = {
   beside: string;
 };
 
+export type PlantOptions = {
+  countries?: Array<string> | null;
+  country_by?: string;
+  bus_carrier?: string;
+  year?: number;
+  technologies?: Array<string> | null;
+  profiles?: Record<"onwind" | "offwind" | "solar" | "ror", string> | null;
+};
+
 export type PlayResultsArgs = {
   playing?: boolean | null;
   moving_arrows?: boolean | null;
+};
+
+export type PrepareNetworkArgs = {
+  demand?: DemandOptions | null;
+  power_plants?: PlantOptions | null;
+  costs?: CostOptions | null;
+  remove?: Array<"demand" | "power_plants" | "costs"> | null;
+};
+
+export type Prepared = {
+  created: Record<ComponentType, number>;
+  changed: number;
+  removed: number;
+  megawatts: Record<string, number>;
+  notes: Array<string>;
 };
 
 export type PresetInfo = {
@@ -1912,6 +2023,15 @@ export type Range = {
   max?: number | null;
 };
 
+export type ReadDatasetArgs = {
+  dataset: "demand" | "power_plants" | "costs";
+  year?: number | null;
+  country?: string | null;
+  search?: string | null;
+  limit?: number;
+  offset?: number;
+};
+
 export type ReadGeojsonArgs = {
   path?: string | null;
   geojson?: string | null;
@@ -1923,6 +2043,12 @@ export type Recipe = {
   starts_from: Array<string | null>;
   problem: string | null;
   can_undo: boolean;
+};
+
+export type RecipePart = {
+  options: Record<string, unknown>;
+  source: DataSource;
+  created: number;
 };
 
 export type RedoArgs = {
@@ -2263,6 +2389,7 @@ export type SetupSummary = {
   demand: Array<SetupDemand>;
   technologies: Array<SetupRow>;
   limits: Array<SetupLimit>;
+  sources: Array<DataSource>;
 };
 
 export type Shape = {
@@ -2650,8 +2777,10 @@ export interface Actions {
   delete_components: { arguments: DeleteComponentsArgs; result: Record<string, unknown> | Waiting };
   delete_shapes: { arguments: DeleteShapesArgs; result: Record<string, unknown> | Waiting };
   describe_type: { arguments: DescribeTypeArgs; result: Array<Attribute> };
+  discard_dataset: { arguments: DiscardDatasetArgs; result: Array<DatasetInfo> };
   discard_download: { arguments: DiscardDownloadArgs; result: Array<PresetInfo> };
   discard_proposal: { arguments: DiscardProposalArgs; result: Record<string, unknown> };
+  download_dataset: { arguments: DownloadDatasetArgs; result: DatasetInfo };
   duplicate_network: { arguments: DuplicateNetworkArgs; result: OpenNetwork };
   edit_composite: { arguments: EditCompositeArgs; result: Record<string, unknown> };
   edit_group: { arguments: EditGroupArgs; result: Record<string, unknown> };
@@ -2664,6 +2793,7 @@ export interface Actions {
   get_analysis_choices: { arguments: GetAnalysisChoicesArgs; result: AnalysisChoices };
   get_analysis_over_time: { arguments: GetAnalysisOverTimeArgs; result: AnalysisOverTime };
   get_components: { arguments: GetComponentsArgs; result: Items };
+  get_data_recipe: { arguments: GetDataRecipeArgs; result: DataRecipe };
   get_day_pattern: { arguments: GetDayPatternArgs; result: DayPattern };
   get_dispatch: { arguments: GetDispatchArgs; result: Dispatch };
   get_energy_flows: { arguments: GetEnergyFlowsArgs; result: EnergyFlows };
@@ -2684,6 +2814,7 @@ export interface Actions {
   get_workflow: { arguments: GetWorkflowArgs; result: KnownWorkflow };
   import_shapes: { arguments: ImportShapesArgs; result: ImportedShapes | Waiting };
   import_time_series: { arguments: ImportTimeSeriesArgs; result: Imported };
+  list_datasets: { arguments: ListDatasetsArgs; result: Array<DatasetInfo> };
   list_files: { arguments: ListFilesArgs; result: Array<string> };
   list_presets: { arguments: ListPresetsArgs; result: Array<PresetInfo> };
   load_network: { arguments: LoadNetworkArgs; result: NetworkInfo | Waiting };
@@ -2695,7 +2826,9 @@ export interface Actions {
   optimize: { arguments: OptimizeArgs; result: Run };
   place_in_schematic: { arguments: PlaceInSchematicArgs; result: ViewRequest };
   play_results: { arguments: PlayResultsArgs; result: ViewRequest };
+  prepare_network: { arguments: PrepareNetworkArgs; result: Prepared | Waiting };
   propose_changes: { arguments: ProposeChangesArgs; result: Proposed };
+  read_dataset: { arguments: ReadDatasetArgs; result: DataRows };
   read_geojson: { arguments: ReadGeojsonArgs; result: ShapeFile };
   redo: { arguments: RedoArgs; result: Record<string, unknown> | Waiting };
   remove_group: { arguments: RemoveGroupArgs; result: Record<string, unknown> };

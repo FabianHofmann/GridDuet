@@ -4,7 +4,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import Field, ValidationError
 
-from gridduet.core import parts, registry, settings
+from gridduet.core import parts, recipe, registry, settings
 from gridduet.core.grid import ActionError
 from gridduet.core.parts import Cases
 from gridduet.core.registry import action
@@ -57,7 +57,9 @@ ONLY_CHART = (
 @action(tell=without_drawing)
 def get_setup_summary(s: Session) -> SetupSummary:
     """Sum up the inputs: time, demand, technologies with their costs, and limits."""
-    return summarize(settings.optimized(s.period_inputs), s.state_id, s.inputs)
+    sources = [part["source"] for part in recipe.read(s.network).values()]
+    inputs = settings.optimized(s.period_inputs)
+    return summarize(inputs, s.state_id, s.inputs, sources)
 
 
 def tell_report(s: Session, answer: Any) -> Any:

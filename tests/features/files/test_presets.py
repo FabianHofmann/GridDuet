@@ -11,7 +11,9 @@ import pypsa
 import pytest
 from preset_site import Site
 
+from gridduet.core import downloads as core_downloads
 from gridduet.core import parts
+from gridduet.core.downloads import asked_to_wait
 from gridduet.core.grid import ActionError
 from gridduet.core.session import Session
 from gridduet.features.files import actions, downloads
@@ -186,7 +188,7 @@ def test_say_what_failed(
     assert not file_of(preset()).exists()
     site.server.shutdown()
     site.server.server_close()
-    monkeypatch.setattr(downloads, "TRIES", 1)
+    monkeypatch.setattr(core_downloads, "TRIES", 1)
     assert "cannot be downloaded" in problem()
     with pytest.raises(ActionError, match="no preset 'x'"):
         call("open_preset", preset="x")
@@ -222,7 +224,7 @@ def test_wait_as_long_as_a_busy_server_asks(asked: str, seconds: int) -> None:
     request = httpx.Request("GET", "https://example.org")
     response = httpx.Response(429, headers={"Retry-After": asked}, request=request)
     error = httpx.HTTPStatusError("", request=request, response=response)
-    assert downloads.asked_to_wait(error) == seconds
+    assert asked_to_wait(error) == seconds
 
 
 def test_presets_are_complete() -> None:
