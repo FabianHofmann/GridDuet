@@ -10,7 +10,7 @@ from typing import Annotated, Any, Literal, TypedDict
 import pypsa
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
-from gridduet.core import grid
+from gridduet.core import grid, groups
 from gridduet.core.catalogue import ComponentType
 
 META = "gridduet_recipe"
@@ -135,7 +135,7 @@ class DataSource(TypedDict):
     name: str
     version: str
     licence: str
-    link: str
+    link: Annotated[str, Field(pattern="^https://")]
 
 
 class Part(TypedDict):
@@ -149,6 +149,12 @@ TYPES: dict[PartName, type[RecipeOptions]] = {
     "power_plants": PlantOptions,
     "costs": CostOptions,
 }
+CREATES: dict[PartName, set[ComponentType]] = {
+    "demand": {"Load"},
+    "power_plants": {"Generator", "Store", "Carrier"},
+    "costs": set(),
+}
+"""Only these may be replaced, whatever a file says."""
 PART = TypeAdapter(Part)
 Recipe = dict[PartName, Part]
 
@@ -160,9 +166,18 @@ def read(n: pypsa.Network) -> Recipe:
     for name in PARTS if isinstance(found, dict) else ():
         try:
             part = PART.validate_python((found or {}).get(name))
-            TYPES[name].model_validate(part["options"])
         except ValidationError:
             continue
+        try:
+            TYPES[name].model_validate(part["options"])
+        except ValidationError:
+            # From another version. What it has created must not be added twice.
+            part["options"] = TYPES[name]().model_dump(mode="json")
+        part["created"] = {
+            type_: names
+            for type_, names in part["created"].items()
+            if type_ in CREATES[name]
+        }
         recipe[name] = part
     return recipe
 
@@ -177,9 +192,24 @@ def existing(n: pypsa.Network, part: Part) -> dict[ComponentType, list[str]]:
     """What a part has created and nobody has deleted."""
     found = {}
     for type_, names in part["created"].items():
-        known = set(grid.names(n, type_))
+        # A composite is only deleted as a whole.
+        static = groups.outside_composites(grid.components(n, type_).static)
+        known = set(static.index.get_level_values("name"))
         found[type_] = [name for name in names if name in known]
     return found
+
+
+def forget(n: pypsa.Network, type_: ComponentType, names: list[str]) -> None:
+    """Something new with the name of what is deleted is not the recipe's."""
+    recipe, gone = read(n), set(names)
+    is_changed = False
+    for part in recipe.values():
+        before = part["created"].get(type_, [])
+        if not gone.isdisjoint(before):
+            part["created"][type_] = [name for name in before if name not in gone]
+            is_changed = True
+    if is_changed:
+        write(n, recipe)
 
 
 def follow_renames(n: pypsa.Network, type_: ComponentType, new: dict[str, str]) -> None:

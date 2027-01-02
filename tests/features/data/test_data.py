@@ -322,14 +322,16 @@ def test_set_costs(call: Any, session: Session, n: Any) -> None:
     answer = call("prepare_network", costs={"technologies": {"gas": "CCGT"}})
     network = session.network
     gas = network.generators.loc["Frankfurt gas"]
-    assert gas.capital_cost == pytest.approx(1e6 * annuity(25), abs=0.01)
+    # The network has one day, and PyPSA wants the costs of that.
+    day = 1 / 365
+    assert gas.capital_cost == pytest.approx(1e6 * annuity(25) * day, abs=1e-3)
     assert pd.isna(gas.overnight_cost)
     assert gas.marginal_cost == 4 + 30 / 0.5
     assert gas.efficiency == 0.5
     assert network.carriers.co2_emissions["gas"] == 0.2
     battery = network.stores.loc["Munich battery"]
     each = 200 * annuity(10) / 4 + 100 * annuity(20)
-    assert battery.capital_cost == pytest.approx(1000 * each, abs=0.01)
+    assert battery.capital_cost == pytest.approx(1000 * each * day, abs=1e-3)
     assert battery.efficiency_store == pytest.approx(0.9)
     # Parts of composites have the values of their parameters.
     assert network.stores.loc["Hamburg storage tank"].equals(tank)
@@ -337,7 +339,13 @@ def test_set_costs(call: Any, session: Session, n: Any) -> None:
     assert answer["notes"] == [
         "No costs for wind. Say what they are if they fit.",
         "The costs are in euros of 2025.",
+        "The snapshots stand for 0.00274 years, so investment and fixed costs are for "
+        "that time. Set the costs again if you change the snapshots or their weights.",
     ]
+    session.network.snapshot_weightings.loc[:, :] = 365.0
+    call("prepare_network", costs={"technologies": {"gas": "CCGT"}})
+    gas = session.network.generators.loc["Frankfurt gas"]
+    assert gas.capital_cost == pytest.approx(1e6 * annuity(25), abs=1e-3)
     with pytest.raises(ActionError, match="is a storage"):
         call("prepare_network", costs={"technologies": {"gas": "PHS"}})
     with pytest.raises(ActionError, match="has the carrier coal"):
@@ -451,3 +459,96 @@ def test_removing_needs_the_human(call: Any, session: Session, n: Any) -> None:
     assert "Hamburg coal" in session.network.generators.index
     call.confirm(asked)
     assert "Hamburg coal" not in session.network.generators.index
+
+
+def test_running_again_needs_the_human_as_well(call: Any, n: Any) -> None:
+    call("set_preview", on=False)
+    first = call("prepare_network", power_plants=DE, actor="agent")
+    assert first["created"]
+    again = call("prepare_network", power_plants=DE | {"year": 2020}, actor="agent")
+    assert "to make room for the new ones" in again["reason"]
+
+
+def test_own_costs_stay_when_only_the_plants_run(
+    call: Any, session: Session, n: Any
+) -> None:
+    call("prepare_network", power_plants=DE, costs={"technologies": {"gas": "CCGT"}})
+    own = {"type": "Generator", "name": "Munich gas", "values": {"marginal_cost": 123}}
+    call("update_components", components=[own])
+    call("prepare_network", power_plants=DE | {"year": 2020})
+    costs = session.network.generators.marginal_cost
+    assert costs["Munich gas"] == 123
+    assert costs["Hamburg coal"] == 23
+
+
+def test_a_file_cannot_say_what_to_delete(call: Any, session: Session, n: Any) -> None:
+    call("prepare_network", demand=DE, power_plants=DE)
+    meta = recipe.read(session.network)
+    meta["demand"]["created"] = {"Line": list(n.lines.index), "Bus": ["Hannover"]}
+    meta["power_plants"]["created"]["Store"] = ["Hamburg storage tank"]
+    # As from a later version. What it has created is still known.
+    meta["power_plants"]["options"]["new"] = 1
+    recipe.write(session.network, meta)
+    call("prepare_network", demand=DE, power_plants=DE)
+    network = session.network
+    assert len(network.lines) == 8
+    assert "Hannover" in network.buses.index
+    assert "Hamburg storage tank" in network.stores.index
+    assert "Hamburg coal 2" not in network.generators.index
+
+
+def test_something_new_with_an_old_name_stays(
+    call: Any, session: Session, n: Any
+) -> None:
+    call("prepare_network", power_plants=DE)
+    ref = {"type": "Generator", "name": "Hamburg coal"}
+    call.confirm(call("delete_components", components=[ref]))
+    call("create_components", components=[ref | {"values": {"bus": "Hamburg"}}])
+    call("prepare_network", remove=["power_plants"])
+    assert "Hamburg coal" in session.network.generators.index
+
+
+def test_new_plants_do_not_offer_their_profile(call: Any, n: Any) -> None:
+    call("prepare_network", power_plants=DE | {"profiles": PROFILES})
+    assert call("get_data_recipe")["profiles"]["onwind"] == ["Hamburg wind"]
+
+
+def test_scenarios_keep_their_differences(call: Any, session: Session, n: Any) -> None:
+    call("set_scenarios", weights={"low": 0.5, "high": 0.5})
+    loads = list(n.loads.index.unique("name"))
+    call(
+        "change_many",
+        type="Load",
+        attribute="p_set",
+        change="multiply",
+        value=3,
+        names=loads,
+        scenario="high",
+    )
+    answer = call("prepare_network", demand=DE)
+    total = session.network.loads_t.p_set.iloc[0].groupby(level="scenario").sum()
+    assert total["high"] == pytest.approx(3 * total["low"])
+    assert total.mean() == pytest.approx(hour_of("2019-06-01"), abs=0.01)
+    assert any("still differ" in note for note in answer["notes"])
+
+
+def test_single_hours_are_no_means(call: Any, session: Session, n: Any) -> None:
+    n.set_snapshots(pd.DatetimeIndex(["2019-01-15 18:00", "2019-07-15 18:00"]))
+    n.loads_t.p_set = pd.DataFrame(index=n.snapshots)
+    n.loads["p_set"] = 1.0
+    call("prepare_network", demand=DE)
+    total = session.network.loads_t.p_set.sum(axis=1)
+    assert total.iloc[0] == pytest.approx(hour_of("2019-01-15 18:00"), abs=0.01)
+
+
+def test_odd_components_get_no_costs(call: Any, session: Session, n: Any) -> None:
+    n.add("Generator", "odd", bus="Berlin", carrier="battery")
+    n.stores.loc["Munich battery", "max_hours"] = 0.0
+    call("set_currency", currency="USD")
+    gas = {"gas": "CCGT"}
+    notes = call("prepare_network", costs={"technologies": gas})["notes"]
+    assert any("No costs for odd, Munich battery" in note for note in notes)
+    assert "But this network has its costs in USD." in notes
+    assert session.network.carriers.co2_emissions["gas"] == 0.2
+    call("prepare_network", costs={"technologies": {"gas": "solar"}})
+    assert session.network.carriers.co2_emissions["gas"] == 0

@@ -87,10 +87,11 @@ To sign the macOS app, add these secrets to the repository: `APPLE_CERTIFICATE` 
 
 - **Look at it** shows the rows of a dataset before you use it. **Source** leads to its authors, and its licence is beside that.
 - The network keeps a **recipe**: what was added, with which options, from which version of which data. It is saved in the file, and a report lists the sources under *Setup*. You need the data only to run a recipe, not to open the network.
-- **Run it again** with another year or country, and the new components replace those of the last time. This also replaces what you have changed in them since. Undo brings everything back.
+- **Run it again** with another year or country, and the new components replace those of the last time. This also replaces what you have changed in them since. New plants get the costs of the recipe, and your own components keep theirs. Undo brings everything back.
+- PyPSA wants investment and fixed costs for the time that the snapshots stand for, not for a year. So on a network with one day, they are a 365th. Set the costs again if you change the snapshots or their weights.
 - **Remove** deletes what a part has created. Values that it has changed in your own components stay.
 - Say to which country a bus belongs with a column or a group, or name the one country of all buses.
-- A demand comes from the same date and hour (UTC) of its year, so weekends can be at other dates. Gaps of up to three hours are filled. With longer ones, nothing is added and a message names the years that are complete.
+- A demand comes from the same date and hour (UTC) of its year, so weekends can be at other dates. If scenarios have different loads, they keep their differences. Gaps of up to three hours are filled. With longer ones, nothing is added and a message names the years that are complete.
 - Wind and sun need a profile, which the data does not have. The form suggests a generator of your network that has a fitting one. Without a profile, they are left out, and a note says how much.
 
 The downloads are in `~/.cache/gridduet/data`, and the bin beside a dataset deletes them. Everything works offline after that.
@@ -768,6 +769,7 @@ Use the browser for daily work. To check the desktop window without building an 
 ## Limits
 
 - Published data covers Europe, and only the datasets of the catalogue. Profiles of wind, sun and rivers are not among them. Hydro plants with a reservoir are left out, because the data does not say how much water flows in.
+- The power plants of the published data run in all investment periods, also after they would close.
 - Line types and transformer types are kept and used, but not shown.
 - Areas can be imported, created around the buses and deleted, but not drawn by hand or changed one by one. The proposal of the agent names new areas, and the map draws them once you apply it. Only the map has them, not the schematic and not the map in *Statistics*.
 - The GUI does not offer new storage units, because PyPSA is going to replace them with stores. Existing ones can be edited.

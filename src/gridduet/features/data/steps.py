@@ -53,13 +53,6 @@ def simple(n: pypsa.Network) -> pypsa.Network:
     return parts.one_scenario(n, n.scenarios[0]) if n.has_scenarios else n
 
 
-def outside_composites(table: pd.DataFrame) -> pd.DataFrame:
-    """Without the parts of composites, whose values come from their parameters."""
-    if groups.KIND not in table:
-        return table
-    return table[table[groups.KIND].fillna("") == ""]
-
-
 def country_labels(n: pypsa.Network, column: str) -> pd.Series | None:
     """What a column or group says about each bus, or None without any label."""
     if column not in n.buses.columns and column not in groups.custom(n):
@@ -73,7 +66,7 @@ def places(n: pypsa.Network, options: Placed) -> pd.Series:
 
     `n` has one scenario. Buses inside of composites are no places for something else.
     """
-    static = outside_composites(n.buses)
+    static = groups.outside_composites(n.buses)
     buses = static.index[static.carrier == options.bus_carrier]
     if buses.empty:
         known = few(groups.energy_carriers(n).unique())
@@ -138,7 +131,10 @@ def add_demand(n: pypsa.Network, options: DemandOptions) -> Done:
     note_weekdays(n, options.year, done)
     there = one.loads[one.loads.bus.isin(at.index) & one.loads.active]
     if options.split == "loads":
-        give_to_loads(n, one, there, at, series, done)
+        own = groups.outside_composites(there)
+        give_to_loads(n, own, at, series, done)
+        there = there.drop(own.index)
+        note_others("loads", there.index, done)
         return done
     weights = pd.Series(1.0, index=at.index)
     if options.shares is not None:
@@ -163,24 +159,39 @@ def add_demand(n: pypsa.Network, options: DemandOptions) -> Done:
         ],
     )
     done.created["Load"] = names
-    if len(there):
-        done.notes.append(
-            f"These buses have other loads, which stay and count as well: "
-            f"{few(there.index)}."
-        )
+    note_others("loads", there.index, done)
     return done
+
+
+def note_others(what: str, names: pd.Index, done: Done) -> None:
+    if len(names):
+        done.notes.append(
+            f"These buses have other {what}, which stay and count as well: "
+            f"{few(names)}."
+        )
 
 
 def give_to_loads(
     n: pypsa.Network,
-    one: pypsa.Network,
     there: pd.DataFrame,
     at: pd.Series,
     series: dict[str, np.ndarray],
     done: Done,
 ) -> None:
-    demand = one.get_switchable_as_dense("Load", "p_set")[there.index]
-    means = (-demand * there.sign).mean()
+    scenarios = list(n.scenarios) if n.has_scenarios else [None]
+    each = pd.DataFrame(
+        {
+            scenario: (
+                -(
+                    n if scenario is None else parts.one_scenario(n, scenario)
+                ).get_switchable_as_dense("Load", "p_set")[there.index]
+                * there.sign
+            ).mean()
+            for scenario in scenarios
+        }
+    )
+    weights = n.scenario_weightings.weight if n.has_scenarios else pd.Series([1.0])
+    means = (each * weights.to_numpy()).sum(axis=1)
     means = means[means > 0]
     codes = there.bus[means.index].map(at)
     empty = [code for code in series if code not in set(codes)]
@@ -190,14 +201,24 @@ def give_to_loads(
             "or `shares` with how much each bus gets."
         )
     shares = means / means.groupby(codes).transform("sum")
-    values = {
-        name: {"p_set": (series[code] * share * -sign).tolist()}
-        for name, code, share, sign in zip(
-            shares.index, codes, shares, there.sign[shares.index], strict=True
+    # What makes one scenario different from another stays.
+    factors = each.loc[means.index].div(means, axis=0)
+    is_same = np.allclose(factors, 1)
+    for scenario in [None] if is_same else scenarios:
+        own = shares if is_same else shares * factors[scenario]
+        values = {
+            name: {"p_set": (series[code] * share * -sign).tolist()}
+            for name, code, share, sign in zip(
+                own.index, codes, own, there.sign[own.index], strict=True
+            )
+        }
+        grid.set_values(n, "Load", values, scenario)
+    done.changed = len(shares)
+    if not is_same:
+        done.notes.append(
+            "The scenarios still differ as before. Their weighted mean is the demand "
+            "of the data."
         )
-    }
-    grid.set_values(n, "Load", values)
-    done.changed = len(values)
 
 
 def demand_of(n: pypsa.Network, code: str, options: DemandOptions) -> np.ndarray:
@@ -214,7 +235,7 @@ def demand_of(n: pypsa.Network, code: str, options: DemandOptions) -> np.ndarray
         )
     hours = table[code].to_numpy()[tables.years_of(table) == options.year]
     first = tables.hour_positions(times, options.year)
-    each = np.arange(hours_each(times))
+    each = np.arange(hours_each(n, times))
     found = hours[(first[:, None] + each) % len(hours)].mean(axis=1)
     if missing := int(np.isnan(found).sum()):
         summary = tables.demand_years()
@@ -228,14 +249,18 @@ def demand_of(n: pypsa.Network, code: str, options: DemandOptions) -> np.ndarray
     return np.asarray(found).round(3)
 
 
-def hours_each(times: pd.DatetimeIndex) -> int:
+def hours_each(n: pypsa.Network, times: pd.DatetimeIndex) -> int:
     """How many hours a snapshot stands for, if all are equally far apart.
 
-    Otherwise, as with typical days, each takes the value of its hour.
+    Otherwise, as with typical days or one hour of each week, each takes the value of
+    its hour.
     """
     steps = np.unique(np.diff(times.to_numpy()))
-    hour = np.timedelta64(1, "h")
-    return max(1, int(steps[0] // hour)) if len(steps) == 1 else 1
+    if len(steps) != 1:
+        return 1
+    hours = int(steps[0] // np.timedelta64(1, "h"))
+    is_whole = np.allclose(n.snapshot_weightings.generators, hours)
+    return max(1, hours) if hours < 24 or (hours == 24 and is_whole) else 1
 
 
 def note_weekdays(n: pypsa.Network, year: int, done: Done) -> None:
@@ -278,11 +303,7 @@ def add_power_plants(n: pypsa.Network, options: PlantOptions) -> Done:
     if lost:
         raise ActionError(f"No bus in {few(sorted(lost))} has coordinates in degrees.")
     others = one.generators.index[one.generators.bus.isin(at.index)]
-    if len(others):
-        done.notes.append(
-            "These buses have other generators, which stay and count as well: "
-            f"{few(others)}."
-        )
+    note_others("generators", others, done)
     table = tables.plants(options.year)
     table = table[table.country.isin(set(located))]
     if options.technologies:
@@ -314,7 +335,10 @@ def add_power_plants(n: pypsa.Network, options: PlantOptions) -> Done:
     is_store = sums.index.get_level_values("carrier").isin(STORES)
     create_generators(n, sums[~is_store], profiles, done)
     create_stores(n, sums[is_store], done)
-
+    if n.has_periods:
+        done.notes.append(
+            "The new plants run in all investment periods, also after they would close."
+        )
     return done
 
 
@@ -351,9 +375,9 @@ def leave_out(
     return table[~other]
 
 
-def candidates(n: pypsa.Network) -> dict[str, list[str]]:
+def candidates(n: pypsa.Network, without: Iterable[str] = ()) -> dict[str, list[str]]:
     """Generators with a profile that fits each carrier. `n` has one scenario."""
-    varying = n.generators_t.p_max_pu.columns
+    varying = n.generators_t.p_max_pu.columns.difference(list(without), sort=False)
     table = n.generators.carrier.reindex(varying)
     pictures = {c: technology.find(c, "picture") for c in table.unique()}
     fitting = {
@@ -452,6 +476,7 @@ FUEL = {
 """Technologies whose fuel has rows of its own."""
 RENEWABLE = {"solid biomass"}
 """What its CO2 was taken from the air."""
+CLEAN = {*WEATHER, "solar-utility", "solar-rooftop", "hydro", "nuclear"}
 
 
 def usable() -> list[str]:
@@ -464,60 +489,85 @@ class Numbers:
 
     table: pd.Series
     discount_rate: float
+    years: float = 1.0
+    """How long the network is. PyPSA wants the investment for this time."""
 
     def get(self, name: str, parameter: str, default: float = 0.0) -> float:
         return float(self.table.get((name, parameter), default))
 
     def annuity(self, name: str) -> float:
-        """For each kW or kWh and year, without what its operation costs."""
+        """For each kW or kWh in this time, without what its operation costs."""
         years, rate = self.get(name, "lifetime", 25.0), self.discount_rate
         factor = 1 / years if rate == 0 else rate / (1 - (1 + rate) ** -years)
-        return factor * self.get(name, "investment")
+        return self.years * factor * self.get(name, "investment")
 
     def fixed(self, name: str) -> float:
-        return self.get(name, "FOM") / 100 * self.get(name, "investment")
+        return self.years * self.get(name, "FOM") / 100 * self.get(name, "investment")
 
 
-def set_costs(n: pypsa.Network, options: CostOptions, is_repeated: bool) -> Done:
+def set_costs(
+    n: pypsa.Network,
+    options: CostOptions,
+    only: dict[ComponentType, list[str]] | None = None,
+) -> Done:
     """Give generators and stores the costs of their technology.
 
-    If it is only repeated for new plants, some carriers may be gone.
+    With `only`, it is repeated for these new plants, and some carriers may be gone.
     """
     table = tables.costs(options.year)
     numbers = Numbers(
-        table.set_index(["technology", "parameter"]).value, options.discount_rate
+        table.set_index(["technology", "parameter"]).value,
+        options.discount_rate,
+        float(np.mean(n.nyears)),
     )
     one, done = simple(n), Done()
     given = options.technologies or {}
-    units = outside_composites(one.generators)
-    storage = outside_composites(one.stores)
+    units = groups.outside_composites(one.generators)
+    storage = groups.outside_composites(one.stores)
+    if only is not None:
+        units = units[units.index.isin(only.get("Generator", []))]
+        storage = storage[storage.index.isin(only.get("Store", []))]
     carriers = pd.unique(pd.concat([units.carrier, storage.carrier]))
     unknown = [name for name in given if name not in set(carriers)]
-    if unknown and not is_repeated:
+    if unknown and only is None:
         raise ActionError(f"No generator or store has the carrier {few(unknown)}.")
     chosen: dict[str, str | None] = {**AUTOMATIC, **given}
     generators: dict[str, dict[str, Any]] = {}
     stores: dict[str, dict[str, Any]] = {}
     emissions: dict[str, dict[str, Any]] = {}
+    with_emissions = one.carriers.index if only is None else only.get("Carrier", [])
+    misfits: list[str] = []
     for name, carrier in units.carrier.items():
         tech = chosen.get(carrier)
         if tech is None:
             continue
         if tech in STORES:
-            raise ActionError(f"'{tech}' is a storage, but '{name}' is a generator.")
+            if carrier in given:
+                raise ActionError(
+                    f"'{tech}' is a storage, but '{name}' is a generator."
+                )
+            misfits.append(str(name))
+            continue
         generators[str(name)] = generator_costs(numbers, tech)
         fuel = FUEL.get(tech, tech)
-        intensity = 0.0 if fuel in RENEWABLE else numbers.get(fuel, "CO2 intensity")
-        if intensity and carrier in one.carriers.index:
+        is_clean = fuel in RENEWABLE or tech in CLEAN
+        intensity = 0.0 if is_clean else numbers.get(fuel, "CO2 intensity")
+        if (intensity or is_clean) and carrier in with_emissions:
             emissions[carrier] = {"co2_emissions": intensity}
     for name, row in storage.iterrows():
         tech = chosen.get(row.carrier)
         if tech is None:
             continue
         if tech not in STORES:
-            raise ActionError(f"'{tech}' is no storage, but '{name}' is a store.")
+            if row.carrier in given:
+                raise ActionError(f"'{tech}' is no storage, but '{name}' is a store.")
+            misfits.append(str(name))
+            continue
+        if not row.max_hours > 0:
+            misfits.append(str(name))
+            continue
         stores[str(name)] = store_costs(numbers, tech, float(row.max_hours))
-    if not generators and not stores and not is_repeated:
+    if not generators and not stores and only is None:
         raise ActionError(
             "No generator or store has a carrier that the costs know. Say in "
             f"`technologies` what they are: {few(carriers) or 'there are none yet'}."
@@ -525,12 +575,22 @@ def set_costs(n: pypsa.Network, options: CostOptions, is_repeated: bool) -> Done
     grid.set_values(n, "Generator", generators)
     grid.set_values(n, "Store", stores)
     grid.set_values(n, "Carrier", emissions)
-    done.changed = len(generators) + len(stores)
+    done.changed = len(generators) + len(stores) if only is None else 0
+    if misfits:
+        done.notes.append(
+            f"No costs for {few(misfits)}, whose carrier or `max_hours` does not fit."
+        )
     left = [name for name in carriers if name and name not in chosen]
     if left:
         done.notes.append(f"No costs for {few(left)}. Say what they are if they fit.")
     year = table.currency_year[table.parameter == "investment"].max()
     done.notes.append(f"The costs are in euros of {year:.0f}.")
+    if not np.allclose(n.nyears, 1, atol=0.01):
+        done.notes.append(
+            f"The snapshots stand for {numbers.years:.3g} years, so investment and "
+            "fixed costs are for that time. Set the costs again if you change the "
+            "snapshots or their weights."
+        )
     return done
 
 
@@ -548,8 +608,8 @@ def investment(annuity: float, fixed: float) -> dict[str, Any]:
     # The annuity is known, and PyPSA would prefer the overnight cost to it. The
     # lifetime stays as it is, because it decides in which periods something exists.
     return {
-        "capital_cost": round(annuity, 2),
-        "fom_cost": round(fixed, 2),
+        "capital_cost": round(annuity, 4),
+        "fom_cost": round(fixed, 4),
         "overnight_cost": None,
     }
 

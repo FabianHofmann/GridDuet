@@ -584,4 +584,5 @@ def delete_components(
         by_type.setdefault(type_, []).append(name)
     for type_, names in by_type.items():
         s.network.remove(type_, names)
+        recipe.forget(s.network, type_, names)
     return {"deleted": few([name for _, name in found])}

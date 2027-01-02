@@ -42,6 +42,13 @@ Member = tuple[str, str]
 """Type and name of a component."""
 
 
+def outside_composites(table: pd.DataFrame) -> pd.DataFrame:
+    """Without the parts of composites, whose values come from their parameters."""
+    if KIND not in table:
+        return table
+    return table[table[KIND].fillna("") == ""]
+
+
 def custom(n: pypsa.Network) -> list[str]:
     """The names of the groups that the user has added."""
     return [

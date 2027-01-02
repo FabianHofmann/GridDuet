@@ -192,8 +192,10 @@ export function PlantsForm(props: FormProps) {
   const [left, setLeft] = useState<ReadonlySet<string>>(
     () => new Set(saved?.technologies ? recipe.kinds.filter((kind) => !saved.technologies!.includes(kind)) : []),
   );
-  const [profiles, setProfiles] = useState<Record<string, string>>(() =>
-    Object.fromEntries(WEATHER.map((each) => [each, (saved ? saved.profiles?.[each] : recipe.profiles[each]?.[0]) ?? ""])),
+  const [chosen, setChosen] = useState<Record<string, string>>({});
+  // The others follow the network, which can get a generator with a profile meanwhile.
+  const profiles: Record<string, string> = Object.fromEntries(
+    WEATHER.map((each) => [each, chosen[each] ?? (saved ? saved.profiles?.[each] : recipe.profiles[each]?.[0]) ?? ""]),
   );
   const run = () =>
     prepare({
@@ -235,7 +237,7 @@ export function PlantsForm(props: FormProps) {
         const options = [...new Set([...(recipe.profiles[each] ?? []), ...(profiles[each] ? [profiles[each]] : [])])];
         return (
           <Field key={each} label={PROFILE_NAMES[each]}>
-            <select data-agent="prepare_network.power_plants" value={profiles[each]} onChange={(e) => setProfiles({ ...profiles, [each]: e.target.value })}>
+            <select data-agent="prepare_network.power_plants" value={profiles[each]} onChange={(e) => setChosen({ ...chosen, [each]: e.target.value })}>
               <option value="">{options.length > 0 ? "Leave it out" : "Left out, no profile here"}</option>
               {options.map((name) => (
                 <option key={name} value={name}>

@@ -285,7 +285,10 @@ def get_data_recipe(s: Session) -> DataRecipe:
         }
         if codes:
             columns.append({"name": name, "countries": sorted(codes)})
-    units = [steps.outside_composites(x) for x in (n.generators, n.stores)]
+    plants = saved.get("power_plants")
+    # These make room for the new ones, so they cannot give their profile.
+    own = plants["created"].get("Generator", []) if plants else []
+    units = [groups.outside_composites(x) for x in (n.generators, n.stores)]
     carriers = pd.unique(pd.concat([x.carrier for x in units]))
     return {
         "demand": part("demand"),
@@ -293,7 +296,7 @@ def get_data_recipe(s: Session) -> DataRecipe:
         "costs": part("costs"),
         "country_columns": columns,
         "bus_carriers": [str(x) for x in groups.energy_carriers(n).unique()],
-        "profiles": {k: v[:20] for k, v in steps.candidates(n).items()},
+        "profiles": {k: v[:20] for k, v in steps.candidates(n, own).items()},
         "carriers": [
             {"carrier": str(x), "technology": recipe.AUTOMATIC.get(str(x))}
             for x in carriers
@@ -351,7 +354,6 @@ def load_tables(
     costs: CostOptions | None = None,
     **_: Any,
 ) -> None:
-    # With the plants, the costs may run again.
     wanted: list[tuple[DatasetName, int | None]] = []
     if demand:
         wanted.append(("demand", None))
@@ -359,24 +361,37 @@ def load_tables(
         wanted.append(("power_plants", None))
     if costs:
         wanted.append(("costs", costs.year))
+    elif power_plants and (known := recipe.read(s.network).get("costs")):
+        # They run again for the new plants.
+        wanted.append(("costs", known["options"]["year"]))
     for dataset, year in wanted:
         load_table(s, dataset, year)
 
 
 def confirm_removal(
-    s: Session, remove: list[PartName] | None = None, **_: Any
+    s: Session,
+    demand: DemandOptions | None = None,
+    power_plants: PlantOptions | None = None,
+    costs: CostOptions | None = None,
+    remove: list[PartName] | None = None,
 ) -> str | None:
-    if s.actor == "human" or not remove:
+    """Running a part again deletes as well, with what the human has changed since."""
+    if s.actor == "human":
         return None
     saved = recipe.read(s.network)
-    count = sum(
-        len(names)
-        for part in remove
+    gone: list[PartName] = [*(remove or ()), *given_parts(demand, power_plants, costs)]
+    counts = {
+        part: sum(len(x) for x in recipe.existing(s.network, saved[part]).values())
+        for part in gone
         if part in saved
-        for names in recipe.existing(s.network, saved[part]).values()
+    }
+    if not sum(counts.values()) and not remove:
+        return None
+    names = " and ".join(recipe.NAMES[part] for part in counts)
+    return (
+        f"Delete {sum(counts.values())} components that the recipe for {names} has "
+        "created" + ("." if remove else ", to make room for the new ones.")
     )
-    names = " and ".join(recipe.NAMES[part] for part in remove)
-    return f"Delete {count} components that the recipe for {names} has created."
 
 
 @action(
@@ -400,8 +415,9 @@ def prepare_network(
 
     The data needs to be there, see download_dataset. Give only the parts that should
     run. A part that has run before replaces what it has created then, so give all of
-    its options again, see get_data_recipe. New plants get the costs of the recipe by
-    themselves. The network keeps the recipe with its sources. Read the `notes`.
+    its options again, see get_data_recipe. Without a preview of your changes, the human
+    must confirm this. New plants get the costs of the recipe by themselves. The network
+    keeps the recipe with its sources. Read the `notes`.
     """
     n = s.network
     parts = given_parts(demand, power_plants, costs)
@@ -417,7 +433,6 @@ def prepare_network(
     ):
         parts["costs"] = CostOptions.model_validate(saved["costs"]["options"])
 
-    is_repeated = costs is None
     answer: Prepared = {
         "created": {},
         "changed": 0,
@@ -439,7 +454,10 @@ def prepare_network(
                     n.remove(type_, names)
                     answer["removed"] += len(names)
         for name, options in parts.items():
-            done = run(s, options, is_repeated)
+            # Repeated costs are not for what the user may have changed since.
+            plants = saved.get("power_plants")
+            is_repeated = name == "costs" and costs is None and plants is not None
+            done = run(s, options, plants["created"] if is_repeated else None)  # type: ignore[index]
             saved[name] = {
                 "options": options.model_dump(mode="json"),
                 "created": done.created,
@@ -461,13 +479,19 @@ def prepare_network(
 
 
 def run(
-    s: Session, options: DemandOptions | PlantOptions | CostOptions, is_repeated: bool
+    s: Session,
+    options: DemandOptions | PlantOptions | CostOptions,
+    only: dict[ComponentType, list[str]] | None,
 ) -> steps.Done:
     if isinstance(options, DemandOptions):
         return steps.add_demand(s.network, options)
     if isinstance(options, PlantOptions):
         return steps.add_power_plants(s.network, options)
-    return steps.set_costs(s.network, options, is_repeated)
+    done = steps.set_costs(s.network, options, only)
+    currency = s.document.notes.get("currency")
+    if currency not in (None, "EUR", "€"):
+        done.notes.append(f"But this network has its costs in {currency}.")
+    return done
 
 
 def keep_carriers(s: Session, saved: recipe.Recipe, before: set[str]) -> None:
