@@ -8,3 +8,5 @@
 .time-chart .line { fill: none; stroke: var(--ink); stroke-width: 2; stroke-linejoin: round; }
 .time-chart .hover { stroke: var(--muted); }
 .time-chart .cursor { stroke: var(--accent); stroke-width: 2; }
+/* There, the accent is almost the colour of the demand. */
+:root[data-theme="dark"] .time-chart .cursor { stroke-dasharray: 5 3; }

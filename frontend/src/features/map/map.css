@@ -1,8 +1,8 @@
 .map { position: absolute; inset: 0; }
 /* Warms up the grey background map, but not the network on top of it. */
 .map .maplibregl-canvas { filter: sepia(0.1); }
-/* The dark one is almost black. */
-:root[data-theme="dark"] .map .maplibregl-canvas { filter: contrast(0.88) sepia(0.2); }
+/* The dark one has its colours from ui/basemap.ts. */
+:root[data-theme="dark"] .map .maplibregl-canvas { filter: none; }
 .map .maplibregl-ctrl-group { border-radius: var(--radius-small); box-shadow: var(--shadow); }
 .unplaced { position: absolute; left: 12px; top: 12px; margin: 0; padding: 6px 12px; border-radius: var(--radius-small); background: var(--surface); box-shadow: var(--shadow); color: var(--muted); }
 [data-drawing="true"] .maplibregl-canvas-container { cursor: crosshair !important; }

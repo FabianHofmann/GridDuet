@@ -227,7 +227,7 @@ export default function PieMap({ data, withLines, isFixed, focus, isMarked, onPi
   const largest = Math.max(14, Math.min(LARGEST, 0.35 * space));
   const plain = Math.max(5, Math.min(PLAIN, 0.2 * space));
   const shade = (value: number | null) =>
-    value === null ? "#b9aea3" : css(scaleColor(high > low ? (value - low) / (high - low) : 0));
+    value === null ? visible("#b9aea3") : css(scaleColor(high > low ? (value - low) / (high - low) : 0));
 
   const secondScale = scaleOf([secondMost], second ?? data);
   const radiusOf = (size: number, half: Half) =>

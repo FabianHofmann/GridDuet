@@ -86,7 +86,7 @@ def test_colours_that_are_no_plain_ones_fit_the_page(server: Any, page: Page) ->
     # A bar without a split has the accent of the page, which is a variable.
     show("show_statistics", metric="installed_capacity", group_by="bus")
     bar = page.locator(".bars .piece").first
-    expect(bar).to_have_css("background-color", "rgb(232, 113, 63)")
+    expect(bar).to_have_css("background-color", "rgb(228, 226, 216)")
 
     # What scrolls below the names of a table must not shine through.
     show("show_table", type="Generator")

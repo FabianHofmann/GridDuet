@@ -26,6 +26,8 @@ const LIGHT = {
   balance: ["#a8602a", "#f4efe4", "#1e6b5c"],
   /** Values below zero, at zero and above it, in a chart. */
   signed: ["#1b64be", "#efefef", "#c2491d"],
+  /** Each layer of shapes. They are calm, because the network lies on top. */
+  layers: ["#a08a68", "#5f94b8", "#7f9f6a", "#a07fa6"],
   /** What the agent proposes. The same as in shell/theme.css. */
   added: "#2f7d4f",
   changed: "#a5650c",
@@ -36,20 +38,21 @@ const LIGHT = {
 
 /** The same meanings on a dark background. What is much is bright there, and not dark. */
 const DARK: typeof LIGHT = {
-  accent: "#e8713f",
-  ink: "#ece5dc",
-  paper: "#231e1b",
-  pale: "#3a322d",
-  loading: ["#3a7896", "#a274d2", "#ff93ab"],
-  change: ["#5b9fe8", "#655c55", "#f0616b"],
-  uncompared: "#443c37",
-  area: ["#38372a", "#3f7560", "#6cc0a0"],
-  balance: ["#c98848", "#3a342f", "#4fb09a"],
-  signed: ["#5b9fe8", "#3a342f", "#f0824f"],
-  added: "#5dbb83",
-  changed: "#dd9c42",
-  removed: "#ef7c70",
-  types: { Bus: "#4a78a8", Composite: "#e8713f" },
+  accent: "#e4e2d8",
+  ink: "#e6e8e6",
+  paper: "#222425",
+  pale: "#3b3d3e",
+  loading: ["#4d7f95", "#9c8fc4", "#f4b3c0"],
+  change: ["#5b9fe8", "#5d5f5f", "#f0616b"],
+  uncompared: "#454748",
+  area: ["#3b3d3e", "#3f7560", "#6cc0a0"],
+  balance: ["#c98848", "#3b3d3e", "#4fb09a"],
+  signed: ["#5b9fe8", "#3b3d3e", "#f0824f"],
+  layers: ["#8b9699", "#5f94b8", "#7f9f6a", "#a07fa6"],
+  added: "#62bd8c",
+  changed: "#d9a650",
+  removed: "#f08379",
+  types: { Bus: "#56738a", Composite: "#e4e2d8" },
 };
 
 const gradient = (steps: Rgb[]) => `linear-gradient(90deg, ${steps.map(css).join(", ")})`;
@@ -71,12 +74,14 @@ function paletteOf(isDark: boolean) {
     area,
     balance,
     signed,
+    layers: given.layers.map(fromHex),
     /** What the agent proposes. */
     kinds: { added: fromHex(given.added), changed: fromHex(given.changed), removed: fromHex(given.removed) } satisfies Record<Kind, Rgb>,
     types: Object.fromEntries(
       [...TYPES, "Composite" as const].map((type) => {
-        const color = fromHex(given.types[type] ?? markOf(type).color);
-        return [type, isDark ? lifted(color) : color];
+        const own = given.types[type];
+        const color = fromHex(own ?? markOf(type).color);
+        return [type, isDark && !own ? lifted(color) : color];
       }),
     ) as Record<Element["type"], Rgb>,
     /** The same colours for a legend. */
@@ -98,9 +103,7 @@ export const scaleBalance = (share: number) => between(palette().balance, (share
 /** From -1 for the lowest value below zero to 1. */
 export const scaleSigned = (share: number) => between(palette().signed, (share + 1) / 2);
 
-/** Each layer of shapes. They are calm, because the network lies on top. */
-const LAYERS = ["#a08a68", "#5f94b8", "#7f9f6a", "#a07fa6"].map(fromHex);
-export const layerColor = (index: number) => LAYERS[index % LAYERS.length]!;
+export const layerColor = (index: number) => palette().layers[index % palette().layers.length]!;
 /** Neighbours. Four are mostly enough. */
 const TINTS = ["#e0b04c", "#7fa8d1", "#8fbc7a", "#d18a86", "#a994cc", "#6fbdb4"].map(fromHex);
 export const tintOf = (index: number) => TINTS[index % TINTS.length]!;
@@ -122,9 +125,16 @@ export const LIGHT_TEXT: Rgb = [255, 255, 255];
 /** The same hue, but visible on a line that has this colour. */
 export const stronger = (color: Rgb) => mix(color, palette().ink, 0.45);
 
+/** A warm grey, such as that of the demand, would look brown in the dark. It gets plain, and stays as bright. */
+function plain(color: Rgb): Rgb {
+  const [r, g, b] = color;
+  const grey = Math.round(brightness(color));
+  return r >= g && g >= b && r - b < Math.min(36, 0.3 * r) ? [grey, grey, grey] : color;
+}
+
 /** The same hue, but bright enough for a dark background. */
 function lifted(color: Rgb): Rgb {
-  let found = color;
+  let found = plain(color);
   while (brightness(found) < 105) found = mix(found, LIGHT_TEXT, 0.06);
   return found;
 }

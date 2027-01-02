@@ -9,10 +9,11 @@
 .composite-diagram { overflow-x: auto; margin: 14px 0; }
 .composite-diagram > div { position: relative; }
 .composite-diagram svg { display: block; overflow: visible; }
-.composite-diagram .edge { fill: none; stroke: #a89a8c; stroke-width: 1.6; }
-.composite-diagram marker path { fill: #a89a8c; }
+.composite-diagram .edge { fill: none; stroke: var(--thread); stroke-width: 1.6; }
+.composite-diagram marker path { fill: var(--thread); }
 .composite-diagram .node { position: absolute; display: flex; align-items: center; gap: 7px; padding: 0 9px; border: 1px solid var(--line); border-radius: var(--radius-small); background: var(--surface); }
 .composite-diagram .outer { border-style: dashed; border-color: #cbbcab; background: var(--soft); }
+:root[data-theme="dark"] .composite-diagram .outer { border-color: var(--edge); }
 .composite-diagram .dot { width: 16px; height: 16px; font-size: 10px; font-weight: 700; color: #fff; }
 .composite-diagram .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rules { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 8px; }
