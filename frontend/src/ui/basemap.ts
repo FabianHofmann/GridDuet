@@ -54,7 +54,7 @@ const featuresOf = (boxes: Reserved[]) => ({
 function darkColor({ id, type }: LayerSpecification): string {
   if (id.startsWith("water")) return DARK_MAP.water;
   if (id.startsWith("boundary")) return DARK_MAP.border;
-  if (type === "line") return DARK_MAP.line;
+  if (type === "line" || id === "building") return DARK_MAP.line;
   return /wood|park/.test(id) ? DARK_MAP.green : DARK.plain;
 }
 

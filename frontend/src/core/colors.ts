@@ -129,7 +129,7 @@ export const stronger = (color: Rgb) => mix(color, palette().ink, 0.45);
 function plain(color: Rgb): Rgb {
   const [r, g, b] = color;
   const grey = Math.round(brightness(color));
-  return r >= g && g >= b && r - b < 36 ? [grey, grey, grey] : color;
+  return r >= g && g >= b && r - b < Math.min(36, 0.3 * r) ? [grey, grey, grey] : color;
 }
 
 /** The same hue, but bright enough for a dark background. */

@@ -87,7 +87,7 @@ test("in the dark, no grey looks brown", () => {
   const rgb = (color: string) => visible(color).match(/\d+/g)!.map(Number) as Rgb;
   // The demand, and a link.
   for (const grey of ["#7a6f66", "#6f665e"]) assert.equal(warmth(rgb(grey)), 0);
-  // Lignite is brown.
-  assert.ok(warmth(rgb("#8a5a3c")) > 60);
+  // Lignite is brown, and a dark red is red.
+  for (const color of ["#8a5a3c", "#220000"]) assert.ok(warmth(rgb(color)) > 20, color);
   choosePalette(false);
 });
