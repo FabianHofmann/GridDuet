@@ -16,7 +16,7 @@
 .settings small { display: block; line-height: 1.3; }
 .settings .part-of { padding-left: 14px; border-left: 2px solid var(--line); }
 .settings summary { margin: 4px 0 10px; font-weight: 600; cursor: pointer; }
-.icon[data-changed="true"] { color: var(--accent); }
+.icon[data-changed="true"] { color: var(--accent); background: var(--switched-on); }
 .no-results { flex: 1; display: grid; align-content: center; justify-items: center; gap: 12px; }
 .no-results p { margin: 0; }
 .run.outdated { color: var(--warning); }

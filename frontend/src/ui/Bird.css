@@ -1,5 +1,6 @@
 .bird-on-line { display: block; width: 150px; height: 64px; }
 .bird-on-line .line { fill: none; stroke: #c9bcae; stroke-width: 1.6; stroke-linecap: round; }
+:root[data-theme="dark"] .bird-on-line .line { stroke: var(--thread); }
 .bird-on-line .body { fill: var(--accent); }
 .bird-on-line .eye { fill: var(--surface); }
 @media (prefers-reduced-motion: no-preference) {

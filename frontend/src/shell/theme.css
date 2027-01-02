@@ -21,6 +21,11 @@
   /* Behind the schematic, and the lines that have to stand out a little: scroll bars and cards. */
   --canvas: #fdfbf8;
   --edge: #dccfc0;
+  /* Lines in small drawings that carry no data. */
+  --thread: #a89a8c;
+  /* The dark accent has no hue, so there a link also has a line, and what is switched on a background. */
+  --link-line: transparent;
+  --switched-on: transparent;
   /* A bus in the schematic; also in core/catalogue.py. */
   --bus: #2f4d6e;
   /* A composite as one element; also in core/catalogue.ts. */
@@ -46,31 +51,35 @@
   background: var(--page);
   font: 14px/1.45 "Figtree Variable", system-ui, sans-serif;
 }
-/* core/theme.ts sets it, also if it follows the system. */
+/* core/theme.ts sets it, also if it follows the system. All of it is a plain grey, so that the
+   colours of the technologies stand out. */
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --ink: #ece5dc;
-  --muted: #ab9f94;
-  --line: #3d3530;
-  --field: #857a70;
-  --page: #171311;
-  --surface: #231e1b;
-  --soft: #312a26;
-  --accent: #e8713f;
-  --accent-hover: #f39468;
-  --accent-soft: #46291b;
-  --on-accent: #1f130c;
-  --canvas: #1c1815;
-  --edge: #51473f;
-  --bus: #4a78a8;
-  --composite: #e8713f;
-  --added: #5dbb83;
-  --changed: #dd9c42;
-  --danger: #ef7c70;
+  --ink: #e6e8e6;
+  --muted: #a2a8a8;
+  --line: #373b3c;
+  --field: #7f8687;
+  --page: #18191a;
+  --surface: #222425;
+  --soft: #2f3233;
+  --accent: #e4e2d8;
+  --accent-hover: #f4f2ea;
+  --accent-soft: #373a3b;
+  --on-accent: #1c1d1d;
+  --thread: #7f8687;
+  --link-line: #7f8687;
+  --switched-on: #373a3b;
+  --canvas: #1d1e20;
+  --edge: #4d5252;
+  --bus: #56738a;
+  --composite: #e4e2d8;
+  --added: #62bd8c;
+  --changed: #d9a650;
+  --danger: #f08379;
   --faded: 0.34;
-  --danger-soft: #47231f;
-  --warning: #e5ab55;
-  --notice: #453617;
+  --danger-soft: #472b30;
+  --warning: #e3b566;
+  --notice: #403b22;
   --shadow: 0 0 0 1px #ffffff0d, 0 6px 20px #0000004d;
   --shadow-small: 0 1px 3px #00000080;
   --shade: #000000a6;

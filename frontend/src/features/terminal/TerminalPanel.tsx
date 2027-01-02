@@ -4,17 +4,22 @@ import "@xterm/xterm/css/xterm.css";
 import { useEffect, useRef, useState } from "react";
 import { openSocket } from "../../core/api";
 import { useFocusRequest } from "../../core/opened";
+import { useTheme } from "../../core/theme";
 import "./terminal.css";
+
+/** The same as in terminal.css. It is dark on a light page, too. */
+const colorsOf = (isDark: boolean) => ({ background: isDark ? "#1d1e20" : "#2a2320" });
 
 export default function TerminalPanel({ visible }: { visible: boolean }) {
   const container = useRef<HTMLDivElement>(null);
   const current = useRef<Terminal>(null);
+  const isDark = useTheme((s) => s.isDark);
   const [round, setRound] = useState(0);
   const [ended, setEnded] = useState(false);
 
   useEffect(() => {
     let active = true;
-    const terminal = new Terminal({ fontSize: 13, cursorBlink: true, theme: { background: "#2a2320" } });
+    const terminal = new Terminal({ fontSize: 13, cursorBlink: true, theme: colorsOf(useTheme.getState().isDark) });
     current.current = terminal;
     const fit = new FitAddon();
     terminal.loadAddon(fit);
@@ -45,6 +50,9 @@ export default function TerminalPanel({ visible }: { visible: boolean }) {
       terminal.dispose();
     };
   }, [round]);
+  useEffect(() => {
+    if (current.current) current.current.options.theme = colorsOf(isDark);
+  }, [isDark]);
   useFocusRequest(
     "terminal",
     () => {

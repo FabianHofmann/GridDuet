@@ -1,5 +1,6 @@
 .logo rect { fill: var(--accent); }
 .logo path { fill: #fdf3e3; stroke: #fdf3e3; stroke-width: 1.6; stroke-linejoin: round; transform-origin: center; }
+:root[data-theme="dark"] .logo path { fill: var(--on-accent); stroke: var(--on-accent); }
 @media (prefers-reduced-motion: no-preference) {
   .logo[data-mood="busy"] path { animation: logo-busy 1.6s ease-in-out infinite; }
   .logo[data-mood="glad"] path { animation: logo-glad 0.7s ease-out; }

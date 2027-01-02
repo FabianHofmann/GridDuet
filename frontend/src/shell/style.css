@@ -105,7 +105,7 @@ header > button:not(.quiet) { margin-left: 8px; padding: 7px 16px; }
 .scope-line .selected svg { width: 14px; height: 14px; }
 .scope-line .in-chart { padding-right: 4px; color: var(--muted); }
 .scope-line .in-chart strong { color: var(--ink); font-weight: 600; }
-.scope-line .link { color: var(--accent-hover); }
+.scope-line .link { color: var(--accent-hover); text-decoration: underline var(--link-line); }
 .scope-line > small { flex-shrink: 4; font-size: 12px; }
 /* A titled part of the left side. */
 .block { margin-bottom: 10px; padding: 4px; border: 1px solid var(--line); border-radius: 10px; }
@@ -181,6 +181,7 @@ main > .tabs { flex-wrap: wrap; padding-bottom: 5px; }
 .corner { position: absolute; top: 10px; right: 10px; z-index: 5; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; max-width: calc(100% - 20px); }
 .corner > button { border-color: transparent; border-radius: 10px; padding: 5px 12px; box-shadow: var(--shadow); white-space: nowrap; }
 .corner > .active { color: var(--accent-hover); font-weight: 600; }
+:root[data-theme="dark"] .corner > .active { background: var(--switched-on); }
 .corner > button span { max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
 /* All in one row, because a second one would hide much of a small map. */
 @container (max-width: 600px) { .corner:has([popovertarget="drawn-shapes"]) > button:not([popovertarget="drawn-carriers"]) span { display: none; } }
