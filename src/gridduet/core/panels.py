@@ -26,10 +26,10 @@ PANELS: dict[str, str] = {
     "networks, runs, scenarios and periods. See show_cases",
     "groups": "the same panel, with the energy carriers, technologies and other groups "
     "below the cases. See select",
-    "component_lists": "the same panel, with the components by type and the composites. "
-    "For their values, see components",
-    "outline": "the same panel, with the sections, figures and tables of the report "
-    "below the cases, while the panel `report` is open. See get_report",
+    "component_lists": "the same panel, with the components by type and the "
+    "composites. For their values, see components",
+    "outline": "the same panel, with the sections, figures and tables of the "
+    "report, while the panel `report` is open. See get_report",
     "agent": "the chat with you on the right, which goes on while it is folded",
     "help": "a short guide and all keys",
     "log": "what the human and the agent did",
